@@ -281,11 +281,17 @@ class KnowledgeServiceIndexingTest {
 
         var transactions = mock(org.springframework.transaction.PlatformTransactionManager.class);
         var transaction = mock(org.springframework.transaction.TransactionStatus.class);
-        when(transactions.getTransaction(org.mockito.ArgumentMatchers.any())).thenReturn(transaction);
+        when(transactions.getTransaction(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            var limits = com.jsd.aird.shared.resource.CapacityProperties.defaults();
+            assertThat(com.jsd.aird.shared.resource.OperationBudget.sqlMillis(limits)).isEqualTo(60000);
+            assertThat(com.jsd.aird.shared.resource.OperationBudget.transactionMillis(limits)).isBetween(290000, 300000);
+            return transaction;
+        });
         service.publicationTransaction(transactions);
 
         var result = service.buildAndPublish(organizationId, actorId, documentId, versionId,
                 reviewRevisionId, 3);
+        assertThat(com.jsd.aird.shared.resource.OperationBudget.active()).isFalse();
 
         var transactionOrder = org.mockito.Mockito.inOrder(governance, transactions, repository);
         transactionOrder.verify(governance).largeTableRows(organizationId, reviewRevisionId);

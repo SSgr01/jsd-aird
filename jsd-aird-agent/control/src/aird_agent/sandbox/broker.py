@@ -81,6 +81,12 @@ class ContainerRunner:
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges:true",
             "--pids-limit=64",
+            # Numerical libraries must leave room for the runner and Office processes.
+            "--env", "OPENBLAS_NUM_THREADS=1",
+            "--env", "OMP_NUM_THREADS=1",
+            "--env", "MKL_NUM_THREADS=1",
+            "--env", "NUMEXPR_NUM_THREADS=1",
+            "--env", "BLIS_NUM_THREADS=1",
             "--memory=" + self.settings.memory,
             "--cpus=" + self.settings.cpus,
             "--ulimit",

@@ -16,6 +16,6 @@ class CapacityConfigurationTest {
             .withBean("corsConfigurationSource",org.springframework.web.cors.CorsConfigurationSource.class,org.springframework.web.cors.UrlBasedCorsConfigurationSource::new)
             .withBean(MeterRegistry.class,SimpleMeterRegistry::new)
             .withPropertyValues("spring.datasource.url=jdbc:postgresql://127.0.0.1:1/unused","spring.datasource.username=unused","spring.datasource.hikari.maximum-pool-size=10","spring.datasource.hikari.connection-timeout=1000")
-            .run(context->{assertThat(context).hasNotFailed().hasSingleBean(CapacityFilter.class).hasSingleBean(CapacityProperties.class);var pool=context.getBean(HikariDataSource.class);assertThat(pool.getMaximumPoolSize()).isEqualTo(10);assertThat(pool.getConnectionTimeout()).isEqualTo(1000);assertThat(context.getBean(javax.sql.DataSource.class)).isInstanceOf(CapacityConfiguration.BudgetDataSource.class);});
+            .run(context->{assertThat(context).hasNotFailed().hasSingleBean(CapacityFilter.class).hasSingleBean(CapacityProperties.class);var pool=context.getBean("capacityPool",HikariDataSource.class);assertThat(pool.getMaximumPoolSize()).isEqualTo(10);assertThat(pool.getConnectionTimeout()).isEqualTo(1000);assertThat(context.getBean(javax.sql.DataSource.class)).isInstanceOf(CapacityConfiguration.BudgetDataSource.class);});
     }
 }

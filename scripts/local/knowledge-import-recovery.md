@@ -21,6 +21,22 @@
 
 ## 单任务恢复模板
 
+### 2026-11-27 大文档发布预算修复
+
+后台 `KB_BUILD_KNOWLEDGE_INDEX` 发布原来仍受全局 heavy SQL 20 秒、事务 25 秒限制。
+发布准备（包含远程 embedding）完成后，数据库写入现使用独立有限预算：
+`JSD_AIRD_KB_PUBLICATION_SQL_MILLIS=60000`、
+`JSD_AIRD_KB_PUBLICATION_TRANSACTION_MILLIS=300000`。
+不延长 Worker 剩余任务期限，不改变普通 READ/WRITE 事务或其他 heavy 任务的默认预算。
+需重新构建并部署 JAR；没有新增数据库迁移。
+`Knowledge index write` 日志记录文档、版本、分块数、写入耗时及成功/失败，不表示整个发布事务已提交。
+
+检查知识库后台状态必须同时包含 `KB_INGEST_DOCUMENT`、`KB_BUILD_KNOWLEDGE_INDEX`、
+`KB_BUILD_KNOWLEDGE_VECTOR`、`KB_REBUILD_PUBLISHED_INDEX`，不能只查解析和向量任务。
+不要将本节下面仅限 INGEST/VECTOR 的旧恢复模板直接套用于 INDEX 任务；
+恢复 INDEX 需要核对 reviewRevisionId、lockVersion、审核状态和现有 publication，优先走正常重试接口。
+若 PostgreSQL 等待 `WALSync`，仍需核对存储提交延迟；本修复不是存储故障修复。
+
 先停止 Worker（以及其他具有 worker profile 的实例），确认没有对应任务的实际执行。保留任务行与相关 MinerU 检查点的备份。下面 SQL 必须传入已核对的一个任务 ID，不是批量重置脚本。
 
 ```bash

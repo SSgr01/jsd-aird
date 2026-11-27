@@ -66,6 +66,10 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     private static final Logger log = LoggerFactory.getLogger(KnowledgeService.class);
 
     private org.springframework.transaction.support.TransactionTemplate publicationTransaction;
+    @org.springframework.beans.factory.annotation.Value("${app.kb.publication-sql-millis:60000}")
+    private int publicationSqlMillis = 60000;
+    @org.springframework.beans.factory.annotation.Value("${app.kb.publication-transaction-millis:300000}")
+    private int publicationTransactionMillis = 300000;
 
     @Autowired
     void publicationTransaction(org.springframework.transaction.PlatformTransactionManager manager) {
@@ -969,8 +973,10 @@ public class KnowledgeService implements KnowledgeSearchFacade {
         // Embedding calls must finish before opening a database transaction. A slow
         // remote provider otherwise leaves the connection idle until PostgreSQL kills it.
         if (publicationTransaction != null) {
-            return publicationTransaction.execute(ignored -> publishPrepared(organizationId, actorId,
-                    documentId, versionId, reviewRevisionId, expectedLockVersion, authorizeAi, prepared));
+            try (var budget = OperationBudget.heavyDatabaseWrite(publicationSqlMillis, publicationTransactionMillis)) {
+                return publicationTransaction.execute(ignored -> publishPrepared(organizationId, actorId,
+                        documentId, versionId, reviewRevisionId, expectedLockVersion, authorizeAi, prepared));
+            }
         }
         return publishPrepared(organizationId, actorId, documentId, versionId,
                 reviewRevisionId, expectedLockVersion, authorizeAi, prepared);
@@ -982,7 +988,17 @@ public class KnowledgeService implements KnowledgeSearchFacade {
 
         repository.startProcessingStep(organizationId, documentId, versionId, reviewRevisionId,
                 "CHUNK", "block-aware-chunker", lexicalAnalyzer.version(), prepared.textHash());
-        repository.replaceChunks(documentId, versionId, reviewRevisionId, prepared.writes());
+        long writeStarted = System.nanoTime();
+        boolean writeSucceeded = false;
+        try {
+            repository.replaceChunks(documentId, versionId, reviewRevisionId, prepared.writes());
+            writeSucceeded = true;
+        } finally {
+            log.info("Knowledge index write documentId={} versionId={} chunks={} elapsedMs={} outcome={}",
+                    documentId, versionId, prepared.writes().size(),
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - writeStarted),
+                    writeSucceeded ? "SUCCEEDED" : "FAILED");
+        }
         repository.finishProcessingStep(organizationId, versionId, reviewRevisionId, "CHUNK", "SUCCEEDED", prepared.textHash(), null);
         repository.startProcessingStep(organizationId, documentId, versionId, reviewRevisionId,
                 "BM25_INDEX", "postgresql-bm25", lexicalAnalyzer.version(), prepared.textHash());

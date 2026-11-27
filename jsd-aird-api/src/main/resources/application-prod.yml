@@ -18,6 +18,9 @@ app:
     temporary-bytes: ${JSD_AIRD_CAPACITY_TEMPORARY_BYTES:34359738368}
     pending-jobs: ${JSD_AIRD_CAPACITY_PENDING_JOBS:2000}
     organization-pending-jobs: ${JSD_AIRD_CAPACITY_ORGANIZATION_PENDING_JOBS:1000}
+  kb:
+    publication-sql-millis: ${JSD_AIRD_KB_PUBLICATION_SQL_MILLIS:60000}
+    publication-transaction-millis: ${JSD_AIRD_KB_PUBLICATION_TRANSACTION_MILLIS:300000}
   worker:
     max-concurrent-jobs: ${JSD_AIRD_WORKER_MAX_CONCURRENT_JOBS:4}
     claims-per-poll: ${JSD_AIRD_WORKER_CLAIMS_PER_POLL:16}

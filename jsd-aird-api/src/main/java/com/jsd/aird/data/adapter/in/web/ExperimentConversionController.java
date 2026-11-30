@@ -17,9 +17,11 @@ import java.util.UUID;
 public class ExperimentConversionController {
     private final ExperimentConversionService service;
     public ExperimentConversionController(ExperimentConversionService service){this.service=service;}
-    public record Create(@NotNull UUID batchId,@NotNull UUID sourceFileId,@NotNull UUID templateVersionId,UUID categoryId){}
+    public record Create(@NotNull UUID batchId, @NotNull UUID sourceFileId, @NotNull UUID templateVersionId,
+                         UUID categoryId, boolean duplicateOverride) {}
     @PostMapping public ApiResponse<JsonNode> create(@Valid @RequestBody Create request){
-        return success(service.create(request.batchId(),request.sourceFileId(),request.templateVersionId(),request.categoryId()));
+        return success(service.create(request.batchId(), request.sourceFileId(), request.templateVersionId(),
+                request.categoryId(), request.duplicateOverride()));
     }
     @GetMapping public ApiResponse<?> list(@RequestParam(required=false) UUID batchId){return success(service.list(batchId));}
     @GetMapping("/for-import/{id}") public ApiResponse<?> forImport(@PathVariable UUID id){return success(service.forImport(id));}

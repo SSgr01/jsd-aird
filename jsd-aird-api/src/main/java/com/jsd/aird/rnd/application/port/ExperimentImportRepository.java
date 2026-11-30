@@ -11,7 +11,9 @@ public interface ExperimentImportRepository {
     void create(UUID id, UUID organizationId, UUID fileId, String fileName, String sha256,
                 String format, String categoryName, UUID projectId, UUID stageId, UUID taskId,
                 String visibility, UUID actorId);
-    void lockSource(UUID organizationId, UUID fileId);
+    String lockSource(UUID organizationId, UUID fileId);
+    void lockUploadContent(UUID organizationId, String sha256);
+    boolean hasUploadContent(UUID organizationId, String sha256);
     Optional<Job> findContentImport(UUID organizationId, UUID fileId);
     void saveOptions(UUID organizationId, UUID id, JsonNode options);
     JsonNode options(UUID organizationId, UUID id);

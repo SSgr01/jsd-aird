@@ -4,6 +4,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jsd.aird.rnd.application.port.ExperimentImportRepository;
+import com.jsd.aird.shared.error.ApiErrorCode;
+import com.jsd.aird.shared.error.ApiException;
 import org.postgresql.util.PGobject;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -35,9 +37,30 @@ public class JdbcExperimentImportRepository implements ExperimentImportRepositor
                 stageId, taskId, visibility, actorId);
     }
 
-    @Override public void lockSource(UUID org, UUID fileId) {
-        var found = jdbc.queryForList("SELECT id FROM ops.file_object WHERE organization_id=? AND id=? AND status <> 'DELETED' FOR UPDATE", UUID.class, org, fileId);
-        if (found.isEmpty()) throw new com.jsd.aird.shared.error.ApiException(com.jsd.aird.shared.error.ApiErrorCode.NOT_FOUND,"原文件不存在");
+    @Override
+    public String lockSource(UUID organizationId, UUID fileId) {
+        return jdbc.queryForList("""
+                SELECT sha256 FROM ops.file_object
+                WHERE organization_id = ? AND id = ? AND status <> 'DELETED'
+                FOR UPDATE
+                """, String.class, organizationId, fileId).stream().findFirst()
+                .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "原文件不存在"));
+    }
+
+    @Override
+    public void lockUploadContent(UUID organizationId, String sha256) {
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                "experiment-content-upload:" + organizationId + ":" + sha256);
+    }
+
+    @Override
+    public boolean hasUploadContent(UUID organizationId, String sha256) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM rnd.experiment_import_job
+                    WHERE organization_id = ? AND source_sha256 = ? AND status <> 'CANCELLED'
+                )
+                """, Boolean.class, organizationId, sha256));
     }
     @Override public Optional<Job> findContentImport(UUID org, UUID fileId) {
         return jdbc.queryForList("SELECT id FROM rnd.experiment_import_job WHERE organization_id=? AND source_file_id=? AND import_options_jsonb->>'processingMode'='CONTENT_ONLY' ORDER BY created_at DESC LIMIT 1", UUID.class,org,fileId).stream().findFirst().flatMap(id -> find(org,id));

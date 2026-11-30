@@ -78,6 +78,9 @@ public interface DataRepository {
 
     Optional<Job> findCompletedDuplicate(UUID organizationId, String sha256, UUID templateVersionId);
 
+    void lockExperimentUpload(UUID organizationId, String sha256, UUID templateVersionId);
+    boolean hasExperimentUpload(UUID organizationId, String sha256, UUID templateVersionId);
+
     void saveParsed(UUID importJobId, String parserVersion, List<Sheet> sheets, List<Mapping> mappings,
                     List<Row> rows, UUID asyncJobId);
 

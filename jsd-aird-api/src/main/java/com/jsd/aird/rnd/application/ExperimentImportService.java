@@ -96,9 +96,14 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
                     normalized.visibility(), normalized.duplicateOverride(), normalized.processingMode(), normalized.title(),
                     normalized.ownerName() == null || normalized.ownerName().isBlank()
                             ? actor.username() : normalized.ownerName().strip());
-            imports.lockSource(actor.organizationId(), normalized.fileId());
+            var sourceHash = imports.lockSource(actor.organizationId(), normalized.fileId());
             var existing = imports.findContentImport(actor.organizationId(), normalized.fileId());
             if (existing.isPresent()) return new Accepted(existing.get().id(), existing.get().status());
+            if (!normalized.sha256().equals(sourceHash))
+                throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "实验文件指纹与服务器保存的原件不匹配");
+            imports.lockUploadContent(actor.organizationId(), sourceHash);
+            if (!normalized.duplicateOverride() && imports.hasUploadContent(actor.organizationId(), sourceHash))
+                throw new ApiException(ApiErrorCode.DUPLICATE_EXPERIMENT_SOURCE);
         }
         var jobId = UUID.randomUUID();
         imports.create(jobId, actor.organizationId(), normalized.fileId(), normalized.fileName(),

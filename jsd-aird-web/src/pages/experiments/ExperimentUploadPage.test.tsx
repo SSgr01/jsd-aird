@@ -1,7 +1,8 @@
 import type { ComponentProps } from 'react';
 import { App } from 'antd';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { HttpError } from '@/services/http/errors';
 import { generateUUID } from '@/utils/uuid';
 import type * as UuidModule from '@/utils/uuid';
 import type { UploadWorkspace } from '@/components/upload-workspace';
@@ -10,13 +11,16 @@ import { ExperimentUploadPage } from './ExperimentUploadPage';
 const api = vi.hoisted(() => ({
   categories: vi.fn(), imports: vi.fn(), stage: vi.fn(), templates: vi.fn(),
   jobs: vi.fn(), conversions: vi.fn(), create: vi.fn(), syncStatus: vi.fn(),
+  importFile: vi.fn(), createConversion: vi.fn(), startConversions: vi.fn(),
 }));
 vi.mock('@/services/experiments/experiment-api', () => ({
   listCategories: api.categories, listExperimentImports: api.imports, stageExperimentFile: api.stage,
+  importExperimentFile: api.importFile,
 }));
 vi.mock('@/services/data/data-api', () => ({ dataApi: {
   listTemplates: api.templates, listExperimentJobs: api.jobs, conversions: api.conversions,
   createExperimentJob: api.create, experimentSyncStatus: api.syncStatus,
+  createConversion: api.createConversion, startConversions: api.startConversions,
 } }));
 vi.mock('@/stores/auth-store', () => ({
   useAuthStore: (select: (state: { user: { permissions: string[] } }) => unknown) =>
@@ -29,6 +33,7 @@ vi.mock('@/utils/uuid', async importOriginal => {
 vi.mock('@/components/project-relations/ProjectRelationPicker', () => ({ ProjectRelationPicker: () => null }));
 vi.mock('@/components/upload-workspace', () => ({
   UploadWorkspace: (props: ComponentProps<typeof UploadWorkspace>) => <div>
+    {props.classification}
     <span>导入记录数：{props.rightCount}</span>
     {props.records?.map(record => <div key={record.id}><span>{record.status?.label}</span>{record.detail}{record.actions}</div>)}
     <button onClick={() => props.onFilesChange([{
@@ -37,7 +42,7 @@ vi.mock('@/components/upload-workspace', () => ({
       }),
     }])}>选择文件</button>
     <button disabled={props.submitDisabled || props.submitting} onClick={props.onSubmit}>
-      {props.submitting ? '上传中' : '开始上传'}
+      {props.submitting ? '上传中' : props.submitLabel}
     </button>
   </div>,
 }));
@@ -50,15 +55,19 @@ beforeEach(() => {
   api.imports.mockResolvedValue([]);
   api.jobs.mockResolvedValue({ items: [], totalPages: 1 });
   api.conversions.mockResolvedValue([]);
-  api.stage.mockResolvedValue({ fileId: 'staged' });
+  api.stage.mockResolvedValue({ fileId: 'staged', originalName: '实验.xlsx', sha256: 'source-hash' });
   api.create.mockResolvedValue({ id: 'job' });
+  api.importFile.mockResolvedValue({ id: 'job' });
+  api.createConversion.mockResolvedValue({ id: 'conversion' });
+  api.startConversions.mockResolvedValue({ tasks: [] });
   api.syncStatus.mockResolvedValue({ plan: null, links: [], preparationStatus: 'RUNNING' });
 });
 afterEach(() => vi.unstubAllGlobals());
 
-async function prepare() {
+async function prepare(mode = '按模板导入') {
   render(<App><MemoryRouter><ExperimentUploadPage /></MemoryRouter></App>);
   await waitFor(() => expect(screen.getByRole('button', { name: '开始上传' })).toBeEnabled());
+  if (mode !== '按模板导入') fireEvent.click(screen.getByRole('radio', { name: mode }));
   fireEvent.click(screen.getByRole('button', { name: '选择文件' }));
 }
 
@@ -68,8 +77,44 @@ it('submits experimental files on LAN HTTP without crypto.randomUUID', async () 
   fireEvent.click(screen.getByRole('button', { name: '开始上传' }));
   await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({
     sourceFileId: 'staged', templateVersionId: 'template', targetExperimentCategoryId: undefined,
+    duplicateOverride: false,
   })));
   await waitFor(() => expect(screen.getByRole('button', { name: '开始上传' })).toBeEnabled());
+});
+
+it.each([
+  { mode: '按模板导入', create: api.create, submit: '开始上传' },
+  { mode: '无模板导入', create: api.importFile, submit: '开始上传' },
+  { mode: '专家转换', create: api.createConversion, submit: '上传并交给专家转换' },
+])('requires explicit confirmation to import a duplicate in $mode', async ({ mode, create, submit }) => {
+  create.mockRejectedValueOnce(new HttpError('相同内容的实验文件已上传', 'DUPLICATE_EXPERIMENT_SOURCE', 409));
+  await prepare(mode);
+  fireEvent.click(screen.getByRole('button', { name: submit }));
+
+  const dialog = await screen.findByRole('dialog', { name: '“实验.xlsx”的内容与已上传文件相同' });
+  expect(create).toHaveBeenCalledOnce();
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ duplicateOverride: false }));
+  expect(api.startConversions).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('button', { name: '继续上传' }));
+
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+  const original = create.mock.calls[0]?.[0];
+  expect(create).toHaveBeenNthCalledWith(2, { ...original, duplicateOverride: true });
+  expect(api.stage).toHaveBeenCalledOnce();
+  if (mode === '专家转换') {
+    await waitFor(() => expect(api.startConversions).toHaveBeenCalledWith(original.batchId, false));
+  }
+});
+
+it('skips a duplicate without creating a task or starting a conversion', async () => {
+  api.createConversion.mockRejectedValueOnce(new HttpError('相同内容的实验文件已上传', 'DUPLICATE_EXPERIMENT_SOURCE', 409));
+  await prepare('专家转换');
+  fireEvent.click(screen.getByRole('button', { name: '上传并交给专家转换' }));
+  fireEvent.click(await screen.findByRole('button', { name: '跳过此文件' }));
+
+  expect(await screen.findByText('0 个原件已保存，1 个重复文件已跳过')).toBeInTheDocument();
+  expect(api.createConversion).toHaveBeenCalledOnce();
+  expect(api.startConversions).not.toHaveBeenCalled();
 });
 
 it('reports initialization errors and releases the upload button for retry', async () => {

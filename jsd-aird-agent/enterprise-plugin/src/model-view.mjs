@@ -53,6 +53,17 @@ export function renderModelResult(value, maxCharacters) {
     throw new Error('工具结果超出本次读取预算，请缩小分页或读取范围。');
   return [{type:'text',text}];
 }
+
+/** The exporter already consumed the fixed records; retain their lookup handles. */
+export function recordExportResult(value) {
+  if (value.error || !value.workbook) return value;
+  const sources = (value.items || []).map(({ ref, candidate_indexes = [] }) => ({
+    ref,
+    evidence_ids: [...new Set(candidate_indexes.map(index => value.candidates?.[index]?.evidence_id).filter(Boolean))],
+  }));
+  return { workbook: value.workbook, records: sources.length, sources, complete: true,
+    ...(value.dataset?.path ? { dataset_path: value.dataset.path } : {}) };
+}
 function documentIdentity(value) {
   return value.document_id && !value.resource_type && (value.publication_id || value.version_id)
     ? JSON.stringify([value.document_id,value.publication_id,value.version_id ?? null]) : undefined;

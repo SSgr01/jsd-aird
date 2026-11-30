@@ -389,7 +389,8 @@ def create_app(settings=None, store=None, service=None):
             run=await store.get(user,"run",body["run_id"])
             if run.get("dsh_session_id") != body.get("session_id"):
                 raise HTTPException(403,"SESSION_NOT_OWNED")
-            return await (service.cancel(user,run["id"]) if action=="run-cancel" else service.resume(user,run["id"]))
+            return await (service.cancel(user,run["id"]) if action=="run-cancel"
+                          else service.resume(user,run["id"],expected_turn=body.get("turn")))
         if action in {"run-state", "run-diagnostics"}:
             conversation = await service.session_conversation(user, body["session_id"])
             if not conversation:
@@ -401,7 +402,7 @@ def create_app(settings=None, store=None, service=None):
             run = await store.get(user,"run",rid)
             await service.authorized_topic(user,run,execution=False)
             value = await service.admission.state(user,rid)
-            value.update(message=public_failure(run.get("error")), retryable=retryable_failure(run))
+            value.update(message=public_failure(run.get("error"), run), retryable=retryable_failure(run))
             if action == "run-diagnostics":
                 if user.role.upper() not in {"ADMIN", "SUPER_ADMIN", "SYSTEM_ADMIN"}:
                     raise HTTPException(403,"ADMIN_REQUIRED")
@@ -430,8 +431,8 @@ def create_app(settings=None, store=None, service=None):
             await service.authorized_topic(user, run, execution=False, history_checked=rid in snapshots)
             if action == "ownership":
                 if body.get("purpose") == "file-export":
-                    from aird_agent.hosts.jsd.business_context import business_export_context
                     from aird_agent.core.contracts import digest
+                    from aird_agent.hosts.jsd.business_context import business_export_context
                     context = {digest(source): source for snapshot in [*snapshots.values(), run]
                                for source in business_export_context({"source_refs": snapshot.get("source_refs", []),
                                    "evidence": snapshot.get("evidence", {})})}
@@ -444,6 +445,15 @@ def create_app(settings=None, store=None, service=None):
                 "instructions": service.instructions_for(run)}}
         if action == "gate":
             return await service.gate_dsh(user, body)
+        if action == "artifact-validation":
+            from aird_agent.hosts.jsd.native_files import storage_path
+
+            run = await service.session_run(user, body)
+            if run.get("profile") != "agent" or run.get("automation") or "files" not in run.get("pack_ids", []):
+                raise HTTPException(403, "CAPABILITY_NOT_AUTHORIZED")
+            await service.authorized_topic(user, run)
+            return {"verified": await service.bindings.files.verified_record_export(
+                user, run, storage_path(body.get("path", "")), body.get("sha256"), body.get("script_sha256"))}
         if action == "literature-approval":
             from aird_agent.capabilities.literature.approval import native_literature_approval
             return await native_literature_approval(service, user, body)
@@ -494,7 +504,8 @@ def create_app(settings=None, store=None, service=None):
             await service.authorized_topic(user, run)
             # A new registration must check current export authority and context,
             # even for unchanged bytes. Exact call retries keep ledger deduplication.
-            return await service.tool(user, run["id"], run["epoch"], body["call_id"], body["name"], body["arguments"], native=True)
+            return await service.tool(user, run["id"], run["epoch"], body["call_id"], body["name"], body["arguments"],
+                                      native=True, file_checkpoint=body.get("file_checkpoint") is True)
         if action == "tool":
             run = await service.session_run(user, body)
             return await service.tool(user, run["id"], run["epoch"], body["call_id"], body["name"], body["arguments"])
@@ -547,15 +558,33 @@ def public_run(run):
             {**message, "text": normalize_citations(message["text"], run.get("evidence", {}))}
             for message in run.get("assistant_messages", [])
         ],
-        "error": public_failure(run.get("error")),
+        "error": public_failure(run.get("error"), run),
         "retryable": retryable_failure(run),
         "citations": public_citations(run.get("result", ""), run.get("evidence", {})),
     }
 
 
-def public_failure(error):
+def public_failure(error, run=None):
     if not error:
         return None
+    from aird_agent.core.budgets import BUDGET_ERRORS, failure_message
+
+    run = run or {}
+    budget = run.get("budget_failure") or {}
+    if error in BUDGET_ERRORS or str(error).startswith("DELIVERABLE_FILES_MISSING:"):
+        message = failure_message(budget)
+        if message:
+            from pathlib import PurePosixPath
+
+            expected = set(run.get("required_artifacts", [])) | set(run.get("generated_drafts", []))
+            saved = {PurePosixPath(item.get("path") or item.get("title", "")).name
+                     for item in run.get("registered_outputs", []) if item.get("kind") == "artifact"}
+            deliverable_count = len(saved & expected) if expected else len(saved)
+            if deliverable_count:
+                message += f"已有 {deliverable_count} 个文件登记成功，可从会话下载。"
+            if set(run.get("generated_drafts", [])) - saved:
+                message += "本轮已有文件生成记录，继续时可先核对待登记的文件。"
+            return message
     return {"SIDE_EFFECT_RECONCILIATION_REQUIRED":"尚未能自动确认执行结果，请保留当前会话并核对操作回执，勿重复提交",
             "EXPERT_CHECKS_REQUIRED":"专业核验尚未取得完整计算回执，本轮核对未完成",
             "DSH_SESSION_LOST":"原会话记录已不可用，请新建对话并重新提交原请求",

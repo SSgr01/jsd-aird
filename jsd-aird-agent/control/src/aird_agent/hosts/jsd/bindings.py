@@ -380,7 +380,13 @@ class JsdBindings(RuntimeBindings):
             "批间不复述正文、不生成阶段报告；读取完整后再统一整理。明确拒绝按具体原因处理，不能绕过。"
             if run.get("automation") else ""
         )
-        return instructions + "\n\n" + sandbox + "\n\n" + calendar + background + role_instructions(run.get("expert"))
+        files = (
+            "\n文件任务复用工作区的资料、草稿和数据集。将生成和必要的结构检查放在同一次沙箱执行，"
+            "输出文件路径和检查摘要，正文、全量表格和中间数据留在工作区。按报错只修失败步骤。"
+            "已有正确文件时直接补校验和下载登记。"
+            if "files" in selected and not run.get("automation") else ""
+        )
+        return instructions + "\n\n" + sandbox + "\n\n" + calendar + background + files + role_instructions(run.get("expert"))
 
     async def authorize_history(self, principal, conversation):
         await self.authorize_conversation(principal, conversation)
@@ -732,9 +738,14 @@ class JsdBindings(RuntimeBindings):
             raise
 
     def default_completion(self, run):
+        from aird_agent.core.budgets import BUDGET_ERRORS
+
+        error = run.get("error")
+        budget = run.get("budget_failure") if error in BUDGET_ERRORS or str(error).startswith("DELIVERABLE_FILES_MISSING:") else None
         return {
             "outcome": "COMPLETE" if run["status"] == "SUCCEEDED" else "PARTIAL",
             "summary": "本轮业务交付检查已通过。" if run["status"] == "SUCCEEDED" else "本轮业务交付检查未通过。",
-            "gaps": [run["error"]] if run.get("error") else [],
+            "gaps": [error] if error else [],
+            **({"budget": budget} if budget else {}),
             "verification": "BUSINESS_RECEIPTS_CHECKED_NOT_SCIENTIFIC_VERIFICATION",
         }

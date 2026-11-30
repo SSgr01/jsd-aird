@@ -174,7 +174,7 @@ class RunAdmission:
             )
         return {"accepted": True}
 
-    async def release(self, principal, rid, epoch=None, *, cancelled=False, stopped=False):
+    async def release(self, principal, rid, epoch=None, *, cancelled=False, stopped=False, terminal_only=False):
         async with self.store.transaction(principal, rid) as conn:
             row = await (
                 await conn.execute(
@@ -184,6 +184,8 @@ class RunAdmission:
             if not row:
                 return {"accepted": False}
             run = await self.store.get(principal, "run", rid, conn)
+            if terminal_only and run["status"] not in TERMINAL:
+                return {"accepted": False}
             # Cancellation can cross the instant a waiting ticket is granted.
             # Accept that one transition only while no native turn has begun;
             # never let an old generation cancel a recovered/running turn.
@@ -256,7 +258,8 @@ class RunAdmission:
                         {
                             "text": run["request"]
                             if not run.get("dsh_generation_started")
-                            else "继续当前任务，先核对已有业务回执和已登记成果。",
+                            else ("继续当前任务。先核对同会话已有草稿、文件和业务回执；"
+                                  "文件已经生成时只补必要校验和下载登记。仅补缺失的步骤或资料。"),
                             "request_id": run["admission_resume"],
                         },
                     )

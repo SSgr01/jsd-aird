@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import EnterpriseFileSystem, { worldRoot } from '../../enterprise-plugin/src/filesystem.mjs';
+import EnterpriseFileSystem, { sha256, worldRoot } from '../../enterprise-plugin/src/filesystem.mjs';
+import { recordExportScript } from '../../enterprise-plugin/src/business-dataset.mjs';
 import { installNativeRuntime } from '../../enterprise-plugin/src/native-runtime.mjs';
 
 const require=createRequire(new URL('../../../vendor/deepseek-harness/packages/fs/fs-local/package.json',import.meta.url));
@@ -13,19 +14,21 @@ const {Context}=await import(pathToFileURL(require.resolve('@deepseek-ai/cordis'
 
 async function harness(t,{initialError='ARTIFACT_EXECUTION_HASH_MISMATCH: regenerate',checkpointError,finalError,
   filename='PET基材厚度更正说明.md',checkpointExitCode=0,checkpointStderr='',mutateDuringCheckpoint=false,
-  checkpointStatus='SUCCEEDED',reconciliation={outcome:'STILL_UNKNOWN'}}={}) {
+  checkpointStatus='SUCCEEDED',verifiedHash,registrationError,reconciliation={outcome:'STILL_UNKNOWN'}}={}) {
   const root=await mkdtemp(join(tmpdir(),'aird-delivery-')),previous=process.env.JSD_DSH_EXECUTION_ROOT;
   process.env.JSD_DSH_EXECUTION_ROOT=root;
-  const owner=new Context(),fs=new EnterpriseFileSystem(owner),calls=[],hooks=[];
+  const owner=new Context(),fs=new EnterpriseFileSystem(owner),calls=[],hooks=[],events=[];
   t.after(async()=>{await owner.fiber.dispose();
     if(previous===undefined)delete process.env.JSD_DSH_EXECUTION_ROOT;else process.env.JSD_DSH_EXECUTION_ROOT=previous;
     await rm(root,{recursive:true,force:true});});
   const target=await fs.resolve(filename);
   await fs.writeText(target,'按用户指定更正为 18.8 μm。',{kind:'createIfAbsent'});
   const ctx={fs,workingDirectory:{ensure:async()=>worldRoot},web:{registerSearchProvider:()=>{}},
+    agents:{turnBoundaryOf:()=>({lastTurn:1})},
     on:(event,hook)=>{if(event==='tools/execute')hooks.push(hook);},plugin:()=>{},logger:{warn:()=>{}}};
   const business=async(action,body)=>{
     calls.push({action,body});
+    if(action==='artifact-validation')return {verified:verifiedHash===body.sha256};
     if(action==='operation-reconcile')return reconciliation;
     if(action==='native-output') {
       const bytes=Buffer.from(checkpointStderr),offset=body.stderr_offset;
@@ -39,16 +42,17 @@ async function harness(t,{initialError='ARTIFACT_EXECUTION_HASH_MISMATCH: regene
       if(mutateDuringCheckpoint)await fs.publish(String(target.targetKey),Buffer.from('concurrent edit'));
       return {exit_code:checkpointExitCode,files:body.arguments.files,receipt:{status:checkpointStatus}};
     }
-    const error=body.call_id.endsWith('-checkpointed')?finalError:initialError;
+    const error=registrationError?.(body.arguments) ?? (body.call_id.endsWith('-checkpointed')?finalError:initialError);
     return error?{error}:{id:'registered',name:'PET基材厚度更正说明.md'};
   };
   const runs=new Map([['session',{id:'run',pack_ids:['files'],dsh_turn:1}]]);
   const native=installNativeRuntime(ctx,{business,runs,profileOf:()=> 'agent'});
   let presented=false;
-  const present=(files=[{path:filename}])=>hooks[0]({name:'present',callId:'present-1',agent:{id:'session'},
+  const present=(files=[{path:filename}])=>hooks[0]({name:'present',callId:'present-1',agent:{id:'session',
+    session:{append:(type,data)=>events.push({type,data})}},
     arguments:{files},signal:new AbortController().signal},
     async()=>{presented=true;return 'native delivery card';});
-  return {present,calls,fs,target,native,wasPresented:()=>presented};
+  return {present,calls,events,fs,target,native,wasPresented:()=>presented};
 }
 
 test('invalid delivery collections fail before any registration or sandbox operation',async t=>{
@@ -59,15 +63,24 @@ test('invalid delivery collections fail before any registration or sandbox opera
 });
 
 test('record export uses the broker and returns no workbook on a failed source conversion',async t=>{
-  const {native,calls}=await harness(t,{checkpointExitCode:1,checkpointStderr:'source incomplete'});
+  const {native,calls,fs}=await harness(t,{checkpointExitCode:1,checkpointStderr:'source incomplete'});
   const execution={callId:'export-1',agent:{id:'session'},signal:new AbortController().signal};
-  const dataset={format:'business-records',path:'.business-data/business-'+'a'.repeat(20)+'.json',export_script:'.business-data/export-records.py'};
+  const data=Buffer.from('{}'), hash=sha256(data);
+  const dataset={format:'business-records',path:'.business-data/business-'+hash.slice(0,20)+'.json',
+    sha256:hash,export_script:'.business-data/export-records.py'};
   await assert.rejects(native.exportRecords(execution,{...dataset,path:'../outside.json'},'业务记录.xlsx'),/EXPORT_SOURCE_INCOMPLETE/);
   assert.equal(calls.length,0);
+  await fs.publish(String((await fs.resolve(dataset.path)).targetKey),data);
+  const script = await fs.resolve(dataset.export_script);
+  await fs.publish(String(script.targetKey),Buffer.from('changed script'));
+  await assert.rejects(native.exportRecords(execution,dataset,'业务记录.xlsx'),/BUSINESS_EXPORT_INPUT_CHANGED/);
+  assert.equal(calls.some(call=>call.action==='native-tool'),false);
+  await fs.publish(String(script.targetKey),await recordExportScript);
   await assert.rejects(native.exportRecords(execution,dataset,'业务记录.xlsx'),/BUSINESS_EXPORT_FAILED: source incomplete/);
   const operation=calls.find(call=>call.body.name==='dsh_execute').body;
   assert.equal(operation.call_id,'export-1/export');
-  assert.match(operation.arguments.command,/python3 -I -B \.business-data\/export-records.py --input \.business-data\/business-a{20}\.json --output 业务记录-[a-f0-9]{12}\.xlsx$/);
+  assert.match(operation.arguments.command,/python3 -I -B \.business-data\/export-records.py --input \.business-data\/business-[a-f0-9]{20}\.json --output 业务记录-[a-f0-9]{12}\.xlsx$/);
+  assert.equal(operation.arguments.record_export.script_sha256,sha256(await recordExportScript));
   assert.equal(calls.some(call=>call.body.name==='artifact_save'),false);
 });
 
@@ -80,12 +93,40 @@ test('present checkpoints native edits once and registers the exact current Unic
   assert.equal(tools[1].arguments.files.find(file=>file.path.endsWith('.md')).base64,tools[2].arguments.base64);
   assert.equal(tools[0].arguments.sha256,tools[2].arguments.sha256);
   assert.notEqual(tools[0].call_id,tools[2].call_id);
-  assert.ok(calls.some(call=>call.action==='gate'&&call.body.native_name==='bash'));
+  assert.ok(calls.some(call=>call.action==='gate'&&call.body.native_name==='artifact_checkpoint'));
 });
 
 test('already registered bytes do not start a sandbox checkpoint',async t=>{
   const {present,calls}=await harness(t,{initialError:null});
   await present();assert.equal(calls.filter(call=>call.body.name==='dsh_execute').length,0);
+});
+
+test('record-export validation covers only the original bytes and skips one sandbox round',async t=>{
+  const filename = '业务记录-0123456789ab.xlsx';
+  const {present,calls,fs,target} = await harness(t,{filename,initialError:null,
+    verifiedHash:sha256(Buffer.from('按用户指定更正为 18.8 μm。'))});
+  await present();
+  assert.deepEqual(calls.filter(call=>call.action==='native-tool').map(call=>call.body.name),['artifact_save']);
+  await fs.publish(String(target.targetKey),Buffer.from('changed workbook'));
+  await present();
+  assert.equal(calls.filter(call=>call.body.name==='dsh_execute').length,1);
+});
+
+test('a known invalid workbook is not inspected twice for the same bytes',async t=>{
+  const {present,calls} = await harness(t,{filename:'invalid.xlsx',checkpointExitCode:1,checkpointStderr:'File is not a zip file'});
+  await assert.rejects(present(), /EXPORT_FORMAT_INVALID/);
+  await assert.rejects(present(), /EXPORT_FORMAT_INVALID/);
+  assert.equal(calls.filter(call=>call.body.name==='dsh_execute').length,1);
+});
+
+test('a refused file does not hide another successfully registered file',async t=>{
+  const {present,events,fs,wasPresented}=await harness(t,{initialError:null,
+    registrationError:({path})=>path.endsWith('denied.md') ? '没有导出权限' : undefined});
+  await fs.publish(String((await fs.resolve('denied.md')).targetKey),Buffer.from('second file'));
+  await assert.rejects(present([{path:'denied.md'},{path:'PET基材厚度更正说明.md'}]), /导出权限/);
+  assert.equal(wasPresented(),false);
+  assert.deepEqual(events.map(event=>[event.type,event.data.files.length]),[['deliverables/presented',1]]);
+  assert.match(events[0].data.files[0].path,/PET基材厚度更正说明\.md$/);
 });
 
 test('an unknown artifact save reads its exact subcall receipt and never replays the save',async t=>{

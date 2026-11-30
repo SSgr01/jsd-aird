@@ -127,10 +127,10 @@ async def native_execute(service, principal, run, args, call_id):
         **({"timeout_ms": args["timeout_ms"]} if "timeout_ms" in args else {}))
     if "error" in result and result.get("exit_code") is None:
         return result
-    return accept_native_result(workspace, result)
+    return accept_native_result(workspace, result, args.get("record_export"))
 
 
-def accept_native_result(workspace, result):
+def accept_native_result(workspace, result, record_export=None):
     """Unpack only the export bound to this broker receipt, never a stale ZIP."""
     export = next((item for item in result.get("artifacts", []) if item["path"] == "output/native-files.zip"), None)
     if not export and result.get("error"):
@@ -149,6 +149,13 @@ def accept_native_result(workspace, result):
         workspace.write_bytes(path, content)
         artifacts.append({"path": path, "sha256": value["sha256"], "bytes": len(content)})
     result.update(files=exported, artifacts=artifacts)
+    if record_export and result.get("exit_code") == 0:
+        # Only the gateway's fixed exporter supplies this marker, after checking
+        # its actual sandbox input snapshot against the pinned script and dataset.
+        path = storage_path(record_export["path"])
+        artifact = next((item for item in artifacts if item["path"] == path), None)
+        if artifact:
+            result["verified_record_export"] = {**artifact, "script_sha256": record_export["script_sha256"]}
     return result
 
 
@@ -165,7 +172,7 @@ async def reconcile_native(service, principal, run, operation):
         # The committed call payload is the original transfer, not a new execution.
         workspace.write_bytes(prefix + name, content)
     authority["result"]["inputs"] = service.bindings.sandbox.prepare(workspace, [prefix + name for name in files])
-    authority["result"] = accept_native_result(workspace, authority["result"])
+    authority["result"] = accept_native_result(workspace, authority["result"], operation["arguments"].get("record_export"))
     return authority
 
 
@@ -230,7 +237,10 @@ def native_spec(name):
             "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 600000},
             "env": {"type": "object", "maxProperties": 128, "additionalProperties": {"type": ["string", "null"], "maxLength": 8192}},
             "stdin": {"type": "string", "maxLength": 65536},
-            "files": {"type": "array", "maxItems": 50}}, ["command", "files"])
+            "files": {"type": "array", "maxItems": 50},
+            "record_export": {"type": "object", "additionalProperties": False, "required": ["path", "script_sha256"],
+                              "properties": {"path": STRING, "script_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}}},
+            ["command", "files"])
     if name == "artifact_save":
         encoded_file = {"type": "string", "maxLength": 4 * ((MAX_BYTES + 2) // 3)}
         return tool(name, "Internal native artifact transport", {"path": STRING, "base64": encoded_file, "sha256": STRING, "source_quotes": {"type": "array", "maxItems": 50}}, ["path", "base64", "sha256"])

@@ -61,6 +61,10 @@ export class SandboxProcess {
       const work=await fs.resolve(this.spec.cwd,{cwd:base}), within=relative(String(baseTarget.targetKey),String(work.targetKey));
       if(within==='..'||within.startsWith('..'+sep)||isAbsolute(within))throw new Error('SHELL_WORKDIR_OUTSIDE_SESSION');
       const before=(await fs.snapshot(base,this.spec.signal)).map(file=>({...file,path:[prefix,file.path].filter(Boolean).join('/')}));
+      for (const [path, hash] of Object.entries(this.spec.expectedInputs || {})) {
+        const input = before.find(file => file.path === [prefix, path].filter(Boolean).join('/'));
+        if (input?.sha256 !== hash) throw new Error('BUSINESS_EXPORT_INPUT_CHANGED');
+      }
       const logTarget=await fs.resolve('.dsh-process-output/'+sha256(this.payload.run_id+'/'+this.payload.call_id).slice(0,24),{cwd:base});
       await mkdir(String(logTarget.targetKey),{recursive:true});
       await fs.checked(String(logTarget.targetKey));
@@ -75,6 +79,7 @@ export class SandboxProcess {
       submitted=this.business('native-tool',{...this.payload,name:'dsh_execute',arguments:{
         command:this.spec.argv[2],cwd:relative(fs.root,String(work.targetKey)).split(sep).join('/'),files:before,
         timeout_ms:600000,env:Object.fromEntries(Object.entries(this.spec.env||{}).map(([key,value])=>[key,value??null])),
+        ...(this.spec.recordExport ? { record_export: this.spec.recordExport } : {}),
         ...(typeof this.spec.stdio.stdin==='object'?{stdin:this.spec.stdio.stdin.data}:{}),
       }}).then(value=>{response=value;settled=true;},error=>{failure=error;settled=true;});
       let backlog=true, outputTerminal=false;
@@ -152,7 +157,7 @@ export class SandboxProcess {
     } catch(error) {
       // A lost query or UNKNOWN receipt is not a user cancellation. Leave the
       // accepted command for receipt reconciliation instead of cancelling it.
-      if(!this.needsReconciliation || this.spec.signal?.aborted)this.terminate();
+      if(submitted && (!this.needsReconciliation || this.spec.signal?.aborted))this.terminate();
       if(submitted && !reconciled && !this.needsReconciliation)await submitted;
       throw error;
     }

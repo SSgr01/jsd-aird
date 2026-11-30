@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
-const reads = new Set(['catalog','ownership','restore','native-output','admission-state','background-ticket']);
+const reads = new Set(['catalog','ownership','restore','native-output','admission-state','background-ticket','artifact-validation']);
 const transientCodes = new Set(['ECONNRESET','ECONNREFUSED','ETIMEDOUT','EPIPE','UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT']);
 export const transientControlError = error => [500,502,503,504].includes(error?.status)
   || error?.name === 'TimeoutError' || transientCodes.has(error?.code) || transientCodes.has(error?.cause?.code)

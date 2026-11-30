@@ -1554,11 +1554,16 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
     return window.entries.findLast(row=>row.type==='event' &&
       (row.event.type==='turn/start' || row.event.type==='turn/end'))?.event;
   }
+  function stoppedForBudget(boundary) {
+    const reason=boundary?.type==='turn/end' ? boundary.data.reason : null;
+    return reason?.kind==='error' && ['BUDGET_EXCEEDED','TOKEN_BUDGET_EXCEEDED'].includes(reason.error?.code);
+  }
   function continuationLabel(boundary) {
     if (boundary?.type!=='turn/end') return null;
     const reason=boundary.data.reason;
     if (reason.kind==='interrupted') return '任务已中断';
     if (reason.kind==='max-tokens') return '回答已截断';
+    if (stoppedForBudget(boundary)) return '执行预算已用尽';
     if (reason.kind==='aborted' && ['user','disposed','legacy'].includes(reason.reason.kind)) return '任务已暂停';
     return null;
   }
@@ -1646,10 +1651,15 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
           // Sending directly leaves the editor's draft, references and attachments intact.
           const operation=(async()=>{
             try {
+              if (stoppedForBudget(boundary)) {
+                const result=await api('run-retry',{session_id:sessionId,turn:boundary.data.turn});
+                return ['QUEUED','RUNNING'].includes(result.status);
+              }
               const result=await binding.session.prompt([{type:'text',text:'继续'}],'queue',undefined,requestId);
               return result.ok;
-            } catch {
-              input.notify('error','继续请求尚未确认，请检查连接后重试。');
+            } catch (error) {
+              input.notify('error',error.code==='SIDE_EFFECT_RECONCILIATION_REQUIRED'
+                ? '先核对尚未确认的操作回执，再继续任务。' : '继续请求尚未确认，请检查连接后重试。');
               return false;
             }
           })();

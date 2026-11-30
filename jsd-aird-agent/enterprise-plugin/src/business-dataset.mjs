@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
-const recordExportScript = readFile(new URL('./business-record-export.py', import.meta.url));
+export const recordExportScript = readFile(new URL('./business-record-export.py', import.meta.url));
 
 /** Publish an authorized query snapshot through the native session filesystem. */
 export async function materializeBusinessDataset(ctx, execution, result) {

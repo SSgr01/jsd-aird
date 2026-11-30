@@ -35,3 +35,11 @@ test('native turn failures retain a useful business or budget diagnosis', async(
   assert.match(permission.failure.message,/无权交付/);
   assert.doesNotMatch(permission.failure.message,/重试/);
 });
+
+test('budget errors keep the exhausted limit and delivery stage',async()=>{
+  const detail={code:'BUDGET_EXCEEDED',axis:'tool_calls',used:128,limit:128,phase:'registration'};
+  const error=await businessError(new Response(JSON.stringify({detail}),{status:409}));
+  assert.equal(error.failure.code,'BUDGET_EXCEEDED');
+  assert.match(error.failure.message,/登记下载.*工具调用次数.*128\/128/);
+  assert.equal(deliveryError({completion:{budget:detail}}).failure.message,error.failure.message);
+});

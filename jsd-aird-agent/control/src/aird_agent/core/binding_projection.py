@@ -28,6 +28,7 @@ def binding_projection(service, run, body, context):
         versions = {key: digest(value) for key, value in values.items()}
         return {"binding_protocol": 2, "id": run["id"], "dsh_turn": run["dsh_turn"], "epoch":run["epoch"],
                 "pack_ids": run.get("pack_ids", []), "automation": run.get("automation"),
+                "dsh_file_work": run.get("dsh_file_work", False),
                 "binding_etags": versions, "citation_evidence_ids": list(sources),
                 "citation_links": citation_links(sources, service.settings.public_url, quote_aliases=True),
                 **{key: value for key, value in values.items() if tags.get(key) != versions[key]}}

@@ -8,9 +8,55 @@ import TokenMeter from '../../../vendor/deepseek-harness/packages/llm/token-mete
 import {LlmAdapter,createUserMessage} from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 import {standardPlugins} from '../src/config.mjs';
 import {beginBriefingPeriod,installBriefingPeriods} from '../../enterprise-plugin/src/briefings.mjs';
+import {compactFileReads} from '../../enterprise-plugin/src/file-context.mjs';
 
 const require=createRequire(new URL('../../../vendor/deepseek-harness/packages/fs/fs-local/package.json',import.meta.url));
 const {Context}=await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')).href);
+
+test('file steps retire only old materialized bodies and keep the full latest page and native history',async t=>{
+  const ctx=new Context();t.after(()=>ctx.fiber.dispose());
+  await mountAgentLoopTestDependencies(ctx,{systemPrompt:{includeRuntimeContext:false}});
+  await ctx.plugin(TokenMeter);
+  const pages=[0,1].map(page=>({
+    candidates:[{ref:{id:'test',version_id:'v1'},evidence_id:'E'+page,text:('原值'+page+' 单位 g ').repeat(1000)}],
+    dataset:{format:'business-records',path:'.business-data/business-' +(page+1).toString().repeat(20)+'.json'},
+  }));
+  const requests=[], sizes=[];
+  class FileModel extends LlmAdapter {
+    async resolveModel(provider,model){return {provider,id:model,name:model,context:{contextWindow:1000000}};}
+    async *stream(options) {
+      const step=requests.length;requests.push(options.messages);
+      yield {type:'block-start',index:0,blockType:step<2?'tool-call':'text'};
+      yield {type:'block-end',index:0,block:step<2
+        ? {type:'tool-call',id:'file-page-'+step,name:'business_read',arguments:'{}'}
+        : {type:'text',text:'已取得固定数据文件。'}};
+      yield {type:'finish',reason:{kind:step<2?'tool-calls':'stop'}};
+    }
+  }
+  ctx.llm.registerAdapter(['file'],new FileModel());
+  let read=0;
+  ctx.tools.register({name:'business_read',description:'读实验',parameters:{type:'object',properties:{}},
+    output:{schema:{type:'object'},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}],
+      presentationMeta:()=>({enterprise:true,name:'business_read'})},execute:async()=>pages[read++]});
+  ctx.on('agent/pre-step',({agent,turn},next)=>{
+    sizes.push(compactFileReads(agent.session,turn,ctx.tokenMeter));
+    return next();
+  });
+  const harness=await mountAgentLoopTestHarness(ctx);
+  const agent=await harness.create('file-compaction',{provider:'file',model:'file'});
+  agent.followup(createUserMessage({source:{kind:'user'},content:[{type:'text',text:'按记录制作文件。'}]}));
+  await agent.whenIdle();
+  assert.equal(requests.length,3);
+  const resultTexts = index=>requests[index].filter(message=>message.role==='tool').map(message=>JSON.parse(message.content[0].text));
+  assert.equal(resultTexts(1)[0].candidates[0].text,pages[0].candidates[0].text);
+  const [archived,fresh]=resultTexts(2);
+  assert.equal(archived.candidates[0].text,undefined);
+  assert.deepEqual(archived.dataset,pages[0].dataset);
+  assert.equal(fresh.candidates[0].text,pages[1].candidates[0].text);
+  assert.ok(sizes.some(size=>size>4096));
+  assert.ok(agent.session.snapshotEvents().some(event=>event.type==='tool/result'
+    && event.data.message.content[0].text.includes(pages[0].candidates[0].text)));
+});
 
 test('new background periods archive the old surface before native compaction prices it',async t=>{
   const ctx=new Context();t.after(()=>ctx.fiber.dispose());

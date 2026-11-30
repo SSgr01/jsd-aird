@@ -7,6 +7,7 @@ import { sha256 } from './filesystem.mjs';
 import { scheduleTools } from './scheduling.mjs';
 import { SandboxProcess } from './sandbox-process.mjs';
 import { workbookInspectionCommand } from './xlsx-runtime.mjs';
+import { recordExportScript } from './business-dataset.mjs';
 import {backgroundNativeTools,confineBackgroundRead} from './background-reads.mjs';
 
 export const nativeTools = new Set(['read','read_image','write','edit','apply_patch','bash','present','todo_write',
@@ -40,6 +41,7 @@ export function installNativeToolGuard(ctx, {runs}) {
 /** Native tools retain their schemas, editing semantics, terminal cards and delivery cards. */
 export function installNativeRuntime(ctx, {business,runs,profileOf,searchAvailable=false}) {
   const current = new AsyncLocalStorage();
+  const invalidWorkbooks = new Map();
   const bodyFor = (exec, more={}) => {
     const bound=runs.get(exec.agent?.id);
     if(!bound || profileOf(exec.agent)!=='agent' || !bound.pack_ids.includes('files')) throw new Error('CAPABILITY_NOT_AUTHORIZED');
@@ -49,10 +51,11 @@ export function installNativeRuntime(ctx, {business,runs,profileOf,searchAvailab
   const register = async(exec,path,index=0,source_quotes=[])=> {
     const cwd=await ctx.workingDirectory.ensure(exec.agent,exec.signal), target=await ctx.fs.resolve(path,{cwd,signal:exec.signal});
     const content=await ctx.fs.readBytes(target,exec.signal,10*1024*1024);
+    const pathKey = pathOf(target), hash = sha256(content);
     const save = async suffix => {
       const call_id=exec.callId+'/file-'+index+suffix;
       const value=await business('native-tool',bodyFor(exec,{name:'artifact_save',call_id,
-        arguments:{path:pathOf(target),base64:Buffer.from(content).toString('base64'),sha256:sha256(content),source_quotes}}),exec.signal);
+        arguments:{path:pathKey,base64:Buffer.from(content).toString('base64'),sha256:hash,source_quotes}}),exec.signal);
       if(value.error==='TOOL_RESULT_UNKNOWN') {
         // Read the original authority receipt once. Never replay a possibly committed save.
         const receipt=await business('operation-reconcile',bodyFor(exec,{call_id}),exec.signal);
@@ -62,8 +65,8 @@ export function installNativeRuntime(ctx, {business,runs,profileOf,searchAvailab
       return value;
     };
     const freeze = async(command, suffix) => {
-      const bound=bodyFor(exec,{call_id:exec.callId+'/'+suffix+'-'+index});
-      await business('gate',{...bound,kind:'tool',native_name:'bash'},exec.signal);
+      const bound=bodyFor(exec,{call_id:exec.callId+'/'+suffix+'-'+index,file_checkpoint:true});
+      await business('gate',{...bound,kind:'tool',native_name:'artifact_checkpoint'},exec.signal);
       const checkpoint=new SandboxProcess(ctx,{
         argv:['bash','-c',command],cwd:ctx.fs.processPath(await ctx.fs.resolve(cwd)),env:{},signal:exec.signal,
         stdio:{stdout:{maxBytes:4096},stderr:{maxBytes:4096}},
@@ -75,17 +78,37 @@ export function installNativeRuntime(ctx, {business,runs,profileOf,searchAvailab
       }
       if(result.exitCode!==0) {
         const detail=checkpoint.collected.stderr.readFrom(0);
-        throw new Error((suffix==='xlsx'?'EXPORT_FORMAT_INVALID: Excel workbook could not be opened':'ARTIFACT_CHECKPOINT_FAILED: file was not registered')
+        const error = new Error((suffix==='xlsx'?'EXPORT_FORMAT_INVALID: Excel workbook could not be opened':'ARTIFACT_CHECKPOINT_FAILED: file was not registered')
           + (detail.text ? '\n'+detail.text : ''));
+        if (suffix === 'xlsx' && /File is not a zip file|missing workbook parts|damaged workbook part|expanded document exceeds limits|workbook has no worksheets/.test(detail.text || '')) {
+          const key = JSON.stringify([bodyFor(exec).run_id, pathKey, hash]);
+          invalidWorkbooks.set(key, error.message);
+          if (invalidWorkbooks.size > 128) invalidWorkbooks.delete(invalidWorkbooks.keys().next().value);
+        }
+        throw error;
       }
       exec.signal?.throwIfAborted();
       const currentContent=await ctx.fs.readBytes(target,exec.signal,10*1024*1024);
-      if(sha256(currentContent)!==sha256(content))throw new Error('WORKSPACE_CHANGED_DURING_REGISTRATION');
+      if(sha256(currentContent)!==hash)throw new Error('WORKSPACE_CHANGED_DURING_REGISTRATION');
     };
-    const isWorkbook=pathOf(target).toLowerCase().endsWith('.xlsx');
+    const isWorkbook=pathKey.toLowerCase().endsWith('.xlsx');
     // Opening the exact bytes also freezes an execution receipt, so edited
     // workbooks need no additional no-op checkpoint or speculative save.
-    if(isWorkbook)await freeze(workbookInspectionCommand(ctx.fs.processPath(target),sha256(content)), 'xlsx');
+    if (isWorkbook) {
+      let verified = false;
+      if (/(?:^|\/)业务记录-[a-f0-9]{12}\.xlsx$/.test(pathKey)) {
+        ({verified} = await business('artifact-validation', bodyFor(exec, {
+          path: pathKey, sha256: hash, script_sha256: sha256(await recordExportScript),
+        }), exec.signal));
+      }
+      if (!verified) {
+        const previousFailure = invalidWorkbooks.get(JSON.stringify([bodyFor(exec).run_id, pathKey, hash]));
+        if (previousFailure) throw new Error(previousFailure);
+        await freeze(workbookInspectionCommand(ctx.fs.processPath(target),hash), 'xlsx');
+      } else if (sha256(await ctx.fs.readBytes(target,exec.signal,10*1024*1024)) !== hash) {
+        throw new Error('WORKSPACE_CHANGED_DURING_REGISTRATION');
+      }
+    }
     let value=await save('');
     if(value.error?.startsWith('ARTIFACT_EXECUTION_HASH_MISMATCH:')) {
       // Native write/edit can follow bash. Freeze the current workspace through
@@ -112,7 +135,33 @@ export function installNativeRuntime(ctx, {business,runs,profileOf,searchAvailab
     await business('gate',{run_id:bound.id,session_id:exec.agent.id,turn:bound.dsh_turn,kind:['bash','present','web_search'].includes(exec.name)?'tool':'native-tool',native_name:exec.name,call_id:exec.callId,
       ...(['read','read_image'].includes(exec.name)?{native_path:exec.arguments.file_path}:{})},exec.signal);
     return current.run(exec,async()=>{
-      if(exec.name==='present')for(const [index,file] of exec.arguments.files.entries())await register(exec,file.path,index);
+      if(exec.name==='present') {
+        const delivered = [], failed = [];
+        for (const [index, file] of exec.arguments.files.entries()) {
+          try {
+            await register(exec, file.path, index);
+            delivered.push(file);
+          } catch (error) {
+            exec.signal?.throwIfAborted();
+            failed.push(error);
+            if (error.code === 'SIDE_EFFECT_RECONCILIATION_REQUIRED'
+                || /TOOL_RESULT_UNKNOWN|SANDBOX_RESULT_UNKNOWN/.test(error.message)) break;
+          }
+        }
+        if (failed.length) {
+          const session = exec.agent.session;
+          if (delivered.length) {
+            const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal);
+            const files = await Promise.all(delivered.map(async file => ({
+              ...file, path:ctx.fs.processPath(await ctx.fs.resolve(file.path, {cwd, signal:exec.signal})),
+            })));
+            session.append('deliverables/presented', {
+              turn: ctx.agents.turnBoundaryOf(session).lastTurn, callId: exec.callId, files,
+            });
+          }
+          throw failed[0];
+        }
+      }
       return next();
     });
   });
@@ -181,16 +230,21 @@ export function installNativeRuntime(ctx, {business,runs,profileOf,searchAvailab
   }
   ctx.plugin(EnterpriseShell);
   const exportRecords=async(exec,dataset,name)=>{
-    if(dataset?.format!=='business-records' || !/^\.business-data\/business-[a-f0-9]{20}\.json$/.test(dataset.path||'')
+    if(dataset?.format!=='business-records' || !/^[a-f0-9]{64}$/.test(dataset.sha256 || '')
+        || dataset.path !== `.business-data/business-${dataset.sha256.slice(0,20)}.json`
         || dataset.export_script!=='.business-data/export-records.py' || name!=='业务记录.xlsx')
       throw new Error('EXPORT_SOURCE_INCOMPLETE');
     const cwd=await ctx.workingDirectory.ensure(exec.agent,exec.signal);
     const output='业务记录-'+sha256(exec.callId).slice(0,12)+'.xlsx';
     const payload=bodyFor(exec,{call_id:exec.callId+'/export'});
     await business('gate',{...payload,kind:'tool',native_name:'bash'},exec.signal);
+    const target=await ctx.fs.resolve(output,{cwd,signal:exec.signal});
+    const scriptHash = sha256(await recordExportScript);
     const process=new SandboxProcess(ctx,{
       argv:['bash','-c','/usr/local/bin/python3 -I -B .business-data/export-records.py --input '+dataset.path+' --output '+output],
       cwd:ctx.fs.processPath(await ctx.fs.resolve(cwd)),env:{},signal:exec.signal,
+      expectedInputs:{[dataset.path]:dataset.sha256, [dataset.export_script]:scriptHash},
+      recordExport:{path:pathOf(target), script_sha256:scriptHash},
       stdio:{stdout:{maxBytes:4096},stderr:{maxBytes:4096}},
     },{business,payload,agent:exec.agent});
     const result=await process.done;
@@ -198,7 +252,6 @@ export function installNativeRuntime(ctx, {business,runs,profileOf,searchAvailab
       exec.signal?.throwIfAborted();
       throw new Error('BUSINESS_EXPORT_FAILED: '+process.collected.stderr.readFrom(0).text);
     }
-    const target=await ctx.fs.resolve(output,{cwd,signal:exec.signal});
     const bytes=await ctx.fs.readBytes(target,exec.signal,8*1024*1024);
     return {path:output,sha256:sha256(bytes),bytes:bytes.length,
       notice:'原值表格已生成并逐值核对；调用present登记后才可提供下载。'};

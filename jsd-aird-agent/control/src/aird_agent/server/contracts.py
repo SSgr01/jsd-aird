@@ -120,7 +120,10 @@ def retryable_failure(run):
             "RUNTIME_EXECUTION_FAILED",
             "MODEL_DID_NOT_COMPLETE",
             "CONTEXT_COMPACTION_FAILED",
+            "BUDGET_EXCEEDED",
+            "TOKEN_BUDGET_EXCEEDED",
         }
+        or bool(run.get("budget_failure") and code.startswith("DELIVERABLE_FILES_MISSING:"))
         or bool(re.fullmatch(r"CONTROL_5[0-9]{2}", code))
     )
 

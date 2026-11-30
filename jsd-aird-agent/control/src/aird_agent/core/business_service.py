@@ -4,12 +4,27 @@ import json
 import logging
 import re
 import time
+from pathlib import PurePosixPath
 from uuid import uuid4
 
 import httpx
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
+from aird_agent.core.budgets import (
+    BUDGET_ERRORS,
+    BudgetExceeded,
+    budget_usage,
+    check_limit,
+    file_run,
+    limits,
+    requests_file,
+    token_count,
+    tool_limit,
+    tool_phase,
+    totals,
+    usage_records,
+)
 from aird_agent.core.capabilities import ExecutionContext
 from aird_agent.core.contracts import digest
 from aird_agent.core.receipts import receipt
@@ -66,13 +81,18 @@ class BusinessService:
         return self.bindings.mutation_tools(run)
 
 
-    async def tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False):
+    async def tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False):
         limit = self.tool_limits.setdefault(rid, asyncio.Semaphore(self.settings.parallelism))
         async with limit:
-            return await self._tool(principal, rid, epoch, call_id, name, arguments, native=native)
+            try:
+                return await self._tool(principal, rid, epoch, call_id, name, arguments,
+                                        native=native, file_checkpoint=file_checkpoint)
+            except BudgetExceeded as error:
+                await self.record_budget_failure(principal, rid, epoch, error)
+                raise
 
 
-    async def _tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False):
+    async def _tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False):
         from jsonschema import ValidationError, validate
 
         run = await self.store.get(principal, "run", rid)
@@ -97,8 +117,8 @@ class BusinessService:
                 "query": name, "max_attempts": 1})
         if not isinstance(call_id, str) or not 1 <= len(call_id) <= 200:
             raise HTTPException(400, "INVALID_CALL_ID")
-        from aird_agent.core.tool_arguments import repair_read_arguments
         from aird_agent.core.read_cache import READS
+        from aird_agent.core.tool_arguments import repair_read_arguments
         arguments, argument_repairs = repair_read_arguments(arguments, spec["parameters"],
             allow_pending_batch=name == "business_read_many" and bool(run.get("automation")),
             read_only=name in READS or name in {"business_read_many", "knowledge_search", "document_read", "document_outline", "table_read",
@@ -168,8 +188,16 @@ class BusinessService:
                     raise HTTPException(
                         409, "TOOL_RESULT_UNKNOWN: equivalent operation requires reconciliation"
                     )
-            if run["tool_calls"] >= self.settings.max_tool_calls:
-                raise HTTPException(409, "BUDGET_EXCEEDED")
+            checkpoint = native and name == "dsh_execute" and file_checkpoint
+            delivery = file_run(run) and (name == "artifact_save" or checkpoint)
+            phase = tool_phase("artifact_checkpoint" if checkpoint else name)
+            used = budget_usage(run)
+            check_limit("active_seconds", used["active_seconds"], self.settings.max_active_seconds, phase)
+            if not delivery:
+                check_limit("tokens", used["tokens"], self.settings.max_total_tokens, phase)
+            check_limit("tool_calls", used["tool_calls"], tool_limit(run, self.settings.max_tool_calls, delivery), phase)
+            if file_run(run) and phase in {"generation", "validation", "registration"}:
+                run["dsh_file_work"] = True
             run["tool_calls"] += 1
             await self.store.update(principal, "run", run, conn)
             await conn.execute(
@@ -201,7 +229,8 @@ class BusinessService:
                 from aird_agent.hosts.jsd.native_files import native_artifact, native_execute
                 result = await (native_execute if name == "dsh_execute" else native_artifact)(self, principal, run, arguments, call_id)
             elif handler:
-                operation = lambda: handler(ExecutionContext(principal, run, topic, self.host_call, self, call_id), arguments)
+                def operation():
+                    return handler(ExecutionContext(principal, run, topic, self.host_call, self, call_id), arguments)
                 # The business reader also serves batch/search hydration and
                 # owns its single-flight entry; do not await our own cache task.
                 result = await operation() if name == "business_read" else await self.read_cache.read(principal, run, name, arguments, operation,
@@ -224,7 +253,10 @@ class BusinessService:
             known_denial = isinstance(exc, HTTPException) and (
                 exc.status_code < 500 or str(detail).startswith("SANDBOX_UNAVAILABLE:")
             )
-            if mutation and not known_denial and not isinstance(exc, httpx.ConnectError):
+            if isinstance(exc, BudgetExceeded):
+                result = {"error": detail["code"], "budget": detail, "retryable": False}
+                await self.record_budget_failure(principal, rid, epoch, exc)
+            elif mutation and not known_denial and not isinstance(exc, httpx.ConnectError):
                 # A lost response is not proof that the remote transaction did not commit.
                 outcome = "UNKNOWN"
                 logger.warning("Business outcome requires reconciliation run=%s call=%s tool=%s status=%s failure=%s",
@@ -275,6 +307,14 @@ class BusinessService:
                 current.setdefault("registered_outputs", []).append(registered_output)
                 current.pop("completion", None)
                 current = await self.store.update(principal, "run", current, conn)
+            if native and name == "dsh_execute" and not file_checkpoint and file_run(current) and result.get("exit_code") == 0:
+                inputs = {item["path"]: item["sha256"] for item in arguments["files"]}
+                drafts = [PurePosixPath(item["path"]).name for item in result.get("files", [])
+                          if inputs.get(item["path"]) != item["sha256"]
+                          and PurePosixPath(item["path"]).suffix.lower() in {".docx", ".xlsx", ".pdf", ".pptx", ".csv"}]
+                if drafts:
+                    current["generated_drafts"] = list(dict.fromkeys([*current.get("generated_drafts", []), *drafts]))[-25:]
+                    current = await self.store.update(principal, "run", current, conn)
             if not outcome and "error" not in result and name in {
                 "get_project_snapshot", "list_project_stages", "list_project_tasks",
                 "get_task_detail", "get_experiment_record",
@@ -445,6 +485,8 @@ class BusinessService:
                 **self.bindings.initial_state(topic, evidence),
                 "dsh_session_id": conversation.get("dsh_session_id"), "dsh_version": "0.2.2-rc.1",
             }
+            if file_run(state) and requests_file(request.request):
+                state["dsh_file_work"] = True
             if previous:
                 # Tool discovery belongs to the conversation. Native history
                 # retains calls across turns, so keep prior activation choices
@@ -646,15 +688,14 @@ class BusinessService:
         # Citation URLs belong to the renderer, not every model request.
         context = {"task_state": self.bindings.gate_state(run),
                    "evidence": self.bindings.evidence_summaries(run)}
-        usage_records = [attempt.get("usage", {}) for attempt in run.get("dsh_model_attempts", [])] or run.get("dsh_usage", [])
-        total_tokens = sum(usage.get("totalTokens", 0) for usage in usage_records)
-        last_usage = usage_records[-1] if usage_records else {}
-        # Reserve room for a final response using the actual context size.
-        # Raw (including cached) usage and the hard limit retain their meaning.
-        final_reserve = max(self.settings.max_total_tokens // 10,
-            2 * (last_usage.get("totalTokens", 0) + self.settings.model_output_tokens))
-        if total_tokens and self.settings.max_total_tokens - total_tokens <= final_reserve:
+        used, maximum = budget_usage(run), limits(self.settings)
+        last_usage = next((usage for usage in reversed(usage_records(run)) if usage), {})
+        final_reserve = 2 * (token_count(last_usage) + self.settings.model_output_tokens)
+        if (any(amount * 5 >= maximum[key] * 4 for key, amount in used.items())
+                or used["tokens"] and maximum["tokens"] - used["tokens"] <= final_reserve):
             context["budget_notice"] = "本轮已接近执行预算。请用已取得的证据完成原问题的结论、适用边界和资料缺口；停止扩展全库检索或重读已有正文。未取得的事实明确标为未确认，不补造结果。"
+            if file_run(run):
+                context["budget_notice"] += " 如果任务需要文件，优先复用工作区已有数据和草稿，完成必要校验并调用 present 登记；成功后简短交付。"
         if body.get("request") or body.get("attachments") or not run.get("dsh_generation_started"):
             # Pack authorization already loaded runtime_context for this request.
             # Legacy topic authorization returns a different contract.
@@ -709,6 +750,21 @@ class BusinessService:
 
     async def gate_dsh(self, principal, body):
         run = await self.session_run(principal, body)
+        try:
+            return await self._gate_dsh(principal, body, run)
+        except BudgetExceeded as error:
+            await self.record_budget_failure(principal, run["id"], run["epoch"], error)
+            raise
+
+    async def record_budget_failure(self, principal, rid, epoch, error):
+        async with self.store.transaction(principal, rid) as conn:
+            run = await self.store.get(principal, "run", rid, conn)
+            if run["epoch"] == epoch and run["status"] in ACTIVE and run.get("budget_failure") != error.detail:
+                run["budget_failure"] = error.detail
+                await self.store.update(principal, "run", run, conn)
+                await self.store.event(principal, rid, "budget.exhausted", error.detail, conn)
+
+    async def _gate_dsh(self, principal, body, run):
         if run.get("automation") and (body.get("kind") == "native-tool" or body.get("native_name")) and body.get("native_name") not in {
                 "skill",
                 "read", "read_image", "glob", "grep"}:
@@ -736,15 +792,17 @@ class BusinessService:
                     run["conversion_recovery_calls"] = run.get("conversion_recovery_calls", 0) + 1
                 elif not unknown:
                     run.pop("conversion_recovery_calls", None)
-            if run["active_seconds"] + time.time() - run["started_at"] > self.settings.max_active_seconds:
-                raise HTTPException(409, "BUDGET_EXCEEDED")
-            usage_records = [call.get("usage", {}) for call in run.get("dsh_model_attempts", [])] if run.get("dsh_model_attempts") else run.get("dsh_usage", [])
-            if sum(usage.get("totalTokens", usage.get("inputTokens", 0) + usage.get("outputTokens", 0)) for usage in usage_records) >= self.settings.max_total_tokens:
-                raise HTTPException(409, "TOKEN_BUDGET_EXCEEDED")
             kind = body["kind"]
+            name = body.get("native_name") or body.get("tool_name")
+            delivery = file_run(run) and kind == "tool" and name in {"present", "artifact_save", "artifact_checkpoint"}
+            phase = kind if kind in {"step", "model"} else tool_phase(name)
+            used = budget_usage(run)
+            check_limit("active_seconds", used["active_seconds"], self.settings.max_active_seconds, phase)
+            if not delivery:
+                check_limit("tokens", used["tokens"], self.settings.max_total_tokens, phase)
             if run.get("output_repair"):
                 repair = run["output_repair"]
-                if body.get("native_name") and body["native_name"] != "present":
+                if body.get("native_name") and body["native_name"] not in {"present", "artifact_checkpoint"}:
                     raise HTTPException(409, "CITATION_REPAIR_TARGETED_READ_ONLY")
                 if kind == "model":
                     if repair["model_calls"] >= repair["max_model_calls"]:
@@ -752,12 +810,17 @@ class BusinessService:
                     repair["model_calls"] += 1
             counter, maximum = {"step": ("steps", self.settings.max_steps),
                 "model": ("model_calls", self.settings.max_model_calls), "tool": ("tool_calls", self.settings.max_tool_calls), "native-tool": ("tool_calls", self.settings.max_tool_calls)}[kind]
-            if run[counter] >= maximum:
-                raise HTTPException(409, "BUDGET_EXCEEDED")
+            if counter == "tool_calls":
+                maximum = tool_limit(run, maximum, delivery)
+            check_limit(counter, used[counter], maximum, phase)
             if kind != "tool":
                 run[counter] += 1
+            if file_run(run) and phase in {"generation", "validation", "registration"}:
+                run["dsh_file_work"] = True
             if kind == "model":
                 run["dsh_generation_started"] = True
+                if not run.get("dsh_model_attempts") and run.get("dsh_usage"):
+                    run["dsh_legacy_usage_tokens"] = sum(map(token_count, run["dsh_usage"]))
                 run.setdefault("dsh_model_attempts", []).append({
                     "call_id": body["call_id"], "purpose": body.get("purpose", "conversation"),
                     "provider": body.get("provider"), "model": body.get("model"), "status": "PENDING",
@@ -810,8 +873,7 @@ class BusinessService:
             raise HTTPException(404, "Unknown business callback")
         async with self.store.transaction(principal, rid) as conn:
             run = await self.active(principal, rid, body["epoch"], conn)
-            if run["model_calls"] >= self.settings.max_model_calls:
-                raise HTTPException(409, "BUDGET_EXCEEDED")
+            check_limit("model_calls", budget_usage(run)["model_calls"], self.settings.max_model_calls, "model")
             run["model_calls"] += 1
             await self.store.update(principal, "run", run, conn)
             await self.store.event(principal, rid, "model.auxiliary", {"purpose": body.get("purpose")}, conn)
@@ -1066,22 +1128,36 @@ class BusinessService:
             pass
         return {"run_id": rid, "status": "CANCELLED"}
 
-    async def resume(self, principal, rid):
+    async def resume(self, principal, rid, *, expected_turn=None):
+        if expected_turn is not None and (type(expected_turn) is not int or expected_turn < 1):
+            raise HTTPException(422, "INVALID_TURN")
         run = await self.store.get(principal, "run", rid)
         await self.authorized_topic(principal, run, execution=False)
         if run.get("engine_version") != "dsh-v1":
             raise HTTPException(409, "DSH_SESSION_REQUIRED")
+        if expected_turn is not None and run.get("dsh_turn") not in {None, expected_turn}:
+            raise HTTPException(409, "TURN_BINDING_CONFLICT")
         if run['status'] in {'QUEUED','RUNNING'}:
             return {'run_id':rid,'status':run['status']}
         native = await self.runtime(rid, "state") if run.get("dsh_session_id") else {"running":False}
         if native.get("running"):
             raise HTTPException(409, "RUN_STILL_STOPPING")
-        await self.admission.release(principal, rid, stopped=True)
+        await self.admission.release(principal, rid, run["epoch"], stopped=True, terminal_only=True)
         async with self.store.transaction(principal, rid) as conn:
+            current = await self.store.get(principal, "run", rid, conn)
+            if expected_turn is not None and current.get("dsh_turn") not in {None, expected_turn}:
+                raise HTTPException(409, "TURN_BINDING_CONFLICT")
+            if current["status"] in {"QUEUED", "RUNNING"}:
+                return {"run_id": rid, "status": current["status"]}
+            if current["epoch"] != run["epoch"]:
+                raise HTTPException(409, "STALE_EXECUTION_EPOCH")
+            run = current
             unknown = await (await conn.execute("SELECT 1 FROM agent_runtime.harness_calls WHERE run_id=%s AND status IN ('UNKNOWN','RUNNING') LIMIT 1", (rid,))).fetchone()
             if unknown:
                 raise HTTPException(409, "SIDE_EFFECT_RECONCILIATION_REQUIRED")
-            run = await self.store.get(principal, "run", rid, conn)
+            if run["status"] == "FAILED" and (run.get("error") in BUDGET_ERRORS or run.get("budget_failure")):
+                run["budget_baseline"] = totals(run)
+                run.pop("budget_failure", None)
             run.update(status="QUEUED", principal=principal.model_dump(mode="json"), error=None)
             run.pop("dsh_turn", None)
             run.pop("dsh_completed_turn", None)

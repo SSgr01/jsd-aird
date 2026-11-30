@@ -18,12 +18,13 @@ import { updateNativeInbox } from './inbox-actions.mjs';
 import { citationStream } from './citation-stream.mjs';
 import { researchWordingStream } from './research-wording.mjs';
 import { approveLiterature } from './literature-approval.mjs';
-import { modelResult, renderModelResult, presentation } from './model-view.mjs';
+import { modelResult, renderModelResult, presentation, recordExportResult } from './model-view.mjs';
 import { repairInstruction } from './citation-repair.mjs';
 import { nativeArgumentsStream } from './native-arguments.mjs';
 import { StageTiming } from './stage-timing.mjs';
 import { readExecutionPolicy } from './read-policy.mjs';
 import { prepareCompactionRequest } from './compaction-request.mjs';
+import { compactFileReads } from './file-context.mjs';
 import { materializeBusinessDataset } from './business-dataset.mjs';
 import { prepareConversionResources } from './conversion-resources.mjs';
 import { conversionLauncher, conversionContext, conversionId, conversionError, reportConversion } from './conversion-launch.mjs';
@@ -102,7 +103,8 @@ export async function apply(ctx) {
     if (body.run_id && body.epoch === undefined && (grant?.run_id === body.run_id || bound?.id === body.run_id))
       body = {...body, epoch: grant?.run_id === body.run_id ? grant.epoch : bound.epoch};
     const started=performance.now(), started_at_ms=Date.now();
-    const metadata={action,session_id:body.session_id,run_id:body.run_id,turn:body.turn,kind:body.kind};
+    const metadata={action,session_id:body.session_id,run_id:body.run_id,turn:body.turn,kind:body.kind,
+      tool:body.native_name ?? body.tool_name ?? body.name};
     const background = authorizationContext.getStore()?.background ?? (body.session_id ? sessionAuthorities.get(body.session_id)?.background : undefined) ?? !interactiveIdentity;
     const folderSession=isFolderSession(body.session_id), folderBatch=authorizationContext.getStore()?.folderBatch;
     const ticket = folderSession || folderBatch || (!interactiveIdentity && identity.scope==='folder-conversion')
@@ -255,7 +257,7 @@ export async function apply(ctx) {
       ...readExecutionPolicy(spec.name),
       output: {
         schema: { type: 'object', additionalProperties: true },
-        render: (_args, value) => renderModelResult(value,
+        render: (_args, value) => renderModelResult(spec.name === 'business_export_records' ? recordExportResult(value) : value,
           ['business_search','business_read','business_read_many','get_research_briefing_context'].includes(spec.name) ? 45000 :
           ['knowledge_search','document_read','document_outline','table_read','private_document_search',
             'private_document_read','private_document_outline','evidence_read','evidence_context'].includes(spec.name)
@@ -266,7 +268,7 @@ export async function apply(ctx) {
         const bound = runs.get(execution.agent?.id);
         if (!bound || !bound.tools.some(tool => tool.name === spec.name)) throw new Error('CAPABILITY_NOT_AUTHORIZED');
         await business('gate', { run_id: bound.id, epoch:bound.epoch, session_id: execution.agent.id, turn: bound.dsh_turn,
-          kind: 'tool', call_id: execution.callId }, execution.signal);
+          kind: 'tool', tool_name: spec.name, call_id: execution.callId }, execution.signal);
         await approveLiterature(ctx,business,bound,spec.name,args,execution);
         if(spec.name==='folder_conversion' && args.action==='export')return folders.export(execution,args,bound);
         if(spec.name==='artifact_save')return native.register(execution,args.path,0,args.source_quotes||[]);
@@ -369,6 +371,10 @@ export async function apply(ctx) {
     // into new high-sequence checkpoints. Fresh sessions still commit their
     // initial period message at pre-step, after the system head exists.
     if(bound.automation)beginBriefingPeriod({agent,turn:input.turn,signal},{kind:'enter',messages:[]});
+    if (bound.dsh_file_work && !bound.automation && !isFolderSession(agent.id) && !conversionId(agent.id)) {
+      const removed = compactFileReads(agent.session, input.turn, ctx.tokenMeter);
+      if (removed) timing.emit('file_context.compacted', {run_id:bound.id, removed_characters:removed});
+    }
     const waiting = pendingEvents.get(agent.id) || [];
     pendingEvents.delete(agent.id);
     for (const event of waiting)projection.push(agent.id,event);
@@ -453,7 +459,7 @@ export async function apply(ctx) {
     } finally {
       timing.emit('model_request',{run_id:bound?.id,session_id:options.sessionId,call_id:callId,
         purpose:request.purpose,started_at_ms:modelStartedAt,elapsed_ms:performance.now()-modelStarted,
-        first_chunk_ms:firstChunkMs,context_tokens:contextTokens,completed});
+        first_chunk_ms:firstChunkMs,context_tokens:contextTokens,usage:assembler.usage,completed});
       // Cancellation may abort the inference signal; persist already observed
       // usage independently and let a metering outage leave the request pending.
       try { await business(title ? 'auxiliary-result' : 'model-result', {

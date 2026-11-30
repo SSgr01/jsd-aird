@@ -48,18 +48,18 @@ export const workbookWorkflow = String.raw`
 
 系统内已有实验记录导出优先用business_export_records(refs=搜索返回的固定版本ref)，收到workbook.path后present。已有business-records数据文件时也可直接用随文件返回的export_script。以下手工source_rows示例只适用于没有平台原值数据文件的其他表格任务；不得用它转抄已经存在的业务正文。
 
-本环境的 Excel 执行要求：先调用 working_directory；脚本使用当前目录下的相对路径。
+本环境的 Excel 脚本使用当前目录下的相对路径。目录不明确时再调用 working_directory。
 生成时完整复用下方示例的 imports、临时保存、重新打开和逐行原值比对代码，
 再增加业务分析和样式。不要只摘取保存代码而遗漏 import tempfile；
 临时文件检查通过后必须执行 os.replace(temporary_path, output_path)，然后确认
 目标文件确实存在，才能报告生成成功；只打印文件名并不等于已经保存目标文件。
 不要以手写单元格行号断言替换通用逐行比对。所有诊断代码也必须写成依赖完整的
-独立脚本。先检查脚本语法再执行；错误按 stderr 定点修正，不重写源数据。
+独立脚本。一次执行完成生成及检查，只输出路径和核对摘要。错误按 stderr 定点修正，不重写源数据。
 每个要交付的 Excel 都必须调用原生 present 登记，并收到成功回执后才能告知
 客户文件可下载。普通 Markdown 文件链接、打印文件名和成功的生成命令不能
 代替 present；补做业务核验后也要确认本次交付仍有成功的登记回执。
 
-Use working_directory to obtain the exact current /workspaces/... directory.
+Use working_directory if you need the exact absolute directory. Relative paths already use it.
 Use relative paths for BOTH native write/edit and bash; /workspaces itself is
 not the current workspace. Only the current workspace is transferred to bash.
 Do not copy a Windows host path or invent /app/default, /tmp or a parent folder.

@@ -5,6 +5,7 @@ import hashlib
 from pathlib import PurePosixPath
 
 from fastapi import HTTPException
+from psycopg.types.json import Jsonb
 
 from aird_agent.capabilities.files.definitions import FILE_TOOLS
 from aird_agent.capabilities.files.quality import validate_format
@@ -143,3 +144,17 @@ class FileTools:
             }
             return execution, inputs, contents
         return None, {}, []
+
+    async def verified_record_export(self, principal, run, path, sha, script_sha):
+        async with self.store.pool.connection() as conn:
+            row = await (await conn.execute(
+                "SELECT payload->'verified_record_export' AS verified, payload->'receipt'->>'status' AS status, "
+                "payload->>'exit_code' AS exit_code FROM agent_runtime.harness_receipts "
+                "WHERE run_id=%s AND organization_id=%s AND actor_id=%s "
+                "AND payload->'artifacts' @> %s::jsonb ORDER BY created_at DESC LIMIT 1",
+                (run["id"], *principal.key, Jsonb([{"path": path}])),
+            )).fetchone()
+        verified = row and row["verified"]
+        return bool(verified and row["status"] == "SUCCEEDED" and row["exit_code"] == "0"
+                    and verified["path"] == path and verified["sha256"] == sha
+                    and verified.get("script_sha256") == script_sha)

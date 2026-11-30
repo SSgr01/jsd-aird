@@ -1,6 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { presentation, modelResult, renderModelResult } from '../../enterprise-plugin/src/model-view.mjs';
+import { presentation, modelResult, renderModelResult, recordExportResult } from '../../enterprise-plugin/src/model-view.mjs';
+
+test('a successful record export sends handles instead of copying source bodies into the next model request',()=>{
+  const value = {
+    workbook:{path:'报告.xlsx',sha256:'fixed',notice:'已校验'},
+    dataset:{path:'.business-data/business-aaaaaaaaaaaaaaaaaaaa.json'},
+    candidates:[{evidence_id:'E1',text:'实验原值及条件'.repeat(4000)}],
+    items:[{ref:{type:'EXPERIMENT',id:'experiment',version_id:'v1'},candidate_indexes:[0]}],
+  };
+  const projected=recordExportResult(value);
+  assert.ok(renderModelResult(projected)[0].text.length < 500);
+  assert.deepEqual(projected.sources,[{ref:value.items[0].ref,evidence_ids:['E1']}]);
+  assert.equal(projected.dataset_path,value.dataset.path);
+  assert.equal(recordExportResult(value).workbook,value.workbook);
+  const failed={...value,error:'SOURCE_INCOMPLETE'};
+  assert.equal(recordExportResult(failed),failed);
+});
 
 test('business discovery retains original-file selection and saved-content page ranges',()=>{
   const files=[{file_id:'source',name:'固化条件.docx',content_type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',bytes:100,sha256:'fixed'}];

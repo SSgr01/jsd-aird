@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 const client=readFileSync(new URL('../../enterprise-plugin/src/client.js',import.meta.url),'utf8').replace('/* @onboarding-ui */ null','({registerEnterpriseOnboarding(){}})');
 
 function fixture(reason={kind:'aborted',reason:{kind:'user'}}) {
-  const states=[], calls=[], notices=[];
+  const states=[], calls=[], notices=[], businessCalls=[];
   let hook=0, entry, spec;
   const React={createElement:(type,props,...children)=>({type,props:props || {},children}),
     createContext:()=>({}),useState:initial=>{
@@ -15,7 +15,11 @@ function fixture(reason={kind:'aborted',reason:{kind:'user'}}) {
       return [states[index],value=>{states[index]=value;}];
     }};
   let plugin;
-  runInNewContext(client,{window:{__ModuleLoader__:{load:definition=>{
+  const fetch=async(url,options)=>{
+    businessCalls.push({url,body:JSON.parse(options.body)});
+    return {ok:true,json:async()=>({status:'QUEUED'})};
+  };
+  runInNewContext(client,{fetch,window:{__ModuleLoader__:{load:definition=>{
     plugin=definition.factory(name=>name==='react'?React:{});
   }}}});
   const session={openState:'open',running:false,removed:false,blank:false,subagent:null,pendingSubmissions:[]};
@@ -40,7 +44,7 @@ function fixture(reason={kind:'aborted',reason:{kind:'user'}}) {
     useSession:select=>select(session),useInput:select=>select(input),
     useEvents:select=>select(injected.hooks.events.getSnapshot()),
     useComposerBlock:select=>select(injected.hooks.composerBlock.getSnapshot()),useAccess:()=>allowed});};
-  return {session,input,events,inbox,binding,calls,notices,render,
+  return {session,input,events,inbox,binding,calls,notices,businessCalls,render,
     setBlock:value=>{block=value;},setAllowed:value=>{allowed=value;},setBinding:value=>{current=value;}};
 }
 
@@ -50,6 +54,7 @@ test('offers continuation for stopped, interrupted and truncated tasks, leaving 
   for (const reason of [
     {kind:'aborted',reason:{kind:'user'}},{kind:'aborted',reason:{kind:'disposed'}},
     {kind:'aborted',reason:{kind:'legacy'}},{kind:'interrupted'},{kind:'max-tokens'},
+    {kind:'error',error:{code:'BUDGET_EXCEEDED'}},{kind:'error',error:{code:'TOKEN_BUDGET_EXCEEDED'}},
   ]) assert.equal(action(fixture(reason).render()).props['aria-label'],'继续任务');
   for (const reason of [
     {kind:'completed'},{kind:'blocked'},{kind:'forked'},{kind:'error',error:{code:'SERVER'}},
@@ -58,6 +63,14 @@ test('offers continuation for stopped, interrupted and truncated tasks, leaving 
   const f=fixture();
   f.events.entries.push({type:'event',event:{type:'turn/start',seq:20,data:{turn:2}}});
   assert.equal(f.render(),null);
+});
+
+test('a budget stop continues the same business run instead of submitting a new prompt',async()=>{
+  const f=fixture({kind:'error',error:{code:'TOKEN_BUDGET_EXCEEDED'}});
+  await action(f.render()).props.onClick();
+  assert.deepEqual(f.businessCalls,[{url:'/agent/business/run-retry',body:{session_id:'task-one',turn:1}}]);
+  assert.deepEqual(f.calls,[]);
+  assert.equal(action(f.render()).props.disabled,true);
 });
 
 test('uses the primary action slot and continues once, preserving a draft added during admission',async()=>{

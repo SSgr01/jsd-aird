@@ -785,6 +785,88 @@ async def test_native_budget_notice_leaves_room_to_answer_without_loosening_hard
     assert service.settings.max_total_tokens == 2000000
 
 
+async def test_file_registration_uses_reserved_tool_slots_without_admitting_more_inference(setup, principal, store):
+    service, _, run, _ = setup
+    rid = run["id"]
+    async with store.transaction(principal, rid) as conn:
+        run.update(dsh_file_work=True, tool_calls=125)
+        await store.update(principal, "run", run, conn)
+    body = {"session_id": run["dsh_session_id"], "run_id": rid, "turn": 1, "kind": "tool"}
+    with pytest.raises(HTTPException, match="BUDGET_EXCEEDED") as refused:
+        await service.gate_dsh(principal, {**body, "tool_name": "business_search"})
+    assert refused.value.detail == {"code": "BUDGET_EXCEEDED", "axis": "tool_calls",
+                                    "used": 125, "limit": 125, "phase": "reading"}
+    async with store.transaction(principal, rid) as conn:
+        run = await store.get(principal, "run", rid, conn)
+        run["dsh_model_attempts"] = [{"usage": {"totalTokens": service.settings.max_total_tokens}}]
+        await store.update(principal, "run", run, conn)
+    for name in ["present", "artifact_checkpoint"]:
+        assert (await service.gate_dsh(principal, {**body, "native_name": name}))["allowed"]
+    with pytest.raises(HTTPException, match="TOKEN_BUDGET_EXCEEDED"):
+        await service.gate_dsh(principal, {**body, "kind": "model", "call_id": "extra-model"})
+    content = b"ready file"
+    result = await service.tool(principal, rid, 1, "present/file-0", "artifact_save",
+                               {"path": "output/ready.txt", "base64": base64.b64encode(content).decode(),
+                                "sha256": hashlib.sha256(content).hexdigest()}, native=True)
+    assert result["id"]
+    settled = await store.get(principal, "run", rid)
+    assert settled["tool_calls"] == 126
+    assert settled["budget_failure"]["axis"] == "tokens"
+    async with store.transaction(principal, rid) as conn:
+        settled["tool_calls"] = service.settings.max_tool_calls
+        await store.update(principal, "run", settled, conn)
+    with pytest.raises(HTTPException, match="BUDGET_EXCEEDED") as full:
+        await service.gate_dsh(principal, {**body, "native_name": "present"})
+    assert full.value.detail["axis"] == "tool_calls"
+    assert full.value.detail["limit"] == 128
+
+
+async def test_explicit_budget_resume_preserves_receipts_and_opens_a_fresh_window(setup, principal, store, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from aird_agent.core.budgets import budget_usage
+
+    service, _, run, _ = setup
+    rid = run["id"]
+    async with store.transaction(principal, rid) as conn:
+        run.update(status="FAILED", error="TOKEN_BUDGET_EXCEEDED", steps=31, tool_calls=126,
+                   started_at=None, active_seconds=600, required_artifacts=["ready.xlsx"],
+                   dsh_model_attempts=[{"usage": {"totalTokens": service.settings.max_total_tokens}}])
+        await store.update(principal, "run", run, conn)
+    monkeypatch.setattr(service, "runtime", AsyncMock(return_value={"running": False}))
+    with pytest.raises(HTTPException, match="TURN_BINDING_CONFLICT"):
+        await service.resume(principal, rid, expected_turn=2)
+    await service.resume(principal, rid, expected_turn=1)
+    resumed = await store.get(principal, "run", rid)
+    assert resumed["required_artifacts"] == ["ready.xlsx"]
+    assert resumed["dsh_model_attempts"] == run["dsh_model_attempts"]
+    assert all(used == 0 for used in budget_usage(resumed).values())
+
+
+async def test_record_export_validation_requires_the_latest_exact_receipt(setup, principal, store):
+    from aird_agent.core.receipts import receipt
+
+    service, _, run, _ = setup
+    rid = run["id"]
+    path = "output/book.xlsx"
+    artifact = {"path": path, "sha256": "a" * 64}
+    script_hash = "b" * 64
+    async with store.transaction(principal, rid) as conn:
+        await receipt(store, principal, rid, "export", "tool-result", {
+            "receipt": {"status": "SUCCEEDED"}, "exit_code": 0, "artifacts": [artifact],
+            "verified_record_export": {**artifact, "script_sha256": script_hash},
+        }, conn)
+    verified = service.bindings.files.verified_record_export
+    assert await verified(principal, run, path, artifact["sha256"], script_hash)
+    assert not await verified(principal, run, path, "c" * 64, script_hash)
+    assert not await verified(principal, run, path, artifact["sha256"], "c" * 64)
+    async with store.transaction(principal, rid) as conn:
+        await receipt(store, principal, rid, "latest", "tool-result", {
+            "receipt": {"status": "SUCCEEDED"}, "exit_code": 0, "artifacts": [artifact],
+        }, conn)
+    assert not await verified(principal, run, path, artifact["sha256"], script_hash)
+
+
 async def test_native_file_registration_accepts_binary_payload_larger_than_prompt_text(setup, principal, store):
     service, host, run, _ = setup
     content = b"Native delivery verification\n" * 1024

@@ -19,7 +19,26 @@ const explanations = {
   SIDE_EFFECT_RECONCILIATION_REQUIRED: '有一项业务操作的结果尚未确认，需要先核对回执，不能重复执行。',
 };
 
+const budgetAxes = {
+  tokens:'累计 Token', steps:'执行步数', model_calls:'模型调用次数',
+  tool_calls:'工具调用次数', active_seconds:'运行时长（秒）',
+};
+const budgetPhases = {
+  reading:'读取资料', generation:'生成文件', validation:'校验文件', registration:'登记下载',
+  model:'模型生成', step:'推进任务', tool:'调用工具',
+};
+
+function budgetError(detail, status) {
+  const axis = budgetAxes[detail?.axis], phase = budgetPhases[detail?.phase];
+  if (!['BUDGET_EXCEEDED','TOKEN_BUDGET_EXCEEDED'].includes(detail?.code) || !axis || !phase
+      || !Number.isSafeInteger(detail.used) || !Number.isSafeInteger(detail.limit)) return;
+  return new LlmError(`${phase}时已达到${axis}上限（${detail.used}/${detail.limit}）。可在原会话检查已有成果后继续。`,
+    detail.code, {status});
+}
+
 export function deliveryError(result) {
+  const budget = budgetError(result.completion?.budget, 409);
+  if (budget) return budget;
   const gap = result.completion?.gaps?.[0] || 'ENTERPRISE_DELIVERY_FAILED';
   const code = /^[A-Z][A-Z0-9_]+/.exec(gap)?.[0] || 'ENTERPRISE_DELIVERY_FAILED';
   // The native turn error surface retains this structured failure and its code.
@@ -42,6 +61,8 @@ export async function businessError(response) {
     if (explanations[detail]) return new LlmError(explanations[detail], detail, {status:response.status});
     return Object.assign(new Error(prefix + ': ' + detail.slice(0, 2000)), {code:detail,status:response.status});
   }
+  const budget = budgetError(detail, response.status);
+  if (budget) return budget;
   if (detail?.code === 'INVALID_TOOL_ARGUMENTS') {
     const safe = {code: detail.code, path: detail.path, rule: detail.rule,
       expected: detail.expected, unexpected_fields: detail.unexpected_fields};

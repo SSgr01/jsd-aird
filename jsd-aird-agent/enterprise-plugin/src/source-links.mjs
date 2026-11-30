@@ -15,6 +15,19 @@ export function originalAddress(value, origin) {
   } catch {}
   return null;
 }
+
+export function workspaceFileDestination(href) {
+  const match=/^file:\/\/(?:localhost)?(\/workspaces\/[^?#]+)(#[^\r\n]*)?$/i.exec(href);
+  if(!match || !match[1].startsWith('/workspaces/')) return undefined;
+  const [,path,fragment='']=match;
+  const filePath=fragment ? path : path.replace(/:\d+(?::\d+|-\d+)?$/,'');
+  try {
+    const segments=filePath.slice(1).split('/').map(segment=>decodeURIComponent(segment));
+    if(segments.some(segment=>!segment || segment==='.' || segment==='..' || /[\\/\x00-\x1f\x7f]/.test(segment)))return undefined;
+  } catch { return undefined; }
+  return path+fragment;
+}
+
 function labelText(value) {return String(value).replace(/[\[\]`\r\n]/g,' ').trim();}
 export function sourceLinkLabel(label, url) {
   const page=new URLSearchParams(url.hash.slice(1)).get('page');
@@ -26,10 +39,12 @@ export function sourceLinkLabel(label, url) {
 export function normalizeOriginalLinks(text, origin='http://localhost', renderLink, renderOtherLink) {
   let base=null, fence=false;
   const address=String.raw`(?:jsd-resource:[A-Za-z0-9_-]{1,2048}|(?:https?:\/\/|\/(?:api\/v1|projects|experiments)\/)(?:\\[^\r\n]|[^\s<>\x60\x00()\\]|\((?:[^()\s]|\([^()\s]*\))*\))+)`;
+  const definitionPattern=new RegExp(String.raw`^(\s{0,3}\[(?:\\.|[^\]\\])+\]:[ \t]*<?)(${address})(?=>|\s|$)`);
   return String(text).split('\n').map(line=>{
     if(/^\s*(```|~~~)/.test(line)){fence=!fence;return line;}
     if(fence) return line;
-    if(renderOtherLink && /^\s{0,3}\[(?:\\.|[^\]\\])+\]:/.test(line))return line;
+    if(renderOtherLink && /^\s{0,3}\[(?:\\.|[^\]\\])+\]:/.test(line)) return line.replace(
+      definitionPattern,(all,prefix,target)=>prefix+businessDestination(target,origin));
     if(/^#{1,6}\s/.test(line)) base=null;
     // A new top-level literature entry starts a different source scope.
     if(/^[-*]\s/.test(line)&&!/#page=/.test(line)) base=null;
@@ -70,6 +85,11 @@ export function normalizeOriginalLinks(text, origin='http://localhost', renderLi
     line=line.replace(/`?#page=([1-9]\d*)`?/g,(_all,page)=>'第'+page+'页（来源待确认）');
     return line.replace(/\u0000SOURCE(\d+)\u0000/g,(_all,index)=>protectedLinks[Number(index)]);
   }).join('\n');
+}
+
+function businessDestination(target,origin) {
+  if(!target.startsWith('/') || !(originalAddress(target,origin)||describeSourceLink('',target,origin)))return target;
+  return new URL(origin).origin+target;
 }
 
 // Only known, same-origin business routes may resolve a name through our API.
@@ -157,7 +177,7 @@ export function projectSourceBlocks(blocks, origin='http://localhost', names=new
       if(!link)return null;
       if(!links.some(item=>item.url===link.url))links.push(link);
       const token='\u0000LINK'+otherCitations.length+'\u0000';
-      otherCitations.push({url:link.url,text:'['+markdownSourceLabel(explicitCitationLabel(link.label,link.title))+']('+target+')'});
+      otherCitations.push({url:link.url,text:'['+markdownSourceLabel(explicitCitationLabel(link.label,link.title))+']('+businessDestination(target,origin)+')'});
       return token;
     });
     // Opaque retrieval IDs following a real citation are diagnostics, not prose.

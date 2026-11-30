@@ -386,6 +386,23 @@ public class JdbcDataRepository implements DataRepository {
     }
 
     @Override
+    public void lockExperimentUpload(UUID organizationId, String sha256, UUID templateVersionId) {
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                "experiment-template-upload:" + organizationId + ":" + templateVersionId + ":" + sha256);
+    }
+
+    @Override
+    public boolean hasExperimentUpload(UUID organizationId, String sha256, UUID templateVersionId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM data.import_job
+                    WHERE organization_id = ? AND source_sha256 = ? AND template_version_id = ?
+                      AND source_owner = 'EXPERIMENT' AND hidden_at IS NULL AND status <> 'CANCELLED'
+                )
+                """, Boolean.class, organizationId, sha256, templateVersionId));
+    }
+
+    @Override
     @Transactional
     public void saveParsed(UUID importJobId, String parserVersion, List<Sheet> sheets, List<Mapping> mappings,
                             List<Row> rows, UUID asyncJobId) {

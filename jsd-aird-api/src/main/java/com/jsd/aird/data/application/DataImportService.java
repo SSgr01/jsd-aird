@@ -127,15 +127,20 @@ public class DataImportService {
 
     @Transactional
     public DataRepository.Job create(CreateCommand command) {
-        return create(command, "DATA_CENTER");
+        return create(command, "DATA_CENTER", false);
     }
 
     @Transactional
     public DataRepository.Job createExperiment(CreateCommand command) {
-        return create(command, "EXPERIMENT");
+        return create(command, "EXPERIMENT", true);
     }
 
-    private DataRepository.Job create(CreateCommand command, String sourceOwner) {
+    @Transactional
+    public DataRepository.Job createExperimentConversionResult(CreateCommand command) {
+        return create(command, "EXPERIMENT", false);
+    }
+
+    private DataRepository.Job create(CreateCommand command, String sourceOwner, boolean experimentUpload) {
         var actor = ActorContext.required();
         var template = templates.getPublished(actor.organizationId(), command.templateVersionId());
         var importPurpose = normalizeImportPurpose(command.importPurpose());
@@ -164,10 +169,18 @@ public class DataImportService {
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR,
                     "所选模板格式与文件类型不匹配：Excel / CSV 请选择 Excel 模板，DOC / DOCX 请选择 Word 模板；PDF 不支持数据中心导入");
         }
-        var duplicate = repository.findCompletedDuplicate(actor.organizationId(), file.sha256(), command.templateVersionId());
-        if (duplicate.isPresent() && !command.duplicateOverride()) {
-            throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,
-                    "该文件已按此模板完成导入，历史任务：" + duplicate.get().id());
+        if (experimentUpload) {
+            repository.lockExperimentUpload(actor.organizationId(), file.sha256(), command.templateVersionId());
+            if (!command.duplicateOverride()
+                    && repository.hasExperimentUpload(actor.organizationId(), file.sha256(), command.templateVersionId())) {
+                throw new ApiException(ApiErrorCode.DUPLICATE_EXPERIMENT_SOURCE);
+            }
+        } else if (!command.duplicateOverride()) {
+            repository.findCompletedDuplicate(actor.organizationId(), file.sha256(), command.templateVersionId())
+                    .ifPresent(duplicate -> {
+                        throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,
+                                "该文件已按此模板完成导入，历史任务：" + duplicate.id());
+                    });
         }
         files.activate(command.sourceFileId());
         var categoryId = command.categoryId();

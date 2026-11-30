@@ -19,6 +19,7 @@ import com.jsd.aird.data.application.port.DataRepository;
 import com.jsd.aird.ops.application.port.AuditLogFacade;
 import com.jsd.aird.ops.application.port.FileObjectRepository;
 import com.jsd.aird.ops.application.port.OpsAsyncFacade;
+import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.security.ActorContext;
 import com.jsd.aird.tpl.api.TemplateDataImportFacade;
@@ -230,8 +231,6 @@ class DataImportValidationTest {
         when(files.find(ORGANIZATION_ID, sourceFileId)).thenReturn(Optional.of(new FileObjectRepository.FileObject(
                 sourceFileId, ORGANIZATION_ID, "staged/data.xlsx", "data.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", 100, "sha-256", "STAGED")));
-        when(repository.findCompletedDuplicate(ORGANIZATION_ID, "sha-256", templateVersionId))
-                .thenReturn(Optional.empty());
         when(repository.findJob(eq(ORGANIZATION_ID), any(UUID.class))).thenReturn(Optional.of(new DataRepository.Job(
                 jobId, sourceFileId, "sha-256", "data.xlsx", "XLSX", templateVersionId, null,
                 "QUEUED", 0, "PREPARING", null, null, Instant.now(), Instant.now(),
@@ -246,6 +245,34 @@ class DataImportValidationTest {
         assertThat(captor.getValue().importContractVersion()).isEqualTo(9);
         assertThat(captor.getValue().importPurpose()).isEqualTo("EXPERIMENT_DRAFT");
         assertThat(captor.getValue().targetExperimentCategoryId()).isEqualTo(experimentCategoryId);
+    }
+
+    @Test
+    void templateUploadRequiresConfirmationForARecordedSourceHash() {
+        ActorContext.set(new com.jsd.aird.shared.security.Actor(ORGANIZATION_ID, USER_ID, "developer"));
+        var sourceFileId = UUID.randomUUID();
+        when(templates.getPublished(ORGANIZATION_ID, templateVersionId))
+                .thenReturn(importTemplate(9, "EXPERIMENT_DATA"));
+        when(files.find(ORGANIZATION_ID, sourceFileId)).thenReturn(Optional.of(new FileObjectRepository.FileObject(
+                sourceFileId, ORGANIZATION_ID, "staged/renamed.xlsx", "renamed.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", 100, "sha-256", "STAGED")));
+        when(repository.hasExperimentUpload(ORGANIZATION_ID, "sha-256", templateVersionId)).thenReturn(true);
+        var unconfirmed = new DataImportService.CreateCommand(sourceFileId, templateVersionId,
+                null, false, List.of(), "EXPERIMENT_DRAFT", null);
+
+        assertThatThrownBy(() -> service.createExperiment(unconfirmed)).isInstanceOfSatisfying(ApiException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ApiErrorCode.DUPLICATE_EXPERIMENT_SOURCE));
+        verify(files, never()).activate(sourceFileId);
+        verify(repository, never()).insertJob(any());
+
+        when(repository.findJob(eq(ORGANIZATION_ID), any(UUID.class))).thenReturn(Optional.of(new DataRepository.Job(
+                jobId, sourceFileId, "sha-256", "renamed.xlsx", "XLSX", templateVersionId, null,
+                "QUEUED", 0, "PREPARING", null, null, Instant.now(), Instant.now())));
+        service.createExperiment(new DataImportService.CreateCommand(sourceFileId, templateVersionId,
+                null, true, List.of(), "EXPERIMENT_DRAFT", null));
+        var inserted = ArgumentCaptor.forClass(DataRepository.NewJob.class);
+        verify(repository).insertJob(inserted.capture());
+        assertThat(inserted.getValue().duplicateOverride()).isTrue();
     }
 
     @Test

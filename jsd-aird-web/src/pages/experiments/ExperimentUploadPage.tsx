@@ -29,6 +29,7 @@ import {
   type ExperimentImportJob,
 } from '@/services/experiments/experiment-api';
 import { triggerNativeDownload } from '@/services/files/file-api';
+import { HttpError } from '@/services/http/errors';
 import { useAuthStore } from '@/stores/auth-store';
 import { assemblyActivity, loadAllPages } from './experiment-import-history-utils';
 import { LinkedExperimentStatus } from './LinkedExperimentStatus';
@@ -41,7 +42,7 @@ type UnifiedJob =
 const ACTIVE_JOB_STATES = ['CREATED', 'QUEUED', 'PARSING', 'VALIDATING', 'COMMITTING'];
 
 export function ExperimentUploadPage() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const user = useAuthStore((state) => state.user);
   const can = (action: string) => user?.permissions.includes(`eln.upload.${action}`) ?? false;
   const canUpload = can('create');
@@ -152,7 +153,7 @@ export function ExperimentUploadPage() {
 
   const submit = async () => {
     if (uploading || !canUpload) return;
-    const sourceFiles = files.flatMap((item) => (item.originFileObj ? [item.originFileObj] : []));
+    const sourceFiles = files.flatMap(({ uid, originFileObj }) => originFileObj ? [{ uid, file: originFileObj }] : []);
     if (!sourceFiles.length) { void message.warning('请先选择实验文件'); return; }
     if (mode === 'CONVERSION' && (!canAI || sourceFiles.length > 100)) { void message.warning('专家转换需要 AI 使用权限，每批最多 100 个文件'); return; }
     if (mode !== 'CONTENT_ONLY' && !chosenTemplate) {
@@ -162,53 +163,79 @@ export function ExperimentUploadPage() {
       return;
     }
     setUploading(true);
-    const failedNames = new Set<string>();
-    let failed = 0;
-    let templateJobCount = 0;
+    const failedFiles = new Set<string>();
+    let skipped = 0;
+    let submitted = 0;
     try {
       const batchId = generateUUID();
-      for (const file of sourceFiles) {
+      const experimentDate = new Date().toLocaleDateString('sv-SE');
+      for (const { uid, file } of sourceFiles) {
         try {
           const staged = await stageExperimentFile(file);
-          if (mode === 'CONVERSION') {
-            await dataApi.createConversion({ batchId, sourceFileId: staged.fileId, templateVersionId: chosenTemplate!.versionId, categoryId: experimentCategoryId });
-          } else if (mode === 'CONTENT_ONLY') {
-            const ext = file.name.split('.').pop()?.toLowerCase();
-            const format = ext === 'xls' ? 'XLS' : ext === 'xlsx' ? 'XLSX' : ext === 'csv' ? 'CSV' : ext === 'pdf' ? 'PDF' : ext === 'doc' || ext === 'docx' ? 'DOCX' : 'IMAGE';
-            const relation = projectRelations[0];
-            await importExperimentFile({fileId:staged.fileId,fileName:staged.originalName,sha256:staged.sha256,format,
-              processingMode:'CONTENT_ONLY',title:file.name.replace(/\.[^.]+$/,''),
-              ownerName:user?.displayName?.trim() || user?.username || '',
-              experimentDate:new Date().toLocaleDateString('sv-SE'),
-              categoryId:experimentCategoryId,categoryName:categories.find(c=>c.id===experimentCategoryId)?.name,
-              projectId:relation?.projectId,stageId:relation?.stageId,taskId:relation?.taskId});
-          } else await dataApi.createExperimentJob({
-            sourceFileId: staged.fileId,
-            templateVersionId: chosenTemplate!.versionId,
-            duplicateOverride: true,
-            importPurpose: 'EXPERIMENT_DRAFT',
-            targetExperimentCategoryId: experimentCategoryId,
-            projectRelations,
-          });
-          templateJobCount += 1;
+          const createImport = async (duplicateOverride: boolean) => {
+            if (mode === 'CONVERSION') {
+              await dataApi.createConversion({
+                batchId, sourceFileId: staged.fileId, templateVersionId: chosenTemplate!.versionId,
+                categoryId: experimentCategoryId, duplicateOverride,
+              });
+            } else if (mode === 'CONTENT_ONLY') {
+              const ext = file.name.split('.').pop()?.toLowerCase();
+              const format = ext === 'xls' ? 'XLS' : ext === 'xlsx' ? 'XLSX' : ext === 'csv' ? 'CSV' : ext === 'pdf' ? 'PDF' : ext === 'doc' || ext === 'docx' ? 'DOCX' : 'IMAGE';
+              const relation = projectRelations[0];
+              await importExperimentFile({
+                fileId: staged.fileId, fileName: staged.originalName, sha256: staged.sha256, format,
+                processingMode: 'CONTENT_ONLY', title: file.name.replace(/\.[^.]+$/, ''),
+                ownerName: user?.displayName?.trim() || user?.username || '',
+                experimentDate,
+                categoryId: experimentCategoryId, categoryName: categories.find(c => c.id === experimentCategoryId)?.name,
+                projectId: relation?.projectId, stageId: relation?.stageId, taskId: relation?.taskId,
+                duplicateOverride,
+              });
+            } else {
+              await dataApi.createExperimentJob({
+                sourceFileId: staged.fileId,
+                templateVersionId: chosenTemplate!.versionId,
+                duplicateOverride,
+                importPurpose: 'EXPERIMENT_DRAFT',
+                targetExperimentCategoryId: experimentCategoryId,
+                projectRelations,
+              });
+            }
+          };
+          try {
+            await createImport(false);
+          } catch (error) {
+            if (!(error instanceof HttpError) || error.code !== 'DUPLICATE_EXPERIMENT_SOURCE') throw error;
+            const confirmed = await modal.confirm({
+              title: `“${file.name}”的内容与已上传文件相同`,
+              content: '继续上传将创建一个新的导入任务。',
+              okText: '继续上传',
+              cancelText: '跳过此文件',
+              autoFocusButton: 'cancel',
+            });
+            if (!confirmed) {
+              skipped += 1;
+              continue;
+            }
+            await createImport(true);
+          }
+          submitted += 1;
         } catch (error) {
-          failedNames.add(file.name);
-          failed += 1;
+          failedFiles.add(uid);
           void message.error(error instanceof Error ? `${file.name}：${error.message}` : `${file.name} 上传失败`);
         }
       }
-      setFiles(current => current.filter(f => failedNames.has(f.name)));
+      setFiles(current => current.filter(file => failedFiles.has(file.uid)));
       await load();
-      if (mode === 'CONVERSION' && templateJobCount) {
-        void message.success(`${templateJobCount} 个原件已保存${failed ? `，${failed} 个上传失败` : ''}`);
-        await startBatch(batchId);
-        return;
-      }
-      if (!failed) {
-        const parts: string[] = [];
-        if (templateJobCount) parts.push(`${templateJobCount} 个${mode === 'CONTENT_ONLY' ? '无模板导入' : '按模板导入'}任务`);
-        void message.success(`已提交 ${parts.join('、') || '0 个文件'}`);
-      } else void message.warning(`${sourceFiles.length - failed} 个文件已提交，${failed} 个失败`);
+      const summary = [
+        mode === 'CONVERSION' ? `${submitted} 个原件已保存` : `${submitted} 个文件已提交`,
+        skipped ? `${skipped} 个重复文件已跳过` : '',
+        failedFiles.size ? `${failedFiles.size} 个上传失败` : '',
+      ].filter(Boolean).join('，');
+      if (failedFiles.size) void message.warning(summary);
+      else if (skipped) void message.info(summary);
+      else void message.success(summary);
+      if (mode === 'CONVERSION' && submitted) await startBatch(batchId);
     } catch (error) {
       void message.error(error instanceof Error ? error.message : '实验上传失败，请重试');
     } finally {
@@ -270,7 +297,7 @@ export function ExperimentUploadPage() {
 
   return <>
     <UploadWorkspace
-      uploadDisabled={!canUpload}
+      uploadDisabled={!canUpload || uploading}
       uploadReadOnly={!canUpload}
       showSubmit={canUpload}
       breadcrumbs={[{ title: '电子实验记录本' }, { title: '实验数据导入' }]}
@@ -281,7 +308,7 @@ export function ExperimentUploadPage() {
       </Space>}
       leftTitle="基础信息"
       classification={<Form layout="vertical" component={false}>
-        <Form.Item label="导入方式"><Radio.Group value={mode} onChange={(e) => { setMode(e.target.value); setFiles([]); }} options={[{value:'TEMPLATE',label:'按模板导入'},{value:'CONTENT_ONLY',label:'无模板导入'},...(canAI ? [{value:'CONVERSION',label:'专家转换'}] : [])]} optionType="button" /></Form.Item>
+        <Form.Item label="导入方式"><Radio.Group value={mode} disabled={uploading} onChange={(e) => { setMode(e.target.value); setFiles([]); }} options={[{value:'TEMPLATE',label:'按模板导入'},{value:'CONTENT_ONLY',label:'无模板导入'},...(canAI ? [{value:'CONVERSION',label:'专家转换'}] : [])]} optionType="button" /></Form.Item>
 
         <Row gutter={12}>
           <Col span={12}>

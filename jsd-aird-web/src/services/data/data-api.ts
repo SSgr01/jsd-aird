@@ -64,7 +64,7 @@ export interface ExperimentConversion {
 }
 
 export const dataApi = {
-  async createConversion(input: { batchId: string; sourceFileId: string; templateVersionId: string; categoryId?: string }) {
+  async createConversion(input: { batchId: string; sourceFileId: string; templateVersionId: string; categoryId?: string; duplicateOverride?: boolean }) {
     const response = await httpClient.post<ApiResponse<ExperimentConversion>>('/api/v1/data/experiment-conversions', input); return response.data.data;
   },
   async conversions(batchId?: string) {

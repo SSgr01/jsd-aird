@@ -43,7 +43,7 @@ public class ExperimentConversionService implements com.jsd.aird.data.api.Experi
     }
 
     @Transactional
-    public JsonNode create(UUID batchId, UUID fileId, UUID templateId, UUID categoryId) {
+    public JsonNode create(UUID batchId, UUID fileId, UUID templateId, UUID categoryId, boolean duplicateOverride) {
         require("create"); require("view");
         var actor=ActorContext.required();
         var template=templates.getPublished(actor.organizationId(),templateId);
@@ -64,12 +64,27 @@ public class ExperimentConversionService implements com.jsd.aird.data.api.Experi
         var existing=jdbc.queryForList("SELECT id FROM data.experiment_conversion WHERE organization_id=? AND owner_id=? AND batch_id=? AND source_file_id=?",
                 UUID.class,actor.organizationId(),actor.userId(),batchId,fileId);
         if(!existing.isEmpty()) return get(existing.getFirst(),false);
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                "experiment-conversion-upload:" + actor.organizationId() + ":" + actor.userId() + ":" + file.sha256());
+        if (!duplicateOverride && Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM data.experiment_conversion
+                    WHERE organization_id = ? AND owner_id = ? AND source_sha256 = ?
+                )
+                """, Boolean.class, actor.organizationId(), actor.userId(), file.sha256()))) {
+            throw new ApiException(ApiErrorCode.DUPLICATE_EXPERIMENT_SOURCE);
+        }
         if(jdbc.queryForObject("SELECT count(*) FROM data.experiment_conversion WHERE organization_id=? AND owner_id=? AND batch_id=?",
                 Integer.class,actor.organizationId(),actor.userId(),batchId)>=100) throw invalid("每批最多 100 个文件");
         var id=UUID.randomUUID();
         files.activate(fileId);
-        jdbc.update("INSERT INTO data.experiment_conversion(id,organization_id,owner_id,batch_id,source_file_id,source_name,source_sha256,template_version_id,category_id,kind) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                id,actor.organizationId(),actor.userId(),batchId,fileId,file.originalName(),file.sha256(),templateId,categoryId,kind);
+        jdbc.update("""
+                INSERT INTO data.experiment_conversion (
+                    id, organization_id, owner_id, batch_id, source_file_id, source_name, source_sha256,
+                    template_version_id, category_id, kind, duplicate_override
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, id, actor.organizationId(), actor.userId(), batchId, fileId, file.originalName(), file.sha256(),
+                templateId, categoryId, kind, duplicateOverride);
         return get(id,false);
     }
 
@@ -114,8 +129,9 @@ public class ExperimentConversionService implements com.jsd.aird.data.api.Experi
         }
         validateResult(task,plan,report,resultSha);
         ((ObjectNode)report).put("human_review","pending");
-        var job=imports.createExperiment(new DataImportService.CreateCommand(resultFileId,uuid(task,"templateVersionId"),null,false,List.of(),
-                "EXPERIMENT_DRAFT",task.hasNonNull("categoryId")?uuid(task,"categoryId"):null));
+        var job = imports.createExperimentConversionResult(new DataImportService.CreateCommand(
+                resultFileId, uuid(task, "templateVersionId"), null, task.path("duplicateOverride").asBoolean(),
+                List.of(), "EXPERIMENT_DRAFT", task.hasNonNull("categoryId") ? uuid(task, "categoryId") : null));
         var actor=ActorContext.required();
         jdbc.update("UPDATE data.experiment_conversion SET status='WAITING_REVIEW',result_artifact_id=?,plan_artifact_id=?,report_artifact_id=?,import_job_id=?,report=?::jsonb,error_message=NULL,updated_at=now() WHERE organization_id=? AND id=?",
                 artifactId,planId,reportId,job.id(),report.toString(),actor.organizationId(),id);
@@ -176,6 +192,7 @@ public class ExperimentConversionService implements com.jsd.aird.data.api.Experi
                 new String[]{"error_message","errorMessage"},new String[]{"launch_request_id","launchRequestId"})) node.put(pair[1],rs.getString(pair[0]));
         node.put("createdAt",rs.getTimestamp("created_at").toInstant().toString());
         node.put("updatedAt",rs.getTimestamp("updated_at").toInstant().toString());
+        node.put("duplicateOverride", rs.getBoolean("duplicate_override"));
         try {if(rs.getString("report")!=null) node.set("report",json.readTree(rs.getString("report")));}
         catch(Exception error){throw new IllegalStateException(error);}
         return node;

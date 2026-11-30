@@ -550,8 +550,22 @@ body[data-jsd-workbench] a[href*="/content"]:focus-visible, .jsd-source-link:foc
 
 /* Citation chrome stays inline; the native message owns all layout and media. */
 .jsd-cited-answer { display: contents; }
-body[data-jsd-workbench] .jsd-cited-answer a[data-jsd-citation],
-body[data-jsd-workbench] a.jsd-source-link {
+body[data-jsd-workbench] .jsd-cited-answer code[data-dsh-markdown-file-mention] {
+  display: inline;
+  font: inherit;
+  font-size: inherit !important;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+body[data-jsd-workbench] :is(
+  .jsd-cited-answer a[data-jsd-citation],
+  .jsd-cited-answer button[data-dsh-markdown-file-reference]:not(:has(img)),
+  [data-web="search"] a[data-dsh-markdown-link]:is([href^="http:" i], [href^="https:" i]):not(code *, pre *, :has(img)),
+  a[data-dsh-web-source],
+  a.jsd-source-link,
+  button[data-ref-chip="file"]
+) {
   display: inline-block;
   box-sizing: border-box;
   max-width: min(100%, 28em);
@@ -559,22 +573,30 @@ body[data-jsd-workbench] a.jsd-source-link {
   text-overflow: ellipsis;
   color: var(--dsw-alias-label-secondary, inherit);
   background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12));
+  border: 0;
   border-radius: 5px;
+  cursor: pointer;
+  font-family: inherit;
   font-size: .78em;
   font-weight: 400;
   line-height: 1.65;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  vertical-align: -.3em;
+  vertical-align: middle;
   text-decoration: none;
   padding: 1px 7px;
   margin-inline: 2px;
+
+  & > svg { display: none; }
+  &:hover { color: var(--dsw-alias-label-primary, inherit); text-decoration: none; }
+  &:focus-visible {
+    text-decoration: none;
+    outline: 2px solid var(--dsw-alias-label-secondary, currentColor);
+    outline-offset: 2px;
+  }
 }
-body[data-jsd-workbench] :is(.jsd-cited-answer a[data-jsd-citation], a.jsd-source-link) > svg { display: none; }
-body[data-jsd-workbench] :is(.jsd-cited-answer a[data-jsd-citation], a.jsd-source-link):hover { color: var(--dsw-alias-label-primary, inherit); text-decoration: none; }
-body[data-jsd-workbench] :is(.jsd-cited-answer a[data-jsd-citation], a.jsd-source-link):focus-visible {
-  outline: 2px solid var(--dsw-alias-label-secondary, currentColor);
-  outline-offset: 2px;
+body[data-jsd-workbench] [data-web="fetch"] > a[data-dsh-web-source] {
+  align-self: flex-start;
 }
 body[data-jsd-workbench] .jsd-briefing-period,
 body[data-jsd-workbench] .jsd-briefing-entry-error {

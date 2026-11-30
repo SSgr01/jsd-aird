@@ -20,24 +20,31 @@ test('source projection keeps native reasoning and image renderers with authoriz
  };
  const React={useMemo:fn=>fn(),useCallback:fn=>fn,useState:fn=>[fn(),()=>{}],useEffect:()=>{}};
  const h=(component,props,...children)=>({component,props,children});
- new Function('React','h','sourceLinks','location',code+';return registerSourceMarkdown;')(
-  React,h,sourceLinks,{origin:'http://localhost'})({slots});
+ const MarkdownDelegateProvider=()=>{}, openFile=()=>{};
+ const require=()=>({MarkdownDelegateProvider,useMarkdownDelegate:()=>({openFile})});
+ new Function('React','h','sourceLinks','location','require',code+';return registerSourceMarkdown;')(
+  React,h,sourceLinks,{origin:'http://localhost'},require)({slots});
  const wrapper=entries.get('conversation.chat.node')[0];
  const calls=[];
  const block={kind:'image',file:'figure.png'};
  const rendered=wrapper.component({node:{data:{blocks:[block,{kind:'text',text:'Hello'}]}},
   renderSlot:(name,owner)=>{assert.ok(wrapper.options.children[name]);calls.push([name,owner]);},
   loadImage:'native-loader',useDisclosure:'native-disclosure'});
- assert.equal(rendered.component,nativeAssistant);
- assert.equal(rendered.props.node.data.blocks[0],block);
- assert.equal(rendered.props.loadImage,'native-loader');
- assert.equal(rendered.props.useDisclosure,'native-disclosure');
+ const [delegateView]=rendered.children;
+ assert.equal(delegateView.component,MarkdownDelegateProvider);
+ assert.equal(delegateView.props.openFile,openFile);
+ assert.equal(delegateView.props.resolveFileUrl,sourceLinks.workspaceFileDestination);
+ const [nativeView]=delegateView.children;
+ assert.equal(nativeView.component,nativeAssistant);
+ assert.equal(nativeView.props.node.data.blocks[0],block);
+ assert.equal(nativeView.props.loadImage,'native-loader');
+ assert.equal(nativeView.props.useDisclosure,'native-disclosure');
  for(const [native,seat,component] of [
   ['conversation.chat.reasoning.body','enterprise.source.reasoning',nativeReasoning],
   ['conversation.chat.message.images','enterprise.source.images',nativeImages],
  ]){
   const owner={text:'reasoning',images:['figure.png']};
-  rendered.props.renderSlot(native,owner);
+  nativeView.props.renderSlot(native,owner);
   assert.deepEqual(calls.at(-1),[seat,owner]);
   assert.equal(entries.get(seat)[0].component,component);
  }
@@ -45,14 +52,18 @@ test('source projection keeps native reasoning and image renderers with authoriz
  const props={node:{data:{blocks:[block,{kind:'text',text:'实验方法 [实验方法]('+url+' "Full paper title")'}]}},renderSlot:()=>{}};
  const compact=wrapper.component(props);
  assert.equal(compact.props.className,'jsd-cited-answer');
- assert.equal(compact.children[0].component,nativeAssistant);
- assert.equal(compact.children[0].props.node.data.blocks[0],block);
- assert.equal(compact.children[0].props.node.data.blocks[1].text,'实验方法 [实验方法 · p5]('+url+')');
+ const [compactView]=compact.children[0].children;
+ assert.equal(compactView.component,nativeAssistant);
+ assert.equal(compactView.props.node.data.blocks[0],block);
+ assert.equal(compactView.props.node.data.blocks[1].text,'实验方法 [实验方法 · p5]('+url+')');
  assert.equal(compact.children.length,1);
  assert.equal(compact.props.onClickCapture,undefined);
  const attrs={};
  const link={textContent:'实验方法 · p5',href:url,closest:()=>null,querySelector:()=>null,setAttribute:(key,value)=>{attrs[key]=value;}};
- compact.props.ref({querySelectorAll:()=>[link]});
+ compact.props.ref({querySelectorAll:selector=>{
+  assert.equal(selector,'a[data-dsh-markdown-link][href]:not([download])');
+  return [link];
+ }});
  assert.equal(link.title,'Full paper title · 第 5 页');
  assert.ok(Object.hasOwn(attrs,'data-jsd-citation'));
  assert.equal(attrs['aria-haspopup'],undefined);
@@ -64,4 +75,18 @@ test('source projection keeps native reasoning and image renderers with authoriz
  assert.equal(webLink.title,'time.is\nhttps://time.is/');
  assert.equal(webAttrs['aria-label'],'查看网页来源：time.is');
  assert.equal(web.props.onClickCapture,undefined);
+
+ const references=wrapper.component({node:{data:{blocks:[{kind:'text',text:'[资料][ref]\n\n[ref]: '+url}]}},renderSlot:()=>{}});
+ const mark=(options={})=>{
+  const attributes={};
+  return {attributes,element:{...link,title:'',setAttribute:(key,value)=>{attributes[key]=value;},...options}};
+ };
+ const paper=mark({textContent:'实验方法 · 第5页'});
+ const record=mark({href:'http://localhost/experiments/11111111-1111-1111-1111-111111111111?version_id=v1',textContent:'实验记录 · V1'});
+ const inlineCode=mark({closest:()=>({})}), image=mark({querySelector:()=>({})}), navigation=mark({href:'http://localhost/agent/#top'});
+ references.props.ref({querySelectorAll:()=>[paper,record,inlineCode,image,navigation].map(item=>item.element)});
+ assert.equal(paper.attributes['data-jsd-citation'],'paper');
+ assert.equal(paper.element.title,'实验方法 · 第 5 页');
+ assert.equal(record.attributes['data-jsd-citation'],'business');
+ for(const excluded of [inlineCode,image,navigation])assert.deepEqual(excluded.attributes,{});
 });

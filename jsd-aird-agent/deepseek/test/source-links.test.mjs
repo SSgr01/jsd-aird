@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeOriginalLinks,shortSourceTitle,projectSourceBlocks,describeSourceLink,originalAddress} from '../../enterprise-plugin/src/source-links.mjs';
+import {normalizeOriginalLinks,shortSourceTitle,projectSourceBlocks,describeSourceLink,originalAddress,workspaceFileDestination} from '../../enterprise-plugin/src/source-links.mjs';
+
+test('maps session file URIs to the workspace preview with filenames and line locations intact',()=>{
+ for(const suffix of ['多文件演示.xlsx','多文件演示.docx','多文件演示.pdf','result%20(1)%23.pdf#L2-L4']) {
+  const path='/workspaces/tasks/session-one/output/'+suffix;
+  assert.equal(workspaceFileDestination('file://'+path),path);
+  assert.equal(workspaceFileDestination('file://localhost'+path),path);
+ }
+ for(const url of [
+  'file:///tmp/result.pdf','https://localhost/workspaces/report.pdf','file://host/workspaces/result.pdf',
+  'file:///workspaces/','file:///workspaces//file.pdf','file:///workspaces/../file.pdf',
+  'file:///workspaces/%2e%2e/report.pdf','file:///workspaces/%2e%2e:24','file:///workspaces/a%2Fb.pdf','file:///workspaces/a%5Cb.pdf',
+  'file:///workspaces/report%GG.pdf','file:///workspaces/report%00.pdf','file:///workspaces/report.pdf?data=1',
+ ]) assert.equal(workspaceFileDestination(url),undefined,url);
+});
 const origin='http://127.0.0.1:5184';
 const id='11111111-1111-1111-1111-111111111111', version='22222222-2222-2222-2222-222222222222';
 const url=origin+'/api/v1/knowledge/documents/'+id+'/versions/'+version+'/content';
@@ -35,7 +49,7 @@ test('record, query, compute and experiment citations retain every immutable loc
   assert.equal(result.links[0].kind,'business');
   assert.equal(result.links[0].title,title);
   assert.equal(result.links[0].url,new URL(target,origin).href);
-  assert.ok(result.blocks[0].text.includes('…]('+target+')'));
+  assert.ok(result.blocks[0].text.includes('…]('+origin+target+')'));
  }
  assert.equal(describeSourceLink('记录',origin+'/api/v1/agents/business/records/EXPERIMENT/'+id,origin),null);
  assert.equal(describeSourceLink('记录',origin+'/api/v1/files/'+id,origin),null);
@@ -222,6 +236,23 @@ test('code, images, reference definitions and unfinished links retain their nati
  const result=projectSourceBlocks([{kind:'text',text:input}],origin);
  assert.equal(result.blocks[0].text,input);
  assert.equal(result.links.length,0);
+});
+
+test('relative business references become web destinations without rewriting file or navigation references',()=>{
+ const experiment='/experiments/'+id;
+ const record='/api/v1/agents/business/records/EXPERIMENT/'+id+'?ref=exact%2Fversion#evidence=e123';
+ const input=[
+  '[实验记录 · V1]('+experiment+'?version_id='+version+'#section)',
+  '[项目][project] [业务原件][record] [导出文件][file] [其他][other]',
+  '[project]: </projects/'+id+'> "项目名称"',
+  '[record]: '+record,
+  '[file]: ./原件.xlsx',
+  '[other]: /experiments/new',
+ ].join('\n');
+ const result=projectSourceBlocks([{kind:'text',text:input}],origin);
+ assert.equal(result.blocks[0].text,input.replace(']('+experiment,']('+origin+experiment)
+  .replace(']: </projects/',']: <'+origin+'/projects/').replace(']: '+record,']: '+origin+record));
+ assert.equal(result.links[0].url,origin+experiment+'?version_id='+version+'#section');
 });
 
 test('paper title truncation and page labels remain unchanged alongside website and project links',()=>{

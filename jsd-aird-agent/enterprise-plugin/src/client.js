@@ -205,7 +205,14 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
           {entryKey:nativePdfKey,hookContext:useTabInfo}));
   }
   function registerSourceMarkdown(scope) {
+    const {MarkdownDelegateProvider,useMarkdownDelegate}=require('@deepseek-ai/dsh-client-ui-primitives');
     const sourceTitles=new Map();
+    const sourceTitleAtPage=(title,address)=>{
+      const page=new URLSearchParams(address.hash.slice(1)).get('page');
+      if(!/^[1-9]\d*$/.test(page||''))return title;
+      const pageSuffix=new RegExp('(?:\\s*[·・]\\s*)?(?:第\\s*'+page+'\\s*页|p\\s*'+page+')$','i');
+      return title.replace(pageSuffix,'').trimEnd()+' · 第 '+page+' 页';
+    };
     // Separate seats retain the native child components without redeclaring
     // slots owned by ui-chat. The wrapper only projects assistant text.
     const seats = {
@@ -220,6 +227,7 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
         if (!entry || entry === current) return;
         current = entry; dispose?.();
         function ReadableSources(props) {
+          const markdownDelegate=useMarkdownDelegate();
           const data=props.node.data;
           const [names,setNames]=React.useState(()=>new Map());
           const {blocks,sources,links}=React.useMemo(()=>sourceLinks.projectSourceBlocks(data.blocks,location.origin,names),[data.blocks,names]);
@@ -240,43 +248,44 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
           const renderSlot=React.useCallback((name,owner,options)=>
             props.renderSlot(seats[name] || name,owner,options),[props.renderSlot]);
           const native=h(entry.component,{...props,renderSlot,node:{...props.node,data:{...data,blocks}}});
-          if(!sources.length&&!links.length) return native;
+          if(!blocks.some(block=>block.kind==='text')) return native;
           const showSourceTitle=event=>{
-            const link=event.target.closest?.('a[data-jsd-citation]');
+            const link=event.target.closest?.('a[data-jsd-citation="paper"]');
             if(!link)return;
-            const item=sources.find(candidate=>candidate.locations.some(place=>place.url===link.href));
-            const id=new URL(link.href).pathname.match(/^\/api\/v1\/knowledge\/documents\/([a-f0-9-]{36})\/versions\//)?.[1];
-            if(!item||!id)return;
+            const address=sourceLinks.originalAddress(link.href,location.origin);
+            const id=address?.pathname.match(/^\/api\/v1\/knowledge\/documents\/([a-f0-9-]{36})\/versions\//)?.[1];
+            if(!id)return;
             if(!sourceTitles.has(id)) sourceTitles.set(id,fetch('/api/v1/knowledge/documents/'+id,{credentials:'same-origin'})
               .then(response=>response.ok ? response.json() : null)
               .then(value=>String(value?.data?.title||'').replace(/\.pdf$/i,'').replace(/^(?:PMC\d+|W\d+)[_\s-]+/i,'').replace(/[_\s]+/g,' ').trim())
               .catch(()=>''));
             void sourceTitles.get(id).then(title=>{
               if(!title||!link.isConnected)return;
-              const page=item.locations.find(place=>place.url===link.href)?.page;
-              link.title=title+(page ? ' · 第 '+page+' 页' : '');
+              link.title=sourceTitleAtPage(title,address);
               link.setAttribute('aria-label','查看 '+link.textContent.trim()+'：'+link.title);
             });
           };
           return h('div',{className:'jsd-cited-answer',ref:node=>{
-            node?.querySelectorAll('a[href]').forEach(link=>{
+            node?.querySelectorAll('a[data-dsh-markdown-link][href]:not([download])').forEach(link=>{
               // Inline programs and linked images retain their native treatment.
-              if(link.closest('code,pre')||link.querySelector('img'))return;
+              if(link.closest('code,pre,[data-markdown-variant="compact"]')||link.querySelector('img'))return;
               const item=sources.find(candidate=>candidate.locations.some(place=>place.url===link.href));
-              const other=links.find(candidate=>candidate.url===link.href);
-              if(!item&&!other) return;
+              const address=sourceLinks.originalAddress(link.href,location.origin);
+              const other=address ? null : links.find(candidate=>candidate.url===link.href)
+                ?? sourceLinks.describeSourceLink(link.textContent,link.href,location.origin,link.title,names);
               if(other) {
                 link.title=other.title+'\n'+other.url;
                 link.setAttribute('aria-label','查看'+(other.kind==='project' ? '项目：' : other.kind==='business' ? '业务资料：' : '网页来源：')+other.title);
                 link.setAttribute('data-jsd-citation',other.kind);
                 return;
               }
-              const place=item.locations.find(candidate=>candidate.url===link.href);
-              const title=item.title+(place.page ? ' · 第 '+place.page+' 页' : '');
+              if(!address)return;
+              const title=sourceTitleAtPage(item?.title || link.textContent.trim() || '原文',address);
               link.title=title;link.setAttribute('aria-label','查看 '+link.textContent.trim()+'：'+title);
               link.setAttribute('data-jsd-citation','paper');
             });
-          },onPointerOverCapture:showSourceTitle,onFocusCapture:showSourceTitle},native);
+          },onPointerOverCapture:showSourceTitle,onFocusCapture:showSourceTitle},
+            h(MarkdownDelegateProvider,{...markdownDelegate,resolveFileUrl:sourceLinks.workspaceFileDestination},native));
         }
         dispose=scope.slots.register({name:'conversation.chat.node',key:'assistant-step',priority:-100,
           children:Object.fromEntries(Object.values(seats).map(name=>[name,{kind:'single',scope:'session'}])),

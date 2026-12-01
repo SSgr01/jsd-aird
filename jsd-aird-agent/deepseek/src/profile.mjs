@@ -47,6 +47,16 @@ export async function prepareProfile(config, home, executionRoot) {
     if (!bundles.includes(name)) bundles.push(name);
   }
   if (!bundles.includes(bundleName)) bundles.push(bundleName);
+  const managedPackages = new Set(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', bundleName, ...addons]);
+  const declaredPackages = [...bundles, ...Object.keys(manifest.dependencies),
+    ...Object.keys(manifest.peerDependencies ?? {}), ...Object.keys(manifest.optionalDependencies ?? {})];
+  if (declaredPackages.every(name => managedPackages.has(name))) {
+    const userPatch = await readFile(resolve(profile, 'cordis.patch.yml'), 'utf8').catch(error =>
+      error.code === 'ENOENT' ? '' : undefined);
+    // Preserve the provider for user patches that can enable another consumer.
+    const content = userPatch?.replace(/^[ \t]*#.*$/gm, '').trim();
+    if (content === '' || content === '[]') patches.push({ id: 'otel', disabled: true });
+  }
   await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
   // Authority and execution boundaries stay in the final deployment layer.
   const policy = resolve(home, 'enterprise.patch.json');

@@ -12,6 +12,34 @@ const envelope = (method,args) => ({type:'client-request',method,payload:{args}}
 const admin = {identity:{role:'SYSTEM_ADMIN'}};
 const reader = {identity:{role:'RESEARCHER'}};
 
+test('unused OpenTelemetry is skipped only for managed profiles without user overrides', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh-managed-otel-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const config = configuration({ JSD_AIRD_HARNESS_RUNTIME_SECRET: 'fixture-runtime-secret-at-least-32-characters' });
+  const profile = join(home, 'profiles', 'web');
+  const policy = await prepareProfile(config, home, home);
+  const otelDisabled = async () => JSON.parse(await readFile(policy, 'utf8'))
+    .some(row => row.id === 'otel' && row.disabled === true);
+  assert.equal(await otelDisabled(), true);
+
+  const patch = join(profile, 'cordis.patch.yml');
+  await writeFile(patch, '# Empty native profile patch\n[]\n');
+  await prepareProfile(config, home, home);
+  assert.equal(await otelDisabled(), true);
+
+  await writeFile(patch, '- insert:\n    - id: custom-reporter\n      name: example-reporter\n');
+  await prepareProfile(config, home, home);
+  assert.equal(await otelDisabled(), false);
+
+  await writeFile(patch, '[]\n');
+  const manifestPath = join(profile, 'package.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  manifest.dsh.profile.bundles.push('example-reporter-bundle');
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  await prepareProfile(config, home, home);
+  assert.equal(await otelDisabled(), false);
+});
+
 test('native provider edits and credential writes require the server-verified administrator role', async () => {
   const cases = [
     ['settings/mutate',{ns:'llm-pi-ai',ops:[{op:'set',path:['providers','openai'],value:{apiKeyEnv:'OPENAI_API_KEY'}}]}],

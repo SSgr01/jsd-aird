@@ -15,13 +15,19 @@ export class BackgroundHosts {
     void this.refresh();
   }
   async install(host) {
+    if (host.installRetryAt > Date.now()) return;
     host.installing ||= this.hosts.call(host,'automations-install').then(async plan=> {
       if(plan.grant_status==='ACTIVE') {
         const identity=await this.control('ticket',{owner_id:plan.id});
         await this.hosts.ensureBackground(identity);
       }
       return plan;
-    }).catch(error=>{host.installing=undefined;throw error;});
+    }).catch(error=>{
+      host.installing=undefined;
+      host.installRetryAt=Date.now()+60000;
+      process.stderr.write('Built-in task installation pending ('+(error.status || 'connection')+')\n');
+      throw error;
+    });
     return host.installing;
   }
   async refresh() {

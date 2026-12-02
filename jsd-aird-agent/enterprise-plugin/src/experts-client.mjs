@@ -81,7 +81,7 @@ export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,tas
     const {scope:workScope,checks,delivery,pending}=config;
     const names={'project-diagnosis':'项目诊断','meeting-actions':'会议行动项整理','work-briefing':'工作简报编制',
       'customer-requirements':'客户需求整理与比较','business-reply':'业务回复起草','record-validation':'记录整理与核验',
-      'experiment-comparison':'实验对比','quality-review':'检测质量核对与文件草稿','production-reconciliation':'生产库存与数量核对',
+      'experiment-comparison':'实验对比','jsd-experiment-reading':'JSD 实验解读','quality-review':'检测质量核对与文件草稿','production-reconciliation':'生产库存与数量核对',
       'formulation-analysis':'配方分析','research-design':'竞争假设与实验设计','literature-review':'文献调研与研读',
       'technical-comparison':'论文专利与技术路线比较','table-preparation':'表格整理','jsd-experiment-converter':'实验记录标准化转换','spectrum-analysis':'图谱解读与来源核对'};
     return h('section',{className:'jsd-expert-config','aria-label':'默认工作设置'},

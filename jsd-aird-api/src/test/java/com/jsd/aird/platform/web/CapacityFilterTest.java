@@ -158,6 +158,33 @@ class CapacityFilterTest {
             }finally{release.countDown();active.get(3,TimeUnit.SECONDS);}
         }
     }
+    @Test void simultaneousLoginsLeaveTheBusinessWriteSlotFree() throws Exception {
+        var filter = filter(Map.of("app.capacity.writes", 1));
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var active = pool.submit(() -> {
+                filter.doFilter(new MockHttpServletRequest("POST", "/api/v1/auth/login"), new MockHttpServletResponse(), (req, res) -> {
+                    entered.countDown();
+                    try { release.await(3, TimeUnit.SECONDS); }
+                    catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+                });
+                return null;
+            });
+            try {
+                assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+                var write = new MockHttpServletResponse();
+                filter.doFilter(new MockHttpServletRequest("POST", "/api/v1/projects"), write, (req, res) -> res.getWriter().write("saved"));
+                assertThat(write.getContentAsString()).isEqualTo("saved");
+                var secondLogin = new MockHttpServletResponse();
+                filter.doFilter(new MockHttpServletRequest("POST", "/api/v1/auth/login"), secondLogin, (req, res) -> res.getWriter().write("logged in"));
+                assertThat(secondLogin.getContentAsString()).isEqualTo("logged in");
+            } finally {
+                release.countDown();
+                active.get(3, TimeUnit.SECONDS);
+            }
+        }
+    }
     @Test void asyncLeaseStaysOwnedUntilActualCompletion()throws Exception{
         var filter=filter(Map.of("app.capacity.requests",1,"app.capacity.request-queue",0));
         var request=new MockHttpServletRequest("GET","/api/v1/projects");request.setAsyncSupported(true);

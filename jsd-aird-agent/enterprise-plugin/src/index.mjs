@@ -9,6 +9,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { timingSafeEqual } from 'node:crypto';
 import { presetForProfile, profileForPreset } from '../../deepseek/src/session-policy.mjs';
 import { executionDirectory } from '../../deepseek/src/paths.mjs';
+import { sameOwner } from '../../deepseek/src/security.mjs';
 import { installScheduling, requestText, scheduleTools } from './scheduling.mjs';
 import { businessError, deliveryError } from './business-error.mjs';
 import { recoverControlRead } from './control-recovery.mjs';
@@ -40,6 +41,15 @@ export const inject = ['tools', 'agents', 'sessions', 'sessionQuery', 'sessionPr
 
 /** Host-owned adapter. Identity and tool-call keys never come from model arguments. */
 export async function apply(ctx) {
+  const appliedAt = performance.now();
+  const bootTiming = process.env.JSD_DSH_BOOT_TIMING === 'true';
+  const cpu = bootTiming ? process.cpuUsage() : undefined;
+  const stages = {};
+  async function bootStage(name, operation) {
+    const start = performance.now();
+    try { return await operation(); }
+    finally { if (bootTiming) stages[name] = Math.round(performance.now() - start); }
+  }
   const identity = JSON.parse(process.env.JSD_DSH_IDENTITY);
   let interactiveIdentity = identity.automation_grant_id ? undefined : identity;
   let backgroundIdentity = identity.automation_grant_id && identity.scope!=='folder-conversion' ? identity : undefined;
@@ -150,8 +160,14 @@ export async function apply(ctx) {
       trace_id:response?.headers?.get('x-jsd-trace-id'),server_timing:response?.headers?.get('server-timing')});
     }
   }
+  async function readBriefingState() {
+    try { return await bootStage('briefing_state_ms', () => business('builtin-state', {})); }
+    catch (error) { if (error.code !== 'ENTERPRISE_GATE_404') throw error; }
+  }
   installTaskDirectories(ctx);
-  await ensureDefaultWorkspace(ctx.workspaceRegistry,executionRoot);
+  const prepareWorkspace = () => bootStage('workspace_ms', () => ensureDefaultWorkspace(ctx.workspaceRegistry,executionRoot));
+  const readCatalog = () => bootStage('catalog_ms', () => business('catalog', { profile:'agent' }));
+  await prepareWorkspace();
   const expertActions = installExperts(ctx,{business,executionRoot});
   const startConversions = conversionLauncher(ctx,{business,executionRoot});
   const folders=new FolderConversionRuntime(ctx,{business,executionRoot,
@@ -249,7 +265,7 @@ export async function apply(ctx) {
       await ready;
       return briefings.owns(sessionId) ? asBackground(operation) : operation();
     }});
-  const catalog = await business('catalog', { profile: 'agent' });
+  const catalog = await readCatalog();
   const native = installNativeRuntime(ctx,{business,runs,profileOf,searchAvailable:catalog.web_search_available === true});
   for (const spec of catalog.tools) {
     ctx.effect(() => ctx.tools.register({
@@ -579,6 +595,22 @@ export async function apply(ctx) {
       if (action === 'identity') {
         if(body.identity)interactiveIdentity=body.identity;
         value = { accepted: true };
+      } else if (action === 'host-ready' || action === 'prewarm-ready') {
+        await ready;
+        if (action === 'prewarm-ready' && typeof ctx.schedule.resumeDispatch !== 'function')
+          throw new Error('UNSUPPORTED_PREWARM_SCHEDULER');
+        value = { accepted: true };
+      } else if (action === 'activate-prewarm') {
+        const current = body.identity;
+        if (!current || !sameOwner(current, identity)) throw new Error('PREWARM_IDENTITY_MISMATCH');
+        await ready;
+        if (body.background) {
+          if (!current.automation_grant_id || current.scope === 'folder-conversion') throw new Error('PREWARM_IDENTITY_MISMATCH');
+          interactiveIdentity = undefined;
+          backgroundIdentity = current;
+        } else interactiveIdentity = current;
+        ctx.schedule.resumeDispatch();
+        value = { accepted: true };
       } else if (action === 'folder-sync') {
         value=await folders.sync(body.batch_id);
       } else if (action === 'background-identity') {
@@ -730,10 +762,10 @@ export async function apply(ctx) {
     }
   }}));
   if(identity.scope==='folder-conversion' && !interactiveIdentity) { /* Folder leases do not install research automations. */ }
-  else if(backgroundIdentity) await asBackground(()=>briefings.sync());
-  else {
-    try { briefings.plan=await business('builtin-state',{}); }
-    catch(error) { if(error.code!=='ENTERPRISE_GATE_404')throw error; }
-  }
+  else if(backgroundIdentity) await bootStage('briefing_sync_ms', () => asBackground(()=>briefings.sync()));
+  else briefings.plan = await readBriefingState();
   initialized();
+  if (cpu) process.stderr.write(JSON.stringify({ event:'workbench_plugin_boot',
+    before_apply_ms:Math.round(appliedAt), before_apply_cpu_ms:Math.round((cpu.user + cpu.system) / 1000),
+    enterprise_ms:Math.round(performance.now() - appliedAt), ...stages }) + '\n');
 }

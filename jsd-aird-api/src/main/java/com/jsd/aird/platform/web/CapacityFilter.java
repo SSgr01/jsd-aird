@@ -20,6 +20,7 @@ public class CapacityFilter extends OncePerRequestFilter {
     public static final String OWNED_DOWNLOAD=CapacityFilter.class.getName()+".ownedDownload";
     private final CapacityProperties limits;private final TemporarySpace temporary;private final ObjectMapper json;
     private final BoundedGate requests,writes,heavy,streams;
+    private final io.micrometer.core.instrument.Counter loginRejected;
     private org.springframework.web.cors.CorsConfigurationSource cors;
     public void setCorsSource(org.springframework.web.cors.CorsConfigurationSource source){cors=source;}
     public CapacityFilter(CapacityProperties limits,TemporarySpace temporary,ObjectMapper json,MeterRegistry metrics){
@@ -33,10 +34,12 @@ public class CapacityFilter extends OncePerRequestFilter {
         metrics.gauge("aird.capacity.writes.rejected",writes,BoundedGate::rejections);metrics.gauge("aird.capacity.heavy.rejected",heavy,BoundedGate::rejections);metrics.gauge("aird.capacity.streams.rejected",streams,BoundedGate::rejections);
         metrics.gauge("aird.capacity.requests.queued",requests,BoundedGate::queued);metrics.gauge("aird.capacity.heavy.queued",heavy,BoundedGate::queued);
         metrics.gauge("aird.capacity.memory.estimated.reserved",limits,ignored->WorkingMemory.reserved());
+        loginRejected=metrics.counter("aird.capacity.login.rejected");
     }
     @Override protected boolean shouldNotFilter(HttpServletRequest request){return !request.getRequestURI().startsWith("/api/") || request.getMethod().equals("OPTIONS");}
     @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)throws IOException,ServletException{
         var leases=new ArrayList<AutoCloseable>();
+        boolean login=request.getMethod().equals("POST") && request.getRequestURI().equals("/api/v1/auth/login");
         try{
             String path=request.getRequestURI();boolean stream=Objects.toString(request.getHeader("Accept"),"").contains("text/event-stream") || path.endsWith("/events") || path.matches("/api/v1/files/[0-9a-fA-F-]+/content");
             boolean upload=Objects.toString(request.getContentType(),"").toLowerCase(Locale.ROOT).startsWith("multipart/");
@@ -45,7 +48,8 @@ public class CapacityFilter extends OncePerRequestFilter {
             // Full sample projection reads and parses many source documents. Limit its concurrency
             // and use the heavy-operation budget, including for GET preview requests.
             boolean datasetProjection=path.matches("/api/v1/ai/rnd/optimization-datasets/[0-9a-fA-F-]+")
-                    || path.matches("/api/v1/ai/rnd/modeling-workbench/datasets/[0-9a-fA-F-]+(?:/selection)?");
+                    || path.matches("/api/v1/ai/rnd/modeling-workbench/datasets/[0-9a-fA-F-]+(?:/selection)?")
+                    || path.equals("/api/v1/ai/rnd/modeling-workbench/paired-selection");
             boolean researchSubmission=path.equals("/api/v1/ai/rnd/experiment-optimizations") && !read
                     || path.equals("/api/v1/ai/rnd/modeling-workbench/runs") && !read;
             boolean importValidation=path.matches("/api/v1/data/(?:experiment-import-jobs|import-jobs)/[0-9a-fA-F-]+/(?:commit|mappings)")
@@ -62,7 +66,10 @@ public class CapacityFilter extends OncePerRequestFilter {
             // Import preview reads staged database metadata; it does not parse documents.
             // Keep its large-response budget, but do not block opening other records
             // behind workbook parsing jobs occupying the document-operation slots.
-            if(!read || upload || (expensive && !importPreview))leases.add((expensive?heavy:writes).enter(limits.admissionMillis()));
+            boolean ordinaryLogin=login && !upload && limits.loginUsesRequestCapacity();
+            if(!ordinaryLogin && (!read || upload || (expensive && !importPreview))){
+                leases.add((expensive?heavy:writes).enter(limits.admissionMillis()));
+            }
             if(upload)leases.add(temporary.reserve(545259520L));
             long maximum=workspaceCommand?limits.workspaceJsonBytes():limits.jsonBytes();
             if(!upload && !read && request.getContentLengthLong()>maximum)throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE);
@@ -82,7 +89,10 @@ public class CapacityFilter extends OncePerRequestFilter {
                     public void onComplete(AsyncEvent e){close(owned);}public void onTimeout(AsyncEvent e){close(owned);}public void onError(AsyncEvent e){close(owned);}public void onStartAsync(AsyncEvent e){e.getAsyncContext().addListener(this);}
                 });leases.clear(); } catch (IllegalStateException completed) { /* Completed between inspection and listener registration. */ }
             }
-        }catch(ApiException error){writeError(request,response,error.errorCode());}
+        }catch(ApiException error){
+            if(login && error.errorCode()==ApiErrorCode.SERVER_BUSY)loginRejected.increment();
+            writeError(request,response,error.errorCode());
+        }
         finally{if(request.getAttribute(OWNED_DOWNLOAD) instanceof AutoCloseable download)try{download.close();}catch(Exception ignored){ }close(leases);}
     }
     private void writeError(HttpServletRequest request,HttpServletResponse response,ApiErrorCode code)throws IOException{

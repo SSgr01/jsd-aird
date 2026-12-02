@@ -17,7 +17,8 @@ public record CapacityProperties(
         @DefaultValue("120000") long heavyMillis, @DefaultValue("600000") long uploadMillis,
         @DefaultValue("33554432") long jsonBytes, @DefaultValue("67108864") long workspaceJsonBytes,
         @DefaultValue("536870912") long fileBytes, @DefaultValue("8589934592") long temporaryBytes,
-        @DefaultValue("100") int pendingJobs, @DefaultValue("20") int organizationPendingJobs) {
+        @DefaultValue("100") int pendingJobs, @DefaultValue("20") int organizationPendingJobs,
+        @DefaultValue("true") boolean loginUsesRequestCapacity) {
     public CapacityProperties {
         if(requests<1 || requestQueue<0 || writes<1 || heavy<1 || heavyQueue<0 || streams<1
                 || admissionMillis<0 || lockMillis<1 || readSqlMillis<1 || writeSqlMillis<1 || heavySqlMillis<1
@@ -27,5 +28,5 @@ public record CapacityProperties(
                 || pendingJobs<1 || organizationPendingJobs<1)
             throw new IllegalArgumentException("Invalid capacity limits");
     }
-    public static CapacityProperties defaults(){return new CapacityProperties(32,16,4,2,4,16,100,1000,5000,8000,20000,6000,10000,25000,8000,12000,120000,600000,33554432,67108864,536870912,8589934592L,100,20);}
+    public static CapacityProperties defaults(){return new CapacityProperties(32,16,4,2,4,16,100,1000,5000,8000,20000,6000,10000,25000,8000,12000,120000,600000,33554432,67108864,536870912,8589934592L,100,20,true);}
 }

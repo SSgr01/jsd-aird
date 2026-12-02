@@ -8,21 +8,36 @@ const mutable = new Set(['agent-default-model', 'llm-deepseek', 'llm-pi-ai',
 const addons = ['@michengai/dsh-archive-manager', 'dsh-rewind-plugin'];
 const require = createRequire(import.meta.url);
 
+async function writeIfChanged(path, value, previous) {
+  const current = previous ?? await readFile(path, 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return '';
+  });
+  if (current !== value) await writeFile(path, value);
+}
+
 /** Native profile overrides must sit above deployment defaults to remain editable. */
-export async function prepareProfile(config, home, executionRoot) {
+export async function prepareProfile(config, home, executionRoot, prewarming) {
   const profile = resolve(home, 'profiles/web');
   const bundleName = '@jsd-aird/enterprise-defaults';
   const bundle = resolve(profile, 'node_modules', bundleName);
   await mkdir(bundle, { recursive: true });
-  const patches = enterprisePatch({ ...config, executionRoot });
-  await writeFile(resolve(bundle, 'package.json'), JSON.stringify({
+  const patches = enterprisePatch({ ...config, executionRoot, prewarming });
+  const write = config.fastHostStartup ? writeIfChanged : writeFile;
+  const bundleManifest = JSON.stringify({
     name: bundleName, version: '1.0.0', private: true,
     engines: { dsh: '0.2.2-rc.1' }, dsh: { bundle: { patch: './defaults.patch.json' } },
-  }, null, 2));
-  await writeFile(resolve(bundle, 'defaults.patch.json'), JSON.stringify(patches.filter(row => mutable.has(row.id)), null, 2));
+  }, null, 2);
+  await Promise.all([
+    write(resolve(bundle, 'package.json'), bundleManifest),
+    write(resolve(bundle, 'defaults.patch.json'), JSON.stringify(patches.filter(row => mutable.has(row.id)), null, 2)),
+  ]);
   const manifestPath = resolve(profile, 'package.json');
-  let manifest;
-  try { manifest = JSON.parse(await readFile(manifestPath, 'utf8')); }
+  let manifest, previousManifest;
+  try {
+    previousManifest = await readFile(manifestPath, 'utf8');
+    manifest = JSON.parse(previousManifest);
+  }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   manifest ??= { name: 'dsh-profile-web', private: true, dependencies: {},
     dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } } };
@@ -32,7 +47,7 @@ export async function prepareProfile(config, home, executionRoot) {
   if (previousDefaults !== -1) bundles.splice(previousDefaults, 1);
   // Use the pinned deployment packages and the Host's shared peer services.
   // The native profile resolver discovers both Host and browser entry points.
-  for (const name of addons) {
+  const addonTargets = await Promise.all(addons.map(async name => {
     const target = dirname(require.resolve(name + '/package.json'));
     const link = resolve(profile, 'node_modules', name);
     await mkdir(dirname(link), {recursive:true});
@@ -43,6 +58,9 @@ export async function prepareProfile(config, home, executionRoot) {
       if (info) await unlink(link);
       await symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir');
     }
+    return [name, target];
+  }));
+  for (const [name, target] of addonTargets) {
     manifest.dependencies[name] = 'link:' + target.replaceAll('\\', '/');
     if (!bundles.includes(name)) bundles.push(name);
   }
@@ -57,9 +75,12 @@ export async function prepareProfile(config, home, executionRoot) {
     const content = userPatch?.replace(/^[ \t]*#.*$/gm, '').trim();
     if (content === '' || content === '[]') patches.push({ id: 'otel', disabled: true });
   }
-  await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
   // Authority and execution boundaries stay in the final deployment layer.
   const policy = resolve(home, 'enterprise.patch.json');
-  await writeFile(policy, JSON.stringify(patches.filter(row => !mutable.has(row.id)), null, 2));
+  const manifestText = JSON.stringify(manifest, null, 2);
+  await Promise.all([
+    config.fastHostStartup ? writeIfChanged(manifestPath, manifestText, previousManifest ?? '') : writeFile(manifestPath, manifestText),
+    write(policy, JSON.stringify(patches.filter(row => !mutable.has(row.id)), null, 2)),
+  ]);
   return policy;
 }

@@ -18,7 +18,7 @@ class ExpertCatalogServiceTest {
         var skills = new java.util.HashSet<String>();
         current.path("skills").forEach(skill -> skills.add(skill.asText()));
         assertEquals(java.util.Set.of("record-validation", "experiment-comparison",
-                "jsd-experiment-converter", "table-preparation"), skills);
+                "jsd-experiment-reading", "jsd-experiment-converter", "table-preparation"), skills);
         assertTrue(current.path("work_config").path("checks").path("required_fields").isEmpty());
         assertTrue(current.path("work_config").path("checks").path("identity_fields").isEmpty());
         for (var expert : service.list().path("experts"))
@@ -83,7 +83,7 @@ class ExpertCatalogServiceTest {
         var skills = new java.util.HashSet<String>();
         current.path("skills").forEach(skill -> skills.add(skill.asText()));
         assertEquals(java.util.Set.of("literature-review", "technical-comparison", "formulation-analysis",
-                "experiment-comparison", "research-design"), skills);
+                "experiment-comparison", "jsd-experiment-reading", "research-design"), skills);
         for (var expert : service.list().path("experts"))
             assertNotEquals("technical-assistant", expert.path("id").asText());
         current.put("name", "caller mutation");

@@ -127,6 +127,7 @@ function projectResult(value) {
         ...(candidate.evidence_id ? {citation:`[E:${candidate.evidence_id}]`} : {}),
         ...sourceLabel(candidate.source), offset: candidate.node_offset, text: candidate.model_text ?? candidate.text,
         ...(candidate.ref ? {ref: candidate.ref} : {}), ...(candidate.relation ? {relation: candidate.relation} : {}),
+        ...(candidate.document_match ? {document_match: candidate.document_match} : {}),
         ...(!documentIdentity(sourceLabel(candidate.source)) && value.citation_links?.[candidate.evidence_id]?.url
           ? {url:value.citation_links[candidate.evidence_id].url} : {}),
         ...(candidate.quote_id ? {quote_id:candidate.quote_id} : {}),

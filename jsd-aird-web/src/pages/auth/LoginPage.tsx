@@ -1,7 +1,7 @@
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { App, Button, Card, Checkbox, Form, Input, Typography } from 'antd';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { markPerformance, measurePerformance } from '@/services/performance/metrics';
 
 import { useAuthStore } from '@/stores/auth-store';
@@ -25,10 +25,17 @@ export function LoginPage() {
   const { message } = App.useApp();
   const login = useAuthStore((state) => state.login);
   const [form] = Form.useForm<LoginForm>();
+  const pendingLogin = useRef<AbortController | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  useEffect(() => () => pendingLogin.current?.abort(), []);
 
   const onFinish = async (values: LoginForm) => {
+    if (pendingLogin.current) return;
+    const attempt = new AbortController();
+    pendingLogin.current = attempt;
+    setSubmitting(true);
     try {
-      await login(values);
+      await login(values, attempt.signal);
       const workbench = workbenchReturn(location.search, location.hash);
       if (workbench) {
         window.location.replace(workbench);
@@ -37,7 +44,10 @@ export function LoginPage() {
       const requestedFrom = (location.state as { from?: string } | null)?.from;
       navigate(loginDestination(requestedFrom), { replace: true });
     } catch (error) {
-      message.error(error instanceof HttpError ? error.message : '登录失败，请稍后重试');
+      if (!attempt.signal.aborted) message.error(error instanceof HttpError ? error.message : '登录失败，请稍后重试');
+    } finally {
+      pendingLogin.current = null;
+      if (!attempt.signal.aborted) setSubmitting(false);
     }
   };
 
@@ -62,7 +72,7 @@ export function LoginPage() {
           <Form.Item name="rememberMe" valuePropName="checked" noStyle>
             <Checkbox>保持登录状态</Checkbox>
           </Form.Item>
-          <Button className="auth-submit" type="primary" htmlType="submit" size="large" block>
+          <Button className="auth-submit" type="primary" htmlType="submit" size="large" loading={submitting} block>
             登录系统
           </Button>
         </Form>

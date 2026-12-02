@@ -65,6 +65,12 @@ node jsd-aird-agent/enterprise-plugin/build.mjs
 
 Host 冷启动默认等待 300 秒，可用 `JSD_AIRD_DSH_START_TIMEOUT_MS` 在 1000–600000 毫秒内调整。实例退出或身份版本变化后，同一用户的并发请求共享一次重启，避免重复启动和争用会话目录。
 
+工作台入口独立于后台简报任务初始化。上线后可在网关设置 `JSD_AIRD_DSH_PREWARM_ENABLED=true`，让有工作台菜单权限的用户在业务页面空闲时预热。每个网关同时最多启动一个预热实例，最多保留两个尚未接管的实例，总容量低于四时跳过预热，就绪后两分钟未被接管的实例会退出。重启网关后开关生效。
+
+用 `JSD_AIRD_DSH_ENTRY_TIMING=true` 在网关日志中记录入口复用状态、身份校验和 Host 耗时、实例数。浏览器入口响应的 `Server-Timing` 区分 `cold`、`prewarming`、`prewarmed` 和 `warm`。部署验收时记录实际点击到 HTML 返回及到输入框可用的耗时，并对照预热命中率和业务首页加载时间。
+
+业务菜单直接打开原生工作台。网关的 `workbench_startup` 日志分别记录配置准备、原生进程启动和凭据交换的时间。启用入口计时后，用户 Host 日志中的 `workbench_plugin_boot` 补充记录企业插件初始化前的耗时、默认工作区、工具目录及简报状态读取的耗时。登录使用全局请求容量，API 指标 `aird.capacity.login.rejected` 记录登录请求的容量拒绝。
+
 只在组织与用户的受管执行根目录中允许原生文件操作。原生 bash 的同一目录快照交给隔离沙箱，输出核验后回写，再由原生 present 展示已登记文件。宿主不执行模型命令，不开放模型安装插件。未知写入先查回执，禁止自动重跑。
 
 命令链路为原生 `tool-bash` / Jobs → 原生 `LocalBashExecutor` → 企业 Subprocess 提供方 → Control 业务账本 → Broker → Docker。企业 Shell 只补充策略与沙箱事实；超时分类、取消、输出收集、溢出文件和后台交互由原生实现负责。企业提供方固定提交时的 Run、Turn 和调用 ID，后续对话不能改绑已运行的命令。

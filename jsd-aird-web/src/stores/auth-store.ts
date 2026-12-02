@@ -20,7 +20,7 @@ interface AuthState {
   load: (background?: boolean) => Promise<AuthUser | null>;
   validate: () => Promise<AuthUser | null>;
   resync: () => Promise<AuthUser | null>;
-  login: (request: LoginRequest) => Promise<AuthUser>;
+  login: (request: LoginRequest, signal?: AbortSignal) => Promise<AuthUser>;
   logout: () => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   can: (permission: string) => boolean;
@@ -73,11 +73,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // Check first; only a real identity/permission change releases workspace state.
     return get().load(true);
   },
-  login: async (request) => {
+  login: async (request, signal) => {
     const generation = ++sessionGeneration;
     pendingLoad = undefined;
     clearSessionQueries();
-    const { firstLogin, ...user } = await authApi.login(request);
+    const { firstLogin, ...user } = await (signal ? authApi.login(request, signal) : authApi.login(request));
     if (generation !== sessionGeneration) throw new Error('登录状态已变更，请重新登录');
     set({ user, status: 'authenticated', firstLoginPrompt: firstLogin });
     lastValidatedAt = Date.now();

@@ -45,6 +45,10 @@ export function configuration(env = process.env) {
       ...(piProfile ? { piProfile } : {}),
     },
     maxHosts: Number(env.JSD_AIRD_DSH_MAX_HOSTS || 32),
+    fastHostStartup: env.JSD_AIRD_DSH_FAST_STARTUP !== 'false',
+    prewarmEnabled: env.JSD_AIRD_DSH_PREWARM_ENABLED === 'true',
+    sessionCookieName: env.JSD_AIRD_SESSION_COOKIE_NAME || 'JSD_AIRD_SESSION',
+    entryTiming: env.JSD_AIRD_DSH_ENTRY_TIMING === 'true',
   };
 }
 
@@ -122,6 +126,7 @@ export function enterprisePatch(config) {
   ];
   return [
     ...disabled.map(id => ({ id, disabled: true })),
+    ...(config.prewarming ? [{ id: 'schedule', disabled: true }] : []),
     { id: 'web', config: { searchProvider: 'enterprise-search', fetchProvider: 'http' } },
     { id: 'agent-default-model', config: { provider: config.model.provider || 'deepseek-official', model: config.model.id,
       ...(config.model.reasoning ? { reasoningEffort: config.model.reasoning } : {}) } },
@@ -154,6 +159,7 @@ export function enterprisePatch(config) {
       foldedReplies: 'final', performanceUsage: 'detailed', linkOpening: 'sidebar' } },
     { id: 'agent-preset-registry', config: { default: 'enterprise' } },
     { insert: [
+      ...(config.prewarming ? [{ id: 'enterprise-schedule', name: resolve(config.plugin, 'src/prewarm-schedule.mjs') }] : []),
       // Patch `name` qualifies the existing module; it cannot replace it.
       // Disable the original service and insert the enterprise implementation.
       { id: 'enterprise-working-directory', name: resolve(config.plugin, 'src/working-directory.mjs') },

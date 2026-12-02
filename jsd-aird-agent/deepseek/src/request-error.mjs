@@ -7,7 +7,7 @@ export function requestError(req, res, error, origin) {
   const url = URL.parse(req.url, origin);
   const authenticationRequired = status === 401 && error.message === 'ENTERPRISE_AUTH_REQUIRED';
   const documentEntry = ['GET', 'HEAD'].includes(req.method)
-    && url && /^\/agent\/(?:$|(?:qa|research)\/$)/.test(url.pathname)
+    && url && /^\/agent\/(?:$|index\.html$|(?:qa|research)\/$)/.test(url.pathname)
     && (req.headers['sec-fetch-dest'] === 'document' || /\btext\/html\b/i.test(req.headers.accept || ''));
 
   // Never include cookies, tickets, query parameters, or upstream error text in logs.

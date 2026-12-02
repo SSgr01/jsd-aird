@@ -1,5 +1,6 @@
 import { BackgroundHosts } from './background-hosts.mjs';
 import { createServer, request as httpRequest } from 'node:http';
+import { createHmac } from 'node:crypto';
 import { configuration, engine, revision } from './config.mjs';
 import { Hosts } from './hosts.mjs';
 import { credentialMatches, json, readJson, requireSameOrigin, sameOwner } from './security.mjs';
@@ -9,6 +10,7 @@ import { browserMetadata, browserJsonResponse } from './path-view.mjs';
 import { staticBrandingTarget, brandStaticResponse } from './branding.mjs';
 import { requestError } from './request-error.mjs';
 import { browserRedirect } from './redirects.mjs';
+import { entryAsset, entryAssetResponse } from './entry-assets.mjs';
 import { WebSocket, WebSocketServer } from 'ws';
 
 export async function identity(config, headers) {
@@ -24,17 +26,44 @@ export function gateway(config) {
   const hosts = new Hosts(config);
   const background = new BackgroundHosts(config,hosts);
   const sockets = new WebSocketServer({noServer:true, perMessageDeflate:false, maxPayload:1024*1024});
-  async function browserHost(req) {
+  async function browserIdentity(req) {
     requireSameOrigin(req, config.origin);
     if (!req.headers.cookie) throw Object.assign(new Error('ENTERPRISE_AUTH_REQUIRED'), { status: 401 });
-    const user = await identity(config, { cookie: req.headers.cookie });
-    const host=await hosts.ensure(user);
-    await background.install(host).catch(error => {
-      // An unavailable background exchange must not lock users out of the
-      // interactive workbench. Installation remains durable and is retried.
-      process.stderr.write('Built-in task installation pending ('+(error.status || 'connection')+')\n');
-    });
+    return identity(config, { cookie: req.headers.cookie });
+  }
+  async function browserHost(req, timings) {
+    const start = performance.now();
+    const user = await browserIdentity(req);
+    const identified = performance.now();
+    let reuse = 'warm';
+    const host = await hosts.ensure(user, { entry: timings && (value => { reuse = value; }) });
+    if (timings) Object.assign(timings, { identityMs: identified - start, hostMs: performance.now() - identified, reuse });
+    void background.install(host).catch(() => { /* reported by the installation attempt */ });
     return host;
+  }
+  async function prewarm(req, res) {
+    if (req.method !== 'POST') {
+      res.setHeader('allow', 'POST');
+      return json(res, 405, { error: 'METHOD_NOT_ALLOWED' });
+    }
+    requireSameOrigin(req, config.origin);
+    req.resume();
+    res.setHeader('cache-control', 'no-store');
+    if (!config.prewarmEnabled) { res.writeHead(204).end(); return; }
+    const user = await browserIdentity(req);
+    const cookies = String(req.headers.cookie || '').split(/;\s*/);
+    const sessionPrefix = (config.sessionCookieName || 'JSD_AIRD_SESSION') + '=';
+    const session = cookies.find(value => value.startsWith(sessionPrefix));
+    const marker = session && 'JSD_AIRD_WORKBENCH_PREWARM=' + createHmac('sha256', config.secret)
+      .update('workbench-prewarm\0' + session).digest('base64url');
+    if (marker && cookies.includes(marker)) { res.writeHead(204).end(); return; }
+    const started = hosts.prewarm(user);
+    if (marker) {
+      const secure = config.origin.startsWith('https:') ? '; Secure' : '';
+      res.setHeader('set-cookie', marker + '; Path=/agent/_workbench/prewarm; Max-Age=2592000; HttpOnly; SameSite=Strict' + secure);
+    }
+    if (config.entryTiming) process.stdout.write(JSON.stringify({ event: 'workbench_prewarm', started, hosts: hosts.instances.size }) + '\n');
+    res.writeHead(started ? 202 : 204).end();
   }
   const server = createServer(async (req, res) => {
     try {
@@ -49,12 +78,15 @@ export function gateway(config) {
         if (req.method !== 'POST') return json(res, 405, { error: 'METHOD_NOT_ALLOWED' });
         const body = await readJson(req);
         const user = await identity(config, { 'x-jsd-agent-ticket': body.ticket || '' });
-        const host = await hosts.ensure(user);
         if (!['create', 'prompt', 'cancel', 'queue', 'resume', 'wake', 'state', 'review', 'models', 'memory-history'].includes(action)) return json(res, 404, { error: 'NOT_FOUND' });
+        const host = await hosts.ensure(user);
         return json(res, 200, { ...await hosts.call(host, action, { ...body, identity: undefined, ticket: user.ticket }), workspace_url: host.path });
       }
       if (!url.pathname.startsWith('/agent/')) return json(res, 404, { error: 'NOT_FOUND' });
-      const host = await browserHost(req);
+      if (url.pathname === '/agent/_workbench/prewarm') return await prewarm(req, res);
+      if (url.pathname.startsWith('/agent/_workbench/')) return json(res,404,{error:'NOT_FOUND'});
+      const timings = req.method === 'GET' && url.pathname === '/agent/' ? {} : undefined;
+      const host = await browserHost(req, timings);
       if (['/agent/qa/', '/agent/research/'].includes(url.pathname)) {
         res.writeHead(302, { location: '/agent/' }); res.end(); return;
       }
@@ -67,7 +99,8 @@ export function gateway(config) {
       // The host plugin also checks RPC dispatch; sensitive host remotes are not composed.
       const headers = { ...req.headers, cookie: host.cookie, host: new URL(config.origin).host };
       delete headers.authorization; delete headers['x-jsd-agent-ticket'];
-      if (staticBrandingTarget(target)) {
+      const cacheableAsset = req.method === 'GET' && !headers.range && entryAsset(target);
+      if (staticBrandingTarget(target) || cacheableAsset) {
         headers['accept-encoding'] = 'identity';
         delete headers['if-none-match']; delete headers['if-modified-since'];
       }
@@ -107,8 +140,20 @@ export function gateway(config) {
             const branded = targetPath.startsWith('/api/')
               ? await browserJsonResponse(reply, forwarded, host.executionRoot)
               : req.method === 'GET' ? await brandStaticResponse(target, reply, forwarded) : undefined;
-            res.writeHead(reply.statusCode, forwarded);
-            if (branded !== undefined) res.end(branded); else reply.pipe(res);
+            const asset = cacheableAsset && await entryAssetResponse(req, reply, forwarded, cacheableAsset, branded);
+            if (timings) {
+              const { identityMs, hostMs, reuse } = timings;
+              forwarded['server-timing'] = 'agent_identity;dur=' + identityMs.toFixed(1)
+                + ', agent_host;dur=' + hostMs.toFixed(1) + ';desc="' + reuse + '"';
+              if (config.entryTiming) process.stdout.write(JSON.stringify({
+                event: 'workbench_entry', reuse, identity_ms: Math.round(identityMs),
+                host_ms: Math.round(hostMs), status: reply.statusCode, hosts: hosts.instances.size,
+              }) + '\n');
+            }
+            res.writeHead(asset ? asset.status : reply.statusCode, forwarded);
+            if (asset) res.end(asset.body);
+            else if (branded !== undefined) res.end(branded);
+            else reply.pipe(res);
           } catch {
             reply.destroy();
             if (!res.headersSent) requestError(req, res, {status:502,message:'WORKBENCH_RESOURCE_UNAVAILABLE'}, config.origin); else res.destroy();

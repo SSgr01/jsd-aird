@@ -58,6 +58,55 @@ test('concurrent requests share one replacement after exit or identity revocatio
   }
 });
 
+test('foreground access adopts the in-flight prewarm once and cancels idle retirement', async () => {
+  const hosts = new Hosts({maxHosts:4,prewarmTtlMs:0});
+  let ready;
+  const booted = new Promise(resolve => { ready = resolve; });
+  const host = {identity:owner,child:{exitCode:null},prewarmed:true};
+  const started = [], activated = [], stopped = [], entries = [];
+  hosts.start = async (identity,signal) => { started.push({identity,signal}); return booted; };
+  hosts.call = async (_host,action,payload) => { activated.push({action,payload}); };
+  hosts.stop = async value => { stopped.push(value); };
+  assert.equal(hosts.prewarm(owner),true);
+  assert.equal(hosts.prewarm({...owner,actor_id:'00000000-0000-0000-0000-000000000090'}),false);
+  const direct = hosts.ensure(owner,{entry:value=>entries.push(value)});
+  const concurrent = hosts.ensure(owner);
+  ready(host);
+  assert.deepEqual(await Promise.all([direct,concurrent]),[host,host]);
+  assert.equal(started.length,1);
+  assert.deepEqual(activated,[{action:'activate-prewarm',payload:{identity:owner,background:false}}]);
+  assert.deepEqual(entries,['prewarming']);
+  assert.deepEqual(stopped,[]);
+  await hosts.close();
+  assert.deepEqual(stopped,[host]);
+});
+
+test('only unused prewarms are retired by age or to make room for a foreground owner', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const identity = number => ({...owner,actor_id:'00000000-0000-0000-0000-00000000000'+number});
+  const hosts = new Hosts({maxHosts:4});
+  const stopped = [];
+  hosts.start = async (user,signal) => ({identity:user,child:{exitCode:null},prewarmed:Boolean(signal)});
+  hosts.stop = async host => { stopped.push(host.identity); };
+  assert.equal(hosts.prewarm(identity(0)),true);
+  await hosts.instances.get(ownerKey(identity(0)));
+  t.mock.timers.tick(120000);
+  await hosts.retiring.get(ownerKey(identity(0)));
+  assert.deepEqual(stopped,[identity(0)]);
+  assert.equal(hosts.prewarm(identity(1)),true);
+  await hosts.instances.get(ownerKey(identity(1)));
+  await hosts.ensure(identity(2));
+  assert.equal(hosts.prewarm(identity(3)),true);
+  await hosts.instances.get(ownerKey(identity(3)));
+  await hosts.ensure(identity(4));
+  await hosts.ensure(identity(5));
+  assert.deepEqual(stopped,[identity(0),identity(1)]);
+  assert.equal(hosts.instances.size,4);
+  assert.equal(hosts.prewarm(identity(6)),false);
+  await hosts.close();
+  assert.equal(new Hosts({maxHosts:3}).prewarm(owner),false);
+});
+
 test('native Workspace membership survives the unified session policy, without adding cwd or business scope', async () => {
   for (const profile of ['agent']) {
     const request = {workspaceId:'native-workspace',agentPreset:presetForProfile(profile)};

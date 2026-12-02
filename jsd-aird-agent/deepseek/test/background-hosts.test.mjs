@@ -21,13 +21,20 @@ test('background recovery restores native hosts, stops refused grants and retain
   assert.deepEqual(stopped,['revoked']);assert.deepEqual(eligible,['active','transient']);
 });
 
-test('first visit retries an interrupted installation without caching its failure',async t=>{
+test('installation is shared across visits and retries after the backoff',async t=>{
+  t.mock.timers.enable({apis:['Date'], now:1000});
   let attempts=0;
   const host={};const hosts={call:async()=>{if(++attempts===1)throw new Error('response lost');return {id:'grant',grant_status:'ACTIVE'};},
     ensureBackground:async identity=>assert.equal(identity.automation_grant_id,'grant')};
   t.mock.method(globalThis,'fetch',async()=>Response.json({automation_grant_id:'grant'}));
   const background=new BackgroundHosts({controlUrl:'http://control',secret:'runtime-secret'},hosts);
-  await assert.rejects(background.install(host));await background.install(host);await background.install(host);
+  await assert.rejects(background.install(host));
+  t.mock.timers.setTime(60999);
+  await background.install(host);
+  assert.equal(attempts,1);
+  t.mock.timers.setTime(61000);
+  await Promise.all([background.install(host),background.install(host)]);
+  await background.install(host);
   assert.equal(attempts,2);
 });
 

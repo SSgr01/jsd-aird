@@ -21,6 +21,9 @@ export interface LabDefinition {
   firstSampleColumn: number;
   lastSampleColumn?: number;
   initialLastSampleColumn: number;
+  formulaStartRow?: number;
+  formulaMaterialColumn?: number;
+  formulaMaterialCodeColumn?: number;
   fields: Record<string, LabField>;
   regions: Array<{ id: string; label: string; startRow: number; endRow: number }>;
 }
@@ -46,9 +49,10 @@ export type LabSheet = {
   [key: string]: unknown;
 };
 export function labSheet(snapshot?: Record<string, unknown>): LabSheet | undefined {
-  return Object.values((snapshot?.sheets ?? {}) as Record<string, LabSheet>).find(
-    (sheet) => sheet.custom?.labTemplate?.version === 1,
-  );
+  return Object.values((snapshot?.sheets ?? {}) as Record<string, LabSheet>).find((sheet) => {
+    const version = sheet.custom?.labTemplate?.version;
+    return version === 1 || version === 2;
+  });
 }
 export function labDefinition(snapshot?: Record<string, unknown>): LabDefinition | undefined {
   return labSheet(snapshot)?.custom?.labTemplate;

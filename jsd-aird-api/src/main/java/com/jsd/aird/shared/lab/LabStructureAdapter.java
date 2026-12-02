@@ -84,7 +84,16 @@ final class LabStructureAdapter {
             .asText(originalItems.getOrDefault(row+1,LabWorkbook.id(sheet.path("id").asText(),"material:"+row))))
             .put("regionId","formula-materials").put("sheetId",sheet.path("id").asText()).put("axis","ROW").put("index",row+1).put("size",1);
         for(var projection:instance.path("execution").path("listProjections"))if(projection instanceof ObjectNode object) {
-            object.put("labelRange",LabWorkbook.address(start,materialColumn)+":"+LabWorkbook.address(end,materialColumn))
+            int labelColumn = materialColumn;
+            if (projection.path("listProjectionId").asText().equals("formula-materials")
+                    && definition.has("formulaMaterialCodeColumn")) {
+                labelColumn = definition.path("formulaMaterialCodeColumn").asInt();
+                if (!object.path("labelField").hasNonNull("name")
+                        || object.path("labelField").path("name").asText().equals("物料名称")) {
+                    object.withObject("/labelField").put("name", "物料编号");
+                }
+            }
+            object.put("labelRange",LabWorkbook.address(start,labelColumn)+":"+LabWorkbook.address(end,labelColumn))
                 .put("valueRange",LabWorkbook.address(start,first)+":"+LabWorkbook.address(end,last));
         }
     }

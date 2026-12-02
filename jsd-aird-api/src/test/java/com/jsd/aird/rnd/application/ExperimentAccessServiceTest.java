@@ -11,17 +11,17 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import org.mockito.ArgumentCaptor;
 
-class ExperimentStatusServiceTest {
+class ExperimentAccessServiceTest {
     final UUID org=UUID.randomUUID(), user=UUID.randomUUID();
     final ExperimentRepository repository=mock(ExperimentRepository.class);
     final AuthorizationService authorization=mock(AuthorizationService.class);
-    final ExperimentStatusService service=new ExperimentStatusService(repository,authorization);
+    final ExperimentAccessService service=new ExperimentAccessService(repository,authorization);
     @BeforeEach void actor() {ActorContext.set(new Actor(org,user,"ordinary"));}
     @AfterEach void clear() {ActorContext.clear();}
 
     @Test void deniedViewDoesNotReadAnyExperiment() {
         when(authorization.resolveScope(any())).thenReturn(ResolvedDataScope.deny("SELF","DENIED"));
-        assertThat(service.current(List.of(UUID.randomUUID()))).isEmpty();
+        assertThat(service.readableIds(List.of(UUID.randomUUID()))).isEmpty();
         verifyNoInteractions(repository);
     }
     @Test void usesOrganizationAndViewScopeInBatchesWithoutLoadingWorkbooks() {
@@ -29,16 +29,16 @@ class ExperimentStatusServiceTest {
         when(authorization.resolveScope(any())).thenReturn(ResolvedDataScope.allow("CUSTOM",Set.of(target)));
         var ids=new ArrayList<UUID>();for(int i=0;i<501;i++)ids.add(UUID.randomUUID());
         ids.add(ids.getFirst());ids.add(null);
-        when(repository.statuses(eq(org),any(),any())).thenReturn(List.of());
-        assertThat(service.current(ids)).isEmpty();
+        when(repository.readableIds(eq(org),any(),any())).thenReturn(List.of(target), List.of());
+        assertThat(service.readableIds(ids)).containsExactly(target);
         var batches=ArgumentCaptor.forClass(Collection.class);
-        verify(repository,times(2)).statuses(eq(org),batches.capture(),eq(new ExperimentRepository.DataScopeFilter("CUSTOM",user,Set.of(target))));
+        verify(repository,times(2)).readableIds(eq(org),batches.capture(),eq(new ExperimentRepository.DataScopeFilter("CUSTOM",user,Set.of(target))));
         assertThat(batches.getAllValues().stream().map(Collection::size).toList()).containsExactly(500,1);
         verifyNoMoreInteractions(repository);
     }
-    @Test void failedReadDoesNotInventAnUnpublishedStatus() {
+    @Test void failedReadDoesNotExposeExperimentLinks() {
         when(authorization.resolveScope(any())).thenReturn(ResolvedDataScope.allow("ALL"));
-        when(repository.statuses(eq(org),any(),any())).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("offline"));
-        assertThat(service.current(List.of(UUID.randomUUID()))).isEmpty();
+        when(repository.readableIds(eq(org),any(),any())).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("offline"));
+        assertThat(service.readableIds(List.of(UUID.randomUUID()))).isEmpty();
     }
 }

@@ -24,6 +24,7 @@ class ExperimentImportResourceTest {
     private final ExperimentImportRepository imports=mock(ExperimentImportRepository.class);
     private final ExperimentService experiments=mock(ExperimentService.class);
     private final OpsAsyncFacade asyncJobs=mock(OpsAsyncFacade.class);
+    private final TemplateOfficeNormalizationFacade normalizer=mock(TemplateOfficeNormalizationFacade.class);
     private ExperimentImportService service;
     private final Actor actor=new Actor(org,user,"capacity-test");
     @BeforeEach void setup(){
@@ -38,7 +39,7 @@ class ExperimentImportResourceTest {
         var detail=mock(Detail.class);when(detail.currentVersionId()).thenReturn(UUID.randomUUID());when(experiments.detail(summary.id())).thenReturn(detail);
         doAnswer(call->{assertThat(committing.get()).as("progress must not compete with the commit lease lock").isFalse();return null;})
                 .when(asyncJobs).updateProgress(any(),any(),anyInt(),any());
-        service=new ExperimentImportService(imports,experiments,files,List.of(parser),List.of(),mock(com.jsd.aird.kb.api.DocumentParser.class),json,asyncJobs,mock(TemplateOfficeNormalizationFacade.class),mock(com.jsd.aird.tpl.api.TemplateOfficeFacade.class));
+        service=new ExperimentImportService(imports,experiments,files,List.of(parser),List.of(),mock(com.jsd.aird.kb.api.DocumentParser.class),json,asyncJobs,normalizer,mock(com.jsd.aird.tpl.api.TemplateOfficeFacade.class));
         var manager=mock(PlatformTransactionManager.class);
         when(manager.getTransaction(any())).thenAnswer(call->{committing.set(true);return new SimpleTransactionStatus();});
         doAnswer(call->{committing.set(false);return null;}).when(manager).commit(any());
@@ -57,5 +58,19 @@ class ExperimentImportResourceTest {
     @Test void cancellationImmediatelyBeforeCommitDoesNotCreateAnExperiment(){
         when(imports.isParsing(org,job)).thenReturn(true,true,false);
         assertThat(service.processQueued(job,command(),actor)).isNull();verify(experiments,never()).create(any());verify(imports,never()).complete(any(),any(),any());
+    }
+
+    @Test void contentOnlyCreatesDraftFromDocConversionThatDidNotPassFidelityChecks() {
+        var command = new ExperimentImportService.Command(file, "fixture.doc", "hash", TemplateFormat.DOCX,
+                null, null, null, null, null, LocalDate.now(), "ALL", false,
+                "CONTENT_ONLY", "旧版 Word 实验", "测试人");
+        when(normalizer.normalizeOfficeFileForPreview(eq("fixture.doc"), anyString(), any()))
+                .thenReturn(new TemplateOfficeNormalizationFacade.NormalizedOfficeFile("fixture.doc", "fixture.docx",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "DOC", "DOCX",
+                        new byte[]{2}, "DEGRADED", "转换后正文覆盖不足"));
+
+        assertThat(service.processQueued(job, command, actor)).isNotNull();
+        verify(normalizer, never()).normalizeOfficeFile(anyString(), anyString(), any());
+        verify(imports).complete(eq(job), any(), any());
     }
 }

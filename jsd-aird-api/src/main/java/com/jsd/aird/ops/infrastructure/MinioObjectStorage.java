@@ -76,9 +76,20 @@ public class MinioObjectStorage implements ObjectStorage {
         } catch (Exception exception) {
             // Preserve the provider reason for diagnosis without logging the
             // SDK request/response, which can contain signed credentials.
-            var reason = exception instanceof ErrorResponseException error
-                    ? error.errorResponse().code() + ": " + error.errorResponse().message()
-                    : exception.getClass().getSimpleName();
+            // Walk wrappers such as ensureBucket's IllegalStateException. Log
+            // types and provider codes only: exception messages/stack traces
+            // can include signed URLs or credentials.
+            var reason = new StringBuilder();
+            Throwable cause = exception;
+            for (int depth = 0; cause != null && depth < 12; depth++) {
+                if (depth > 0) reason.append(" -> ");
+                reason.append(cause.getClass().getSimpleName());
+                if (cause instanceof ErrorResponseException error) {
+                    reason.append("[code=").append(error.errorResponse().code()).append("]");
+                }
+                if (cause.getCause() == cause) break;
+                cause = cause.getCause();
+            }
             log.error("Object storage write failed: bucket={}, objectKey={}, size={}, reason={}",
                     bucket, objectKey, size, reason);
             throw new ApiException(ApiErrorCode.SNAPSHOT_PERSIST_FAILED, "对象存储写入失败");

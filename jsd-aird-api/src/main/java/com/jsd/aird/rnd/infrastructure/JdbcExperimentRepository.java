@@ -20,15 +20,14 @@ public class JdbcExperimentRepository implements ExperimentRepository {
     private final ObjectMapper json;
     public JdbcExperimentRepository(JdbcTemplate jdbc, ObjectMapper json) { this.jdbc=jdbc; this.json=json; }
 
-    @Override public List<com.jsd.aird.rnd.api.ExperimentStatusFacade.Summary> statuses(UUID org, Collection<UUID> ids, DataScopeFilter scope) {
+    @Override public List<UUID> readableIds(UUID org, Collection<UUID> ids, DataScopeFilter scope) {
         if(ids.isEmpty())return List.of();
         var where=new StringBuilder(" WHERE e.organization_id=? AND e.deleted=false AND e.id IN (")
                 .append(String.join(",", Collections.nCopies(ids.size(), "?"))).append(")");
         var args=new ArrayList<Object>();args.add(org);args.addAll(ids);
         appendScope(where,args,scope,org);
-        return jdbc.query("SELECT e.id,e.current_version_id,e.experiment_no,e.title,e.status FROM rnd.experiment e"+where,
-                (rs,n)->new com.jsd.aird.rnd.api.ExperimentStatusFacade.Summary(rs.getObject("id",UUID.class),
-                        rs.getObject("current_version_id",UUID.class),rs.getString("experiment_no"),rs.getString("title"),rs.getString("status")),args.toArray());
+        return jdbc.query("SELECT e.id FROM rnd.experiment e"+where,
+                (rs,n)->rs.getObject("id",UUID.class),args.toArray());
     }
 
     @Override public List<Summary> search(UUID org, Search q) {

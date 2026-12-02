@@ -143,6 +143,35 @@ it('keeps completed imports visible while their assembly plan is still preparing
   expect(await screen.findByText('导入记录数：1')).toBeInTheDocument();
 });
 
+it('omits experiment lifecycle details from completed import history', async () => {
+  const createdAt = new Date().toISOString();
+  const experiment = { experimentId: 'experiment', experimentNo: 'EXP-1', status: 'COMPLETED' };
+  const completedJob = { status: 'COMPLETED', importPurpose: 'EXPERIMENT_DRAFT', createdAt };
+  api.imports.mockResolvedValue([
+    { id: 'free', sourceFileName: '无模板.xlsx', status: 'COMPLETED', createdAt, experimentId: experiment.experimentId, experiment },
+  ]);
+  api.jobs.mockResolvedValue({ items: [
+    { ...completedJob, id: 'template', sourceFileName: '模板.xlsx' },
+    { ...completedJob, id: 'converted', sourceFileName: '转换.xlsx' },
+  ], totalPages: 1 });
+  api.conversions.mockResolvedValue([{ id: 'conversion', importJobId: 'converted', sourceName: '原始.xlsx', createdAt }]);
+  api.syncStatus.mockResolvedValue({
+    plan: null, links: [{ experimentId: experiment.experimentId, status: 'SYNCED' }], experiments: [experiment],
+  });
+
+  render(<App><MemoryRouter><ExperimentUploadPage /></MemoryRouter></App>);
+
+  expect(await screen.findByText('导入已核对')).toBeInTheDocument();
+  expect(screen.getAllByText('导入完成')).toHaveLength(2);
+  await waitFor(() => {
+    expect(api.syncStatus).toHaveBeenCalledExactlyOnceWith('template');
+    expect(screen.queryByText('正在读取实验状态')).not.toBeInTheDocument();
+  });
+  expect(screen.queryByText('实验：已发布')).not.toBeInTheDocument();
+  expect(screen.queryByText('实验状态暂不可用')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /打开实验$/ })).toBeInTheDocument();
+});
+
 it('separates pending, accepted, running and failed launches', async () => {
   const createdAt = new Date().toISOString();
   api.conversions.mockResolvedValue([

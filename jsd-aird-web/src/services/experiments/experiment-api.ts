@@ -421,7 +421,6 @@ export interface ExperimentImportAccepted {
   status: string;
 }
 export interface ExperimentImportJob {
-  experiment?: import('./experiment-status').LinkedExperimentStatus;
   id: string;
   sourceFileId: string;
   sourceFileName: string;

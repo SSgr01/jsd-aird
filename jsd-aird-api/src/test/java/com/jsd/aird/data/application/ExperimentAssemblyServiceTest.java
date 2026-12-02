@@ -140,16 +140,14 @@ class ExperimentAssemblyServiceTest {
         verify(repository,never()).load(any(),any());
         verifyNoInteractions(assembler,templates,workbooks);
     }
-    @Test void reportsCurrentExperimentStatusAndHidesInaccessibleLinks(){
-        var experiment=UUID.randomUUID();var statuses=mock(com.jsd.aird.rnd.api.ExperimentStatusFacade.class);
-        service.setExperimentStatuses(statuses);
+    @Test void exposesOnlyReadableExperimentLinks(){
+        var experiment=UUID.randomUUID();var access=mock(com.jsd.aird.rnd.api.ExperimentAccessFacade.class);
+        service.setExperimentAccess(access);
         when(repository.links(org,job)).thenReturn(List.of(link("SYNCED",experiment)));
-        var current=new com.jsd.aird.rnd.api.ExperimentStatusFacade.Summary(experiment,UUID.randomUUID(),"RD261101","已发布实验","COMPLETED");
-        when(statuses.current(List.of(experiment))).thenReturn(List.of(current));
-        assertThat(service.status(job).experiments()).containsExactly(current);
-        when(statuses.current(List.of(experiment))).thenReturn(List.of());
+        when(access.readableIds(List.of(experiment))).thenReturn(java.util.Set.of(experiment));
+        assertThat(service.status(job).links().getFirst().experimentId()).isEqualTo(experiment);
+        when(access.readableIds(List.of(experiment))).thenReturn(java.util.Set.of());
         var hidden=service.status(job);
-        assertThat(hidden.experiments()).isEmpty();
         assertThat(hidden.links().getFirst().experimentId()).isNull();
         assertThat(hidden.links().getFirst().experimentVersionId()).isNull();
         assertThat(hidden.links().getFirst().experimentNo()).isNull();

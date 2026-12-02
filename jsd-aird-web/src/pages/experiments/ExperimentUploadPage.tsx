@@ -32,7 +32,6 @@ import { triggerNativeDownload } from '@/services/files/file-api';
 import { HttpError } from '@/services/http/errors';
 import { useAuthStore } from '@/stores/auth-store';
 import { assemblyActivity, loadAllPages } from './experiment-import-history-utils';
-import { LinkedExperimentStatus } from './LinkedExperimentStatus';
 
 type UnifiedJob =
   | { kind: 'FREEFORM'; job: ExperimentImportJob }
@@ -81,8 +80,6 @@ export function ExperimentUploadPage() {
         dataApi.conversions(),
       ]);
       if (!isCurrent()) return;
-      // Refresh cached details in place; clearing them makes completed records
-      // briefly lose their experiment state whenever the window regains focus.
       if (!silent) requestedAssemblyStatuses.current.clear();
       if (free.status === 'fulfilled') setFreeJobs(free.value);
       if (conversionJobs.status === 'fulfilled') setConversions(conversionJobs.value);
@@ -268,22 +265,18 @@ export function ExperimentUploadPage() {
     [jobs, page.current, page.pageSize],
   );
   useEffect(() => {
-    const targets = [...new Set(visibleJobs.flatMap((item) => {
-      const job = item.kind === 'TEMPLATE' ? item.job : item.kind === 'CONVERSION' ? templateJobs.find(job => job.id === item.job.importJobId) : undefined;
-      return job?.status === 'COMPLETED' && !requestedAssemblyStatuses.current.has(job.id) ? [job.id] : [];
-    }))];
+    const targets = visibleJobs.flatMap(({ kind, job }) =>
+      kind === 'TEMPLATE' && job.status === 'COMPLETED' && !requestedAssemblyStatuses.current.has(job.id) ? [job.id] : [],
+    );
     if (!targets.length) return;
     targets.forEach((id) => requestedAssemblyStatuses.current.add(id));
     void Promise.all(targets.map(async (id) => [id, await dataApi.experimentSyncStatus(id)] as const))
       .then((items) => setAssemblyStatuses((current) => ({ ...current, ...Object.fromEntries(items) })))
       .catch(() => targets.forEach((id) => requestedAssemblyStatuses.current.delete(id)));
-  }, [assemblyStatuses, visibleJobs, templateJobs]);
-  const assemblyPollingKey = [...new Set(visibleJobs.flatMap((item) => {
-    const id = item.kind === 'TEMPLATE' ? item.job.id : item.kind === 'CONVERSION' ? item.job.importJobId : undefined;
-    const status = id ? assemblyStatuses[id] : undefined;
-    return id && (['READY', 'RUNNING'].includes(status?.preparationStatus ?? '')
-      || status?.links.some((link) => ['READY', 'RUNNING'].includes(link.status))) ? [id] : [];
-  }))].join('|');
+  }, [assemblyStatuses, visibleJobs]);
+  const assemblyPollingKey = visibleJobs.flatMap(({ kind, job }) =>
+    kind === 'TEMPLATE' && assemblyActivity(assemblyStatuses[job.id]) === 'running' ? [job.id] : [],
+  ).join('|');
   const assemblyReads = useLatestRequest(assemblyPollingKey);
   usePolling(async () => {
     const isCurrent = assemblyReads.begin();
@@ -358,7 +351,7 @@ export function ExperimentUploadPage() {
       id: `free-${job.id}`,
       name: job.sourceFileName,
       meta: `${formatLabel(job.sourceFormat)} · 无模板导入 · ${new Date(job.createdAt).toLocaleString('zh-CN')}`,
-      detail: job.status === 'COMPLETED' ? <LinkedExperimentStatus items={job.experiment ? [job.experiment] : undefined} /> : [job.currentStage || '等待读取', job.errorMessage ? `失败原因：${job.errorMessage}` : null].filter(Boolean).join(' · '),
+      detail: job.status === 'COMPLETED' ? undefined : [job.currentStage || '等待读取', job.errorMessage ? `失败原因：${job.errorMessage}` : null].filter(Boolean).join(' · '),
       status: job.status === 'COMPLETED' ? { label: '导入完成', color: 'success' } : job.status === 'FAILED' ? { label: '解析失败', color: 'error' } : { label: `处理中 ${progress}%`, color: 'processing' },
       progress,
       actions: <Space size={2}>{job.experimentId ? <Button type="link" icon={<EyeOutlined />} onClick={() => navigate(`/experiments/${job.experimentId}`)}>打开实验</Button> : null}{can('view') && <Button type="link" icon={<DownloadOutlined />} onClick={() => triggerNativeDownload(`/api/v1/experiment-imports/${job.id}/source`, job.sourceFileName)}>下载原文件</Button>}{(canUpload || can('retry')) && <Button type="link" icon={<ReloadOutlined />} disabled={!['FAILED', 'CANCELLED'].includes(job.status)} loading={retryingId === job.id} onClick={() => void retry(job)}>重试</Button>}{can('delete') && <Popconfirm title="确认删除该导入记录？" description="删除后记录将从列表中移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => deleteFree(job)}><Button type="link" danger icon={<DeleteOutlined />} disabled={ACTIVE_JOB_STATES.includes(job.status)}>删除</Button></Popconfirm>}</Space>,
@@ -401,7 +394,7 @@ export function ExperimentUploadPage() {
     return {
       id: `conversion-${job.id}`, name: job.sourceName,
       meta: `专家转换 · ${new Date(job.createdAt).toLocaleString('zh-CN')}`,
-      detail: job.errorMessage || linked?.errorMessage || (reviewed ? <LinkedExperimentStatus items={assemblyStatuses[job.importJobId || '']?.experiments} /> : job.importJobId
+      detail: job.errorMessage || linked?.errorMessage || (reviewed ? undefined : job.importJobId
         ? `未落位 ${job.report?.unplaced?.length ?? 0} 项 · 源冲突 ${job.report?.source_conflicts?.length ?? 0} 项 · 请对照原件核对`
         : job.status === 'QUEUED' ? '原件已保存' : undefined),
       status,
@@ -432,16 +425,19 @@ export function ExperimentUploadPage() {
     const hasPendingAssembly = pendingCandidates.length > 0;
     const activity = assemblyActivity(assembly);
     const assemblyText = linkedExperiments.length
-      ? '已生成 ' + linkedExperiments.length + ' 个实验' + (hasPendingAssembly ? '；另有 ' + pendingCandidates.length + ' 项待处理' : '')
+      ? hasPendingAssembly ? `已生成 ${linkedExperiments.length} 个实验；另有 ${pendingCandidates.length} 项待处理` : undefined
       : hasPendingAssembly ? '待处理，尚未生成草稿' + (pendingReasons[0] ? '：' + pendingReasons[0] : '')
         : activity === 'loading' ? '正在读取实验状态'
           : activity === 'running' ? '实验草稿生成中'
             : activity === 'ready' ? '可生成实验草稿' : '尚未生成实验草稿';
+    const assemblyDetails = [assemblyText, ...[...pendingReasons, ...linkReasons].filter(Boolean).slice(0, 2)].filter(Boolean);
     return {
       id: `template-${job.id}`,
       name: job.sourceFileName,
       meta: `按模板导入 · ${new Date(job.createdAt).toLocaleString('zh-CN')}`,
-      detail: job.status === 'COMPLETED' ? <Space direction="vertical" size={0}>{assembly?.experiments?.length ? <LinkedExperimentStatus items={assembly.experiments} /> : null}{(hasPendingAssembly || !linkedExperiments.length) && <span>{assemblyText}</span>}{[...pendingReasons, ...linkReasons].filter(Boolean).slice(0, 2).map(reason => <span key={reason}>{reason}</span>)}</Space> : dataParseStageLabel(job),
+      detail: job.status === 'COMPLETED'
+        ? assemblyDetails.length > 0 && <Space direction="vertical" size={0}>{assemblyDetails.map(detail => <span key={detail}>{detail}</span>)}</Space>
+        : dataParseStageLabel(job),
       status: job.status === 'COMPLETED'
         ? { label: '导入完成', color: 'success' }
         : job.status === 'FAILED' ? { label: '处理失败', color: 'error' }

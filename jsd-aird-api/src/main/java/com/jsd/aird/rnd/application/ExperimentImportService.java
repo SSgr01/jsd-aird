@@ -162,7 +162,7 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
             var command = new Command(fileId, fileName, sha256, format,
                     null, null, null, null, null, LocalDate.now(), "ALL");
             var parser = parserFor(format);
-            var parseBytes = normalizedOfficeBytes(fileName, stored.contentType(), format, bytes);
+            var parseBytes = normalizedOfficeBytes(fileName, stored.contentType(), format, bytes, false);
             return parser == null
                     ? parseSource(command, parseBytes, ActorContext.required())
                     : parser.parse(new ByteArrayInputStream(parseBytes));
@@ -192,7 +192,8 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
             try (var stored = files.open(actor.organizationId(), command.fileId())) {
                 updateProgress(actor.organizationId(), asyncIdempotencyKey, 25, "READING_STRUCTURE");
                 var bytes = com.jsd.aird.shared.resource.BoundedStreams.readBytes(stored.stream(),200L*1024*1024);
-                var parseBytes = normalizedOfficeBytes(command.fileName(), stored.contentType(), command.format(), bytes);
+                var parseBytes = normalizedOfficeBytes(command.fileName(), stored.contentType(), command.format(), bytes,
+                        command.contentOnly());
                 var parser = parserFor(command.format());
                 var parsed = parser == null
                         ? parseSource(command, parseBytes, actor)
@@ -496,14 +497,15 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
         }
     }
 
-    private byte[] normalizedOfficeBytes(String fileName, String contentType, TemplateFormat format, byte[] bytes) {
+    private byte[] normalizedOfficeBytes(String fileName, String contentType, TemplateFormat format, byte[] bytes,
+                                         boolean contentOnly) {
         if (format == TemplateFormat.XLS)
             return fileNormalizer.normalizeOfficeFile(fileName, "application/vnd.ms-excel", bytes).content();
         if (format != TemplateFormat.DOCX || fileName == null
                 || !fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".doc")) return bytes;
-        return fileNormalizer.normalizeOfficeFile(fileName,
-                contentType == null || contentType.isBlank() ? "application/msword" : contentType,
-                bytes).content();
+        var mime = contentType == null || contentType.isBlank() ? "application/msword" : contentType;
+        return (contentOnly ? fileNormalizer.normalizeOfficeFileForPreview(fileName, mime, bytes)
+                : fileNormalizer.normalizeOfficeFile(fileName, mime, bytes)).content();
     }
 
     private void putUuid(ObjectNode target, String field, UUID value) {
@@ -522,24 +524,25 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
         var result = imports.list(actor.organizationId(), scope).stream()
                 .map(job -> enrichProgress(actor.organizationId(), job))
                 .toList();
-        if (experimentStatuses == null) return result;
-        var visible = experimentStatuses.current(result.stream().map(ExperimentImportRepository.Job::experimentId)
-                .filter(java.util.Objects::nonNull).toList()).stream().collect(java.util.stream.Collectors.toMap(
-                        com.jsd.aird.rnd.api.ExperimentStatusFacade.Summary::experimentId, java.util.function.Function.identity()));
-        return result.stream().map(job -> job.withExperiment(visible.get(job.experimentId()))).toList();
+        if (experimentAccess == null) return result;
+        var visible = experimentAccess.readableIds(result.stream().map(ExperimentImportRepository.Job::experimentId)
+                .filter(java.util.Objects::nonNull).toList());
+        return result.stream().map(job -> job.experimentId() == null || visible.contains(job.experimentId())
+                ? job : job.withoutExperimentLink()).toList();
     }
 
-    private com.jsd.aird.rnd.api.ExperimentStatusFacade experimentStatuses;
+    private com.jsd.aird.rnd.api.ExperimentAccessFacade experimentAccess;
     @org.springframework.beans.factory.annotation.Autowired
-    public void setExperimentStatuses(com.jsd.aird.rnd.api.ExperimentStatusFacade statuses) { this.experimentStatuses=statuses; }
+    public void setExperimentAccess(com.jsd.aird.rnd.api.ExperimentAccessFacade access) { this.experimentAccess = access; }
 
     public ExperimentImportRepository.Job get(UUID id) {
         var actor = ActorContext.required();
         var job = imports.find(actor.organizationId(), id)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "上传记录不存在"));
-        var result=enrichProgress(actor.organizationId(), job);
-        return experimentStatuses==null ? result : result.withExperiment(experimentStatuses.current(
-                result.experimentId()==null ? List.of() : List.of(result.experimentId())).stream().findFirst().orElse(null));
+        var result = enrichProgress(actor.organizationId(), job);
+        var experimentId = result.experimentId();
+        if (experimentAccess == null || experimentId == null) return result;
+        return experimentAccess.readableIds(List.of(experimentId)).contains(experimentId) ? result : result.withoutExperimentLink();
     }
 
     private ExperimentImportRepository.Job enrichProgress(UUID organizationId, ExperimentImportRepository.Job job) {
@@ -668,11 +671,11 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
                     .put("sourceFileName", fileName)
                     .put("reviewRequired", true)
                     .put("ocrStatus", "REVIEW_REQUIRED")
-                    .put("message", "OCR 服务尚未配置，已创建可编辑的 Excel 草稿");
+                    .put("message", "未取得 OCR 正文，已创建可编辑的 Excel 草稿");
             return new OfficeStructureParser.ParseResult(imageSummary,
                     ocrWorkbookSnapshot(fileName, contentType(format, fileName), bytes,
                             List.of(new DocumentParser.TextBlock(
-                                    null, "warning", "OCR 服务尚未配置，请先配置模板中心 OCR 后重新上传或手工录入。"))), List.of());
+                                    null, "warning", "未取得 OCR 正文，请预览原文件或手工录入。"))), List.of());
         } else {
             snapshot.put("snapshotFormatVersion", 5).put("editorMode", "UNIVER_DOCS").put("title", fileName);
             var body = objectMapper.createObjectNode().put("dataStream", "\\r\\n");
@@ -692,32 +695,12 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
 
     OfficeStructureParser.ParseResult parseSource(Command command, byte[] bytes, Actor actor) {
         if (command.contentOnly() && command.format() == TemplateFormat.PDF) {
-            try (var pdf = org.apache.pdfbox.Loader.loadPDF(bytes)) {
-                var blocks = new ArrayList<DocumentParser.TextBlock>();
-                var complete = true;
-                for (int page = 1; page <= pdf.getNumberOfPages(); page++) {
-                    var stripper = new org.apache.pdfbox.text.PDFTextStripper();
-                    stripper.setStartPage(page); stripper.setEndPage(page);
-                    var text = stripper.getText(pdf);
-                    if (text.isBlank()) complete = false;
-                    blocks.add(new DocumentParser.TextBlock(page, "paragraph", text));
-                }
-                if (complete && !blocks.isEmpty())
-                    return ocrSnapshot(command.fileName(), new DocumentParser.ParsedDocument(blocks, "pdf-text-v1"));
-                if (mineruParser.isConfigured()) {
-                    var extracted = mineruParser.parse(new ByteArrayInputStream(bytes), command.fileName(),
-                        new DocumentParser.ParseContext(actor.organizationId(),actor.userId(),command.fileId(),"application/pdf",bytes.length,OcrMode.ON,false));
-                    if (extracted.blocks().isEmpty()) throw new IllegalStateException("PDF OCR 未读取到内容");
-                    return ocrSnapshot(command.fileName(), extracted);
-                }
-            } catch (java.io.IOException e) {
-                throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"PDF 正文读取失败：" + e.getMessage());
-            }
+            return parseContentOnlyPdf(command, bytes, actor);
         }
         if (command.format() != TemplateFormat.PDF && command.format() != TemplateFormat.IMAGE) {
             return genericParse(command.format(), command.fileName(), bytes);
         }
-        Exception mineruFailure = null;
+        java.io.IOException unreadableImage = null;
         if (command.format() == TemplateFormat.IMAGE && mineruParser.isConfigured()) {
             try {
                 var pdf = ExperimentImagePdfConverter.convert(bytes);
@@ -725,11 +708,13 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
                 var extracted = mineruParser.parse(new ByteArrayInputStream(pdf), pdfName,
                         new DocumentParser.ParseContext(actor.organizationId(), actor.userId(),
                                 command.fileId(), "application/pdf", pdf.length, OcrMode.ON, false));
-                if (extracted.blocks().isEmpty()) throw new IllegalStateException("MinerU 未识别到实验图片内容");
-                return ocrWorkbookResult(command.fileName(), contentType(command.format(), command.fileName()),
-                        bytes, extracted);
-            } catch (RuntimeException | java.io.IOException exception) {
-                mineruFailure = exception;
+                if (!extracted.blocks().isEmpty() && (!command.contentOnly() || hasExtractedText(extracted))) {
+                    return ocrWorkbookResult(command.fileName(), contentType(command.format(), command.fileName()),
+                            bytes, extracted);
+                }
+            } catch (java.io.IOException exception) {
+                unreadableImage = exception;
+            } catch (RuntimeException ignored) {
                 // Keep the existing image OCR provider available when MinerU cannot process this image.
             }
         }
@@ -737,32 +722,48 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
                 .filter(item -> item.isConfigured() && item.supports(command.fileName(), contentType(command.format(), command.fileName())))
                 .findFirst()
                 .orElse(null);
-        if (provider == null) {
-            if (command.contentOnly() && mineruFailure != null) {
-                var reason = mineruFailure.getMessage();
-                var error = new ApiException(ApiErrorCode.VALIDATION_ERROR,
-                        "图片 OCR 读取失败（MinerU）：" + (reason == null || reason.isBlank()
-                                ? mineruFailure.getClass().getSimpleName()
-                                : reason.replaceAll("(?i)bearer\\s+\\S+", "Bearer [redacted]")));
-                error.initCause(mineruFailure);
-                throw error;
+        if (provider != null) {
+            try {
+                var extracted = provider.extract(new ByteArrayInputStream(bytes), command.fileName(),
+                        new MediaExtractionProvider.ExtractionContext(command.fileId(), contentType(command.format(), command.fileName()), bytes.length, null));
+                if (!command.contentOnly() || hasExtractedText(extracted)) {
+                    return command.format() == TemplateFormat.IMAGE
+                            ? ocrWorkbookResult(command.fileName(), contentType(command.format(), command.fileName()), bytes, extracted)
+                            : ocrSnapshot(command.fileName(), extracted);
+                }
+            } catch (RuntimeException ignored) {
+                // The original stays attached when OCR cannot populate the draft.
             }
-            if (command.contentOnly()) throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "正文读取或 OCR 服务未配置，无法读取该文件内容");
-            return genericParse(command.format(), command.fileName(), bytes);
+        } else if (command.contentOnly() && unreadableImage != null) {
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "无法读取实验图片");
         }
-        try {
-            var extracted = provider.extract(new ByteArrayInputStream(bytes), command.fileName(),
-                    new MediaExtractionProvider.ExtractionContext(command.fileId(), contentType(command.format(), command.fileName()), bytes.length, null));
-            if (command.contentOnly() && extracted.blocks().stream().noneMatch(b -> b.content() != null && !b.content().isBlank()))
-                throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "OCR 未读取到正文内容，请检查原文件后重试");
-            return command.format() == TemplateFormat.IMAGE
-                    ? ocrWorkbookResult(command.fileName(), contentType(command.format(), command.fileName()), bytes, extracted)
-                    : ocrSnapshot(command.fileName(), extracted);
-        } catch (RuntimeException ignored) {
-            if (command.contentOnly()) throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "正文读取或 OCR 失败：" + (ignored.getMessage() == null ? "请稍后重试" : ignored.getMessage()));
-            // A reviewable source draft is safer than losing the original file when OCR is unavailable.
-            return genericParse(command.format(), command.fileName(), bytes);
+        return genericParse(command.format(), command.fileName(), bytes);
+    }
+
+    private OfficeStructureParser.ParseResult parseContentOnlyPdf(Command command, byte[] bytes, Actor actor) {
+        var extracted = new DocumentParser.ParsedDocument(List.of(), "mineru-pdf-unavailable");
+        if (mineruParser.isConfigured()) {
+            try {
+                extracted = mineruParser.parse(new ByteArrayInputStream(bytes), command.fileName(),
+                        new DocumentParser.ParseContext(actor.organizationId(), actor.userId(), command.fileId(),
+                                "application/pdf", bytes.length, OcrMode.ON, false));
+            } catch (RuntimeException exception) {
+                com.jsd.aird.shared.resource.OperationBudget.check();
+                // The original remains attached when MinerU cannot populate the draft.
+            }
         }
+        var result = ocrSnapshot(command.fileName(), extracted);
+        var wordParser = parserFor(TemplateFormat.DOCX);
+        if (wordParser == null) return result;
+        var document = ExperimentPdfOcrDocument.withPictures(extracted.blocks(), files, actor.organizationId());
+        if (document == null) return result;
+        var parsed = wordParser.parse(new ByteArrayInputStream(document));
+        ((ObjectNode) parsed.initialEditorSnapshot()).put("title", command.fileName());
+        return new OfficeStructureParser.ParseResult(result.structureSummary(), parsed.initialEditorSnapshot(), List.of());
+    }
+
+    private boolean hasExtractedText(DocumentParser.ParsedDocument document) {
+        return document.blocks().stream().anyMatch(block -> block.content() != null && !block.content().isBlank());
     }
 
     /**

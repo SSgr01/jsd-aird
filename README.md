@@ -96,7 +96,7 @@ python .\scripts\local\import_experiment_history.py D:\历史实验\accounts.jso
 
 正式运行时，每个账号通过平台接口无模板导入，解析成功后自动提交审核、审批并发布。账号需要具备实验上传、查看、提交、审批和发布权限，单会话部署下脚本登录会替换该账号当前的网页会话。
 
-中断后沿用同一配置和配置文件旁的 `*.experiment-history.sqlite3` 续跑，或用 `--state` 指定该文件的路径。已发布记录会跳过。`--retry-failed` 可重试失败或已取消的解析任务。平台默认拦截同组织内内容相同的原件，确认这些原件需要分别建档时可加 `--allow-duplicate-sources`。脚本逐文件输出结果，仍有文件未完成时返回退出码 1。
+中断后沿用同一配置和配置文件旁的 `*.experiment-history.sqlite3` 续跑，或用 `--state` 指定该文件的路径。已发布记录会跳过。`--retry-failed` 可重试失败或已取消的解析任务。同一组织内内容相同的原件默认跳过，并计入汇总中的重复数量。确认这些原件需要分别建档时可加 `--allow-duplicate-sources`。脚本逐文件输出结果，仍有文件未完成时返回退出码 1。
 
 ## 校验
 

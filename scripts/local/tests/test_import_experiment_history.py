@@ -25,6 +25,7 @@ class ExperimentHistoryTests(unittest.TestCase):
         self.sessions = {}
         self.drop_response = set()
         self.parse_statuses = {}
+        self.duplicates = set()
         self.users = ("alice", "bob")
         for user in self.users:
             directory = self.root / user / "2022"
@@ -114,12 +115,16 @@ class ExperimentHistoryTests(unittest.TestCase):
             return ok({"fileId": user + "-source", "originalName": "原始实验.csv", "sha256": sha256})
         if path == "experiment-imports":
             value = json.loads(body)
+            self.assertIsInstance(value["duplicateOverride"], bool)
             self.assertEqual(value, {
                 "processingMode": "CONTENT_ONLY", "fileId": user + "-source", "fileName": "原始实验.csv",
                 "sha256": self.uploads[user], "format": "CSV", "title": "原始实验",
-                "ownerName": user.title(), "experimentDate": "2022-05-01", "duplicateOverride": False,
+                "ownerName": user.title(), "experimentDate": "2022-05-01",
+                "duplicateOverride": value["duplicateOverride"],
             })
             self.calls.append((user, "import"))
+            if user in self.duplicates and not value["duplicateOverride"]:
+                return 409, {"code": "DUPLICATE_EXPERIMENT_SOURCE"}, []
             self.jobs.setdefault(user, {"status": "DRAFT", "revision": 0})
             if (user, "import") in self.drop_response:
                 self.drop_response.remove((user, "import"))
@@ -196,6 +201,21 @@ class ExperimentHistoryTests(unittest.TestCase):
         self.assertEqual(self.calls[-4:], [
             ("alice", "retry"), ("alice", "submit-review"), ("alice", "approve"), ("alice", "publish"),
         ])
+
+    def test_duplicate_is_skipped_by_default_and_can_be_imported_with_override(self):
+        self.duplicates.add("alice")
+        result, output = self.run_import()
+        self.assertEqual(result, 0, output)
+        self.assertIn("[重复跳过] alice", output)
+        self.assertIn("已发布 1/2 份，重复跳过 1 份，未完成 0 份", output)
+        self.assertNotIn("alice", self.jobs)
+        self.assertEqual(self.jobs["bob"]["status"], "COMPLETED")
+
+        result, output = self.run_import("--allow-duplicate-sources")
+        self.assertEqual(result, 0, output)
+        self.assertEqual(self.jobs["alice"]["status"], "COMPLETED")
+        self.assertEqual(self.calls.count(("alice", "stage")), 1)
+        self.assertEqual(self.calls.count(("bob", "publish")), 1)
 
 
 if __name__ == "__main__":

@@ -77,6 +77,56 @@ class ModelingWorkbenchDataTest {
         assertThat(frozen.path("xColumns").findValuesAsText("code")).doesNotContain(y);
     }
 
+    @Test void pairedCoatingTrainingUsesBothRecipesWithSeparateDenominators() {
+        var datasetId=UUID.randomUUID();
+        var data=dataset().put("pairedSamples",true);
+        var columns=data.withArray("columns");
+        columns.removeAll();
+        for(var stage:List.of("SYNTHESIS","TEST")) for(var material:List.of("A","B"))
+            columns.addObject().put("code",stage+material).put("name",stage+material).put("kind","NUMERIC")
+                    .put("unit","g").put("compositionBasis","MASS_AMOUNT").put("semanticType","MATERIAL_AMOUNT")
+                    .put("modelingStage",stage).put("modelingRole","INPUT");
+        columns.addObject().put("code","y").put("name","耐磨次数").put("kind","NUMERIC")
+                .put("modelingStage","FILM").put("modelingRole","TARGET");
+        int n=0;
+        for(var row:data.path("rows")) {
+            ((ObjectNode)row).put("synthesisExperimentId","synthesis-"+n).putObject("values")
+                    .put("SYNTHESISA",50+n).put("SYNTHESISB",50).put("TESTA",4+n).put("TESTB",16).put("y",20+n);
+            n++;
+        }
+        ReflectionTestUtils.invokeMethod(service,"normalizeMaterialAmounts",data);
+        var first=data.path("rows").get(0).path("values");
+        assertThat(first.path("SYNTHESISA").asDouble()).isEqualTo(50);
+        assertThat(first.path("TESTA").asDouble()).isEqualTo(20);
+        var command=new ModelingWorkbenchService.TrainCommand(datasetId,List.of(datasetId),List.of("SYNTHESISA","TESTA"),
+                "y",null,null,true,true);
+        ObjectNode frozen=ReflectionTestUtils.invokeMethod(service,"freezeRequest",data,command,List.of(datasetId));
+        assertThat(frozen.path("rows")).hasSize(6);
+        assertThat(frozen.path("rows").get(0).path("synthesisExperimentId").asText()).isEqualTo("synthesis-0");
+        ((ObjectNode)columns.get(4)).put("modelingStage","RESIN");
+        assertThatThrownBy(()->ReflectionTestUtils.invokeMethod(service,"freezeRequest",data,command,List.of(datasetId)))
+                .hasMessageContaining("该检测阶段");
+    }
+
+    @Test void confirmedBlankSynthesisAmountsPreserveRecordedCharges() {
+        var data = dataset().put("pairedSamples", true);
+        var columns = data.withArray("columns");
+        columns.removeAll();
+        for (var code : List.of("recorded", "blank", "test")) {
+            columns.addObject().put("code", code).put("unit", "g")
+                    .put("compositionBasis", "MASS_AMOUNT").put("semanticType", "MATERIAL_AMOUNT")
+                    .put("modelingStage", code.equals("test") ? "TEST" : "SYNTHESIS");
+        }
+        var row = (ObjectNode) data.path("rows").get(0);
+        row.putObject("values").put("recorded", 25).put("test", 10);
+        row.putObject("cellStates").put("recorded", "MISSING").put("blank", "MISSING").put("test", "MISSING");
+        ReflectionTestUtils.invokeMethod(service, "normalizeMaterialAmounts", data, true);
+
+        assertThat(row.path("values").path("recorded").asInt()).isEqualTo(100);
+        assertThat(row.path("values").path("blank").asInt(-1)).isZero();
+        assertThat(row.path("values").has("test")).isFalse();
+    }
+
     private ObjectNode formulaDataset() {
         var data=json.createObjectNode().put("name","涂层配方");
         var columns=data.putArray("columns");

@@ -16,6 +16,11 @@ export function XYColumnPicker({ dataset, mode, xColumns, yColumn, onXChange, on
   const levels = (code: string) => new Set(values(code)).size
   const fixed = (column: HistoryDatasetColumn) => materialColumn(column) && column.kind === 'NUMERIC' && levels(column.code) === 1
   const minimum = mode === 'modeling' ? 6 : 4
+  const selectedY = dataset.columns.find(column => column.code === yColumn)
+  const canUseAsX = (column: HistoryDatasetColumn, target = selectedY) => !dataset.pairedSamples || (
+    column.modelingRole === 'INPUT' && (target?.modelingStage !== 'RESIN'
+      || column.modelingStage !== 'TEST' || column.fieldCode?.startsWith('bake.'))
+  )
   const xReason = (column: HistoryDatasetColumn) => column.code === yColumn ? '已用作 Y'
     : column.filledCount < minimum ? `有效记录 ${column.filledCount}/${minimum} 条`
       : levels(column.code) < 2 && !fixed(column) ? '取值未变化' : ''
@@ -38,9 +43,9 @@ export function XYColumnPicker({ dataset, mode, xColumns, yColumn, onXChange, on
   </span>
   const visible = (query: string) => dataset.columns.filter(column => column.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   const xDisabled = (column: HistoryDatasetColumn) => Boolean(xReason(column)) || lockedXCodes.includes(column.code)
-  const xChoices = visible(xQuery).sort((left, right) => Number(xDisabled(left)) - Number(xDisabled(right)))
-  const yChoices = visible(yQuery).sort((left, right) => Number(Boolean(yReason(left))) - Number(Boolean(yReason(right))))
-  const selectedY = dataset.columns.find(column => column.code === yColumn)
+  const xChoices = visible(xQuery).filter(column => canUseAsX(column)).sort((left, right) => Number(xDisabled(left)) - Number(xDisabled(right)))
+  const yChoices = visible(yQuery).filter(column => !dataset.pairedSamples || column.modelingRole === 'TARGET')
+    .sort((left, right) => Number(Boolean(yReason(left))) - Number(Boolean(yReason(right))))
   return <div className="workbench-xy-layout">
     <Card className="workbench-select-card" title={<span>选择 X <Text type="secondary">· 作为预测输入，可多选</Text></span>}>
       <Input aria-label="搜索 X 字段" placeholder="搜索字段名称" allowClear value={xQuery} disabled={disabled} onChange={event => setXQuery(event.target.value)} className="field-choice-search" />
@@ -52,7 +57,12 @@ export function XYColumnPicker({ dataset, mode, xColumns, yColumn, onXChange, on
     </Card>
     <Card className="workbench-select-card" title={<span>选择 Y <Text type="secondary">· {mode === 'modeling' ? '每次训练预测一个结果' : '选择本轮优化的结果'}</Text></span>}>
       <Input aria-label="搜索 Y 字段" placeholder="搜索字段名称" allowClear value={yQuery} disabled={disabled} onChange={event => setYQuery(event.target.value)} className="field-choice-search" />
-      <Radio.Group className="workbench-column-choice-list" value={yColumn} onChange={event => { const value = String(event.target.value); onYChange(value); onXChange(xColumns.filter(code => code !== value)) }}>
+      <Radio.Group className="workbench-column-choice-list" value={yColumn} onChange={event => {
+        const value = String(event.target.value)
+        const target = dataset.columns.find(column => column.code === value)
+        onYChange(value)
+        onXChange(xColumns.filter(code => code !== value && dataset.columns.some(column => column.code === code && canUseAsX(column, target))))
+      }}>
         {yChoices.map(column => <Radio key={column.code} value={column.code} disabled={disabled || Boolean(yReason(column))}>{label(column, 'Y', yReason(column))}</Radio>)}
       </Radio.Group>
       {!yChoices.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有匹配的字段" />}

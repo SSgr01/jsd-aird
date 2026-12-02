@@ -6,6 +6,8 @@ import com.jsd.aird.shared.api.ResponseFactory;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
+import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/ai/rnd/modeling-workbench")
@@ -36,6 +38,13 @@ public class ModelingWorkbenchController {
     public record Selection(java.util.List<UUID> experimentIds){}
     @PostMapping("/datasets/{id}/selection")
     public ApiResponse<?> selected(@PathVariable UUID id,@RequestBody Selection command) {return ok(service.selectedDataset(id,command.experimentIds()));}
+
+    public record PairedSelection(List<UUID> datasetIds, Map<String,List<UUID>> selectedExperimentIdsByDataset,
+                                  boolean normalizeMaterialAmounts) {}
+    @PostMapping("/paired-selection")
+    public ApiResponse<?> paired(@RequestBody PairedSelection command) {
+        return ok(service.pairedDataset(command.datasetIds(),command.selectedExperimentIdsByDataset(),command.normalizeMaterialAmounts()));
+    }
 
     @PostMapping("/runs")
     public ApiResponse<?> train(@RequestBody ModelingWorkbenchService.TrainCommand command,

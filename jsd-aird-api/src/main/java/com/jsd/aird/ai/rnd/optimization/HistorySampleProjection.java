@@ -33,16 +33,38 @@ public final class HistorySampleProjection {
                         .put("label",sample.isBlank()?Objects.toString(record.experimentNo(),record.title()):sample)
                         .put("title",record.title()).put("sourceDatasetId",datasetId.toString()).put("sourceDatasetName",name);
                 var values=row.putObject("values");var refs=row.putObject("sourceRefs");var states=row.putObject("cellStates");var conflicts=new HashSet<String>();
+                var batchNo=text(group,"sampleBatchNo","batchNo");
+                if(!batchNo.isBlank())row.put("sampleBatchNo",batchNo);
                 for(var domain:List.of("formulaItems","processSteps","testResults"))for(var item:observations(model,domain)) {
                     if(!belongs(item,group,groups))continue;
+                    var fieldCode=fieldCode(item);
+                    if("resin.materialCode".equals(fieldCode)) {
+                        var resin=raw(model,item,"value").asText();
+                        if(!MeasurementValueParser.missing(resin)) {
+                            if(row.hasNonNull("resinSampleNo")&&!row.path("resinSampleNo").asText().equals(resin))
+                                row.put("resinSampleConflict",true);
+                            else row.put("resinSampleNo",resin);
+                        }
+                    }
                     if(item.has("trainingEligible")&&!item.path("trainingEligible").asBoolean())continue;
                     var label=text(item,"targetName","testItem","materialName","labelPath","operation","name","field");
                     if(label.isBlank()||metadata(label))continue;
                     boolean formula=domain.equals("formulaItems");
                     var unit=cleanUnit(text(item,"unit","rawUnit"));
                     var raw=raw(model,item,formula?"ratio":"value");
-                    boolean massAmount=formula&&"MASS_AMOUNT".equals(item.path("compositionBasis").asText());
+                    var basis=text(item,"compositionBasis","basis");
+                    // Older imported versions retain the actual-charge binding in their source references.
+                    if(formula&&(basis.isBlank()||"UNSPECIFIED".equals(basis))) {
+                        for(var ref:item.path("sourceRefs")) {
+                            if(ref.path("valuePath").asText().matches("/x-jsd-list-projections/(?:[^/]+\\.)?formula-materials/\\d+/actual_qty")) {
+                                basis="MASS_AMOUNT";
+                                break;
+                            }
+                        }
+                    }
+                    boolean massAmount=formula&&"MASS_AMOUNT".equals(basis);
                     if(massAmount&&item.path("actualQty").isNumber())raw=item.path("actualQty");
+                    if(massAmount&&unit.isBlank())unit="g";
                     if(!formula&&item.path("valueStatus").asText().matches("NOT_MEASURED|NOT_APPLICABLE"))continue;
                     if(!formula&&item.path("parseStatus").asText().matches("LIMIT|RANGE|CONFLICT"))continue;
                     if(!formula&&!item.has("direction")&&item.path("value").isNumber()&&"EXACT".equals(item.path("parseStatus").asText()))raw=item.path("value");
@@ -51,6 +73,9 @@ public final class HistorySampleProjection {
                     if(unit.isBlank()&&label.matches(".*[/／][µμu]m$"))unit="μm";
                     String code;
                     var column=json.createObjectNode().put("name",label).put("unit",unit);
+                    if(!fieldCode.isBlank())column.put("fieldCode",fieldCode);
+                    var stageHint=stageHint(item);
+                    if(!stageHint.isBlank())column.put("modelingMetricStage",stageHint);
                     if(formula) {
                         var identity=text(item,"materialCode","code","materialName","name","materialId");
                         if(identity.isBlank())continue;
@@ -64,7 +89,6 @@ public final class HistorySampleProjection {
                         boolean identityConflict=!suppliedId.isBlank()&&!materialCode.isBlank()
                                 &&(codeId==null||!suppliedId.equals(codeId));
                         var materialId=identityConflict?"":!suppliedId.isBlank()?suppliedId:Objects.toString(codeId,"");
-                        var basis=text(item,"compositionBasis","basis");
                         column.put("semanticType",massAmount?"MATERIAL_AMOUNT":"MATERIAL_RATIO")
                                 .put("mappingStatus",materialId.isBlank()?"UNMAPPED":"MAPPED")
                                 .put("compositionBasis",basis.isBlank()?"UNSPECIFIED":basis);
@@ -261,6 +285,31 @@ public final class HistorySampleProjection {
         }
         for(var candidate:List.of("rawValue",key,"parsedValue","result","amount"))if(item.hasNonNull(candidate)&&!item.get(candidate).isContainerNode())return item.get(candidate);
         return json.nullNode();
+    }
+
+    private static String fieldCode(JsonNode item) {
+        var code=item.path("fieldCode").asText();
+        if(!code.isBlank())return code;
+        for(var ref:item.path("sourceRefs")) {
+            var binding=ref.path("bindingId").asText();
+            if(!binding.isBlank())return binding.replaceFirst("^s[0-9a-f]{16}\\.","");
+        }
+        return "";
+    }
+
+    private static String stageHint(JsonNode item) {
+        var legacySection=item.path("labelPathSegments").path(0).asText();
+        return switch (legacySection) {
+            case "树脂物性" -> "resin";
+            case "涂料物性" -> "coating";
+            case "涂层性能" -> "film";
+            case "实验条件" -> "conditions";
+            case "设计参数" -> "design";
+            case "合成工艺" -> "process";
+            case "出料外观" -> "appearance";
+            case "测试结果" -> "results";
+            default -> "";
+        };
     }
     private JsonNode snapshotCell(JsonNode model,JsonNode ref) {
         return model.path("documentSnapshot").path("sheets").path(ref.path("sheetId").asText())

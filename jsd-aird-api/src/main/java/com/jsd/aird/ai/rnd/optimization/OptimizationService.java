@@ -79,12 +79,16 @@ public class OptimizationService {
     public JsonNode modelingHistoryDatasets(String keyword) {
         var a=actor();require(a,"ai.modeling.read","AI_MODELING",null,"READ");
         require(a,"experiment.view","EXPERIMENT",null,"READ");
-        return historyDatasetList(a.organizationId(),keyword);
+        return historyDatasetList(repository.modelingDatasets(a.organizationId(),keyword));
     }
 
     private JsonNode historyDatasetList(UUID organizationId,String keyword) {
+        return historyDatasetList(repository.historyDatasets(organizationId,keyword));
+    }
+
+    private JsonNode historyDatasetList(List<OptimizationRepository.HistoryDatasetRow> datasets) {
         var root=json.createObjectNode();var items=root.putArray("items");
-        repository.historyDatasets(organizationId,keyword).forEach(row->items.add(json.createObjectNode()
+        datasets.forEach(row->items.add(json.createObjectNode()
                 .put("id",row.id().toString()).put("name",row.name()).put("rowCount",row.rowCount())
                 .put("updatedAt",row.updatedAt().toString())));
         return root;
@@ -122,22 +126,53 @@ public class OptimizationService {
 
     @Transactional(readOnly = true)
     public JsonNode selectedModelingDataset(UUID id,List<UUID> experimentIds,boolean training) {
+        return selectedModelingDataset(id,experimentIds,training,false);
+    }
+
+    private JsonNode selectedModelingDataset(UUID id,List<UUID> experimentIds,boolean training,boolean paired) {
         var a=actor();require(a,training?"ai.training.operate":"ai.modeling.read",training?"AI_TRAINING":"AI_MODELING",id,training?"OPERATE":"READ");
         if(experimentIds==null||experimentIds.isEmpty()||experimentIds.size()>500
             ||new HashSet<>(experimentIds).size()!=experimentIds.size()||experimentIds.stream().anyMatch(java.util.Objects::isNull))
             throw validation("请选择1至500份不重复的实验");
         // Authorize before reading any experiment payload, including forged identifiers.
         for(var experiment:experimentIds)sourceAccess.requireReadableVersion(a.organizationId(),experiment,null);
-        var records=repository.selectedHistoryRecords(a.organizationId(),id,experimentIds);
+        List<OptimizationRepository.HistoryRecordRow> records;
+        if (paired) {
+            // Keep each database result small for imported workbooks with large snapshots.
+            records=new ArrayList<>();
+            for (int offset=0;offset<experimentIds.size();offset+=8)
+                records.addAll(repository.selectedHistoryRecords(a.organizationId(),id,
+                        experimentIds.subList(offset,Math.min(offset+8,experimentIds.size()))));
+            records.sort(java.util.Comparator.comparing(OptimizationRepository.HistoryRecordRow::experimentId));
+        } else {
+            records=repository.selectedHistoryRecords(a.organizationId(),id,experimentIds);
+        }
         if(records.size()!=experimentIds.size())throw validation("所选实验已变化或不属于此数据表，请重新选择");
         var name=repository.historyDatasetName(a.organizationId(),id).orElseThrow(()->new ApiException(ApiErrorCode.NOT_FOUND));
         return new HistorySampleProjection(json).dataset(id,name,records,repository.historyFieldNames(a.organizationId()),repository.materialCatalog(a.organizationId()));
     }
 
     public JsonNode selectedModelingDatasetSet(List<UUID> ids,Map<String,List<UUID>> selected) {
+        return selectedModelingDatasetSet(ids,selected,true,false);
+    }
+
+    public JsonNode selectedModelingDatasetSet(List<UUID> ids, Map<String,List<UUID>> selected, boolean training, boolean paired) {
+        if(ids==null||ids.isEmpty()||ids.size()>20||ids.stream().anyMatch(java.util.Objects::isNull)||new HashSet<>(ids).size()!=ids.size())
+            throw validation("请选择1至20张不重复的实验数据表");
         if(selected==null||selected.size()!=ids.size()||!selected.keySet().equals(ids.stream().map(UUID::toString).collect(java.util.stream.Collectors.toSet())))
             throw validation("所选实验和数据表不匹配");
-        return mergeHistoryDatasets(ids.stream().map(id->selectedModelingDataset(id,selected.get(id.toString()),true)).toList());
+        var sources = ids.stream().map(id -> selectedModelingDataset(id,selected.get(id.toString()),training,paired)).toList();
+        if (!paired) return mergeHistoryDatasets(sources);
+        var org = actor().organizationId();
+        var synthesis = new ArrayList<JsonNode>();
+        var tests = new ArrayList<JsonNode>();
+        for (int i=0;i<ids.size();i++) {
+            var code=repository.historyDatasetTemplateCode(org,ids.get(i)).orElseThrow(()->validation("所选数据表已变化"));
+            if (com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SYNTHESIS.equals(code)) synthesis.add(sources.get(i));
+            else tests.add(sources.get(i));
+        }
+        if (synthesis.isEmpty()||tests.isEmpty()) throw validation("样品配对需要同时选择合成实验和测试实验");
+        return new PairedModelingDataset(json).assemble(ids,synthesis,tests);
     }
 
     private JsonNode mergeHistoryDatasets(List<JsonNode> sources) {

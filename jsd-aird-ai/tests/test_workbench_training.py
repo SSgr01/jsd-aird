@@ -11,7 +11,7 @@ from sklearn.linear_model import Ridge
 import jsd_aird_ai.service_v2 as runtime
 from jsd_aird_ai.service_v2 import FormulaModelV2Service
 from jsd_aird_ai.settings import Settings
-from jsd_aird_ai.workbench_training import candidates, checked_value, prepare_data
+from jsd_aird_ai.workbench_training import candidates, checked_value, prepare_data, recipe_candidates
 
 
 def request(tmp_path: Path, rows: list[dict], columns: list[dict] | None = None) -> dict:
@@ -79,6 +79,30 @@ def test_category_encoding_and_scaling_fit_only_the_training_fold():
     raw = fitted.named_steps["vectorizer"].transform(train)
     selected = fitted.named_steps["nonconstant"].transform(raw)
     np.testing.assert_allclose(fitted.named_steps["scaler"].mean_, selected.mean(axis=0))
+
+
+def test_recipe_candidates_keep_grouped_validation_and_serialize_prediction(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime, "workbench_candidates", lambda *args: [])
+    columns = [
+        dict(code=code, name=name, kind="NUMERIC", unit="%", compositionBasis="MASS_PERCENT")
+        for code, name in (("resin", "A-1"), ("additive", "S-1"), ("secondary", "A-2"))
+    ]
+    rows = [
+        dict(sourceExperimentId=f"experiment-{i // 2}",
+             values=dict(resin=40 + i * 5, additive=50 - i * 5, secondary=10, y=40 + i * 5))
+        for i in range(8)
+    ]
+    result = service().train_workbench(request(tmp_path, rows, columns))
+    metrics = result["metrics"]
+    assert metrics["validationGrouping"] == "EXPERIMENT_AND_IDENTICAL_X"
+    assert metrics["validationGroupCount"] == 4
+    assert metrics["preprocessing"]["numericScaling"] == "MASS_FRACTION"
+    assert {item["algorithm"] for item in metrics["comparison"]} == {"RECIPE_SIMILARITY", "EXTRA_TREES", "RECIPE_BLEND"}
+    bundle = load(tmp_path)
+    encoded = bundle["vectorizer"].transform([dict(resin=50., additive=40., secondary=10.)])
+    assert np.isfinite(bundle["model"].predict(encoded)[0])
+    recipe = recipe_candidates(columns, len(rows), 17, 1)[0][2].named_steps["recipe"]
+    np.testing.assert_allclose(recipe.named_steps["composition"].transform(encoded)[0, :3], [.4, .5, .1])
 
 
 def test_gaussian_process_is_invariant_to_input_units_and_survives_serialization(tmp_path, monkeypatch):

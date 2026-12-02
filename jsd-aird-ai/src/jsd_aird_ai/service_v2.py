@@ -31,7 +31,7 @@ from baybe.targets import NumericalTarget
 from jsd_aird_ai.contracts_v2 import ApplicabilityV2, BinaryResultV2, CategoricalResultV2, ContinuousResultV2, DomainStatusV2, OrdinalResultV2, ScoreRequestV2, ScoreResponseV2, TargetBlockedV2, TargetFailedV2, TargetSuccessV2, ValueTypeV2, FormulaV2, FormulaComponentV2, RecommendRequestV2, RecommendResponseV2, RecommendedCandidateV2
 from jsd_aird_ai.errors import ErrorCode, FormulaModelError
 from jsd_aird_ai.settings import Settings
-from jsd_aird_ai.workbench_training import candidates as workbench_candidates, fitted_metrics, prepare_data, validation_groups
+from jsd_aird_ai.workbench_training import candidates as workbench_candidates, fitted_metrics, prepare_data, recipe_candidates, validation_groups
 
 
 def _sha(data: bytes) -> str:
@@ -107,7 +107,8 @@ class FormulaModelV2Service:
         fold_count = min(5, sample_count // 2) if numeric_y else min(5, int(counts.min()))
         # Repeated inputs belong to one fold, including replicates with different Y,
         # so seeing the same input during training cannot inflate validation scores.
-        groups, grouping = validation_groups(feature_rows, checks.get("sourceExperimentIds", []))
+        groups, grouping = validation_groups(feature_rows, checks.get("sourceExperimentIds", []),
+                                              checks.get("synthesisExperimentIds", []))
         group_count = len(np.unique(groups))
         grouped = group_count < sample_count
         if grouped:
@@ -126,6 +127,8 @@ class FormulaModelV2Service:
             folds[valid] = fold
         minimum_train_count = min(int(np.sum(folds != fold)) for fold in np.unique(folds))
         candidates = workbench_candidates(numeric_y, sample_count, minimum_train_count, seed, self.settings.model_threads, feature_count)
+        if numeric_y:
+            candidates.extend(recipe_candidates(x_columns, sample_count, seed, self.settings.model_threads))
         results: list[tuple[float, str, Any, dict[str, Any], dict[str, Any], str]] = []
         failures = []
         for index, (name, params, estimator) in enumerate(candidates):
@@ -152,11 +155,12 @@ class FormulaModelV2Service:
         metrics = dict(selected_metrics)
         metrics.update(selectedAlgorithm=selected_algorithm, selectedCandidateId=selected_id,
                        selectionMetric="mae" if numeric_y else "logLoss", selectionDirection="MINIMIZE",
-                       candidateCount=len(results), validationFolds=fold_count,
+                       candidateCount=len(results), validationFolds=fold_count, validationGroupCount=group_count,
                        validationGrouping=grouping if grouped else "ROWS",
                        baselineMetrics=self._baseline_metrics(target, folds, target_type, classes),
                        dataChecks=checks, failedCandidates=failures,
-                       preprocessing=dict(numericScaling="STANDARD", categoricalEncoding="ONE_HOT", fitScope="TRAIN_FOLD"))
+                       preprocessing=dict(numericScaling="MASS_FRACTION" if "recipe" in fitted.named_steps else "STANDARD",
+                                          categoricalEncoding="ONE_HOT", fitScope="TRAIN_FOLD"))
         metrics["comparison"] = [dict(algorithm=name, candidateId=candidate_id, parameters=params, loss=loss, **item_metrics)
                                  for loss, name, _, item_metrics, params, candidate_id in results]
         domain = self._domain(features, vectorizer.get_feature_names_out().tolist())

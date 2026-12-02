@@ -94,6 +94,23 @@ public class OptimizationRepository {
                 com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.TEST,com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SYNTHESIS);
     }
 
+    public List<HistoryDatasetRow> modelingDatasets(UUID org, String keyword) {
+        var like = "%" + (keyword == null ? "" : keyword.strip()) + "%";
+        return jdbc.query("""
+            SELECT tv.id dataset_id,t.name dataset_name,count(*) row_count,max(v.created_at) updated_at
+            FROM rnd.experiment e
+            JOIN rnd.experiment_version v ON v.organization_id=e.organization_id AND v.id=e.current_version_id
+            JOIN tpl.template_version tv ON tv.id=v.template_version_id
+            JOIN tpl.template t ON t.id=tv.template_id AND t.organization_id=e.organization_id
+            WHERE e.organization_id=? AND e.deleted=false AND e.status='COMPLETED'
+              AND v.status='COMPLETED' AND t.template_code IN (?,?)
+              AND (t.name ILIKE ? OR e.title ILIKE ? OR e.experiment_no ILIKE ?)
+            GROUP BY tv.id,t.name ORDER BY max(v.created_at) DESC,t.name
+            """, (r,n)->new HistoryDatasetRow(r.getObject("dataset_id",UUID.class),r.getString("dataset_name"),
+                r.getInt("row_count"),instant(r,"updated_at")),org,com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.TEST,
+                com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SYNTHESIS,like,like,like);
+    }
+
     public List<HistoryRecordRow> selectedHistoryRecords(UUID org,UUID templateVersionId,List<UUID> ids) {
         var args=new java.util.ArrayList<Object>(List.of(org,templateVersionId));args.addAll(ids);
         return jdbc.query("""
@@ -111,6 +128,15 @@ public class OptimizationRepository {
     public Optional<String> historyDatasetName(UUID org,UUID id) {
         return jdbc.query("SELECT t.name FROM tpl.template_version tv JOIN tpl.template t ON t.id=tv.template_id WHERE t.organization_id=? AND tv.id=? AND t.template_code IN (?,?)",
             (r,n)->r.getString(1),org,id,com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.TEST,com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SYNTHESIS).stream().findFirst();
+    }
+
+    public Optional<String> historyDatasetTemplateCode(UUID org, UUID id) {
+        return jdbc.query("""
+            SELECT t.template_code FROM tpl.template_version tv JOIN tpl.template t ON t.id=tv.template_id
+            WHERE t.organization_id=? AND tv.id=? AND t.template_code IN (?,?)
+            """, (row, index) -> row.getString(1), org, id,
+            com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.TEST,
+            com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SYNTHESIS).stream().findFirst();
     }
 
     public MaterialCatalogSnapshot materialCatalog(UUID organizationId) {

@@ -14,11 +14,14 @@ import com.jsd.aird.shared.security.ActorContext;
 import org.postgresql.util.PGobject;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -43,6 +46,7 @@ public class ModelingWorkbenchService {
     private final com.jsd.aird.rnd.api.ResearchExperimentFacade sourceAccess;
     @org.springframework.beans.factory.annotation.Value("${JSD_AIRD_RESEARCH_DATA_NATURE:REAL}")
     private String dataNature = "REAL";
+    private TransactionTemplate writes;
 
     public ModelingWorkbenchService(JdbcTemplate jdbc, ObjectMapper json, OptimizationService optimization,
                                     ConfigurationHashing hashing, OpsAsyncFacade async,
@@ -70,14 +74,22 @@ public class ModelingWorkbenchService {
 
     public JsonNode selectedDataset(UUID id,List<UUID> experiments) { return optimization.selectedModelingDataset(id,experiments,false); }
 
-    @Transactional
+    public JsonNode pairedDataset(List<UUID> ids, Map<String,List<UUID>> selected, boolean normalize) {
+        var dataset=(ObjectNode)optimization.selectedModelingDatasetSet(ids,selected,false,true);
+        if(normalize) normalizeMaterialAmounts(dataset);
+        return dataset;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void configureTransactions(PlatformTransactionManager manager) {
+        writes = new TransactionTemplate(manager);
+    }
+
     public JsonNode train(TrainCommand command, String idempotencyKey) {
         var actor = ActorContext.required();
         if (idempotencyKey == null || idempotencyKey.isBlank()) throw validation("训练请求缺少唯一标识，请重新点击开始训练");
         var normalizedKey = idempotencyKey.strip();
         var submissionFingerprint = hashing.hash(hashing.canonical(json.valueToTree(command)));
-        jdbc.queryForObject("SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(?, 0))) AS workbench_lock", Integer.class,
-                actor.organizationId() + ":" + actor.userId() + ":modeling:" + normalizedKey);
         var accepted = jdbc.query("SELECT id,request_jsonb FROM ai.modeling_workbench_run WHERE organization_id=? AND created_by=? AND idempotency_key=?",
                 (rs, n) -> new Object[]{rs.getObject(1, UUID.class), read(rs, "request_jsonb")},
                 actor.organizationId(), actor.userId(), normalizedKey).stream().findFirst().orElse(null);
@@ -89,25 +101,42 @@ public class ModelingWorkbenchService {
         }
         var datasetIds = requestedDatasetIds(command);
 
-        var dataset = command.selectedExperimentIdsByDataset()==null
-            ? optimization.modelingHistoryDatasetSetForTraining(datasetIds)
-            : optimization.selectedModelingDatasetSet(datasetIds,command.selectedExperimentIdsByDataset());
+        if(command.pairedSamples()&&command.selectedExperimentIdsByDataset()==null)
+            throw validation("请先预览所选合成和测试实验的配对结果");
+        var dataset = command.pairedSamples()
+            ? optimization.selectedModelingDatasetSet(datasetIds,command.selectedExperimentIdsByDataset(),true,true)
+            : command.selectedExperimentIdsByDataset()==null
+                ? optimization.modelingHistoryDatasetSetForTraining(datasetIds)
+                : optimization.selectedModelingDatasetSet(datasetIds,command.selectedExperimentIdsByDataset());
         // Check the exact snapshot that is about to be persisted, including unselected rows.
-        if (sourceAccess != null) {
-            var checked = new LinkedHashSet<String>();
-            for (var row : dataset.path("rows")) {
-                var experiment = UUID.fromString(row.path("sourceExperimentId").asText());
-                var version = UUID.fromString(row.path("versionId").asText());
-                if (checked.add(experiment + ":" + version)) sourceAccess.requireReadableVersion(actor.organizationId(), experiment, version);
-            }
-        }
+        authorizeRows(actor.organizationId(),dataset.path("rows"));
+        if (command.normalizeMaterialAmounts())
+            normalizeMaterialAmounts((ObjectNode) dataset, command.confirmedBlankSynthesisAmountsAreZero());
         var frozenRequest = freezeRequest(dataset, command, datasetIds);
         if (!Set.of("REAL", "SYNTHETIC").contains(dataNature)) throw validation("数据来源配置无效");
         frozenRequest.put("dataNature", dataNature);
         if(rawMaterials!=null)frozenRequest.set("materialDossiers",rawMaterials.snapshot(dataset.path("columns")));
         ((ObjectNode) frozenRequest).put("submissionFingerprint", submissionFingerprint);
         var requestHash = hashing.hash(frozenRequest);
+        var savedRequest = pg(frozenRequest);
+        return Objects.requireNonNull(writes.execute(transaction -> persistSubmission(
+                actor, normalizedKey, submissionFingerprint, datasetIds.getFirst(), requestHash, frozenRequest, savedRequest)));
+    }
 
+    private JsonNode persistSubmission(com.jsd.aird.shared.security.Actor actor, String normalizedKey,
+                                       String submissionFingerprint, UUID datasetId, String requestHash,
+                                       ObjectNode frozenRequest, PGobject savedRequest) {
+        jdbc.queryForObject("SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(?, 0))) AS workbench_lock", Integer.class,
+                actor.organizationId() + ":" + actor.userId() + ":modeling:" + normalizedKey);
+        var existing = jdbc.query("""
+                SELECT id,request_jsonb->>'submissionFingerprint' AS fingerprint
+                FROM ai.modeling_workbench_run WHERE organization_id=? AND created_by=? AND idempotency_key=?
+                """, (rs, n) -> {
+            if (!submissionFingerprint.equals(rs.getString("fingerprint")))
+                throw new ApiException(ApiErrorCode.IDEMPOTENCY_CONFLICT);
+            return rs.getObject("id", UUID.class);
+        }, actor.organizationId(), actor.userId(), normalizedKey).stream().findFirst();
+        if (existing.isPresent()) return accepted(existing.get());
         var runId = UUID.randomUUID();
         var x = (ArrayNode) frozenRequest.path("xColumns");
         var y = frozenRequest.path("yColumn");
@@ -117,9 +146,9 @@ public class ModelingWorkbenchService {
                         id,organization_id,created_by,dataset_id,dataset_name,idempotency_key,request_hash,
                         request_jsonb,selected_x_jsonb,selected_y_jsonb,status,progress,current_stage)
                     VALUES(?,?,?,?,?,?,?,?,?,?,'QUEUED',0,'QUEUED')
-                    """, runId, actor.organizationId(), actor.userId(), datasetIds.getFirst(),
-                    dataset.path("name").asText("实验数据"), normalizedKey, requestHash,
-                    pg(frozenRequest), pg(x), pg(y));
+                    """, runId, actor.organizationId(), actor.userId(), datasetId,
+                    frozenRequest.path("datasetName").asText("实验数据"), normalizedKey, requestHash,
+                    savedRequest, pg(x), pg(y));
         } catch (org.springframework.dao.DataIntegrityViolationException conflict) {
             var raced = jdbc.queryForObject("SELECT id,request_jsonb FROM ai.modeling_workbench_run WHERE organization_id=? AND created_by=? AND idempotency_key=?",
                     (rs, n) -> new Object[]{rs.getObject(1, UUID.class), read(rs, "request_jsonb")},
@@ -140,14 +169,24 @@ public class ModelingWorkbenchService {
         var actor = ActorContext.required();
         var result=runView(actor.organizationId(), actor.userId(), id);
         if(rawMaterials!=null)rawMaterials.authorizeSnapshot(result.path("materialDossiers"));
-        if(sourceAccess!=null) {
-            var checked=new java.util.HashSet<String>();
-            for(var row:result.path("datasetSnapshot").path("rows")) {
-                var identity=row.path("sourceExperimentId").asText()+":"+row.path("versionId").asText();
-                if(checked.add(identity))sourceAccess.requireReadableVersion(actor.organizationId(),UUID.fromString(row.path("sourceExperimentId").asText()),UUID.fromString(row.path("versionId").asText()));
-            }
-        }
+        authorizeRows(actor.organizationId(),result.path("datasetSnapshot").path("rows"));
         return result;
+    }
+
+    private void authorizeRows(UUID org, JsonNode rows) {
+        if (sourceAccess==null) return;
+        var checked=new HashSet<String>();
+        for(var row:rows) {
+            authorizeSource(org,checked,row,"sourceExperimentId","versionId");
+            if(row.hasNonNull("synthesisExperimentId"))
+                authorizeSource(org,checked,row,"synthesisExperimentId","synthesisVersionId");
+        }
+    }
+
+    private void authorizeSource(UUID org, Set<String> checked, JsonNode row, String experimentField, String versionField) {
+        var experiment=UUID.fromString(row.path(experimentField).asText());
+        var version=UUID.fromString(row.path(versionField).asText());
+        if(checked.add(experiment+":"+version))sourceAccess.requireReadableVersion(org,experiment,version);
     }
 
     public JsonNode execute(UUID organizationId, UUID runId) {
@@ -166,7 +205,10 @@ public class ModelingWorkbenchService {
                 (rs, n) -> read(rs, "request_jsonb"), organizationId, runId).stream().findFirst().orElseThrow();
         var modelKey = "ai/rnd/modeling-workbench/" + organizationId + "/" + runId + "/model-bundle.zip";
         var write = artifacts.writeRef(modelKey, "application/zip");
-        var computePayload = (ObjectNode) request.deepCopy(); computePayload.remove("submissionFingerprint");
+        var computePayload = json.createObjectNode();
+        for (var field : List.of("seed", "xColumns", "yColumn", "rows", "selectedRows")) {
+            if (request.has(field)) computePayload.set(field, request.get(field));
+        }
         var computeRequest = computePayload.put("requestId", runId.toString())
                 .put("output", write.url());
         async.updateProgress(organizationId, "modeling-workbench:" + runId, 35, "TRAINING");
@@ -225,10 +267,14 @@ public class ModelingWorkbenchService {
         if (columns.isEmpty()) throw validation("这份数据没有可供选择的列");
         var ySource = columns.get(command.yColumn());
         if (ySource == null) throw validation("所选 Y 列已不存在，请刷新数据");
+        boolean paired=dataset.path("pairedSamples").asBoolean();
+        if(paired&&!"TARGET".equals(ySource.path("modelingRole").asText()))
+            throw validation("配对训练的 Y 必须是测试结果");
         var y = selectedColumn(ySource);
 
         if (command.xColumns() == null || command.xColumns().isEmpty()) throw validation("至少选择一列 X（用于预测的信息）");
-        if (command.xColumns().size() > 100) throw validation("一次最多选择 100 列 X");
+        int maximumInputs = command.normalizeMaterialAmounts() ? 256 : 100;
+        if (command.xColumns().size() > maximumInputs) throw validation("一次最多选择 " + maximumInputs + " 列 X");
         var uniqueX = new LinkedHashSet<>(command.xColumns());
         if (uniqueX.size() != command.xColumns().size()) throw validation("X 列不能重复");
         if (uniqueX.contains(command.yColumn())) throw validation("Y 列不能同时作为 X 输入");
@@ -236,6 +282,11 @@ public class ModelingWorkbenchService {
         for (var code : uniqueX) {
             var source = columns.get(code);
             if (source == null) throw validation("所选 X 列已不存在，请刷新数据");
+            if(paired&&(!"INPUT".equals(source.path("modelingRole").asText())
+                    || "RESIN".equals(ySource.path("modelingStage").asText())
+                       && "TEST".equals(source.path("modelingStage").asText())
+                       && !source.path("fieldCode").asText().startsWith("bake.")))
+                throw validation("所选 X 包含该检测阶段无法使用的字段");
             xColumns.add(selectedColumn(source));
         }
 
@@ -257,7 +308,7 @@ public class ModelingWorkbenchService {
             if (!selectedIds.getOrDefault(sourceDatasetId, Set.of()).contains(sourceRowId)) continue;
             var sourceValues = source.path("values");
             var selectedRow = selectedRows.addObject().put("id", sourceDatasetId + ":" + sourceRowId);
-            for (var metadata : List.of("label", "title", "versionId", "sourceDatasetName", "sourceExperimentId", "sampleKey", "sampleNo", "sourceContextKey", "sourceRefs"))
+            for (var metadata : List.of("label", "title", "versionId", "sourceDatasetName", "sourceExperimentId", "sampleKey", "sampleNo", "sourceContextKey", "synthesisExperimentId", "synthesisVersionId", "resinSampleNo"))
                 if (source.has(metadata)) selectedRow.set(metadata, source.get(metadata));
             var checkedValues = selectedRow.putObject("values");
             for (var code : uniqueX) checkedValues.set(code, sourceValues.has(code) ? sourceValues.get(code).deepCopy() : json.nullNode());
@@ -273,7 +324,7 @@ public class ModelingWorkbenchService {
             var targetValue = sourceValues.path(command.yColumn());
             if (!complete || !validValue(targetValue, y.path("kind").asText())) continue;
             var row = rows.addObject().put("id", sourceDatasetId + ":" + sourceRowId);
-            for(var metadata:List.of("label","title","versionId","sourceDatasetName","sourceExperimentId","sampleKey","sampleNo","sourceContextKey","sourceRefs")) if(source.has(metadata))row.set(metadata,source.get(metadata));
+            for(var metadata:List.of("label","title","versionId","sourceDatasetName","sourceExperimentId","sampleKey","sampleNo","sourceContextKey","synthesisExperimentId","synthesisVersionId","resinSampleNo")) if(source.has(metadata))row.set(metadata,source.get(metadata));
             selectedValues.set(command.yColumn(), normalizedValue(targetValue, y.path("kind").asText()));
             row.set("values", selectedValues);
             uniqueX.forEach(code -> distinct.get(code).add(selectedValues.path(code).asText()));
@@ -300,12 +351,91 @@ public class ModelingWorkbenchService {
         request.set("yColumn", y);
         request.set("rows", rows);
         request.set("selectedRows", selectedRows);
-        request.set("datasetSnapshot",dataset.deepCopy());
+        var snapshot=(ObjectNode)dataset.deepCopy();
+        snapshot.remove("pairingIssues");
+        request.set("datasetSnapshot",snapshot);
         var materials=request.putArray("materialColumns");
         dataset.path("columns").forEach(column->{if(Set.of("MATERIAL_RATIO","MATERIAL_AMOUNT").contains(column.path("semanticType").asText()))materials.add(selectedColumn(column));});
         request.set("projectionVersion",dataset.path("projectionVersion"));
         request.set("dataIssues",dataset.path("issues"));
         return request;
+    }
+
+    private void normalizeMaterialAmounts(ObjectNode dataset) {
+        normalizeMaterialAmounts(dataset, false);
+    }
+
+    private void normalizeMaterialAmounts(ObjectNode dataset, boolean confirmedBlankSynthesisAmountsAreZero) {
+        boolean paired=dataset.path("pairedSamples").asBoolean();
+        var stages=new LinkedHashMap<String,List<ObjectNode>>();
+        for (var column : dataset.path("columns")) {
+            if ("MATERIAL_AMOUNT".equals(column.path("semanticType").asText())) {
+                stages.computeIfAbsent(paired ? column.path("modelingStage").asText() : "", key -> new ArrayList<>())
+                        .add((ObjectNode)column);
+            }
+        }
+        if(stages.isEmpty()) {
+            if(paired&&dataset.path("rows").isEmpty())return;
+            throw validation("没有可换算为质量百分比的原料用量");
+        }
+        for (var stage : stages.entrySet())
+            normalizeMaterialStage(dataset, stage.getValue(), paired,
+                    paired && confirmedBlankSynthesisAmountsAreZero && "SYNTHESIS".equals(stage.getKey()));
+    }
+
+    private void normalizeMaterialStage(ObjectNode dataset, List<ObjectNode> amounts, boolean paired,
+                                        boolean blankAmountsAreZero) {
+        for (var column : amounts) {
+                if (!"MASS_AMOUNT".equals(column.path("compositionBasis").asText())
+                        || !"g".equalsIgnoreCase(column.path("unit").asText())) {
+                    throw validation("质量百分比换算要求原料用量统一使用 g");
+                }
+        }
+        var invalidRows=new HashSet<String>();
+        for (var issue : dataset.path("issues")) {
+            if (amounts.stream().anyMatch(column -> column.path("code").equals(issue.path("columnCode")))) {
+                if(!paired)throw validation("原料用量存在待核对数据，无法换算质量百分比");
+                invalidRows.add(issue.path("rowId").asText());
+            }
+        }
+        int filled=0;
+        for (var row : dataset.path("rows")) {
+            var values = (ObjectNode) row.path("values");
+            if(paired&&(invalidRows.contains(row.path("id").asText())||amounts.stream().anyMatch(column -> {
+                var state = row.path("cellStates").path(column.path("code").asText()).asText();
+                return state.matches("CONFLICT|LIMIT|RANGE") || !blankAmountsAreZero && state.equals("MISSING");
+            }))) {
+                amounts.forEach(column -> values.remove(column.path("code").asText()));
+                continue;
+            }
+            var total = java.math.BigDecimal.ZERO;
+            for (var column : amounts) {
+                var value = values.path(column.path("code").asText());
+                if (value.isMissingNode()) continue;
+                if (!value.isNumber() || value.decimalValue().signum() < 0) {
+                    throw validation("无法换算样品 " + row.path("sampleNo").asText() + " 的原料用量");
+                }
+                total = total.add(value.decimalValue());
+            }
+            if (total.signum() <= 0) {
+                if(!paired)throw validation("样品 " + row.path("sampleNo").asText() + " 的总用量必须大于零");
+                amounts.forEach(column -> values.remove(column.path("code").asText()));
+                continue;
+            }
+            filled++;
+            for (var column : amounts) {
+                var code = column.path("code").asText();
+                var value = values.path(code);
+                // This mode is requested only for audited recipes where absent ingredients were not charged.
+                var grams = value.isMissingNode() ? java.math.BigDecimal.ZERO : value.decimalValue();
+                values.put(code, grams.movePointRight(2).divide(total, 12, java.math.RoundingMode.HALF_UP));
+            }
+        }
+        for (var column : amounts) {
+            column.put("unit", "%").put("semanticType", "MATERIAL_RATIO").put("compositionBasis", "MASS_PERCENT")
+                    .put("filledCount", filled);
+            column.put("name", column.path("name").asText().replaceFirst("用量$", "") + "质量百分比");
+        }
     }
 
     private Map<String, Set<String>> selectedRowIds(JsonNode dataset, Map<String, List<String>> requested,
@@ -337,7 +467,7 @@ public class ModelingWorkbenchService {
         var result = json.createObjectNode().put("code", source.path("code").asText())
                 .put("name", source.path("name").asText(source.path("code").asText()))
                 .put("kind", source.path("kind").asText("CATEGORICAL"));
-        for(var metadata:List.of("testMethod","testMethods","testConditions","testStage","semanticKey","semanticType","materialId","materialCode","mappingStatus","compositionBasis","measurementComponent"))if(source.hasNonNull(metadata))result.set(metadata,source.get(metadata));
+        for(var metadata:List.of("testMethod","testMethods","testConditions","testStage","semanticKey","semanticType","materialId","materialCode","mappingStatus","compositionBasis","measurementComponent","modelingRole","modelingStage","fieldCode"))if(source.hasNonNull(metadata))result.set(metadata,source.get(metadata));
         if (source.hasNonNull("unit")) result.put("unit", source.path("unit").asText());
         else result.putNull("unit");
         return result;
@@ -429,9 +559,20 @@ public class ModelingWorkbenchService {
     private ApiException validation(String message) { return new ApiException(ApiErrorCode.VALIDATION_ERROR, message); }
 
     public record TrainCommand(UUID datasetId, List<UUID> datasetIds, List<String> xColumns, String yColumn,
-                               Map<String, List<String>> selectedRowIdsByDataset,Map<String,List<UUID>> selectedExperimentIdsByDataset) {
+                               Map<String, List<String>> selectedRowIdsByDataset,Map<String,List<UUID>> selectedExperimentIdsByDataset,
+                               boolean normalizeMaterialAmounts,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+                               boolean pairedSamples,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+                               boolean confirmedBlankSynthesisAmountsAreZero) {
+        public TrainCommand(UUID datasetId, List<UUID> datasetIds, List<String> xColumns, String yColumn,
+                            Map<String, List<String>> rows, Map<String, List<UUID>> experiments,
+                            boolean normalizeMaterialAmounts, boolean pairedSamples) {
+            this(datasetId, datasetIds, xColumns, yColumn, rows, experiments, normalizeMaterialAmounts, pairedSamples, false);
+        }
+
         public TrainCommand(UUID datasetId,List<UUID> datasetIds,List<String> xColumns,String yColumn,Map<String,List<String>> rows) {
-            this(datasetId,datasetIds,xColumns,yColumn,rows,null);
+            this(datasetId,datasetIds,xColumns,yColumn,rows,null,false,false);
         }
     }
     private record WorkbenchRun(UUID id, String datasetName, String status, int progress, String stage,

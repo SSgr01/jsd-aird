@@ -8,6 +8,9 @@ const unwrap = <T>(response: { data: ApiResponse<T> }) => response.data.data
 
 export type HistoryDatasetOption = { id: string; name: string; rowCount: number; updatedAt: string }
 export type HistoryDatasetColumn = {
+  modelingRole?: 'INPUT' | 'TARGET'
+  modelingStage?: 'SYNTHESIS' | 'TEST' | 'RESIN' | 'COATING' | 'FILM'
+  fieldCode?: string
   code: string
   name: string
   kind: 'NUMERIC'|'CATEGORICAL'
@@ -23,8 +26,8 @@ export type HistoryDatasetColumn = {
   measurementComponent?: string
   filledCount: number
 }
-export type HistoryDatasetRow = { id: string; versionId: string; label: string; title: string; sourceDatasetId?: string; sourceDatasetName?: string; sourceExperimentId?: string; sampleKey?: string; sampleNo?: string; sourceContextKey?: string; sourceRefs?: Record<string, unknown>; values: Record<string, number|string> }
-export type HistoryDataset = { id: string; name: string; rowCount: number; projectionVersion?: number; issues?: Array<{ rowId: string; sampleNo: string; columnCode: string; rawValue: string; message: string; sourceRefs?: unknown }>; sourceDatasetIds?: string[]; columns: HistoryDatasetColumn[]; rows: HistoryDatasetRow[] }
+export type HistoryDatasetRow = { id: string; versionId: string; label: string; title: string; sourceDatasetId?: string; sourceDatasetName?: string; sourceExperimentId?: string; sampleKey?: string; sampleNo?: string; sourceContextKey?: string; sourceRefs?: Record<string, unknown>; synthesisTitle?: string; synthesisSampleNo?: string; resinSampleNo?: string; sampleBatchNo?: string; values: Record<string, number|string> }
+export type HistoryDataset = { id: string; name: string; rowCount: number; projectionVersion?: number; pairedSamples?: boolean; pairingIssues?: Array<{ sampleNo: string; batchNo?: string; testTitle: string; testRecord: string; message: string; candidates?: Array<{ title: string; batchNo: string; versionId: string }> }>; issues?: Array<{ rowId: string; sampleNo: string; columnCode: string; rawValue: string; message: string; sourceRefs?: unknown }>; sourceDatasetIds?: string[]; columns: HistoryDatasetColumn[]; rows: HistoryDatasetRow[] }
 export type OptimizationCandidate = { id: string; candidateNo: number; strategy: string; title: string; formula: any; inputs: any; results: any; quality: any; applicability: any; ruleCheck: any; score: number; targetTotal: number; baselineDistance: number; changes: any; strategyEvidence: any; risks: string[] }
 export type OptimizationRun = { id: string; executionStatus: 'QUEUED'|'RUNNING'|'SUCCEEDED'|'FAILED'|'CANCELLED'; outcomeStatus?: 'SUCCEEDED'|'PARTIAL'|'BLOCKED'; progress: number; currentStage?: string; requestedCandidateCount: number; actualCandidateCount: number; missingStrategies: string[]; missingStrategyReasons?: Record<string,string>; candidates: OptimizationCandidate[]; error?: { code?: string; message?: string }; frozenBaseline: any; frozenRequest: any; modelBindings: Record<string,string>; requestId: string; updatedAt: string; simulation?: boolean; predictionMode?: 'FORMAL'|'SIMULATION'; searchEngine?: 'BAYBE'|'DETERMINISTIC_CANDIDATE_POOL'|'GAUSSIAN_PROCESS_EI'; searchStrategy?: 'CONTINUOUS_BAYBE'|'DISCRETE_DETERMINISTIC_POOL'|'EXPECTED_IMPROVEMENT'; searchEvidence?: Record<string, unknown> }
 export type OptimizationObservation = { candidateId: string; targetId?: string; fieldCode?: string; value: number|string; updatedAt?: string }

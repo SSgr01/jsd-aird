@@ -25,20 +25,28 @@ class HistorySampleProjectionTest {
         for(var kind:List.of("test","synthesis")) {
             var code=kind.equals("test")?com.jsd.aird.tpl.application.UnifiedLabTemplateCatalog.TEST:com.jsd.aird.tpl.application.UnifiedLabTemplateCatalog.SYNTHESIS;
             var pack=templates.compile(code,parser.parseInstance(getClass().getResourceAsStream("/templates/unified/"+kind+".xlsx"))).payload();
-            var snapshot=pack.path("snapshot").deepCopy();var sheet=com.jsd.aird.shared.lab.LabWorkbook.sheet(snapshot);
-            int sampleRow=kind.equals("test")?6:8;int materialRow=kind.equals("test")?51:9;
-            com.jsd.aird.shared.lab.LabWorkbook.cell(sheet,sampleRow,2).put("v","TEST-SAMPLE");
-            com.jsd.aird.shared.lab.LabWorkbook.cell(sheet,materialRow,1).put("v","RESIN");
-            com.jsd.aird.shared.lab.LabWorkbook.cell(sheet,materialRow,2).put("v",70);
-            com.jsd.aird.shared.lab.LabWorkbook.cell(sheet,materialRow+1,1).put("v","ADD");
-            com.jsd.aird.shared.lab.LabWorkbook.cell(sheet,materialRow+1,2).put("v",30);
-            var prepared=com.jsd.aird.shared.lab.LabWorkbook.prepare(json,snapshot,pack.path("snapshot"),kind);
-            var model=com.jsd.aird.shared.lab.LabWorkbook.extract(json,prepared,json.createObjectNode(),kind);
+            var snapshot=com.jsd.aird.shared.lab.LabWorkbook.prepare(json,pack.path("snapshot").deepCopy(),pack.path("snapshot"),kind);
+            var sheet=com.jsd.aird.shared.lab.LabWorkbook.sheet(snapshot);
+            var definition=com.jsd.aird.shared.lab.LabWorkbook.definition(snapshot);
+            int sampleRow=com.jsd.aird.shared.lab.LabWorkbook.findField(sheet,"sample.experimentNo")[0];
+            int sampleColumn=definition.path("firstSampleColumn").asInt(2);
+            int materialRow=definition.path("formulaStartRow").asInt();
+            int materialColumn=definition.path("formulaMaterialColumn").asInt(1);
+            int materialCodeColumn=definition.path("formulaMaterialCodeColumn").asInt(materialColumn);
+            com.jsd.aird.shared.lab.LabWorkbook.cell(sheet,sampleRow,sampleColumn).put("v","TEST-SAMPLE");
+            com.jsd.aird.shared.lab.LabWorkbook.cell(sheet,materialRow,materialColumn).put("v","RESIN");
+            com.jsd.aird.shared.lab.LabWorkbook.cell(sheet,materialRow,materialCodeColumn).put("v","RESIN");
+            com.jsd.aird.shared.lab.LabWorkbook.cell(sheet,materialRow,sampleColumn).put("v",70);
+            com.jsd.aird.shared.lab.LabWorkbook.cell(sheet,materialRow+1,materialColumn).put("v","ADD");
+            com.jsd.aird.shared.lab.LabWorkbook.cell(sheet,materialRow+1,materialCodeColumn).put("v","ADD");
+            com.jsd.aird.shared.lab.LabWorkbook.cell(sheet,materialRow+1,sampleColumn).put("v",30);
+            var model=com.jsd.aird.shared.lab.LabWorkbook.extract(json,snapshot,json.createObjectNode(),kind);
             var data=new HistorySampleProjection(json).dataset(dataset,kind,List.of(
                     new OptimizationRepository.HistoryRecordRow(UUID.randomUUID(),UUID.randomUUID(),"TEST",kind,model,Instant.EPOCH)),
                     Map.of(),catalog(Map.of("RESIN",resin,"ADD",additive)));
             assertThat(data.path("rows")).as(kind).hasSize(1);
-            assertThat(data.path("rows").get(0).path("values").path("formula:"+resin+"|g|mass_amount").asDouble()).as(kind).isEqualTo(70);
+            assertThat(data.path("rows").get(0).path("values").path("formula:"+resin+"|g|mass_amount").asDouble())
+                    .as("%s formula %s",kind,model.path("formulaItems")).isEqualTo(70);
             assertThat(data.path("rows").get(0).path("values").path("formula:"+additive+"|g|mass_amount").asDouble()).as(kind).isEqualTo(30);
         }
     }
@@ -81,6 +89,20 @@ class HistorySampleProjectionTest {
         assertThat(data.path("rows").get(0).path("values").path(time).asInt()).isEqualTo(1800);
         assertThat(data.path("columns").findValuesAsText("semanticType")).contains("MATERIAL_AMOUNT");
         assertThat(data.path("columns").findValuesAsText("name")).doesNotContain("临时项目","未测项目");
+    }
+    @Test void importedMultisheetChargesRetainGramsAndSumRepeatedFeeds() throws Exception {
+        var data = project("""
+            {"sampleGroups":[{"sampleKey":"a"}],"formulaItems":[
+             {"sampleKey":"a","materialName":"RESIN","ratio":20,
+              "sourceRefs":[{"valuePath":"/x-jsd-list-projections/sheet2.formula-materials/1/actual_qty"}]},
+             {"sampleKey":"a","materialName":"RESIN","ratio":30,
+              "sourceRefs":[{"valuePath":"/x-jsd-list-projections/sheet2.formula-materials/2/actual_qty"}]}]}
+            """);
+        var code = columnCode(data,"RESIN用量");
+        assertThat(data.path("columns").get(0).path("unit").asText()).isEqualTo("g");
+        assertThat(data.path("columns").get(0).path("semanticType").asText()).isEqualTo("MATERIAL_AMOUNT");
+        assertThat(data.path("rows").get(0).path("values").path(code).asInt()).isEqualTo(50);
+        assertThat(data.path("issues")).isEmpty();
     }
     private com.fasterxml.jackson.databind.JsonNode project(String value) throws Exception {
         return project(value,MaterialCatalogSnapshot.empty());

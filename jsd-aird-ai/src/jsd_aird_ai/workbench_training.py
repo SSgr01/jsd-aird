@@ -6,13 +6,15 @@ import re
 from typing import Any
 
 import numpy as np
-from sklearn.base import BaseEstimator, TransformerMixin
-from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+from scipy.special import softmax
+from sklearn.base import BaseEstimator, RegressorMixin, TransformerMixin
+from sklearn.ensemble import ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor, VotingRegressor
 from sklearn.feature_extraction import DictVectorizer
 from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import ConstantKernel, Matern, WhiteKernel
 from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 from sklearn.metrics import accuracy_score, f1_score, log_loss, mean_absolute_error, mean_squared_error, r2_score
+from sklearn.metrics.pairwise import manhattan_distances
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -40,7 +42,7 @@ def prepare_data(x_columns: list[dict], y_column: dict, rows: list[dict]) -> tup
     fields = [dict(code=c["code"], name=c.get("name") or c["code"], role="Y" if i == len(x_columns) else "X",
                    missingCount=0, invalidCount=0, distinctCount=0)
               for i, c in enumerate(columns)]
-    features, targets, source_experiments = [], [], []
+    features, targets, source_experiments, synthesis_experiments = [], [], [], []
     groups: dict[tuple, list[dict]] = defaultdict(list)
     distinct = [set() for _ in columns]
     for index, row in enumerate(rows):
@@ -61,6 +63,7 @@ def prepare_data(x_columns: list[dict], y_column: dict, rows: list[dict]) -> tup
         features.append(record)
         targets.append(cleaned[-1])
         source_experiments.append(str(row.get("sourceExperimentId") or ""))
+        synthesis_experiments.append(str(row.get("synthesisExperimentId") or ""))
         for items, value in zip(distinct, cleaned):
             items.add(value)
         groups[tuple(cleaned[:-1])].append(dict(
@@ -73,6 +76,7 @@ def prepare_data(x_columns: list[dict], y_column: dict, rows: list[dict]) -> tup
     checks = dict(
         selectedRowCount=len(rows), usableRowCount=len(targets), excludedRowCount=len(rows) - len(targets),
         sourceExperimentIds=source_experiments,
+        synthesisExperimentIds=synthesis_experiments,
         fields=fields,
         constantXColumns=[dict(code=f["code"], name=f["name"]) for f in fields[:-1] if f["distinctCount"] == 1],
         duplicateInputGroupCount=sum(len(items) > 1 for items in groups.values()),
@@ -85,7 +89,8 @@ def prepare_data(x_columns: list[dict], y_column: dict, rows: list[dict]) -> tup
     return np.asarray(features, dtype=object), np.asarray(targets, dtype=float if y_column["kind"] == "NUMERIC" else str), checks
 
 
-def validation_groups(features: list[dict] | np.ndarray, experiment_ids: list[str]) -> tuple[np.ndarray, str]:
+def validation_groups(features: list[dict] | np.ndarray, experiment_ids: list[str],
+                      synthesis_ids: list[str] | None = None) -> tuple[np.ndarray, str]:
     """Keep both replicates and all groups from one source experiment in one fold."""
     parent = list(range(len(features)))
     def find(index: int) -> int:
@@ -100,12 +105,13 @@ def validation_groups(features: list[dict] | np.ndarray, experiment_ids: list[st
             parent[find(index)] = find(seen_x[key])
         else:
             seen_x[key] = index
-        experiment = experiment_ids[index] if index < len(experiment_ids) else ""
-        if experiment:
-            if experiment in seen_experiments:
-                parent[find(index)] = find(seen_experiments[experiment])
-            else:
-                seen_experiments[experiment] = index
+        for ids_for_source in (experiment_ids, synthesis_ids or []):
+            experiment = ids_for_source[index] if index < len(ids_for_source) else ""
+            if experiment:
+                if experiment in seen_experiments:
+                    parent[find(index)] = find(seen_experiments[experiment])
+                else:
+                    seen_experiments[experiment] = index
     roots = [find(index) for index in range(len(features))]
     ids = {root: index for index, root in enumerate(dict.fromkeys(roots))}
     grouping = "EXPERIMENT_AND_IDENTICAL_X" if seen_experiments else "IDENTICAL_X"
@@ -136,6 +142,70 @@ class WorkbenchGaussianProcess(GaussianProcessRegressor):
         self.kernel = (ConstantKernel(1, (1e-3, 1e3)) * Matern(length_scale=np.ones(x.shape[1]), nu=2.5)
                        + WhiteKernel(self.noise_level, (1e-8, .5)))
         return super().fit(x, y)
+
+
+class RecipeComposition(TransformerMixin, BaseEstimator):
+    def __init__(self, families: tuple[tuple[int, ...], ...], family_weight: float = 1.0):
+        self.families = families
+        self.family_weight = family_weight
+
+    def fit(self, x: np.ndarray, y: Any = None) -> RecipeComposition:
+        return self
+
+    def transform(self, x: np.ndarray) -> np.ndarray:
+        masses = np.asarray(x, dtype=float) / 100
+        family_masses = [masses[:, index].sum(axis=1) * self.family_weight for index in self.families]
+        return np.column_stack((masses, *family_masses))
+
+
+class RecipeSimilarityRegressor(RegressorMixin, BaseEstimator):
+    def __init__(self, decay: float = 3.0):
+        self.decay = decay
+
+    def fit(self, x: np.ndarray, y: np.ndarray) -> RecipeSimilarityRegressor:
+        self.recipes_ = np.asarray(x, dtype=float)
+        self.targets_ = np.asarray(y, dtype=float)
+        return self
+
+    def predict(self, x: np.ndarray) -> np.ndarray:
+        distances = manhattan_distances(x, self.recipes_)
+        return softmax(-self.decay * distances, axis=1) @ self.targets_
+
+
+def recipe_candidates(columns: list[dict], count: int, seed: int, threads: int) -> list[tuple[str, dict, Pipeline]]:
+    if not columns or count > 1000 or not all(
+        c.get("kind") == "NUMERIC" and c.get("compositionBasis") == "MASS_PERCENT" and c.get("unit") == "%"
+        for c in columns
+    ):
+        return []
+    # DictVectorizer puts numeric columns in code order. Prefix sums retain
+    # some overlap when a batch uses a grade that was missing from training.
+    groups: dict[str, list[int]] = defaultdict(list)
+    for index, column in enumerate(sorted(columns, key=lambda c: c["code"])):
+        name = str(column.get("materialCode") or column.get("name") or "").strip()
+        prefix = re.match(r"^([A-Za-z]+)[-\uff0d]", name)
+        groups[prefix[1].upper() if prefix else "OTHER"].append(index)
+    families = tuple(tuple(indexes) for indexes in groups.values())
+
+    def recipe(weight: float, estimator: Any) -> Pipeline:
+        return Pipeline([("composition", RecipeComposition(families, weight)), ("estimator", estimator)])
+
+    def pipeline(model: Pipeline) -> Pipeline:
+        return Pipeline([("vectorizer", DictVectorizer(sparse=False)), ("recipe", model)])
+
+    blend = VotingRegressor([
+        ("similarity", recipe(2.0, RecipeSimilarityRegressor(8.0))),
+        ("ridge", recipe(1.0, Ridge(alpha=.01))),
+    ], weights=[.75, .25])
+
+    return [
+        ("RECIPE_SIMILARITY", {"familyWeight": 2.0, "decay": decay},
+         pipeline(recipe(2.0, RecipeSimilarityRegressor(decay)))) for decay in (3.0, 8.0)
+    ] + [
+        ("EXTRA_TREES", {"minSamplesLeaf": 2, "familyWeight": 1.0},
+         pipeline(recipe(1.0, ExtraTreesRegressor(n_estimators=128, min_samples_leaf=2, random_state=seed, n_jobs=threads)))),
+        ("RECIPE_BLEND", {"decay": 8.0, "ridgeAlpha": .01, "ridgeWeight": .25}, pipeline(blend)),
+    ]
 
 
 def candidates(numeric: bool, count: int, minimum_train_count: int, seed: int, threads: int,

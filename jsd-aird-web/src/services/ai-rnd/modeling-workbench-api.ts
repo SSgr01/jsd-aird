@@ -48,7 +48,10 @@ export const modelingWorkbenchApi = {
   async selection(id: string, experimentIds: string[]) {
     return unwrap(await httpClient.post<ApiResponse<HistoryDataset>>(`${root}/datasets/${encodeURIComponent(id)}/selection`, { experimentIds }, { timeout: 125_000 }))
   },
-  async train(command: { datasetIds: string[]; selectedRowIdsByDataset: Record<string, string[]>; selectedExperimentIdsByDataset?: Record<string, string[]>; xColumns: string[]; yColumn: string }, idempotencyKey: string) {
+  async pairedSelection(datasetIds: string[], selectedExperimentIdsByDataset: Record<string, string[]>, normalizeMaterialAmounts: boolean) {
+    return unwrap(await httpClient.post<ApiResponse<HistoryDataset>>(`${root}/paired-selection`, { datasetIds, selectedExperimentIdsByDataset, normalizeMaterialAmounts }, { timeout: 125_000 }))
+  },
+  async train(command: { datasetIds: string[]; selectedRowIdsByDataset: Record<string, string[]>; selectedExperimentIdsByDataset?: Record<string, string[]>; xColumns: string[]; yColumn: string; pairedSamples?: boolean; normalizeMaterialAmounts?: boolean }, idempotencyKey: string) {
     return unwrap(await httpClient.post<ApiResponse<{ runId: string; status: string; pollAfterMs: number }>>(
       `${root}/runs`, command, { headers: { 'Idempotency-Key': idempotencyKey }, timeout: 125_000 },
     ))

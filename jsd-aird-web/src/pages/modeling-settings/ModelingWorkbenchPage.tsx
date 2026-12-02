@@ -26,13 +26,16 @@ const algorithmLabels: Record<string, string> = {
   RIDGE: '岭回归 Ridge',
   GAUSSIAN_PROCESS: '高斯过程 Gaussian Process',
   RANDOM_FOREST: '随机森林 Random Forest',
+  EXTRA_TREES: '极端随机树 Extra Trees',
+  RECIPE_SIMILARITY: '相似配方加权',
+  RECIPE_BLEND: '配方相似度与岭回归组合',
   LIGHTGBM: 'LightGBM',
   XGBOOST: 'XGBoost',
   CATBOOST: 'CatBoost',
   LOGISTIC_REGRESSION: '逻辑回归 Logistic Regression',
 }
-type SavedDraft = { selectedExperimentIdsByDataset?: Record<string, string[]>; datasetId?: string; datasetIds?: string[]; selectedRowIdsByDataset?: Record<string, string[]>; xColumns?: string[]; yColumn?: string; runId?: string; activeStep?: number }
-type PendingTraining = { key: string; request: { selectedExperimentIdsByDataset?: Record<string, string[]>; datasetIds: string[]; selectedRowIdsByDataset: Record<string, string[]>; xColumns: string[]; yColumn: string }; runId?: string }
+type SavedDraft = { selectedExperimentIdsByDataset?: Record<string, string[]>; datasetId?: string; datasetIds?: string[]; selectedRowIdsByDataset?: Record<string, string[]>; xColumns?: string[]; yColumn?: string; runId?: string; activeStep?: number; pairedSamples?: boolean; normalizeMaterialAmounts?: boolean }
+type PendingTraining = { key: string; request: Parameters<typeof modelingWorkbenchApi.train>[0]; runId?: string }
 
 function cellText(value: unknown) {
   if (typeof value === 'number') return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(4)))
@@ -63,6 +66,9 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
   const [selectedDatasetIds, setSelectedDatasetIds] = useState<string[]>([])
   const [selectedExperimentIds, setSelectedExperimentIds] = useState<Record<string, string[]>>({})
   const [datasetCache, setDatasetCache] = useState<Record<string, HistoryDataset>>({})
+  const [pairedSamples, setPairedSamples] = useState(false)
+  const [normalizeMaterialAmounts, setNormalizeMaterialAmounts] = useState(false)
+  const [pairedDataset, setPairedDataset] = useState<HistoryDataset>()
   const [frozenDataset, setFrozenDataset] = useState<HistoryDataset>()
   const [selectedRowIds, setSelectedRowIds] = useState<Record<string, string[]>>({})
   const [xColumns, setXColumns] = useState<string[]>([])
@@ -110,13 +116,14 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
 
   const sourceDatasets = useMemo(() => selectedDatasetIds.map(id => datasetCache[id]).filter((item): item is HistoryDataset => Boolean(item)), [datasetCache, selectedDatasetIds])
   const liveDataset = useMemo(() => sourceDatasets.length === selectedDatasetIds.length ? mergeHistoryDatasets(sourceDatasets) : undefined, [selectedDatasetIds, sourceDatasets])
-  const dataset = runId && frozenDataset ? frozenDataset : liveDataset
+  const dataset = runId && frozenDataset ? frozenDataset : pairedSamples ? pairedDataset : liveDataset
 
   const toggleDataset = (ids: Key[]) => {
     if (pendingTraining || loadingDataset) return
     const nextIds = ids.map(String)
     if (nextIds.join('|') === selectedDatasetIds.join('|')) return
     setSelectedDatasetIds(nextIds)
+    setPairedDataset(undefined)
     setRun(undefined); setRunId(undefined); setFrozenDataset(undefined)
     setPendingTraining(undefined); window.localStorage.removeItem(operationKey)
   }
@@ -127,8 +134,11 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
     if (Object.values(scope).some(ids => !ids.length)) { message.warning('请为每张表勾选实验。'); return }
     setLoadingDataset(true); setLoadError('')
     try {
-      const values = await Promise.all(selectedDatasetIds.map(id => modelingWorkbenchApi.selection(id, scope[id]!)))
-      setDatasetCache(Object.fromEntries(values.map(value => [value.id, value])))
+      if (pairedSamples) setPairedDataset(await modelingWorkbenchApi.pairedSelection(selectedDatasetIds, scope, normalizeMaterialAmounts))
+      else {
+        const values = await Promise.all(selectedDatasetIds.map(id => modelingWorkbenchApi.selection(id, scope[id]!)))
+        setDatasetCache(Object.fromEntries(values.map(value => [value.id, value])))
+      }
       setSelectedRowIds({}); setXColumns([]); setYColumn('')
     } catch (error) { setLoadError(workbenchRequestMessage(error)) }
     finally { setLoadingDataset(false) }
@@ -136,7 +146,7 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
 
   const changeExperiments = (id: string, ids: string[]) => {
     setSelectedExperimentIds(current => ({ ...current, [id]: ids }))
-    setDatasetCache({}); setSelectedRowIds({}); setXColumns([]); setYColumn('')
+    setDatasetCache({}); setPairedDataset(undefined); setSelectedRowIds({}); setXColumns([]); setYColumn('')
     setRunId(undefined); setRun(undefined); setFrozenDataset(undefined)
   }
 
@@ -186,6 +196,8 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
           setSelectedRowIds(saved.selectedRowIdsByDataset ?? {})
           setXColumns(saved.xColumns ?? [])
           setYColumn(saved.yColumn ?? '')
+          setPairedSamples(saved.pairedSamples ?? false)
+          setNormalizeMaterialAmounts(saved.normalizeMaterialAmounts ?? false)
           if (!userNavigated.current) setActiveStep(saved.runId ? 2 : 0)
         }
         if (saved.runId) setRunId(saved.runId)
@@ -201,9 +213,9 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
 
   useEffect(() => {
     if (!draftReady) return
-    const draft: SavedDraft = { selectedExperimentIdsByDataset: selectedExperimentIds, datasetIds: selectedDatasetIds, selectedRowIdsByDataset: selectedRowIds, xColumns, yColumn, runId, activeStep }
+    const draft: SavedDraft = { selectedExperimentIdsByDataset: selectedExperimentIds, datasetIds: selectedDatasetIds, selectedRowIdsByDataset: selectedRowIds, xColumns, yColumn, runId, activeStep, pairedSamples, normalizeMaterialAmounts }
     window.localStorage.setItem(draftKey, JSON.stringify(draft))
-  }, [activeStep, draftReady, runId, selectedDatasetIds, selectedRowIds, selectedExperimentIds, xColumns, yColumn])
+  }, [activeStep, draftReady, runId, selectedDatasetIds, selectedRowIds, selectedExperimentIds, xColumns, yColumn, pairedSamples, normalizeMaterialAmounts])
 
   useEffect(() => {
     setRunLoadError('')
@@ -286,12 +298,13 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
   const columns = useMemo<ColumnsType<HistoryDatasetRow>>(() => [
     ...(selectedDatasetIds.length > 1 ? [{ title: '来源表', dataIndex: 'sourceDatasetName', key: 'sourceDatasetName', fixed: 'left' as const, width: 160, ellipsis: true }] : []),
     { title: '实验记录', dataIndex: 'label', key: 'label', fixed: 'left', width: 170, render: (value: string, row) => <Space direction="vertical" size={0}><Text strong>{value || row.title || '未命名'}</Text><Text type="secondary">{row.title}</Text></Space> },
+    ...(dataset?.pairedSamples ? [{ title: '合成样品', key: 'synthesis', width: 205, render: (_: unknown, row: HistoryDatasetRow) => <Space direction="vertical" size={0}><Text strong>{row.synthesisSampleNo}{row.sampleBatchNo ? ` · ${row.sampleBatchNo}` : ''}</Text><Text type="secondary">{row.synthesisTitle}</Text></Space> }] : []),
     ...(dataset?.columns ?? []).map(column => ({
       title: <span>{column.name}{column.unit ? <Text type="secondary"> · {column.unit}</Text> : null}</span>,
       key: column.code, width: 150,
       render: (_: unknown, row: HistoryDatasetRow) => cellText(row.values[column.code]),
     })),
-  ], [dataset?.columns, selectedDatasetIds.length])
+  ], [dataset?.columns, dataset?.pairedSamples, selectedDatasetIds.length])
 
   const dataChecks = useMemo(() => checkWorkbenchData(selectedDatasetView, xColumns, yColumn), [selectedDatasetView, xColumns, yColumn])
   const completeRows = dataChecks?.usableRowCount ?? 0
@@ -348,7 +361,10 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
       const key = generateUUID()
       const request = {
         datasetIds: selectedDatasetIds,
-        selectedExperimentIdsByDataset: Object.fromEntries(selectedDatasetIds.map(id => [id, [...new Set(dataset.rows.filter(row => (row.sourceDatasetId ?? dataset.id) === id).map(row => row.sourceExperimentId).filter((value): value is string => Boolean(value)))]])),
+        selectedExperimentIdsByDataset: dataset.pairedSamples
+          ? Object.fromEntries(selectedDatasetIds.map(id => [id, selectedExperimentIds[id] ?? []]))
+          : Object.fromEntries(selectedDatasetIds.map(id => [id, [...new Set(dataset.rows.filter(row => (row.sourceDatasetId ?? dataset.id) === id).map(row => row.sourceExperimentId).filter((value): value is string => Boolean(value)))]])),
+        ...(dataset.pairedSamples ? { pairedSamples: true, normalizeMaterialAmounts } : {}),
         selectedRowIdsByDataset: selectedIdsByDataset,
         xColumns,
         yColumn,
@@ -400,19 +416,30 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
             rowClassName={row => selectedDatasetIds.includes(row.id) ? 'selected-dataset-row' : ''}
             columns={[
               { title: '数据名称', dataIndex: 'name', ellipsis: true, render: (value: string, row) => <Button type="link" disabled={trainingActive} className="workbench-dataset-link" onClick={() => toggleDataset(selectedDatasetIds.includes(row.id) ? selectedDatasetIds.filter(id => id !== row.id) : [...selectedDatasetIds, row.id])}>{value}</Button> },
-              { title: '记录数', dataIndex: 'rowCount', width: 72, align: 'right' },
+              { title: '实验数', dataIndex: 'rowCount', width: 72, align: 'right' },
             ]}
             locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={loadError ? '数据暂时无法读取' : '没有已完成的实验数据'} /> }} />
         </Card>
         {selectedDatasetIds.map(id => <Card key={id} title={`${datasets.find(item => item.id === id)?.name ?? '实验数据'} · 选择实验`}>
           <ModelingExperimentSelector id={id} selected={selectedExperimentIds[id] ?? []} onChange={ids => changeExperiments(id, ids)} disabled={trainingActive || loadingDataset} />
         </Card>)}
-        {Boolean(selectedDatasetIds.length) && <Button type="primary" loading={loadingDataset} disabled={trainingActive || selectedDatasetIds.some(id => !(selectedExperimentIds[id]?.length))} onClick={() => void loadSelectedExperiments()}>加载所选实验并预览</Button>}
-        <Card className="workbench-preview-card" title={dataset ? <Space wrap><span>原表预览</span><Tag color="blue">{selectedDatasetIds.length} 张表</Tag><Tag>{dataset.rows.length} 条记录</Tag><Tag color="green">已选 {selectedRows.length} 条</Tag></Space> : '原表预览'}>
+        {Boolean(selectedDatasetIds.length) && <Space wrap><Checkbox checked={pairedSamples} disabled={trainingActive || loadingDataset} onChange={event => {
+          setPairedSamples(event.target.checked); setPairedDataset(undefined); setSelectedRowIds({}); setXColumns([]); setYColumn('')
+          setRun(undefined); setRunId(undefined); setFrozenDataset(undefined)
+        }}>关联合成样品与测试方案</Checkbox>{pairedSamples && <Checkbox checked={normalizeMaterialAmounts} disabled={trainingActive || loadingDataset} onChange={event => {
+          setNormalizeMaterialAmounts(event.target.checked); setPairedDataset(undefined); setSelectedRowIds({}); setXColumns([]); setYColumn('')
+          setRun(undefined); setRunId(undefined); setFrozenDataset(undefined)
+        }}>配方按阶段换算为质量百分比</Checkbox>}<Button type="primary" loading={loadingDataset} disabled={trainingActive || (pairedSamples && selectedDatasetIds.length < 2) || selectedDatasetIds.some(id => !(selectedExperimentIds[id]?.length))} onClick={() => void loadSelectedExperiments()}>加载所选实验并预览</Button></Space>}
+        <Card className="workbench-preview-card" title={dataset ? <Space wrap><span>{dataset.pairedSamples ? '样品配对预览' : '原表预览'}</span><Tag color="blue">{selectedDatasetIds.length} 张表</Tag><Tag>{dataset.rows.length} 条记录</Tag><Tag color="green">已选 {selectedRows.length} 条</Tag></Space> : '原表预览'}>
           {!selectedDatasetIds.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="先从上方勾选一张或多张实验数据表" />
             : <>
               {!dataset && <Empty description="筛选并勾选实验后，点击加载所选实验并预览" />}
-              {dataset && selectedDatasetIds.length > 1 && !dataset.columns.length && <Alert type="warning" showIcon message="这些数据表没有可共同使用的字段" description="请取消不匹配的数据表，选择字段名称、单位和数据类型一致的表后再继续。" />}
+              {dataset && !dataset.pairedSamples && selectedDatasetIds.length > 1 && !dataset.columns.length && <Alert type="warning" showIcon message="这些数据表没有可共同使用的字段" description="请取消不匹配的数据表，选择字段名称、单位和数据类型一致的表后再继续。" />}
+              {Boolean(dataset?.pairingIssues?.length) && <details className="selected-data-issues">
+                <summary>{dataset?.pairingIssues?.length} 条测试记录待配对</summary>
+                {dataset?.pairingIssues?.map((issue, i) => <p key={i}><Text strong>{issue.sampleNo || issue.testRecord} · {issue.testTitle}</Text> {issue.message}
+                  {issue.candidates?.length ? `（${issue.candidates.map(item => item.batchNo ? `${item.title} ${item.batchNo}` : item.title).join('、')}）` : ''}</p>)}
+              </details>}
               {dataset && <Table<HistoryDatasetRow> size="small" rowKey="id" loading={loadingDataset} columns={columns} dataSource={dataset.rows}
                 rowSelection={{
                   selectedRowKeys: selectedRows.map(row => row.id), preserveSelectedRowKeys: true,

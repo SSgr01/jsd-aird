@@ -159,7 +159,8 @@ export const UniverDocsEditor = forwardRef<EditorHandle, Props>(function UniverD
         univerRef.current = univer;
         apiRef.current = univerAPI;
         const restored = modeSnapshotRef.current?.source === normalizedSnapshot ? modeSnapshotRef.current : undefined;
-        const document = univerAPI.createDocument(restored?.value ?? normalizedSnapshot);
+        const initialSnapshot = restored?.value ?? normalizedSnapshot;
+        const document = univerAPI.createDocument(withDrawingResource(initialSnapshot));
         stopObservingSize = observeEditorSize(container, () => {
           if (!cancelled) univer.__getInjector().get(IRenderManagerService).getRenderUnitById(document.getId())?.engine.resize();
         });
@@ -388,6 +389,18 @@ function toEditorText(value: unknown) {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   return JSON.stringify(value);
+}
+
+function withDrawingResource(snapshot: IDocumentData): IDocumentData {
+  const name = 'DOC_DRAWING_PLUGIN';
+  const resources = snapshot.resources ?? [];
+  if (!snapshot.drawings || !Object.keys(snapshot.drawings).length || resources.some(resource => resource.name === name)) {
+    return snapshot;
+  }
+  // Imported snapshots carry the drawings directly. The Univer drawing plugin
+  // registers scene objects through its resource loader on the initial open.
+  const order = snapshot.drawingsOrder ?? Object.keys(snapshot.drawings);
+  return { ...snapshot, resources: [...resources, { name, data: JSON.stringify({ data: snapshot.drawings, order }) }] };
 }
 
 function normalizeDocumentSnapshot(snapshot: Record<string, unknown>) {

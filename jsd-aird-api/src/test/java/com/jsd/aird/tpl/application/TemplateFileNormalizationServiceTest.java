@@ -64,6 +64,36 @@ class TemplateFileNormalizationServiceTest {
         }
     }
 
+    @Test
+    void preservesAUniformLegacyColumnWidthAndItsEmbeddedPicture() throws Exception {
+        var executable = libreOfficeExecutable();
+        Assumptions.assumeTrue(libreOfficeAvailable(executable), "本机未安装 LibreOffice");
+        byte[] source;
+        byte[] image = java.util.Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2QAAAAASUVORK5CYII=");
+        try (var workbook = new HSSFWorkbook(); var output = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("原表");
+            sheet.createRow(0).createCell(0).setCellValue("带图原表");
+            for (int column = 0; column < 256; column++) sheet.setColumnWidth(column, 2108);
+            var anchor = workbook.getCreationHelper().createClientAnchor();
+            anchor.setCol1(1);
+            anchor.setCol2(4);
+            anchor.setRow1(1);
+            anchor.setRow2(5);
+            sheet.createDrawingPatriarch().createPicture(anchor, workbook.addPicture(image, HSSFWorkbook.PICTURE_TYPE_PNG));
+            workbook.write(output);
+            source = output.toByteArray();
+        }
+
+        var result = new TemplateFileNormalizationService(null, executable, java.time.Duration.ofSeconds(90))
+                .normalize("带图.xls", "application/vnd.ms-excel", source, false);
+
+        try (var converted = new XSSFWorkbook(new java.io.ByteArrayInputStream(result.normalizedBytes()))) {
+            assertThat(converted.getAllPictures()).hasSize(1);
+            assertThat(converted.getSheetAt(0).getRow(0).getCell(0).getStringCellValue()).isEqualTo("带图原表");
+        }
+    }
+
     private String libreOfficeExecutable() {
         var configured = System.getenv("JSD_AIRD_LIBREOFFICE_EXECUTABLE");
         if (configured != null && !configured.isBlank()) return configured;
@@ -74,8 +104,8 @@ class TemplateFileNormalizationServiceTest {
     private boolean libreOfficeAvailable(String executable) {
         try {
             var process = new ProcessBuilder(executable, "--headless", "--version")
-                    .redirectErrorStream(true).start();
-            boolean completed = process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            boolean completed = process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS);
             if (!completed) process.destroyForcibly();
             return completed && process.exitValue() == 0;
         } catch (Exception ignored) {

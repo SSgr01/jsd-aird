@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -28,6 +29,7 @@ import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.ops.application.port.TemplateOfficeNormalizationFacade.NormalizedOfficeFile;
 import org.apache.poi.hwpf.HWPFDocument;
+import org.apache.poi.hwpf.extractor.WordExtractor;
 import org.apache.poi.hwpf.usermodel.Table;
 import org.apache.poi.hwpf.usermodel.TableCell;
 import org.apache.poi.hwpf.usermodel.TableIterator;
@@ -39,6 +41,7 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
@@ -165,7 +168,7 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
                     "--outdir",
                     workDirectory.toString(),
                     sourceFile.toString()
-            ).redirectErrorStream(true).start();
+            ).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
 
             boolean completed = process.waitFor(Math.max(1, libreOfficeTimeout.toMillis()), TimeUnit.MILLISECONDS);
             if (!completed) {
@@ -174,11 +177,9 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
                         sourceFormat + " 转换超时（" + libreOfficeTimeout.toSeconds()
                                 + " 秒），请检查 LibreOffice 服务");
             }
-            String converterOutput = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
             if (process.exitValue() != 0 || !Files.isRegularFile(outputFile)) {
                 throw new ApiException(ApiErrorCode.BAD_REQUEST,
-                        "LibreOffice 无法转换 " + sourceFormat + " 文件"
-                                + (converterOutput.isBlank() ? "" : "：" + converterOutput));
+                        "LibreOffice 未生成可用的 " + sourceFormat + " 转换文件");
             }
             return Files.readAllBytes(outputFile);
         } catch (ApiException exception) {
@@ -212,7 +213,9 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
         int mergedRegions = 0;
         int formulaCount = 0;
         int customRowDimensions = 0;
-        int customColumnDimensions = 0;
+        var columns = new ArrayList<ColumnLayout>();
+        // BIFF8's built-in default cell format is XF 15. OOXML uses style 0.
+        int defaultStyle = workbook instanceof HSSFWorkbook ? 15 : 0;
         for (int sheetIndex = 0; sheetIndex < workbook.getNumberOfSheets(); sheetIndex++) {
             var sheet = workbook.getSheetAt(sheetIndex);
             sheetNames.add(sheet.getSheetName());
@@ -222,22 +225,28 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
                 for (Cell cell : row) {
                     if (hasCellValue(cell)) nonEmptyCells++;
                     if (cell.getCellType() == CellType.FORMULA) formulaCount++;
-                    if (cell.getCellStyle() != null && cell.getCellStyle().getIndex() != 0) styledCells++;
+                    if (cell.getCellStyle() != null && cell.getCellStyle().getIndex() != defaultStyle) styledCells++;
                     if (hasBorder(cell.getCellStyle())) borderedCells++;
                 }
             }
-            // BIFF8 workbooks have 256 columns. Inspect the complete legacy
-            // grid so a width/hidden flag on an otherwise empty layout column
-            // is still part of the conversion-fidelity check.
-            for (int column = 0; column < 256; column++) {
-                if (sheet.isColumnHidden(column)
-                        || sheet.getColumnWidth(column) != sheet.getDefaultColumnWidth() * 256) {
-                    customColumnDimensions++;
+            int defaultWidth = sheet.getDefaultColumnWidth() * 256;
+            if (sheet instanceof XSSFSheet xlsx) {
+                var format = xlsx.getCTWorksheet().getSheetFormatPr();
+                if (format != null && format.isSetDefaultColWidth()) {
+                    defaultWidth = (int) Math.round(format.getDefaultColWidth() * 256);
                 }
             }
+            var widths = new int[256];
+            var hidden = new boolean[256];
+            for (int column = 0; column < 256; column++) {
+                hidden[column] = sheet.isColumnHidden(column);
+                widths[column] = sheet instanceof XSSFSheet xlsx && xlsx.getColumnHelper().getColumn(column, false) == null
+                        ? defaultWidth : sheet.getColumnWidth(column);
+            }
+            columns.add(new ColumnLayout(defaultWidth, widths, hidden));
         }
         return new LegacyWorkbookFacts(sheetNames, nonEmptyCells, styledCells, borderedCells,
-                mergedRegions, formulaCount, customRowDimensions, customColumnDimensions);
+                mergedRegions, formulaCount, customRowDimensions, columns, workbook.getAllPictures().size());
     }
 
     private void validateXlsConversion(LegacyWorkbookFacts source, byte[] converted) {
@@ -273,13 +282,27 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
             if (source.customRowDimensions() > 0 && target.customRowDimensions() == 0) {
                 throw invalidXlsConversion("转换后行高或隐藏行设置丢失");
             }
-            if (source.customColumnDimensions() > 0 && target.customColumnDimensions() == 0) {
-                throw invalidXlsConversion("转换后列宽或隐藏列设置丢失");
+            for (int index = 0; index < source.columns().size(); index++) {
+                validateColumnLayout(source.columns().get(index), target.columns().get(index));
             }
+            if (target.pictureCount() < source.pictureCount()) throw invalidXlsConversion("转换后嵌入图片丢失");
         } catch (ApiException exception) {
             throw exception;
         } catch (IOException | RuntimeException exception) {
             throw invalidXlsConversion("转换结果不是可解析的 XLSX 文件");
+        }
+    }
+
+    private void validateColumnLayout(ColumnLayout source, ColumnLayout target) {
+        // LibreOffice may encode a uniform BIFF8 range as the XLSX default width.
+        // It may also rebase explicit widths on a different default font metric.
+        boolean targetHasExplicitWidths = Arrays.stream(target.widths()).anyMatch(width -> width != target.defaultWidth());
+        for (int column = 0; column < source.widths().length; column++) {
+            if (source.hidden()[column] && !target.hidden()[column]
+                    || !targetHasExplicitWidths && source.widths()[column] != source.defaultWidth()
+                    && Math.abs(source.widths()[column] - target.widths()[column]) > 128) {
+                throw invalidXlsConversion("转换后列宽或隐藏列设置丢失");
+            }
         }
     }
 
@@ -325,80 +348,31 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
 
     private Result convertDoc(String name, byte[] bytes, boolean lenientPreview) {
         validateMagic("DOC", bytes);
-        LegacyDocFacts sourceFacts = legacyDocFacts(bytes);
-        Path workDirectory = null;
-        Process process = null;
+        var sourceFacts = legacyDocFacts(bytes);
+        var normalized = convertWithLibreOffice(bytes, "doc", "docx", "DOC");
+        validateMagic("DOCX", normalized);
         try {
-            workDirectory = Files.createTempDirectory("jsd-aird-doc-convert-").toAbsolutePath().normalize();
-            Path sourceFile = workDirectory.resolve("source.doc");
-            Path outputFile = workDirectory.resolve("source.docx");
-            Path profileDirectory = workDirectory.resolve("libreoffice-profile");
-            Files.write(sourceFile, bytes);
-            Files.createDirectories(profileDirectory);
-
-            process = new ProcessBuilder(
-                    libreOfficeExecutable,
-                    "--headless",
-                    "--nologo",
-                    "--nodefault",
-                    "--nofirststartwizard",
-                    "-env:UserInstallation=" + profileDirectory.toUri(),
-                    "--convert-to",
-                    "docx",
-                    "--outdir",
-                    workDirectory.toString(),
-                    sourceFile.toString()
-            ).redirectErrorStream(true).start();
-
-            boolean completed = process.waitFor(Math.max(1, libreOfficeTimeout.toMillis()), TimeUnit.MILLISECONDS);
-            if (!completed) {
-                process.destroyForcibly();
-                throw new ApiException(ApiErrorCode.FILE_NOT_READY,
-                        "DOC 转换超时（" + libreOfficeTimeout.toSeconds() + " 秒），请检查 LibreOffice 服务");
-            }
-            String converterOutput = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
-            if (process.exitValue() != 0 || !Files.isRegularFile(outputFile)) {
-                throw new ApiException(ApiErrorCode.BAD_REQUEST,
-                        "LibreOffice 无法转换 DOC 文件" + (converterOutput.isBlank() ? "" : "：" + converterOutput));
-            }
-
-            byte[] normalized = Files.readAllBytes(outputFile);
-            validateMagic("DOCX", normalized);
-            try {
-                validateDocConversion(sourceFacts, normalized);
-            } catch (ApiException exception) {
-                if (!lenientPreview) throw exception;
-                // Upload preview only needs a faithful-enough rendering: accept
-                // the converted copy instead of leaving the record unviewable.
-                return new Result(name, replaceExtension(name, "docx"), DOCX_MIME,
-                        "DOC", "DOCX", normalized, "DEGRADED",
-                        "已转换 DOCX，但高保真校验未完全通过（" + exception.getMessage()
-                                + "），预览内容可能与原件存在差异");
-            }
-            return new Result(name, replaceExtension(name, "docx"), DOCX_MIME,
-                    "DOC", "DOCX", normalized, "NORMALIZED", "已通过 LibreOffice 转换为标准 DOCX 工作区");
+            validateDocConversion(sourceFacts, normalized);
         } catch (ApiException exception) {
-            throw exception;
-        } catch (IOException exception) {
-            throw new ApiException(ApiErrorCode.FILE_NOT_READY,
-                    "LibreOffice 转换器不可用，请配置 app.template-normalization.libreoffice.executable");
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new ApiException(ApiErrorCode.FILE_NOT_READY, "DOC 转换任务已中断，请稍后重试");
-        } finally {
-            if (process != null && process.isAlive()) process.destroyForcibly();
-            deleteTemporaryDirectory(workDirectory);
+            if (!lenientPreview) throw exception;
+            return new Result(name, replaceExtension(name, "docx"), DOCX_MIME,
+                    "DOC", "DOCX", normalized, "DEGRADED",
+                    "已转换 DOCX，但高保真校验未完全通过（" + exception.getMessage()
+                            + "），预览内容可能与原件存在差异");
         }
+        return new Result(name, replaceExtension(name, "docx"), DOCX_MIME,
+                "DOC", "DOCX", normalized, "NORMALIZED", "已通过 LibreOffice 转换为标准 DOCX 工作区");
     }
 
     private LegacyDocFacts legacyDocFacts(byte[] bytes) {
         try (HWPFDocument document = new HWPFDocument(new ByteArrayInputStream(bytes))) {
-            String text = normalizeDocumentText(document.getRange().text());
+            var body = document.getRange();
+            String text = normalizeDocumentText(WordExtractor.stripFields(body.text()));
             int tableCount = 0;
             int maxTableLevel = 0;
             int nonEmptyCells = 0;
             int mergedCells = 0;
-            TableIterator tables = new TableIterator(document.getRange());
+            TableIterator tables = new TableIterator(body);
             while (tables.hasNext()) {
                 Table table = tables.next();
                 tableCount++;
@@ -413,7 +387,7 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
                 }
             }
             return new LegacyDocFacts(text, tableCount, maxTableLevel, nonEmptyCells, mergedCells,
-                    countCharacter(text, '?'));
+                    countCharacter(text, '?'), document.getPicturesTable().getAllPictures().size());
         } catch (IOException | RuntimeException exception) {
             throw new ApiException(ApiErrorCode.BAD_REQUEST, "DOC 文件损坏或无法读取");
         }
@@ -422,9 +396,11 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
     private void validateDocConversion(LegacyDocFacts source, byte[] converted) {
         try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(converted))) {
             var target = docxFacts(document);
-            if (target.text().isBlank() || characterCoverage(source.text(), target.text()) < 0.98d) {
+            if (!source.text().isBlank() && characterCoverage(source.text(), target.text()) < 0.98d
+                    || source.text().isBlank() && source.pictureCount() == 0 && target.text().isBlank()) {
                 throw invalidDocConversion("转换后正文覆盖不足");
             }
+            if (target.pictureCount() < source.pictureCount()) throw invalidDocConversion("转换后嵌入图片丢失");
             if (target.text().length() > source.text().length() * 1.20d + 100) {
                 throw invalidDocConversion("转换后正文异常重复");
             }
@@ -444,7 +420,8 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
             if (target.questionMarks() > source.questionMarks() + 2) {
                 throw invalidDocConversion("转换后出现异常问号，可能包含未清理的 Word 控制字符");
             }
-            if (source.tableCount() > 0 && target.firstParagraphLength() > source.text().length() * 0.60d) {
+            if (source.nonEmptyCells() > 0 && target.firstParagraph().equals(source.text())
+                    && target.text().length() > target.firstParagraph().length()) {
                 throw invalidDocConversion("整篇正文被错误复制到首段");
             }
         } catch (ApiException exception) {
@@ -456,11 +433,11 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
 
     private DocxFacts docxFacts(XWPFDocument document) {
         StringBuilder text = new StringBuilder();
-        int firstParagraphLength = 0;
+        String firstParagraph = "";
         for (IBodyElement element : document.getBodyElements()) {
             if (element instanceof XWPFParagraph paragraph) {
                 String value = normalizeDocumentText(paragraph.getText());
-                if (firstParagraphLength == 0 && !value.isBlank()) firstParagraphLength = value.length();
+                if (firstParagraph.isBlank()) firstParagraph = value;
                 text.append(value);
             } else if (element instanceof XWPFTable table) {
                 appendTableText(table, text);
@@ -470,7 +447,7 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
         for (XWPFTable table : document.getTables()) collectTableFacts(table, 1, counters);
         String normalized = normalizeDocumentText(text.toString());
         return new DocxFacts(normalized, counters[0], counters[1], counters[2], counters[3],
-                countCharacter(normalized, '?'), firstParagraphLength);
+                countCharacter(normalized, '?'), firstParagraph, document.getAllPictures().size());
     }
 
     private void appendTableText(XWPFTable table, StringBuilder text) {
@@ -516,6 +493,8 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
         if (value == null) return "";
         return value.replace("\u0007", "")
                 .replace("\u000B", "")
+                .replace("\u0001", "")
+                .replace("\u0008", "")
                 .replace("\uFFFD", "")
                 .replaceAll("\\s+", "")
                 .strip();
@@ -658,13 +637,16 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
             int mergedRegions,
             int formulaCount,
             int customRowDimensions,
-            int customColumnDimensions
+            List<ColumnLayout> columns,
+            int pictureCount
     ) { }
 
+    private record ColumnLayout(int defaultWidth, int[] widths, boolean[] hidden) { }
+
     private record LegacyDocFacts(String text, int tableCount, int maxTableLevel, int nonEmptyCells,
-                                  int mergedCells, int questionMarks) { }
+                                  int mergedCells, int questionMarks, int pictureCount) { }
 
     private record DocxFacts(String text, int tableCount, int maxTableDepth, int nonEmptyCells,
                              int mergedCells, int questionMarks,
-                             int firstParagraphLength) { }
+                             String firstParagraph, int pictureCount) { }
 }

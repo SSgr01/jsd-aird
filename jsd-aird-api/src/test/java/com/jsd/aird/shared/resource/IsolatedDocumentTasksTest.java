@@ -1,7 +1,10 @@
 package com.jsd.aird.shared.resource;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jsd.aird.shared.error.ApiErrorCode;
+import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.tpl.api.OfficeStructureParser;
+import com.jsd.aird.tpl.application.TemplateFileNormalizationService;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
@@ -12,9 +15,25 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 class IsolatedDocumentTasksTest {
     @TempDir Path directory;
+
+    @Test
+    void surfacesLegacyValidationErrorFromTheChild() {
+        var json = new ObjectMapper();
+        var space = new TemporarySpace(8L * 1024 * 1024 * 1024, directory);
+        var runner = new IsolatedProcessRunner();
+        var tasks = new IsolatedDocumentTasks(json, space, runner);
+        assertThatExceptionOfType(ApiException.class)
+                .isThrownBy(() -> tasks.execute("normalize", new ByteArrayInputStream(new byte[0]),
+                        json.createObjectNode().put("name", "empty.doc"), TemplateFileNormalizationService.Result.class))
+                .withMessageContaining("为空")
+                .satisfies(error -> assertThat(error.errorCode()).isEqualTo(ApiErrorCode.BAD_REQUEST));
+        assertThat(space.reserved()).isZero();
+    }
+
 
     @Test
     @ResourceLock(Resources.SYSTEM_PROPERTIES)

@@ -53,6 +53,13 @@ public class IsolatedDocumentTasks {
             }else command.add("com.jsd.aird.bootstrap.document.OfficeProcessMain");
             command.addAll(List.of(mode,source.toString(),arg.toString(),output.toString()));
             runner.run(command,directory,processTimeoutMillis);
+            if ("normalize".equals(mode)) {
+                var failure = directory.resolve("normalization-failure.json");
+                if (Files.isRegularFile(failure) && Files.size(failure) <= 4096) {
+                    var error = json.readValue(failure.toFile(), NormalizationFailure.class);
+                    throw new ApiException(error.code(), error.message());
+                }
+            }
             long limit=resultType==byte[].class?512L*1024*1024:64L*1024*1024;
             if(Files.size(output)>limit)throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE);
             long estimate=Math.multiplyExact(Files.size(output),resultType==byte[].class?2:4);
@@ -65,4 +72,6 @@ public class IsolatedDocumentTasks {
             if(directory!=null)space.deleteAndRelease(directory,reservation);else reservation.close();
         }}
     }
+
+    public record NormalizationFailure(ApiErrorCode code, String message) { }
 }

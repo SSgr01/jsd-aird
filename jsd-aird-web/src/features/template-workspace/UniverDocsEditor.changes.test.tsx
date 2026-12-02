@@ -28,6 +28,20 @@ const source = { id: 'doc', body: { dataStream: 'before\r\n' }, snapshotFormatVe
 const binding = { bindingId: 'binding', markerId: 'marker', syncDirection: 'TWO_WAY' } as TemplateBinding;
 
 describe('Word change delivery uses raw body rather than exporting images', () => {
+  it('registers imported drawings on the first open without dirtying the document', async () => {
+    const drawings = { imported: { imageSourceType: 'BASE64', source: 'data:image/png;base64,AA==' } };
+    const resources = [{ name: 'original.png', data: 'source image' }];
+    const dirty = vi.fn();
+    render(<UniverDocsEditor snapshot={{ ...source, drawings, resources }} editable onDirty={dirty} />);
+
+    await waitFor(() => expect(sdk.create).toHaveBeenCalledTimes(1));
+    expect(sdk.create).toHaveBeenCalledWith(expect.objectContaining({ resources: [
+      ...resources,
+      { name: 'DOC_DRAWING_PLUGIN', data: JSON.stringify({ data: drawings, order: ['imported'] }) },
+    ] }));
+    expect(dirty).not.toHaveBeenCalled();
+  });
+
   it('preserves the live document when switching explicitly into read-only mode', async () => {
     const dirty = vi.fn(), ref = createRef<EditorHandle>();
     const view = render(<UniverDocsEditor ref={ref} snapshot={source} editable onDirty={dirty} />);

@@ -4,6 +4,9 @@ import com.jsd.aird.tpl.infrastructure.DocxStructureParser;
 import com.jsd.aird.tpl.infrastructure.XlsxStructureParser;
 import com.jsd.aird.tpl.infrastructure.GenericTabularStructureParser;
 import com.jsd.aird.tpl.infrastructure.WordOoxmlPatchService;
+import com.jsd.aird.shared.error.ApiException;
+import com.jsd.aird.shared.resource.IsolatedDocumentTasks.NormalizationFailure;
+import com.jsd.aird.tpl.application.TemplateFileNormalizationService;
 
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -50,7 +53,18 @@ public final class OfficeProcessMain {
                     generator.writeEndArray();
                 }
             }
-            case "normalize"->json.writeValue(output.toFile(),new com.jsd.aird.tpl.application.TemplateFileNormalizationService(null,argument.path("executable").asText("soffice"),java.time.Duration.ofMillis(argument.path("timeout").asLong(90000))).normalize(argument.path("name").asText(),argument.path("contentType").asText(),Files.readAllBytes(source),argument.path("lenient").asBoolean()));
+            case "normalize" -> {
+                var service = new TemplateFileNormalizationService(null, argument.path("executable").asText("soffice"),
+                        java.time.Duration.ofMillis(argument.path("timeout").asLong(90000)));
+                try {
+                    var result = service.normalize(argument.path("name").asText(), argument.path("contentType").asText(),
+                            Files.readAllBytes(source), argument.path("lenient").asBoolean());
+                    json.writeValue(output.toFile(), result);
+                } catch (ApiException error) {
+                    json.writeValue(output.resolveSibling("normalization-failure.json").toFile(),
+                            new NormalizationFailure(error.errorCode(), error.getMessage()));
+                }
+            }
             case "xlsx"->{try(var input=Files.newInputStream(source)){json.writeValue(output.toFile(),new XlsxStructureParser(json).parse(input));}}
             case "xlsx-snapshot"->{try(var input=Files.newInputStream(source)){json.writeValue(output.toFile(),new XlsxStructureParser(json).parseSnapshot(input));}}
             case "tabular"->{try(var input=Files.newInputStream(source)){json.writeValue(output.toFile(),new GenericTabularStructureParser().parse(input,argument.asText()));}}

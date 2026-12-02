@@ -507,10 +507,19 @@ def execute(root, plan_path, output=None):
                     if label in transforms}
             else:
                 names, amount_refs = recipe['names'], recipe['amounts']
-                if any(ref is None for row in amount_refs for ref in row):
+                if any(ref is None for row in amount_refs for ref in row) and (
+                    recipe.get("sparse_source_rows") is not True or kind != "synthesis" or metadata_sheets
+                ):
                     raise ValueError('固定矩阵用量须有真实来源；结构缺项仅由逐组entries表示')
             if not groups or len(amount_refs) != len(names) or any(len(row) != len(groups) for row in amount_refs):
                 raise ValueError("配方二维矩阵与组数/物料数不匹配")
+            sparse_names = recipe.get('sparse_name_refs')
+            if sparse_names is not None and (
+                recipe.get('sparse_source_rows') is not True or kind != 'synthesis' or metadata_sheets
+                or 'entries' in recipe or len(sparse_names) != len(names)
+                or any(len(row) != len(groups) for row in sparse_names)
+            ):
+                raise ValueError('各组原料坐标仅用于本地无绑定合成表的稀疏配方矩阵')
             if metadata_sheets:
                 published_layout = layout(ws, kind)
                 if (len(names) > published_layout['last']-published_layout['first']+1
@@ -599,7 +608,9 @@ def execute(root, plan_path, output=None):
                     continue
                 put(f"{col}{info['id_row']}", sample_values[i])
                 if identity_role=='SAMPLE':
-                    put(f'{col}{map_row(19)}',value)
+                    resin_id_row = next(r for r in range(1, blank.max_row + 1)
+                                        if str(blank.cell(r, 2).value or '').strip() == '原料 / 树脂样品编号')
+                    put(f'{col}{map_row(resin_id_row)}',value)
                 elif info["recipe_id_row"] != info["id_row"]:
                     put(f"{col}{info['recipe_id_row']}", value)
                 elif sample_values[i] != value:
@@ -616,19 +627,36 @@ def execute(root, plan_path, output=None):
             material_names = labels if 'entries' in recipe else [get_name(c) for c in names]
             if any(v is None for v in material_names):
                 raise ValueError("物料名称缺失，需要明确来源")
+            if sparse_names is not None:
+                for label, line, refs in zip(material_names, amount_refs, sparse_names):
+                    for amount_ref, name_ref in zip(line, refs):
+                        if amount_ref is None and name_ref is None:
+                            continue
+                        if not isinstance(name_ref,str) or not isinstance(amount_ref,str) or get_name(name_ref) != label:
+                            raise ValueError('逐组稀疏配方的原料名称必须与该行实际名称相同')
+                        nr,nc = coordinate_to_tuple(name_ref)
+                        ar,ac = coordinate_to_tuple(amount_ref)
+                        if nr != ar or nc >= ac:
+                            raise ValueError('逐组物料与用量须来自同一源行，且物料在用量之前')
             if len(set(map(str, material_names))) != len(material_names):
                 if not recipe.get('preserve_repeated_lines') or 'entries' in recipe:
                     raise ValueError("物料名称重复，需显式preserve_repeated_lines的源行矩阵保留逐次投料，不能自动合并")
                 amount_columns = []
                 for j in range(len(groups)):
-                    pairs = [(coordinate_to_tuple(n), coordinate_to_tuple(a[j])) for n, a in zip(names, amount_refs)]
-                    if (any(nr != ar or nc >= ac for (nr, nc), (ar, ac) in pairs)
+                    group_names = [row[j] for row in sparse_names] if sparse_names is not None else names
+                    pairs = [(coordinate_to_tuple(n), coordinate_to_tuple(a[j]))
+                             for n, a in zip(group_names, amount_refs) if a[j] is not None]
+                    if not pairs and recipe.get('sparse_source_rows') is True:
+                        continue
+                    if (not pairs or any(nr != ar or nc >= ac for (nr, nc), (ar, ac) in pairs)
                         or len({a[1] for _, a in pairs}) != 1
                         or [n[0] for n, _ in pairs] != sorted({n[0] for n, _ in pairs})):
                         raise ValueError('重复投料必须来自同一源列、同一行名称/用量，并保持严格源行顺序')
                     amount_columns.append(pairs[0][1][1])
-                if len(groups)>1 and (len({coordinate_to_tuple(n)[1] for n in names})!=1
-                                      or len(set(amount_columns))!=len(groups)):
+                if len(groups)>1 and ((sparse_names is None
+                                      and not (kind=='test' and not metadata_sheets and recipe.get('variable_name_column') is True)
+                                      and len({coordinate_to_tuple(n)[1] for n in names})!=1)
+                                      or len(set(amount_columns))!=len(amount_columns)):
                     raise ValueError('多组重复投料矩阵须共享原物料列，各组用量列须彼此独立')
             amount_transforms = recipe.get('amount_transforms', {})
             if (not isinstance(amount_transforms, dict)
@@ -636,7 +664,7 @@ def execute(root, plan_path, output=None):
                 raise ValueError('逐格用量转换只能引用本配方矩阵的真实来源坐标')
             for i, label in enumerate(material_names):
                 row = info["first"]+i
-                put(f"B{row}", label)
+                put(f"{get_column_letter(info['material_col'])}{row}", label)
                 for j, coord in enumerate(amount_refs[i]):
                     raw_value = get(coord) if coord is not None else None
                     transform = entry_amount_transforms.get((i,j), amount_transforms.get(coord, recipe.get('amount_transform')))

@@ -208,15 +208,18 @@ public final class LabWorkbook {
         var identity=findField(target,"sample.experimentNo");
         var total=findField(target,"formula.total");
         if(identity==null||total==null||identity[0]>=total[0])throw invalid("无法确认实验编号与配方合计边界，请恢复对应行或确认选择的模板");
+        int materialColumn=def.path("formulaMaterialColumn").asInt(1);
+        int formulaStart=identity[0]+1;
+        if (materialColumn>1 && normalized(value(target,formulaStart,materialColumn)).equals("物料名称")) formulaStart++;
         var lineIds=new HashSet<String>();
-        for(int r=identity[0]+1;r<total[0];r++) {
-            var m=mark(cell(target,r,1));
+        for(int r=formulaStart;r<total[0];r++) {
+            var m=mark(cell(target,r,materialColumn));
             var line=m.path("lineId").asText(id(seed,"line:"+r));
             if(!lineIds.add(line)){line=id(seed,"new-line:"+r+":"+line);lineIds.add(line);}
             m.put("role","MATERIAL_CODE").put("lineId",line);
             for(int c=first;c<=end;c++)mark(cell(target,r,c)).put("role","MATERIAL_QTY").put("lineId",line);
         }
-        def.put("lastSampleColumn",end).put("formulaStartRow",identity[0]+1).put("formulaEndRow",total[0]-1).put("formulaTotalRow",total[0]);
+        def.put("lastSampleColumn",end).put("formulaStartRow",formulaStart).put("formulaEndRow",total[0]-1).put("formulaTotalRow",total[0]);
         var last=0;for(var row:iterable(target.path("cellData").fields()))last=Math.max(last,Integer.parseInt(row.getKey()));
         def.put("lastRow",last);
         for(var entry:iterable(fields.fields()))if(entry.getValue() instanceof ObjectNode field) {
@@ -227,7 +230,7 @@ public final class LabWorkbook {
         var print=target.withObject("/custom/print");print.put("lastRow",last).put("lastColumn",end);
         for(int c=first;c<=end;c++) {
             var result=cell(target,total[0],c);
-            if(!result.hasNonNull("f")&&value(target,total[0],c).isBlank())result.put("f",massFormula(c,identity[0]+1,total[0]-1));
+            if(!result.hasNonNull("f")&&value(target,total[0],c).isBlank())result.put("f",massFormula(c,formulaStart,total[0]-1));
         }
         LabStructureAdapter.apply(json,copy);
         return copy;
@@ -354,32 +357,41 @@ public final class LabWorkbook {
             }
         }
         int start=def.path("formulaStartRow").asInt(),last=def.path("formulaEndRow").asInt();
+        int materialColumn=def.path("formulaMaterialColumn").asInt(1);
+        int codeColumn=def.path("formulaMaterialCodeColumn").asInt(materialColumn);
         var materialField=json.createObjectNode().put("semantic","ACTUAL_QTY").put("resultKind","NUMBER").put("unit","g");
         var totals=new HashMap<Integer,java.math.BigDecimal>();var complete=new HashMap<Integer,Boolean>();
         active.forEach(c->{totals.put(c,java.math.BigDecimal.ZERO);complete.put(c,true);});
         for(int r=start;r<=last;r++) {
-            var code=value(sheet,r,1);var lineId=sheet.path("cellData").path(""+r).path("1").path("custom").path("lab").path("lineId").asText();
+            var material=value(sheet,r,materialColumn);var code=value(sheet,r,codeColumn);
+            var lineId=sheet.path("cellData").path(""+r).path(""+materialColumn).path("custom").path("lab").path("lineId").asText();
             boolean any=false;
             for(int c:active) {
                 var quantity = sheet.path("cellData").path(""+r).path(""+c);
                 any |= quantity.hasNonNull("f") || LabValues.recorded(value(sheet,r,c));
             }
-            if(code.isBlank()&&!any)continue;
-            lines.addObject().put("lineId",lineId).put("materialCode",code).put("sequence",r-start+1);
-            if(code.isBlank())issues.addObject().put("code","MATERIAL_CODE_MISSING").put("address",address(r,1)).put("message","用量对应的物料编码未填写");
+            // The latest synthesis template numbers its first six empty material rows.
+            var codeCell=sheet.path("cellData").path(""+r).path(""+codeColumn).path("v");
+            int sequence=r-start+1;
+            if(!any&&material.isBlank()&&codeColumn!=materialColumn&&sequence<=6
+                    &&codeCell.isNumber()&&codeCell.decimalValue().compareTo(java.math.BigDecimal.valueOf(sequence))==0)continue;
+            if(material.isBlank())material=code;
+            if(material.isBlank()&&!any)continue;
+            lines.addObject().put("lineId",lineId).put("materialCode",code).put("materialName",material).put("sequence",r-start+1);
+            if(material.isBlank())issues.addObject().put("code","MATERIAL_CODE_MISSING").put("address",address(r,materialColumn)).put("message","用量对应的物料名称或编码未填写");
             for(int c:active) {
                 var entry=LabValues.parse(json,inputValue(sheet.path("cellData").path(""+r).path(""+c)),materialField,"");
                 var key=sheet.path("columnData").path(""+c).path("custom").path("lab").path("sampleKey").asText();
-                var valid=code.length()>0&&entry.path("value").isNumber()&&!entry.path("parseStatus").asText().equals("CONFLICT");
+                var valid=!material.isBlank()&&entry.path("value").isNumber()&&!entry.path("parseStatus").asText().equals("CONFLICT");
                 if(!valid){
                     complete.put(c,false);
                     // A bound blank cell is an unfinished observation, not a parsing error.
-                    if(!code.isBlank()&&entry.path("valueStatus").asText().equals("RECORDED"))
+                    if(!material.isBlank()&&entry.path("valueStatus").asText().equals("RECORDED"))
                         issues.addObject().put("code","FORMULA_INCOMPLETE").put("address",address(r,c)).put("message","物料编码或g用量待确认");
                 }
                 else totals.put(c,totals.get(c).add(entry.path("value").decimalValue()));
                 entry.set("actualQty",entry.path("value").deepCopy());
-                entry.put("itemId",id(seed,lineId+":"+key)).put("lineId",lineId).put("feedSequence",r-start+1).put("materialCode",code).put("materialName",code).put("sampleKey",key).put("sourceGroupKey",key).put("logicalSampleKey",key).put("sourceContextKey",seed).put("compositionBasis","MASS_AMOUNT");
+                entry.put("itemId",id(seed,lineId+":"+key)).put("lineId",lineId).put("feedSequence",r-start+1).put("materialCode",code).put("materialName",material).put("sampleKey",key).put("sourceGroupKey",key).put("logicalSampleKey",key).put("sourceContextKey",seed).put("compositionBasis","MASS_AMOUNT");
                 entry.set("sourceRefs",json.createArrayNode().add(json.createObjectNode().put("sheetId",sid).put("cellRange",address(r,c)).put("sampleKey",key)));
                 formula.add(entry);
             }

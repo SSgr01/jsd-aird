@@ -7,7 +7,9 @@ from copy import deepcopy
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.utils import get_column_letter
 from execute_plan import execute
+from template_ops import layout
 from workflow import digest, write_json
 
 
@@ -45,12 +47,24 @@ class SourcePartitionTests(unittest.TestCase):
     def run_plan(self):
         p=self.root/'plan.json';write_json(p,self.plan);return execute(self.root,p)
 
+    def recipe_value(self, sheet, offset, group=0):
+        info = layout(sheet, self.plan['kind'])
+        return sheet.cell(info['first'] + offset, info['first_col'] + group).value
+
+    def total_value(self, sheet, group=0):
+        info = layout(sheet, self.plan['kind'])
+        return sheet.cell(info['total'], info['first_col'] + group).value
+
+    def material_value(self, sheet, offset):
+        info = layout(sheet, self.plan['kind'])
+        return sheet.cell(info['first'] + offset, info['material_col']).value
+
     def test_repeat_lines_and_group_values_remain_separate(self):
         result=self.run_plan(); w=load_workbook(self.root/result['output'],data_only=True)
         self.assertEqual(len(w.worksheets),2)
         for s, amounts in zip(w,[(10,20,30),(30,40,70)]):
-            self.assertEqual([s['B10'].value,s['B11'].value],['S-5','S-5'])
-            self.assertEqual([s['C10'].value,s['C11'].value,s['C24'].value],list(amounts))
+            self.assertEqual([self.material_value(s,0),self.material_value(s,1)],['S-5','S-5'])
+            self.assertEqual([self.recipe_value(s,0),self.recipe_value(s,1),self.total_value(s)],list(amounts))
         w.close()
         report=json.loads((self.root/result['verification']).read_text('utf8'))
         self.assertEqual([s['source_partition'] for s in report['sheets']],['C','D'])
@@ -67,9 +81,10 @@ class SourcePartitionTests(unittest.TestCase):
         self.plan['sheets'][0]['recipe']['amount_transforms']={'C2':{'pattern':'^下层([0-9]+)$','numeric':True}}
         self.plan['sheets'][0]['group_column_width']=38
         result=self.run_plan();w=load_workbook(self.root/result['output'],data_only=True)
-        self.assertEqual(w.active['C10'].value,10)
-        self.assertEqual(w.active['C24'].value,30)
-        self.assertEqual(w.active.column_dimensions['C'].width,38);w.close()
+        self.assertEqual(self.recipe_value(w.active,0),10)
+        self.assertEqual(self.total_value(w.active),30)
+        column = get_column_letter(layout(w.active, self.plan['kind'])['first_col'])
+        self.assertEqual(w.active.column_dimensions[column].width,38);w.close()
         report=json.loads((self.root/result['verification']).read_text('utf8'))
         self.assertEqual(report['recipe_conversions'][0]['raw_value'],'下层10')
 
@@ -82,9 +97,9 @@ class SourcePartitionTests(unittest.TestCase):
         self.plan['sheets']=[spec]
         result=self.run_plan();w=load_workbook(self.root/result['output'],data_only=True)
         self.assertEqual(len(w.worksheets),1)
-        self.assertEqual([w.active['B10'].value,w.active['B11'].value],['S-5','S-5'])
-        self.assertEqual([w.active['C10'].value,w.active['C11'].value,w.active['C24'].value],[10,20,30])
-        self.assertEqual([w.active['D10'].value,w.active['D11'].value,w.active['D24'].value],[30,40,70])
+        self.assertEqual([self.material_value(w.active,0),self.material_value(w.active,1)],['S-5','S-5'])
+        self.assertEqual([self.recipe_value(w.active,0),self.recipe_value(w.active,1),self.total_value(w.active)],[10,20,30])
+        self.assertEqual([self.recipe_value(w.active,0,1),self.recipe_value(w.active,1,1),self.total_value(w.active,1)],[30,40,70])
         w.close()
 
     def test_reading_other_group_outside_partition_fails(self):
@@ -102,7 +117,7 @@ class SourcePartitionTests(unittest.TestCase):
             'writes':[{'src':'A1','dst':'B1'}],
             'unplaced':[{'src':c,'reason':'other original group/observation'} for c in ['C2','D1','D2','D3','A4']]}]
         result=self.run_plan();w=load_workbook(self.root/result['output'],data_only=True)
-        self.assertEqual([w.active['B10'].value,w.active['C10'].value,w.active['C24'].value],['XZ545',12,32]);w.close()
+        self.assertEqual([self.material_value(w.active,0),self.recipe_value(w.active,0),self.total_value(w.active)],['XZ545',12,32]);w.close()
         report=json.loads((self.root/result['verification']).read_text('utf8'))
         self.assertEqual(report['recipe_name_conversions'][0]['raw_value'],'XZ545    12')
         self.assertEqual(report['recipe_conversions'][0]['raw_value'],'XZ545    12')
@@ -123,9 +138,9 @@ class SourcePartitionTests(unittest.TestCase):
             'unplaced':[{'src':'A4','reason':'original observation'}]}]
         result=self.run_plan();w=load_workbook(self.root/result['output'],data_only=True)
         self.assertEqual(len(w.worksheets),1)
-        self.assertEqual([w.active[f'B{r}'].value for r in [10,11,12]],[383,137,'S-5'])
-        self.assertEqual([w.active['C10'].value,w.active['D10'].value,w.active['D12'].value],[10,40,30])
-        self.assertIsNone(w.active['D11'].value)
+        self.assertEqual([self.material_value(w.active,r) for r in range(3)],[383,137,'S-5'])
+        self.assertEqual([self.recipe_value(w.active,0),self.recipe_value(w.active,0,1),self.recipe_value(w.active,2,1)],[10,40,30])
+        self.assertIsNone(self.recipe_value(w.active,1,1))
         w.close()
 
     def test_plan_groups_do_not_create_experiment_ids(self):
@@ -133,8 +148,10 @@ class SourcePartitionTests(unittest.TestCase):
             'recipe':{'names':['B2','B3'],'amounts':[['C2','D2'],['C3','D3']],'preserve_repeated_lines':True},
             'writes':[{'srcs':['A1','A4'],'join':'\n','dst':'B53'}]}]
         result=self.run_plan();w=load_workbook(self.root/result['output'],data_only=True)
-        self.assertEqual(w.active['C8'].value,'E1');self.assertEqual(w.active['D8'].value,'E2')
-        self.assertIsNone(w.active['C9'].value)
+        first = layout(w.active,self.plan['kind'])['first_col']
+        self.assertEqual(w.active.cell(8,first).value,'E1')
+        self.assertEqual(w.active.cell(8,first+1).value,'E2')
+        self.assertIsNone(w.active.cell(9,first).value)
         self.assertEqual(w.active['B53'].value,'title\noriginal observation');w.close()
 
     def test_sparse_entries_do_not_turn_absent_material_into_zero_charge(self):
@@ -146,10 +163,10 @@ class SourcePartitionTests(unittest.TestCase):
             'writes':[{'src':'A1','dst':'B1'}],
             'unplaced':[{'src':c,'reason':'other source fact'} for c in ['C3','D2','A4']]}]
         result=self.run_plan();w=load_workbook(self.root/result['output'],data_only=True);s=w.active
-        self.assertEqual(s['C10'].value,0)
-        self.assertIsNone(s['D10'].value)
-        self.assertIsNone(s['C11'].value)
-        self.assertEqual(s['D11'].value,40);w.close()
+        self.assertEqual(self.recipe_value(s,0),0)
+        self.assertIsNone(self.recipe_value(s,0,1))
+        self.assertIsNone(self.recipe_value(s,1))
+        self.assertEqual(self.recipe_value(s,1,1),40);w.close()
 
     def test_undeclared_duplicate_and_duplicate_partition_id_fail(self):
         self.plan['sheets'][1]['source_partition']['id']='C'
@@ -178,8 +195,8 @@ class SourcePartitionTests(unittest.TestCase):
         self.sample_condition_plan();result=self.run_plan()
         w=load_workbook(self.root/result['output'],data_only=True);s=w.active
         self.assertEqual([s['C49'].value,s['D49'].value],['1%','2%'])
-        self.assertEqual([s['C52'].value,s['D52'].value],[10,30])
-        self.assertEqual([s['C53'].value,s['D53'].value],[20,40]);w.close()
+        self.assertEqual([self.recipe_value(s,0),self.recipe_value(s,0,1)],[10,30])
+        self.assertEqual([self.recipe_value(s,1),self.recipe_value(s,1,1)],[20,40]);w.close()
 
     def test_same_sample_conditions_must_be_visible_in_output(self):
         self.sample_condition_plan();self.plan['sheets'][0]['writes'].pop()
@@ -225,7 +242,7 @@ class SourcePartitionTests(unittest.TestCase):
             'unplaced':[{'src':'A4','reason':'source observation'}]}]
         result=self.run_plan();w=load_workbook(self.root/result['output'],data_only=True)
         self.assertEqual(len(w.worksheets),1)
-        self.assertEqual([w.active['C24'].value,w.active['D24'].value],[30,70]);w.close()
+        self.assertEqual([self.total_value(w.active),self.total_value(w.active,1)],[30,70]);w.close()
 
     def context_plan(self):
         w=load_workbook(self.source);s=w.create_sheet('metadata');s['A1']='actual title';s['A2']='unused original note'

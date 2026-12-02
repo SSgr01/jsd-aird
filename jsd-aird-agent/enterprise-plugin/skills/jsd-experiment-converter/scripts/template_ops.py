@@ -50,8 +50,10 @@ def layout(ws, kind):
     if len(spans) != 1:
         raise ValueError("配方验证区域与合计行不匹配；模板已改变，需要一次适配")
     area = spans[0]
-    return {"first": area.min_row, "last": area.max_row, "total": total,
+    material_col = 3 if kind == "synthesis" and norm(ws["C10"].value) == "物料名称" else 2
+    return {"first": max(area.min_row, 11) if material_col == 3 else area.min_row, "last": area.max_row, "total": total,
             "first_col": area.min_col, "last_col": area.max_col,
+            "material_col": material_col,
             "id_row": find_label(ws, "样品/方案编号" if kind == "test" else "实验编号").row,
             "recipe_id_row": find_label(ws, "实验编号").row}
 

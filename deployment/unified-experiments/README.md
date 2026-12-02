@@ -1,5 +1,50 @@
 # 统一实验模板部署
 
+## 已有两套模板的 Linux 环境升级
+
+部署支持新版工作簿的应用版本并完成该版本要求的 Flyway 迁移。带上本地生成的 `.runtime/unified-lab/upgrade-v2.sql`。这个文件包含两份标准工作簿编译后的快照、映射和 V9 导入契约。正式机使用 `psql` 和现有 PostgreSQL 连接配置。
+
+先核对目标组织的当前版本和发布人。下面的查询列出两套模板的当前发布版本。发布人使用该组织的应用用户 UUID。
+
+```bash
+psql -X -v ON_ERROR_STOP=1 <<'SQL'
+SELECT o.code AS organization_code, t.organization_id, t.template_code,
+       v.version_no, t.current_published_version_id
+FROM tpl.template t
+JOIN iam.organization o ON o.id = t.organization_id
+LEFT JOIN tpl.template_version v ON v.id = t.current_published_version_id
+WHERE t.template_code IN ('EXP_SYNTHESIS_UNIFIED', 'EXP_TEST_UNIFIED')
+ORDER BY o.code, t.template_code;
+SQL
+```
+
+用查到的 UUID 替换下面四个值。试跑整笔事务后回滚。确认两行结果后，在发布窗口运行第二条命令提交。
+
+```bash
+export PGCLIENTENCODING=UTF8
+upgrade_args=(
+  -v organization_id='组织UUID'
+  -v actor_id='该组织发布人UUID'
+  -v synthesis_version_id='合成实验当前版本UUID'
+  -v test_version_id='测试实验当前版本UUID'
+)
+psql -X "${upgrade_args[@]}" -f upgrade-v2.sql
+psql -X "${upgrade_args[@]}" -v apply=true -f upgrade-v2.sql
+```
+
+`PUBLISHED` 表示本次发布，`ALREADY_CURRENT` 表示该模板包已是当前版本。试跑中的新版本 UUID 为临时值。若当前版本在核对后发生变化，或模板已有修订草稿，事务会终止。每次指定一个组织，两套模板在同一事务发布。新版使用该模板下一可用版本号，历史实验继续引用原版本。
+
+发布后，在模板中心核对两个「当前发布版」，各打开一次「新建实验」和「按模板导入」，并抽查一份历史实验。
+
+在 Windows 开发机的仓库根目录生成并验证发布包，验证器启动独立的临时 PostgreSQL：
+
+```powershell
+.\deployment\unified-experiments\build-upgrade-v2.ps1
+python deployment/unified-experiments/verify_sql.py --upgrade .runtime/unified-lab/upgrade-v2.sql
+```
+
+## 首次初始化
+
 先部署本次后端和前端代码，执行到 V95 数据库迁移，再用 UTF-8 执行同目录 `install.sql`。脚本包含 V94 的幂等建表与安装函数；V95 的 `data.import_workbook_draft` 由增量迁移创建，用于两个导入核对入口的完整工作簿草稿。
 
 ```powershell

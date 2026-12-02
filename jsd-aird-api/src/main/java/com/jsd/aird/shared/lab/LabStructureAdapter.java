@@ -79,11 +79,12 @@ final class LabStructureAdapter {
         var originalItems=new HashMap<Integer,String>();for(var item:instance.path("items"))originalItems.put(item.path("index").asInt(),item.path("id").asText());
         var items=instance.putArray("items");
         int start=definition.path("formulaStartRow").asInt(),end=definition.path("formulaEndRow").asInt();
-        for(int row=start;row<=end;row++)items.addObject().put("id",sheet.path("cellData").path(""+row).path("1").path("custom").path("lab").path("lineId")
+        int materialColumn=definition.path("formulaMaterialColumn").asInt(1);
+        for(int row=start;row<=end;row++)items.addObject().put("id",sheet.path("cellData").path(""+row).path(""+materialColumn).path("custom").path("lab").path("lineId")
             .asText(originalItems.getOrDefault(row+1,LabWorkbook.id(sheet.path("id").asText(),"material:"+row))))
             .put("regionId","formula-materials").put("sheetId",sheet.path("id").asText()).put("axis","ROW").put("index",row+1).put("size",1);
         for(var projection:instance.path("execution").path("listProjections"))if(projection instanceof ObjectNode object) {
-            object.put("labelRange",LabWorkbook.address(start,1)+":"+LabWorkbook.address(end,1))
+            object.put("labelRange",LabWorkbook.address(start,materialColumn)+":"+LabWorkbook.address(end,materialColumn))
                 .put("valueRange",LabWorkbook.address(start,first)+":"+LabWorkbook.address(end,last));
         }
     }
@@ -130,7 +131,7 @@ final class LabStructureAdapter {
         }
         for(var item:instance.path("items"))if(item.path("sheetId").asText().equals(sheet.path("id").asText())) {
             int row=item.path("index").asInt()-1;
-            LabWorkbook.cell(sheet,row,1).withObject("/custom/lab").put("role","MATERIAL_CODE").put("lineId",item.path("id").asText());
+            LabWorkbook.cell(sheet,row,definition.path("formulaMaterialColumn").asInt(1)).withObject("/custom/lab").put("role","MATERIAL_CODE").put("lineId",item.path("id").asText());
             for(int c=definition.path("firstSampleColumn").asInt(2);c<=last;c++)LabWorkbook.cell(sheet,row,c).withObject("/custom/lab").put("role","MATERIAL_QTY").put("lineId",item.path("id").asText());
         }
         definition.put("lastSampleColumn",last).put("initialLastSampleColumn",Math.min(last,definition.path("initialLastSampleColumn").asInt(7)));

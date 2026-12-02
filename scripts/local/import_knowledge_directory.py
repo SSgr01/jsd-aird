@@ -84,7 +84,7 @@ class ConsoleOutput:
             if self.verbose:
                 builtins.print(f'[{now}] {message}', file=file, flush=True)
                 return
-            if (message.startswith(('进度 ', '[处理] 已发布', '等待发布：', '分类：',
+            if (message.startswith(('[处理] 已发布', '等待发布：', '分类：',
                                     '完整清点 ', '最多同时跟踪 ', '补全任务：', '预览：', '可补全 '))
                     or any(word in message for word in ('已加入处理队列', '已建文档并加入解析队列', '已存在，继续处理'))
                     or re.match(r'^\[\d+/\d+\]\s+(?:REBUILT|CURRENT)\b', message)):
@@ -142,11 +142,14 @@ class ApiHttpError(ImportErrorWithMessage):
 
 
 class SessionExpired(ApiHttpError):
-    def __init__(self):
-        super().__init__(401, None, "登录已失效，已停止本次脚本；请勿使用同账号同时登录浏览器或其他脚本，保留 manifest 后续跑")
+    def __init__(self, detail=""):
+        super().__init__(401, None, "会话认证未通过，已停止本次脚本，保留 manifest 后续跑"
+                         + (f"；{detail}" if detail else ""))
 
 
 def require_session(error):
+    if isinstance(error, SessionExpired):
+        raise error
     if isinstance(error, ApiHttpError) and error.status == 401:
         raise SessionExpired() from error
 
@@ -208,6 +211,54 @@ def parallel_items(api, items, workers, operation):
         executor.shutdown(wait=True, cancel_futures=True)
 
 
+class StorageRecovery:
+    """Share an outage gate across upload clients; only one real upload probes recovery."""
+    def __init__(self):
+        self.ready = threading.Event()
+        self.ready.set()
+        self.probe_lock = threading.Lock()
+
+    @staticmethod
+    def is_storage_error(error):
+        return (isinstance(error, ApiHttpError) and error.status >= 500
+                and "对象存储写入失败" in str(error))
+
+    def run(self, api, operation):
+        while True:
+            while not self.ready.wait(1):
+                if api.cancelled.is_set():
+                    raise SessionExpired()
+            try:
+                return operation()
+            except ApiHttpError as error:
+                if not self.is_storage_error(error):
+                    raise
+                self.ready.clear()
+            # In-flight uploads may also fail. They wait for the same probe,
+            # then retry their own file rather than failing subsequent files.
+            with self.probe_lock:
+                if self.ready.is_set():
+                    continue
+                emit("对象存储不可写：暂停新上传，保留当前文件；每30秒由一个上传验证恢复。", file=sys.stderr)
+                while True:
+                    try:
+                        pause(api, 30)
+                        result = operation()
+                    except ApiHttpError as error:
+                        if not self.is_storage_error(error):
+                            # Do not strand other clients on an unrelated error.
+                            self.ready.set()
+                            raise
+                        emit("对象存储仍不可写，继续等待30秒。", file=sys.stderr)
+                    except BaseException:
+                        self.ready.set()
+                        raise
+                    else:
+                        self.ready.set()
+                        emit("对象存储真实上传成功，自动恢复目录导入。")
+                        return result
+
+
 class ApiClient:
     def __init__(self, base_url: str, cookie_file: Path, curl: str):
         self.base_url = base_url.rstrip("/")
@@ -216,6 +267,8 @@ class ApiClient:
         self.curl = curl
         self.csrf_token: str | None = None
         self.cancelled = threading.Event()
+        self.storage_recovery = StorageRecovery()
+        self.session_activity = {"lock": threading.Lock(), "last": 0.0}
 
     def fork(self):
         child = copy.copy(self)
@@ -223,9 +276,14 @@ class ApiClient:
         child.cookie_file.write_bytes(self.session_cookies)
         return child
 
-    def _run(self, args: list[str], body: bytes | None = None) -> Any:
+    def _run(self, args: list[str], body: bytes | None = None, *, checking_session=False) -> Any:
         if self.cancelled.is_set():
             raise SessionExpired()
+        # Ordinary API traffic does not extend the enterprise session. Forks
+        # share one activity clock/lock, but retain their own cookie files.
+        if (hasattr(self, "session_cookies")
+                and not any("/api/v1/auth/" in str(arg) for arg in args)):
+            self.keep_session_active()
         command = [
             self.curl, "--silent", "--show-error", "--connect-timeout", "10", "--max-time", "300", "--cookie", str(self.cookie_file),
             "--cookie-jar", str(self.cookie_file), "--write-out", "\n%{http_code}", *args,
@@ -246,8 +304,27 @@ class ApiClient:
             payload = response_body.decode("utf-8", errors="replace")
         if not 200 <= status < 300:
             if status == 401:
+                endpoint = urllib.parse.urlsplit(args[-1]).path
+                code = payload.get("code") if isinstance(payload, dict) else None
+                request_id = payload.get("requestId") if isinstance(payload, dict) else None
+                detail = f"接口={endpoint}，code={code}，requestId={request_id}"
+                if (hasattr(self, "session_cookies") and not checking_session
+                        and endpoint not in {"/api/v1/auth/login", "/api/v1/auth/logout",
+                                             "/api/v1/auth/csrf", "/api/v1/auth/me"}):
+                    try:
+                        self._run(["--request", "GET", self._url("/api/v1/auth/me")],
+                                  checking_session=True)
+                    except SessionExpired as error:
+                        raise SessionExpired(detail + f"；会话复核也未通过：{error}") from error
+                    except Exception as error:
+                        self.cancelled.set()
+                        raise SessionExpired(detail + "；会话复核不可用，停止以避免重复写入") from error
+                    # A protected read validated this exact client's cookies.
+                    # Do not log in again or replay an ambiguous business write.
+                    raise ImportErrorWithMessage(
+                        f"业务接口返回401，但同一会话 /auth/me 验证成功；{detail}；未重复提交原请求")
                 self.cancelled.set()
-                raise SessionExpired()
+                raise SessionExpired(detail)
             if isinstance(payload, dict):
                 message = payload.get("message") or payload.get("error") or str(payload)
                 code = payload.get("code")
@@ -294,8 +371,26 @@ class ApiClient:
             "rememberMe": False,
         })
         self.session_cookies = self.cookie_file.read_bytes()
+        self.session_activity["last"] = time.monotonic()
+
+    def keep_session_active(self):
+        state = self.session_activity
+        with state["lock"]:
+            if time.monotonic() - state["last"] < 300:
+                return
+            try:
+                self.json("POST", "/api/v1/auth/activity", {})
+            except Exception as error:
+                require_session(error)
+                # A temporary API outage must not trigger repeated logins or
+                # discard the current file. Retry activity on the next interval.
+                emit(f"会话续期暂未成功：{error}；5分钟后重试。", file=sys.stderr)
+            state["last"] = time.monotonic()
 
     def stage_file(self, file_path: Path) -> dict[str, Any]:
+        return self.storage_recovery.run(self, lambda: self._stage_file_once(file_path))
+
+    def _stage_file_once(self, file_path: Path) -> dict[str, Any]:
         # curl parses commas/semicolons inside --form itself, independently of
         # shell quoting. Quote both form values and escape only quote/backslash.
         source = file_path.resolve().as_posix()
@@ -780,7 +875,9 @@ def enrich_existing(args: argparse.Namespace) -> int:
 def collect_files(source: Path, manifest: Path, included: list[str] | None = None) -> list[Path]:
     """An explicit selection stays inside the source directory and never follows links."""
     def importable(path: Path) -> bool:
-        return (not path.name.startswith("~$")
+        return (not path.name.startswith(("~$", "._"))
+                and path.name != ".DS_Store"
+                and "__MACOSX" not in path.relative_to(source).parts
                 and path.suffix.lower() not in {".crdownload", ".part", ".partial", ".tmp", ".short"}
                 and not (path.name.startswith(".knowledge-import") and path.suffix.lower() == ".jsonl"))
 
@@ -817,6 +914,20 @@ def create_or_resolve_duplicate(api, record, create):
         require_document_target(api, document, record)
         record['duplicate'] = True
         return document
+
+
+def import_progress(total, completed, failed, in_flight, elapsed, paused=False, names=()):
+    processed = completed + failed
+    fraction = min(1.0, processed / total) if total else 1.0
+    filled = int(24 * fraction)
+    minutes, seconds = divmod(int(max(0, elapsed)), 60)
+    state = "存储暂停，自动等待恢复" if paused else "处理中"
+    current = "、".join(str(name)[:70] for name in names)
+    return (f"进度 [{'#' * filled}{'-' * (24-filled)}] {fraction:.1%} "
+            f"已处理 {processed}/{total} | 正文完成 {completed} | 失败/待处理 {failed} | "
+            f"在途 {in_flight} | 未提交 {max(0,total-processed-in_flight)} | "
+            f"耗时 {minutes}分{seconds:02d}秒 | {state}"
+            + (f" | 当前：{current}" if current else ""))
 
 
 def import_directory(args: argparse.Namespace) -> int:
@@ -862,6 +973,8 @@ def import_directory(args: argparse.Namespace) -> int:
     failed = 0
     pending = set()
     finished_records: list[dict[str, Any]] = []
+    progress_started = time.monotonic()
+    pending_paths = {}
     with tempfile.TemporaryDirectory(prefix="jsd-kb-import-") as temp_dir, SessionThreadPool(max_workers=args.max_in_flight) as executor:
         api = ApiClient(args.base_url, Path(temp_dir) / "cookies.txt", curl)
         executor.api = api
@@ -927,11 +1040,24 @@ def import_directory(args: argparse.Namespace) -> int:
             with lock:
                 return finish_record(record.copy(), worker_api)
 
+        def report_progress():
+            emit(import_progress(len(files), completed, failed, len(pending),
+                                 time.monotonic()-progress_started,
+                                 not api.storage_recovery.ready.is_set(),
+                                 list(pending_paths.values())[:effective_max_in_flight]))
+
         def finish_next():
             nonlocal completed, failed, processed_pending
-            done, _ = wait(pending, return_when=FIRST_COMPLETED)
+            while True:
+                done, _ = wait(pending, timeout=15, return_when=FIRST_COMPLETED)
+                if done:
+                    break
+                report_progress()
+                if api.cancelled.is_set():
+                    raise SessionExpired()
             for future in done:
                 pending.remove(future)
+                pending_paths.pop(future, None)
                 success, record = future.result()
                 processed_pending += 1
                 if success:
@@ -939,7 +1065,7 @@ def import_directory(args: argparse.Namespace) -> int:
                     finished_records.append(record)
                 else:
                     failed += 1
-                emit(f"进度 {completed + failed}/{len(files)} | 成功 {completed} | 失败/待处理 {failed} | 在途 {len(pending)} | {Path(record['relativePath']).name[:60]}")
+                report_progress()
 
         parent_api = api
 
@@ -1069,8 +1195,16 @@ def import_directory(args: argparse.Namespace) -> int:
 
                 return False, record
 
+        emit(f"本轮共 {len(files)} 个文件；有效并发 {effective_max_in_flight}；等待时每15秒输出进度。进度表示文件处理数，不表示向量已全部完成。")
+        report_progress()
         for index, file_path in enumerate(files, start=1):
-            pending.add(executor.submit(import_file, index, file_path))
+            while not parent_api.storage_recovery.ready.wait(15):
+                report_progress()
+                if parent_api.cancelled.is_set():
+                    raise SessionExpired()
+            future = executor.submit(import_file, index, file_path)
+            pending.add(future)
+            pending_paths[future] = file_path.relative_to(source).as_posix()
             if len(pending) >= effective_max_in_flight:
                 finish_next()
 

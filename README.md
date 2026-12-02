@@ -66,6 +66,38 @@ Copy-Item .env.example .env
 - Swagger UI：http://localhost:8080/swagger-ui.html
 - AI 服务探活：http://localhost:8090/internal/v2/health/live 和 `/internal/v2/health/ready`
 
+## 按账号批量导入历史实验
+
+运行 [历史实验导入脚本](scripts/local/import_experiment_history.py) 需要 Python 3.10+、API 和异步 Worker。准备一个 JSON 配置，每个账号填写各自的资料目录。相对目录以配置文件所在目录为基准。
+
+```json
+{
+  "accounts": [
+    {
+      "username": "zhangsan",
+      "directory": "资料/张三",
+      "passwordEnv": "JSD_ZHANGSAN_PASSWORD",
+      "dates": { "2022/实验01.xlsx": "2022-06-18" }
+    },
+    {
+      "username": "lisi",
+      "directory": "资料/李四"
+    }
+  ]
+}
+```
+
+`passwordEnv` 指向当前进程环境中的密码变量，省略时在终端隐藏输入密码。脚本递归扫描 Excel、CSV、Word、PDF 和图片，按文件生成实验。负责人取账号显示名。可用 `dates` 指定原始实验日期，键为人员目录内用 `/` 分隔的相对路径。其余文件采用文件修改时间对应的北京时间日期。
+
+```powershell
+python .\scripts\local\import_experiment_history.py D:\历史实验\accounts.json --url http://127.0.0.1:8080 --dry-run
+python .\scripts\local\import_experiment_history.py D:\历史实验\accounts.json --url http://127.0.0.1:8080
+```
+
+正式运行时，每个账号通过平台接口无模板导入，解析成功后自动提交审核、审批并发布。账号需要具备实验上传、查看、提交、审批和发布权限，单会话部署下脚本登录会替换该账号当前的网页会话。
+
+中断后沿用同一配置和配置文件旁的 `*.experiment-history.sqlite3` 续跑，或用 `--state` 指定该文件的路径。已发布记录会跳过。`--retry-failed` 可重试失败或已取消的解析任务。平台默认拦截同组织内内容相同的原件，确认这些原件需要分别建档时可加 `--allow-duplicate-sources`。脚本逐文件输出结果，仍有文件未完成时返回退出码 1。
+
 ## 校验
 
 ```powershell

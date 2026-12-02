@@ -9,6 +9,184 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
+class SessionActivityTest(unittest.TestCase):
+    def test_business_401_with_valid_session_does_not_cancel_or_replay_write(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            api = self.client(temporary)
+            api.session_cookies = b""
+            api.session_activity["last"] = module.time.monotonic()
+            responses = [
+                Mock(returncode=0, stdout=b'{"code":"UPSTREAM_AUTH","requestId":"r1"}\n401'),
+                Mock(returncode=0, stdout=b'{"data":{"username":"11"}}\n200'),
+            ]
+            with patch.object(module.subprocess, "run", side_effect=responses) as run:
+                with self.assertRaises(module.ImportErrorWithMessage) as caught:
+                    api.json("POST", "/api/v1/knowledge/documents", {})
+            self.assertNotIsInstance(caught.exception, module.SessionExpired)
+            self.assertFalse(api.cancelled.is_set())
+            self.assertIn("requestId=r1", str(caught.exception))
+            self.assertEqual(2, run.call_count)
+            self.assertTrue(run.call_args_list[1].args[0][-1].endswith("/auth/me"))
+
+    def test_failed_session_probe_stops_and_preserves_original_endpoint(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            api = self.client(temporary)
+            api.session_cookies = b""
+            api.session_activity["last"] = module.time.monotonic()
+            response = Mock(returncode=0, stdout=b'{"code":"AUTH_REQUIRED"}\n401')
+            with patch.object(module.subprocess, "run", return_value=response) as run:
+                with self.assertRaises(module.SessionExpired) as caught:
+                    api.json("GET", "/api/v1/knowledge/documents/one")
+            self.assertTrue(api.cancelled.is_set())
+            self.assertIn("/knowledge/documents/one", str(caught.exception))
+            self.assertEqual(2, run.call_count)
+
+    def client(self, temporary):
+        return module.ApiClient("http://localhost:8083", Path(temporary)/"cookies", "curl")
+
+    def test_activity_is_throttled_and_shared_between_forks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            api = self.client(temporary)
+            api.session_cookies = b""
+            child = api.fork()
+            api.json = Mock()
+            child.json = Mock()
+            with patch.object(module.time, "monotonic", return_value=1000):
+                api.keep_session_active()
+                child.keep_session_active()
+            api.json.assert_called_once_with("POST", "/api/v1/auth/activity", {})
+            child.json.assert_not_called()
+
+    def test_expired_session_stops_without_logging_in_again(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            api = self.client(temporary)
+            api.json = Mock(side_effect=module.SessionExpired())
+            with patch.object(module.time, "monotonic", return_value=1000):
+                with self.assertRaises(module.SessionExpired):
+                    api.keep_session_active()
+
+    def test_temporary_activity_error_is_retried_later(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            api = self.client(temporary)
+            api.json = Mock(side_effect=[module.ApiHttpError(503, None, "unavailable"), None])
+            with patch.object(module.time, "monotonic", return_value=1000):
+                api.keep_session_active()
+            with patch.object(module.time, "monotonic", return_value=1301):
+                api.keep_session_active()
+            self.assertEqual(2, api.json.call_count)
+
+
+class ImportProgressTest(unittest.TestCase):
+    def test_progress_is_visible_in_default_console(self):
+        with patch.object(module.builtins, "print") as output:
+            module.ConsoleOutput().write("进度 [#---] 已处理 1/4")
+        self.assertIn("进度 [#---] 已处理 1/4", output.call_args.args[0])
+
+    def test_scan_skips_macos_companion_files_and_preserves_real_document(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            real = root / "article.docx"
+            real.write_bytes(b"real")
+            (root / "._article.docx").write_bytes(b"metadata")
+            (root / ".DS_Store").write_bytes(b"metadata")
+            folder = root / "__MACOSX"
+            folder.mkdir()
+            (folder / "extra.pdf").write_bytes(b"metadata")
+            self.assertEqual([real], module.collect_files(root, root / "manifest.jsonl"))
+
+    def test_progress_counts_failures_as_processed_not_success(self):
+        result = module.import_progress(100, 20, 5, 4, 125, names=["article.pdf"])
+        for text in ["25.0%", "已处理 25/100", "正文完成 20", "失败/待处理 5",
+                     "在途 4", "未提交 71", "2分05秒", "article.pdf"]:
+            self.assertIn(text, result)
+
+    def test_paused_and_empty_directory(self):
+        result = module.import_progress(0, 0, 0, 0, 0, paused=True)
+        self.assertIn("100.0%", result)
+        self.assertIn("存储暂停", result)
+
+
+class StorageRecoveryTest(unittest.TestCase):
+    def test_other_upload_waits_until_real_probe_succeeds(self):
+        import threading
+        gate = module.StorageRecovery()
+        probing = threading.Event()
+        release = threading.Event()
+        second_ran = threading.Event()
+        results = []
+        errors = []
+        first = Mock(side_effect=[
+            module.ApiHttpError(500, None, "对象存储写入失败"), {"fileId": "first"}])
+        def waiting(api, seconds):
+            probing.set()
+            if not release.wait(3):
+                raise RuntimeError("probe was not released")
+        def run(operation):
+            try:
+                results.append(gate.run(Mock(), operation))
+            except BaseException as error:
+                errors.append(error)
+        with patch.object(module, "pause", side_effect=waiting):
+            a = threading.Thread(target=run, args=(first,))
+            b = threading.Thread(target=run, args=(lambda: second_ran.set(),))
+            a.start()
+            try:
+                self.assertTrue(probing.wait(3))
+                b.start()
+                self.assertFalse(second_ran.wait(0.05))
+            finally:
+                release.set()
+                a.join(3)
+                if b.ident is not None:
+                    b.join(3)
+        self.assertFalse(a.is_alive())
+        self.assertFalse(b.is_alive())
+        self.assertEqual([], errors)
+        self.assertTrue(second_ran.is_set())
+
+    def test_outage_retries_same_upload_and_reopens_gate_only_after_write(self):
+        gate = module.StorageRecovery()
+        api = Mock()
+        operation = Mock(side_effect=[
+            module.ApiHttpError(500, None, "对象存储写入失败"),
+            module.ApiHttpError(500, None, "对象存储写入失败"),
+            {"fileId": "recovered"},
+        ])
+        def waiting(client, seconds):
+            self.assertFalse(gate.ready.is_set())
+            self.assertEqual(30, seconds)
+        with patch.object(module, "pause", side_effect=waiting) as pause:
+            self.assertEqual({"fileId": "recovered"}, gate.run(api, operation))
+        self.assertEqual(2, pause.call_count)
+        self.assertEqual(3, operation.call_count)
+        self.assertTrue(gate.ready.is_set())
+
+    def test_unrelated_500_is_not_replayed(self):
+        gate = module.StorageRecovery()
+        operation = Mock(side_effect=module.ApiHttpError(500, None, "创建文档失败"))
+        with self.assertRaises(module.ApiHttpError):
+            gate.run(Mock(), operation)
+        operation.assert_called_once()
+        self.assertTrue(gate.ready.is_set())
+
+    def test_unrelated_probe_failure_releases_waiters(self):
+        gate = module.StorageRecovery()
+        operation = Mock(side_effect=[
+            module.ApiHttpError(500, None, "对象存储写入失败"),
+            module.SessionExpired(),
+        ])
+        with patch.object(module, "pause"), self.assertRaises(module.SessionExpired):
+            gate.run(Mock(), operation)
+        self.assertTrue(gate.ready.is_set())
+
+    def test_ambiguous_transport_failure_is_not_replayed(self):
+        gate = module.StorageRecovery()
+        operation = Mock(side_effect=module.ImportErrorWithMessage("curl timeout"))
+        with self.assertRaises(module.ImportErrorWithMessage):
+            gate.run(Mock(), operation)
+        operation.assert_called_once()
+
+
 class EnrichmentResumeTest(unittest.TestCase):
     def test_explicit_selection_excludes_unselected_files_and_rejects_parent_paths(self):
         with tempfile.TemporaryDirectory() as temporary:

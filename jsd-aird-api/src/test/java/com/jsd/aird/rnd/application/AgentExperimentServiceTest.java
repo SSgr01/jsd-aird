@@ -74,7 +74,7 @@ class AgentExperimentServiceTest {
     final ExperimentRepository repository = mock(ExperimentRepository.class);
     final AuthorizationService authorization = mock(AuthorizationService.class);
     final AgentExperimentService service = new AgentExperimentService(repository, drafts,
-        authorization, jdbc, json, new JsonCanonicalizer(json), templates);
+        authorization, jdbc, json, new JsonCanonicalizer(json), templates, mock(ExperimentDocumentSearch.class));
     final UUID experiment = UUID.randomUUID(), version = UUID.randomUUID();
 
     @BeforeEach void actor() { ActorContext.set(new Actor(UUID.randomUUID(), UUID.randomUUID(), "test")); }
@@ -146,6 +146,48 @@ class AgentExperimentServiceTest {
         ((ObjectNode)model.path("documentSnapshot").path("sheets").path("notes").path("cellData").path("0").path("0"))
             .put("v", "本次保存后修改");
         assertThatThrownBy(() -> service.validateSource(source, null)).isInstanceOf(ApiException.class);
+    }
+
+    @Test void readsOnlyRequestedWorkbookCellsAndPreservesDisplayUnits() throws Exception {
+        var model = json.createObjectNode();
+        model.set("documentSnapshot", json.readTree("""
+            {"sheets":{"experiment":{"name":"原表","cellData":{
+              "7":{"2":{"v":"样品"},"6":{"v":"SJ-244检"},"7":{"v":"其他组"}},
+              "9":{"6":{"v":0.743,"s":{"n":{"pattern":"0.0%"}}}}
+            }},"other":{"name":"别表","cellData":{"7":{"6":{"v":"其他表"}}}}}}
+            """));
+        var projection = new AgentExperimentProjection(json);
+        var request = json.createObjectNode().put("section", "content").put("sheet", "原表").put("cell_range", "C8:G10");
+        var found = projection.page(experiment, version(model), request);
+        assertThat(found.path("total").asInt()).isEqualTo(3);
+        assertThat(found.path("complete").asBoolean()).isTrue();
+        assertThat(projection.modelText(found)).contains("原表!C8:G10", "G8", "SJ-244检", "G10", "0.743", "0.0%")
+            .doesNotContain("其他组", "其他表");
+        assertThatThrownBy(() -> projection.page(experiment, version(model), request.put("cell_range", "A1:J100")))
+            .isInstanceOf(ApiException.class);
+    }
+
+    @Test void focusedWorkbookReadKeepsSameColumnValuesAndSkipsOtherSheets() throws Exception {
+        var model = json.createObjectNode();
+        model.set("documentSnapshot", json.readTree("""
+            {"sheetOrder":["other","target"],"sheets":{
+              "other":{"name":"无关表","cellData":{"23":{"2":{"v":"DSP-612A"}}}},
+              "target":{"name":"综合","cellData":{
+                "7":{"2":{"v":"样品"},"6":{"v":"SJ-244检"},"7":{"v":"其他组"}},
+                "9":{"2":{"v":"固含"},"6":{"v":0.743,"s":{"n":{"pattern":"0.0%"}}}},
+                "14":{"2":{"v":"涂料方案"},"6":{"v":"G-6653"}},
+                "23":{"2":{"v":"DSP-612A/1%"},"6":{"v":2}},
+                "24":{"2":{"v":"SS059/碳酸丙烯酯=1/1"},"6":{"v":1.23}}
+              }}
+            }}
+            """));
+        var projection = new AgentExperimentProjection(json);
+        var request = json.createObjectNode().put("section", "content");
+        request.putArray("focus_terms").add("SJ-244检").add("74.3%").add("DSP-612A").add("SS059");
+        var result = projection.page(experiment, version(model), request);
+        assertThat(result.path("content_scope").asText()).isEqualTo("MATCHED_CELLS");
+        assertThat(projection.modelText(result)).contains("综合!G8", "综合!G10", "综合!G15", "G-6653",
+            "综合!G24", "综合!G25", "1.23").doesNotContain("无关表", "其他组");
     }
 
     @Test void manualWordBodyPagesUnicodeWithoutARequiredTemplateAndMissingBodyIsExplicit() {

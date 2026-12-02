@@ -43,7 +43,8 @@ class AgentExperimentHierarchyPostgresTest {
         db.jdbc.update("INSERT INTO mdm.project_task(id,project_id,stage_id) VALUES(?,?,?)", task,project,stage);
         var json=new ObjectMapper();
         service=new AgentExperimentService(mock(ExperimentRepository.class),mock(ExperimentDraftFacade.class),
-            mock(AuthorizationService.class),db.jdbc,json,new JsonCanonicalizer(json),mock(TemplateDataImportFacade.class));
+            mock(AuthorizationService.class),db.jdbc,json,new JsonCanonicalizer(json),
+            mock(TemplateDataImportFacade.class),mock(ExperimentDocumentSearch.class));
     }
     @AfterEach void actor() { ActorContext.clear(); }
 

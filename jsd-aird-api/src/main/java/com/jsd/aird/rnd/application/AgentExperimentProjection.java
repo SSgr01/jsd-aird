@@ -9,9 +9,12 @@ import com.jsd.aird.shared.lab.LabWorkbook;
 import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import java.util.*;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.util.CellReference;
 
 /** Bounded, versioned business records and saved document values, without editor internals. */
 final class AgentExperimentProjection {
+    static final int RANGE_LIMIT = 180;
     static final Set<String> SECTIONS = Set.of("overview", "samples", "formulaItems", "processSteps", "testResults", "tables", "events", "content");
     private static final Set<String> VALUE_SECTIONS = Set.of("formulaItems", "processSteps", "testResults");
     private final ObjectMapper json;
@@ -21,6 +24,13 @@ final class AgentExperimentProjection {
     ObjectNode page(UUID id, ExperimentModels.Version version, JsonNode query) {
         hasSelection(query); // Validate optional selectors consistently for every section.
         String section = query.path("section").asText("overview");
+        boolean focus = query.hasNonNull("focus_terms");
+        boolean range = query.hasNonNull("sheet") || query.hasNonNull("cell_range");
+        boolean scopedContent = focus || range;
+        if (scopedContent && !"content".equals(section))
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "正文定位仅适用于实验 section=content");
+        if (focus && range)
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "正文关键词和单元格范围请选择一种");
         if ("record".equals(section)) {
             if (query.path("offset").asInt() != 0 || hasSelection(query))
                 throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "完整实验读取不接受局部筛选，请使用分区分页");
@@ -44,9 +54,10 @@ final class AgentExperimentProjection {
                 throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "完整实验较大，请按概览分区分页读取");
             return full;
         }
-        int offset = query.path("offset").asInt(0), limit = query.path("limit").asInt(8);
-        if (!(SECTIONS.contains(section) || "summary".equals(section)) || offset < 0 || offset > 100000 || limit < 1 || limit > 40)
-            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "实验分页：section 无效，offset >= 0，limit 为 1–40");
+        int maxLimit = scopedContent ? RANGE_LIMIT : 40;
+        int offset = query.path("offset").asInt(0), limit = query.path("limit").asInt(scopedContent ? RANGE_LIMIT : 8);
+        if (!(SECTIONS.contains(section) || "summary".equals(section)) || offset < 0 || offset > 100000 || limit < 1 || limit > maxLimit)
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "实验分页：section、offset 或 limit 无效");
         var model = version.editModel();
         var definition = model.path("templateInstance").path("definition");
         var result = json.createObjectNode().put("experiment_id", id.toString())
@@ -62,17 +73,21 @@ final class AgentExperimentProjection {
             if (hasSelection(query))
                 throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "保存正文不接受样品或字段筛选，请按 offset/limit 分页");
             var document = savedDocument(version);
-            var units = contentUnits(document);
+            var units = focus ? focusedUnits(document, query.path("focus_terms"), result)
+                : range ? rangeUnits(document, query, result) : contentUnits(document);
             var selected = result.putArray("records");
             int cursor = offset;
             while (cursor < units.size() && selected.size() < limit) {
                 selected.add(units.get(cursor));
-                if (text(result).length() > 9000 && selected.size() > 1) { selected.remove(selected.size() - 1); break; }
+                if (text(result).length() > (scopedContent ? 30000 : 9000) && selected.size() > 1) {
+                    selected.remove(selected.size() - 1); break;
+                }
                 cursor++;
             }
             result.put("offset", offset).put("returned", selected.size()).put("total", units.size())
                 .put("complete", !document.isEmpty() && offset == 0 && cursor == units.size());
             if (document.isEmpty()) result.put("content_notice", "没有已保存的文档正文；结构化实验内容仍可按其他分区读取，原上传文件请查看 files 目录。");
+            else if (focus && units.isEmpty()) result.put("content_notice", "本次关键词未在保存正文中命中。可调整检索词，或按已知工作表和区域读取。");
             if (cursor < units.size()) result.put("next_offset", cursor);
             if (result.toString().length() > 80000)
                 throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "单个正文单元格过大，请在实验页面查看");
@@ -172,6 +187,87 @@ final class AgentExperimentProjection {
                 units.add(json.createObjectNode().put("text", new String(points, i, Math.min(1000, points.length - i))));
         } else document.path("cells").forEach(units::add);
         return units;
+    }
+
+    private List<JsonNode> rangeUnits(JsonNode document, JsonNode query, ObjectNode result) {
+        var sheet = query.path("sheet").asText("");
+        var range = query.path("cell_range").asText("").toUpperCase(Locale.ROOT);
+        if (sheet.isBlank() || !range.matches("[A-Z]{1,3}[1-9][0-9]{0,6}(:[A-Z]{1,3}[1-9][0-9]{0,6})?"))
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "请同时指定工作表 sheet 和 A1 或 A1:H20 格式的 cell_range");
+        var endpoints = range.split(":");
+        var start = new CellReference(endpoints[0]);
+        var end = new CellReference(endpoints[endpoints.length - 1]);
+        int height = end.getRow() - start.getRow() + 1, width = end.getCol() - start.getCol() + 1;
+        if (width <= 0 || height <= 0 || (long)width * height > 600)
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "每次最多指定 600 个单元格，请缩小读取范围");
+        result.put("sheet", sheet).put("cell_range", range);
+        var cells = new ArrayList<JsonNode>();
+        for (var item : document.path("cells")) if (sheet.equals(item.path("sheet").asText())) {
+            var cell = new CellReference(item.path("cell").asText());
+            if (cell.getRow() >= start.getRow() && cell.getRow() <= end.getRow()
+                    && cell.getCol() >= start.getCol() && cell.getCol() <= end.getCol()) cells.add(item);
+        }
+        return cells;
+    }
+
+    private List<JsonNode> focusedUnits(JsonNode document, JsonNode terms, ObjectNode result) {
+        if (!terms.isArray() || terms.isEmpty() || terms.size() > 12)
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "正文定位须提供 1–12 个关键词");
+        var needles = new LinkedHashSet<String>();
+        for (var term : terms) {
+            if (!term.isTextual() || term.asText().isBlank() || term.asText().length() > 160)
+                throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "正文关键词须为 1–160 字符");
+            needles.add(focusText(term.asText()));
+        }
+        result.put("content_scope", "MATCHED_CELLS").set("focus_terms", terms);
+        if (document.has("text")) return contentUnits(document).stream()
+            .filter(block -> needles.stream().anyMatch(focusText(block.path("text").asText())::contains)).toList();
+
+        record Cell(JsonNode data, int row, int column) {}
+        var cellsBySheet = new LinkedHashMap<String, List<Cell>>();
+        var hitsBySheet = new LinkedHashMap<String, Map<String, List<Cell>>>();
+        var formatter = new DataFormatter(Locale.ROOT);
+        for (var value : document.path("cells")) {
+            var sheet = value.path("sheet").asText();
+            var address = new CellReference(value.path("cell").asText());
+            var cell = new Cell(value, address.getRow(), address.getCol());
+            cellsBySheet.computeIfAbsent(sheet, key -> new ArrayList<>()).add(cell);
+            var raw = value.path("value");
+            var display = raw.asText("");
+            if (raw.isNumber() && value.path("number_format").asText().contains("%"))
+                display = formatter.formatRawCellContents(raw.asDouble(), -1, value.path("number_format").asText());
+            var searchable = focusText(display);
+            for (var term : needles) if (searchable.contains(term))
+                hitsBySheet.computeIfAbsent(sheet, key -> new LinkedHashMap<>())
+                    .computeIfAbsent(term, key -> new ArrayList<>()).add(cell);
+        }
+        var selected = new ArrayList<JsonNode>();
+        var covered = new LinkedHashSet<String>();
+        var sheets = hitsBySheet.entrySet().stream()
+            .sorted(Comparator.<Map.Entry<String, Map<String, List<Cell>>>>comparingInt(entry -> entry.getValue().size()).reversed())
+            .toList();
+        for (var sheet : sheets) {
+            if (selected.size() >= RANGE_LIMIT || covered.containsAll(sheet.getValue().keySet())) continue;
+            var rows = new TreeSet<Integer>();
+            var columns = new HashSet<Integer>(List.of(0, 1, 2));
+            for (var hits : sheet.getValue().values()) for (var cell : hits.stream().limit(6).toList()) {
+                rows.add(cell.row());
+                columns.add(cell.column());
+            }
+            int first = Math.max(0, rows.getFirst() - 2), last = rows.getLast() + 2;
+            for (var cell : cellsBySheet.get(sheet.getKey())) {
+                boolean near = last - first <= 32 ? cell.row() >= first && cell.row() <= last
+                    : !rows.subSet(cell.row() - 2, true, cell.row() + 2, true).isEmpty();
+                if (near && columns.contains(cell.column())) selected.add(cell.data());
+            }
+            covered.addAll(sheet.getValue().keySet());
+        }
+        return selected;
+    }
+
+    private static String focusText(String value) {
+        return java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
+            .replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
     }
 
     private JsonNode savedDocument(ExperimentModels.Version version) {
@@ -313,7 +409,23 @@ final class AgentExperimentProjection {
         if ("summary".equals(section)) return output.append("这是目录摘要，正文尚未读取。结构化样品数：")
             .append(page.path("sample_count").asInt()).append("。样品数不包括背景中的方案、配方或历史引用；请读取同一版本概览后再判断资料缺口。").toString();
         if ("content".equals(section)) {
-            output.append(com.jsd.aird.shared.business.BusinessViews.modelMarkdown("页面保存正文", page.path("records"))).append('\n');
+            if (page.has("cell_range") || "MATCHED_CELLS".equals(page.path("content_scope").asText())) {
+                if (page.has("cell_range")) {
+                    output.append("页面保存正文范围：").append(page.path("sheet").asText()).append('!')
+                        .append(page.path("cell_range").asText()).append('\n');
+                } else {
+                    output.append("已按关键词提取局部正文：").append(page.path("focus_terms")).append('\n');
+                }
+                for (var item : page.path("records")) {
+                    var value = ((ObjectNode)item).deepCopy();
+                    value.remove(List.of("sheet", "cell", "value_type"));
+                    if (!page.has("cell_range") && item.hasNonNull("sheet"))
+                        output.append(item.path("sheet").asText()).append('!');
+                    output.append(item.path("cell").asText()).append(' ').append(value).append('\n');
+                }
+            } else {
+                output.append(com.jsd.aird.shared.business.BusinessViews.modelMarkdown("页面保存正文", page.path("records"))).append('\n');
+            }
             if (page.has("content_notice")) output.append(page.path("content_notice").asText()).append('\n');
             output.append("本页范围：").append(page.path("offset").asInt()).append(" 起，返回 ")
                 .append(page.path("returned").asInt()).append(" 项，共 ").append(page.path("total").asInt()).append(" 项。\n");

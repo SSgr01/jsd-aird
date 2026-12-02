@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 
 from fastapi import HTTPException
 
@@ -31,6 +32,10 @@ PAGE = {"offset": {"type": "integer", "minimum": 0, "maximum": 100000},
 FILTERS = {"type": "object", "additionalProperties": True}
 READ_PARAMETERS = {
     "ref": REFERENCE, "section": STRING, "sample_key": STRING,
+    "sheet": {"type": "string", "description": "实验保存正文的工作表名称，配合 section=content 和 cell_range。"},
+    "cell_range": {"type": "string", "description": "实验保存正文的局部范围，例如 A8:J15。"},
+    "focus_terms": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 160},
+                    "description": "在已选实验版本内读取包含指定样品、批号、物料或数值的局部正文。"},
     "page": {"type": "integer", "minimum": 1, "description": "图谱原始页码，配合section=page和include_file=true读取原图。"},
     "include_file": {"type": "boolean"}, "file_id": STRING,
     "field_codes": {"type": "array", "maxItems": 8, "items": STRING,
@@ -55,6 +60,7 @@ query按连续文本匹配，使用一个明确编号或关键词，不把客户
 品管、生产和研发资料的content为页面已保存正文，登记字段不能代替正文。大正文使用section=content，按reading中的offset、returned、total与next_offset读完；单元格原值、公式与数字格式保持区分。files仅为原文件目录，include_file=true按file_id下载原上传内容；有business_file.reading_path时用原生read阅读该文本投影，图片用read_image。文本投影不能代替内嵌图片和版式阅读。原件可能早于页面保存正文，不能相互替代。没有保存正文时按content_notice说明缺失，并按需要读取原件。
 项目business_links可发现会议纪要、项目文档、资料参考及关联业务资料。日报周报先读完RELATED_ACTIVITY及全部索引分页，再按报告需要展开正文、原文件和附件；发现目录、读取正文、下载原件与实际阅读附件是不同动作。不要求逐个附件全部读取。后台可阅读任务目录中的文件与大结果，不能运行脚本、修改文件或交付文件。
 实验目录不是正文。判断配方、方法或结果是否缺失前先读固定版本概览中的共用字段、背景与方案；样品数为零不代表没有配方说明。项目资料数不是配方物料数。背景引用历史实验时沿明确的实验与版本回读，区分历史值、拟定条件和本次记录。
+用户已给出实验文件名时，先用 type=EXPERIMENT、query=完整文件名（可省略扩展名）查询，分开把样品号、批号、配方物料等传入 content_terms。用户明确问原表时优先 exact_file_name 并核对 document_match.positions。涉及特定样品或字段时，用 business_read 的 section=content、sheet、cell_range 从命中行读取列标题、标签和同列值；分开的范围可用 business_read_many。只读取问题所需范围。同样品号、测量值和配方行按原表核对归属。
 实验section=record包含结构化分区及页面保存正文；过大时按section_counts逐分区读取，其中content保留未绑定字段的备注、额外工作表及Word文字。实验原上传文件也通过files及include_file/file_id按需读取，历史版本仅列该版本来源；附加文件仅在当前版本目录列出。没有上传文件的在线实验不生成原件。
 精确统计使用business_query；大数据用output=file取得原生分析文件，再用原生文件和脚本能力分析。缺失、未测、零值、单位及条件保持区分。
 同一任务中，已完整读取的同版本、同分区和同分页结果直接复用，不为整理结论或更换输出格式重新搜索、重读。导出表格优先使用已取得的rows或dataset.path，通过原生文件和脚本能力转换；文件路径不等于已读取。仅在缺少字段或分页、来源版本变化、用户要求刷新当前状态时补充查询；沿next_offset读取未读页，不重复从第一页开始。历史结果已被压缩且必要数据或出处无法恢复时允许重读，不凭摘要补造数据。
@@ -93,8 +99,36 @@ def reading_size(result):
     return len(json.dumps(model_result(result), ensure_ascii=False, separators=(",", ":")))
 
 
+def experiment_focus(request):
+    if not isinstance(request, str) or re.search(r"整份|整张|整表|全表|全文|逐项|完整|全部|所有|导出", request):
+        return []
+    question = re.sub(r"《[^》]+》", " ", request)
+    identifiers = re.findall(
+        r"(?<![A-Za-z0-9])(?:[A-Za-z]{1,12}-?\d+[A-Za-z0-9-]*(?:检[①②一二12]?)?"
+        r"(?:/[A-Za-z]{1,12}-?\d+[A-Za-z0-9-]*)?|\d+(?:\.\d+)?\s*%)", question)
+    return list(dict.fromkeys(term.replace(" ", "") for term in identifiers))[:12]
+
+
+def named_experiment_search(request, payload):
+    if not isinstance(request, str) or payload.get("offset") or not payload.get("query"):
+        return None
+    titles = re.findall(r"《([^》]{6,200})》", request)
+    focus = experiment_focus(request)
+    if len(titles) != 1 or not focus:
+        return None
+    title = titles[0]
+    query = payload["query"]
+    if not isinstance(query, str):
+        return None
+    if query.casefold() not in title.casefold() and not any(
+            term.casefold() in query.casefold() for term in experiment_focus(title)):
+        return None
+    return title, focus
+
+
 async def read_record(context, args, *, paginate=True):
     payload = {key: value for key, value in args.items() if key != "refresh"}
+    automatic_focus = False
     if isinstance(payload.get("sample_key"), str):
         payload["sample_key"] = payload["sample_key"].strip()
     if not payload.get("sample_key"):
@@ -103,6 +137,13 @@ async def read_record(context, args, *, paginate=True):
         payload.pop("field_codes", None)
     if payload.get("ref", {}).get("type") == "EXPERIMENT":
         payload.setdefault("section", "record")
+        if (paginate and not context.run.get("automation") and payload["section"] == "record"
+                and not any(payload.get(key) for key in ("include_file", "sample_key", "field_codes", "sheet", "cell_range"))):
+            focus = payload.get("focus_terms") or experiment_focus(context.run.get("request"))
+            if focus:
+                payload["section"] = "content"
+                payload["focus_terms"] = focus
+                automatic_focus = not args.get("focus_terms")
     runtime = context.runtime
     if runtime is not None and hasattr(runtime, "briefings"):
         payload = runtime.briefings.read_request(context.run, payload)
@@ -119,6 +160,9 @@ async def read_record(context, args, *, paginate=True):
             if hasattr(runtime, "validate_reused_read") else None)
     else:
         result = await operation()
+    if automatic_focus and result.get("reading", {}).get("content_scope") == "MATCHED_CELLS" \
+            and result["reading"].get("total") == 0:
+        return await read_record(context, args, paginate=False)
     if (paginate and payload.get("section") == "record" and payload.get("ref", {}).get("type") == "EXPERIMENT"
             and reading_size(result) > 32000):
         # Do not deliver a head/tail excerpt as a complete record. Its fixed
@@ -255,13 +299,41 @@ def handler(name):
                 ]
                 if any(item["source_ref"] not in payload.get("source_refs", []) for item in payload["research_basis"]):
                     raise HTTPException(422, "RESEARCH_BASIS_SOURCE_NOT_LINKED: include the same retrieved evidence_id in source_refs")
+        named_experiment = None
+        if name == "business_search" and payload.get("type") == "EXPERIMENT" and not context.run.get("automation") \
+                and args.get("read_records") is not False:
+            named_experiment = named_experiment_search(context.run.get("request"), payload)
+        if named_experiment:
+            title, focus = named_experiment
+            result = await context.host(context.principal, name, {**payload, "query": title, "limit": 2}, context.run["id"])
+            candidates = result.get("candidates", [])
+            exact = candidates and candidates[0].get("document_match", {}).get("exact_file_name")
+            if exact and len(candidates) == 1 and not result.get("next_offset") and candidates[0].get("ref"):
+                selected = candidates[0]
+                try:
+                    read = await read_record(context, {"ref": selected["ref"], "section": "content", "focus_terms": focus,
+                        **({"refresh": True} if args.get("refresh") else {})})
+                except HTTPException as error:
+                    return {**result, "reading_error": {"status": error.status_code, "message": str(error.detail)}}
+                if read.get("candidates") and read.get("reading", {}).get("returned", 0) > 0 and reading_size(read) <= 12000:
+                    return {**result, **read, "candidates": [
+                        {**candidate, "document_match": selected["document_match"]} for candidate in read["candidates"]],
+                        "next_action": "已返回原表局部正文和坐标。按证据直接作答，仅在缺少必要字段时补读。"
+                            "单位以对应单元格格式、同组表头或已确认的资料口径为依据。合计为100或物料名含%均不足以认定投料量为百分比。"
+                            "单位不明确时保留原值并注明；只引用同组同列的记录，局部正文未覆盖的行不据此推算。"}
+            if exact:
+                return result
+            if title == payload["query"]:
+                return result
         result = await context.host(context.principal, name, payload, context.run["id"])
         if name == "business_search" and not args.get("type"):
             query = args.get("query", args.get("filters", {}).get("query"))
             if query:
                 result = {**result, "query_executed": False, "pending_query": query,
                     "next_action": "这只是能力目录，尚未执行名称查询。按resource_types选择具体type；产品型号可并行查询EXPERIMENT、RESEARCH_TEST、QUALITY_STANDARD、STRUCTURED_DATA，不能只查RAW_MATERIAL后判定无资料。"}
-        if name == "business_search" and args.get("type") and args.get("read_records", True):
+        document_lookup = args.get("type") == "EXPERIMENT" and any(
+            item.get("document_match") for item in result.get("candidates", []))
+        if name == "business_search" and args.get("type") and not document_lookup and args.get("read_records", True):
             refs = [item["ref"] for item in result.get("candidates", []) if item.get("ref")]
             if 0 < len(refs) <= 4 and not result.get("next_offset"):
                 read = await read_many(context, [{"ref": ref, **({"refresh": True} if args.get("refresh") else {})} for ref in refs])
@@ -288,14 +360,16 @@ def business_pack():
             "project_refs": {"type": "array", "maxItems": 20, "items": {"type": "object", "properties": {
                 "type": {"const": "PROJECT"}, "id": STRING}, "required": ["type", "id"], "additionalProperties": False}}, **PAGE,
         }, ["task_type"]),
-        tool("business_search", "按权限查找业务对象。types可一次并行联查最多8类资料，逐类返回实际结果和错误；与type二选一。产品型号资料优先types=[EXPERIMENT,RESEARCH_TEST,QUALITY_STANDARD,RAW_MATERIAL,QUALITY_MANUAL,STRUCTURED_DATA]及准确query。不传type/types只返回能力目录。query是单个连续文本，不拆词。少量命中补齐固定正文。", {
+        tool("business_search", "按权限查找业务对象。查实验原表用type=EXPERIMENT、query=完整文件名、content_terms=各正文关键词，命中返回版本和工作表行号。types可并行联查最多8类；与type二选一。不传type/types只返回能力目录。其他查找的query是单个连续文本。", {
             "type": {"type": "string", "enum": READ_TYPES},
             "types": {"type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": True, "items": {"type": "string", "enum": READ_TYPES}},
             "query": STRING, "filters": FILTERS, **PAGE,
-            "read_records": {"type": "boolean", "description": "默认补齐不超过4条命中的正文；仅需目录时为false。"},
+            "content_terms": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 160},
+                              "description": "仅用于实验，分别传样品号、批号或物料等正文检索词。"},
+            "read_records": {"type": "boolean", "description": "实验正文命中默认只返回定位，其他少量命中默认补读正文。"},
             "refresh": {"type": "boolean"},
         }),
-        tool("business_read", "读取已保存正文及登记字段。大表格用section=content及offset/limit按next_offset读完。files是原文件目录，include_file=true下载原件；多个文件需指定file_id。原件可能早于保存正文，下载成功不代表已阅读。实验优先section=record，较大时按分区分页。", {
+        tool("business_read", "读取已保存正文及登记字段。实验用section=content、sheet与cell_range读取命中行列；需要完整记录时用section=record，较大时按分区分页。files是原文件目录，include_file=true下载原件；多个文件需指定file_id。", {
             **READ_PARAMETERS,
         }, ["ref"]),
         tool("business_read_many", "按固定ref批量读取正文，最多8条；每条单独授权，错误和分页分别返回。实验默认完整record。后台简报可传{}，服务端从本期冻结索引选择下一批未读记录及分页，无须复制ID；前台必须传requests。", {

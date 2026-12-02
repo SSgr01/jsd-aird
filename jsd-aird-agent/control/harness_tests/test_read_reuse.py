@@ -44,6 +44,43 @@ def test_empty_batch_only_becomes_server_continuation_for_background_reads():
 from aird_agent.hosts.jsd.briefings import Briefings, READ_TOOLS, ref_key, coverage
 
 
+async def test_experiment_question_routes_whole_read_to_fixed_version_focus(principal):
+    host = AsyncMock(return_value={"candidates": []})
+    run = {"id": "r", "request": "《USP-323B综合测试》里 SJ-244检 的74.3%对应哪组，DSP-612A和SS059用了多少？"}
+    context = ExecutionContext(principal, run, {}, host)
+    ref = {"type": "EXPERIMENT", "id": "experiment", "version_id": "saved"}
+    tool = business_pack().handlers["business_read"]
+    await tool(context, {"ref": ref, "section": "record"})
+    assert host.call_args.args[2] == {"ref": ref, "section": "content",
+                                    "focus_terms": ["SJ-244检", "74.3%", "DSP-612A", "SS059"]}
+    run["request"] = "逐项读取 SJ-244检 的整表"
+    await tool(context, {"ref": ref, "section": "record"})
+    assert host.call_args.args[2] == {"ref": ref, "section": "record"}
+
+
+@pytest.mark.parametrize("ambiguous", [False, True])
+async def test_named_experiment_search_projects_only_unique_exact_file(principal, ambiguous):
+    ref = {"type": "EXPERIMENT", "id": "experiment", "version_id": "saved"}
+    match = {"ref": ref, "document_match": {"exact_file_name": True}}
+    matches = [match, {**match, "ref": {**ref, "id": "another"}}] if ambiguous else [match]
+    search = {"candidates": matches}
+    read = {"candidates": [{"ref": ref, "text": "G8 SJ-244检"}], "reading": {"section": "content", "returned": 1}}
+    host = AsyncMock(side_effect=[search, read])
+    title = "USP-323B水解环氧树脂的性能测试（综合）2026.10.23"
+    context = ExecutionContext(principal, {"id": "r", "request": f"《{title}》里 SJ-244检 的74.3%对应哪组？"}, {}, host)
+    result = await business_pack().handlers["business_search"](context, {"type": "EXPERIMENT", "query": "USP-323B 水解环氧树脂"})
+    assert host.await_args_list[0].args[2]["query"] == title
+    if ambiguous:
+        assert host.await_count == 1
+        assert result == search
+    else:
+        assert host.await_count == 2
+        assert host.await_args_list[1].args[2] == {
+            "ref": ref, "section": "content", "focus_terms": ["SJ-244检", "74.3%"]}
+        assert result["reading"] == read["reading"]
+        assert result["candidates"][0]["text"] == "G8 SJ-244检"
+
+
 @pytest.mark.parametrize("name,arguments", [
     ("business_search", {"types": ["EXPERIMENT", "CUSTOMER"], "query": "part"}),
     ("business_search", {"type": "CUSTOMER", "query": "part"}),

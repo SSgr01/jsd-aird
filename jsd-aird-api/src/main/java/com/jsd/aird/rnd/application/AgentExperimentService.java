@@ -30,12 +30,14 @@ public class AgentExperimentService implements AgentExperimentFacade {
     private final ObjectMapper json;
     private final JsonCanonicalizer canonical;
     private final TemplateDataImportFacade templates;
+    private final ExperimentDocumentSearch documentSearch;
 
     public AgentExperimentService(ExperimentRepository repository, ExperimentDraftFacade drafts,
             AuthorizationService authorization, JdbcTemplate jdbc, ObjectMapper json,
-            JsonCanonicalizer canonical, TemplateDataImportFacade templates) {
+            JsonCanonicalizer canonical, TemplateDataImportFacade templates, ExperimentDocumentSearch documentSearch) {
         this.repository = repository; this.drafts = drafts; this.authorization = authorization;
         this.jdbc = jdbc; this.json = json; this.canonical = canonical; this.templates = templates;
+        this.documentSearch = documentSearch;
     }
 
     private PermissionCheck check(UUID id) {
@@ -72,6 +74,9 @@ public class AgentExperimentService implements AgentExperimentFacade {
             if (offset < 0 || offset > 100000 || query.length() > 1000) throw new ApiException(ApiErrorCode.BAD_REQUEST);
             var org = ActorContext.required().organizationId();
             boolean briefing = args.hasNonNull("task_type");
+            if (!briefing && (!query.isEmpty() || args.has("content_terms"))) {
+                return searchDocuments(args, query, org, offset, result);
+            }
             var sql = new StringBuilder("SELECT " + (briefing ? "id,updated_at,revision" : "id") + " FROM rnd.experiment WHERE organization_id=? AND deleted=false "
                 + "AND (?='' OR title ILIKE ? OR experiment_no ILIKE ?)");
             var parameters = new java.util.ArrayList<Object>(java.util.List.of(org, query, "%" + query + "%", "%" + query + "%"));
@@ -133,6 +138,34 @@ public class AgentExperimentService implements AgentExperimentFacade {
         return result;
     }
 
+    private ObjectNode searchDocuments(ObjectNode args, String query, UUID organization, int offset, ObjectNode result) {
+        var terms = ExperimentDocumentSearch.terms(args, query);
+        if (terms.isEmpty()) throw new ApiException(ApiErrorCode.BAD_REQUEST, "请输入实验名称、编号或正文检索词");
+        int limit = args.path("limit").asInt(8);
+        if (limit < 1 || limit > 40) throw new ApiException(ApiErrorCode.BAD_REQUEST, "实验检索每页须为 1–40 条");
+        var candidates = (com.fasterxml.jackson.databind.node.ArrayNode)result.path("candidates");
+        var authorized = documentSearch.find(organization, uuid(args, "project_id"), query, terms, args).stream()
+            .filter(hit -> authorization.check(check(hit.id())).allowed());
+        var hits = authorized
+            .skip(offset).limit(limit + 1L).toList();
+        if (offset == 0 && !hits.isEmpty() && hits.getFirst().exactFileName())
+            hits = hits.stream().takeWhile(ExperimentDocumentSearch.Hit::exactFileName).toList();
+        for (var hit : hits.stream().limit(limit).toList()) {
+            var item = detail(hit.id());
+            var version = authorizedVersion(hit.id(), item.currentVersionId());
+            var candidate = candidate(hit.id(), version, item.summary(), json.createObjectNode().put("section", "summary"));
+            var matches = candidate.putObject("document_match");
+            if (!hit.fileName().isEmpty()) matches.put("source_file_name", hit.fileName());
+            matches.put("exact_file_name", hit.exactFileName());
+            matches.set("positions", documentSearch.matches(version.id(), terms));
+            candidates.add(candidate);
+        }
+        if (hits.size() > limit) result.put("next_offset", offset + limit);
+        result.put("next_action", "按命中文件名及位置选择实验。表格用 business_read 的 section=content、sheet 和 cell_range 读取相关行列。");
+        result.putObject("trace").put("kind", "AUTHORIZED_EXPERIMENT_RECORDS").put("read_at", Instant.now().toString());
+        return result;
+    }
+
     private ObjectNode candidate(UUID id, ExperimentModels.Version version, ExperimentModels.Summary summary, JsonNode query) {
         var projection = new AgentExperimentProjection(json);
         var content = projection.page(id, version, query);
@@ -159,8 +192,11 @@ public class AgentExperimentService implements AgentExperimentFacade {
         content.set("current_relations", relations);
         String text = projection.text(canonical.canonicalize(content));
         var page = json.createObjectNode().put("section", query.path("section").asText("overview"))
-            .put("offset", query.path("offset").asInt(0)).put("limit", query.path("limit").asInt(8));
-        for (var name : List.of("sample_key", "field_codes")) if (query.hasNonNull(name)) page.set(name, query.get(name));
+            .put("offset", query.path("offset").asInt(0))
+            .put("limit", query.path("limit").asInt(query.hasNonNull("cell_range") || query.hasNonNull("focus_terms")
+                ? AgentExperimentProjection.RANGE_LIMIT : 8));
+        for (var name : List.of("sample_key", "field_codes", "sheet", "cell_range", "focus_terms"))
+            if (query.hasNonNull(name)) page.set(name, query.get(name));
         var source = json.createObjectNode().put("kind", "BUSINESS_RECORD").put("resource_type", "EXPERIMENT")
             .put("resource_id", id.toString()).put("document_id", id.toString()).put("version_id", version.id().toString())
             .put("source_node_key", "EXPERIMENT:" + id + ":" + version.id() + ":" + canonical.hash(page)).put("title", summary.title())
@@ -172,7 +208,9 @@ public class AgentExperimentService implements AgentExperimentFacade {
             + com.jsd.aird.shared.business.BusinessViews.modelMarkdown("当前实验登记（日期为登记日期，不代替具体测定日期）", registration)
             + "\n" + projection.modelText(content));
         var reading = result.putObject("reading").put("section", content.path("section").asText()).put("offset", content.path("offset").asInt());
-        for (var key : List.of("section_counts", "next_offset", "total", "returned", "complete", "content_notice")) if (content.has(key)) reading.set(key, content.get(key));
+        for (var key : List.of("section_counts", "next_offset", "total", "returned", "complete", "content_notice", "sheet", "cell_range",
+                "content_scope", "focus_terms"))
+            if (content.has(key)) reading.set(key, content.get(key));
         result.set("source", source); return result;
     }
 

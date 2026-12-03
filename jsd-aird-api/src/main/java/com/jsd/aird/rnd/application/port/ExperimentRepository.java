@@ -76,6 +76,7 @@ public interface ExperimentRepository extends com.jsd.aird.tpl.api.ExperimentTem
     List<UUID> readableIds(UUID organizationId, Collection<UUID> ids, DataScopeFilter scope);
     default Optional<JsonNode> initialReviewedImport(UUID organizationId, UUID experimentId) { return Optional.empty(); }
     long count(UUID organizationId, Search search);
+    java.util.List<String> searchOwnerNames(UUID organizationId, String keyword, DataScopeFilter scope);
     Optional<Detail> detail(UUID organizationId, UUID id);
     /** Loads an active experiment while serializing against a concurrent delete/edit. */
     Optional<Detail> detailForUpdate(UUID organizationId, UUID id);

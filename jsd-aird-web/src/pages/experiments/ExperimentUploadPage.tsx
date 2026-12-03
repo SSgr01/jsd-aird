@@ -1,4 +1,4 @@
-import { useLatestRequest } from '@/services/query/use-request-guard';
+import { useLatestRequest, useRequestGuard } from '@/services/query/use-request-guard';
 import { usePolling } from '@/hooks/use-polling';
 import {
   CloudUploadOutlined,
@@ -16,30 +16,29 @@ import { generateUUID } from '@/utils/uuid';
 import { ProjectRelationPicker } from '@/components/project-relations/ProjectRelationPicker';
 import type { ProjectRelationTarget } from '@/services/project/project-resource-api';
 import { UploadWorkspace, type UploadWorkspaceRecord } from '@/components/upload-workspace';
-import { dataApi, type DataJob, type DataTemplateOption, type ExperimentSyncStatus, type ExperimentConversion } from '@/services/data/data-api';
+import { dataApi, type DataTemplateOption, type ExperimentSyncStatus } from '@/services/data/data-api';
 import { dataParseProgress, dataParseStageLabel } from '@/services/data/data-progress';
 import {
   importExperimentFile,
   deleteExperimentImport,
   listCategories,
-  listExperimentImports,
+  listExperimentUploadHistory,
   retryExperimentImport,
   stageExperimentFile,
   EXCEL_UPLOAD_LIMIT,
   EXPERIMENT_UPLOAD_LIMIT,
   isExperimentExcel,
   type Category,
-  type ExperimentImportJob,
+  type ExperimentUploadHistoryItem,
 } from '@/services/experiments/experiment-api';
 import { triggerNativeDownload } from '@/services/files/file-api';
 import { HttpError } from '@/services/http/errors';
 import { useAuthStore } from '@/stores/auth-store';
-import { assemblyActivity, loadAllPages } from './experiment-import-history-utils';
+import { assemblyActivity } from './experiment-import-history-utils';
 
-type UnifiedJob =
-  | { kind: 'FREEFORM'; job: ExperimentImportJob }
-  | { kind: 'TEMPLATE'; job: DataJob }
-  | { kind: 'CONVERSION'; job: ExperimentConversion & { sourceFileName: string } };
+type FreeJob = Extract<ExperimentUploadHistoryItem, { kind: 'FREEFORM' }>;
+type TemplateJob = Extract<ExperimentUploadHistoryItem, { kind: 'TEMPLATE' }>;
+type ConversionJob = Extract<ExperimentUploadHistoryItem, { kind: 'CONVERSION' }>;
 
 const ACTIVE_JOB_STATES = ['CREATED', 'QUEUED', 'PARSING', 'VALIDATING', 'COMMITTING'];
 
@@ -51,12 +50,11 @@ export function ExperimentUploadPage() {
   const navigate = useNavigate();
   const [mode, setMode] = useState<'TEMPLATE' | 'CONTENT_ONLY' | 'CONVERSION'>('TEMPLATE');
   const canAI = user?.permissions.includes('ai.use') ?? false;
-  const [conversions, setConversions] = useState<ExperimentConversion[]>([]);
   const [startingBatches, setStartingBatches] = useState<ReadonlySet<string>>(() => new Set());
   const startingBatchesRef = useRef(new Set<string>());
   const [files, setFiles] = useState<UploadFile[]>([]);
-  const [freeJobs, setFreeJobs] = useState<ExperimentImportJob[]>([]);
-  const [templateJobs, setTemplateJobs] = useState<DataJob[]>([]);
+  const [jobs, setJobs] = useState<ExperimentUploadHistoryItem[]>([]);
+  const [total, setTotal] = useState(0);
   const [categories, setCategories] = useState<Category[]>([]);
   const [templates, setTemplates] = useState<DataTemplateOption[]>([]);
   const [templatesLoading, setTemplatesLoading] = useState(false);
@@ -67,35 +65,50 @@ export function ExperimentUploadPage() {
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState('ALL');
   const [keyword, setKeyword] = useState('');
+  const [search, setSearch] = useState('');
   const [page, setPage] = useState({ current: 1, pageSize: 8 });
   const [retryingId, setRetryingId] = useState<string>();
   const [assemblyStatuses, setAssemblyStatuses] = useState<Record<string, ExperimentSyncStatus>>({});
   const requestedAssemblyStatuses = useRef(new Set<string>());
 
-  const loads = useLatestRequest('experiment-uploads');
+  const queryKey = JSON.stringify([user?.organizationId, user?.userId, page.current, page.pageSize, filter, search]);
+  const currentQuery = useRef(queryKey);
+  currentQuery.current = queryKey;
+  const beginLoad = useRequestGuard(queryKey);
+  const activeLoad = useRef<{ key: string; signal: AbortSignal }>();
   const load = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
-    const isCurrent = loads.begin();
+    if (queryKey !== currentQuery.current) return;
+    if (silent && activeLoad.current?.key === queryKey && !activeLoad.current.signal.aborted) return;
+    const request = beginLoad();
+    const active = { key: queryKey, signal: request.signal };
+    activeLoad.current = active;
     if (!silent) setLoading(true);
     try {
-      const [free, allTemplateJobs, conversionJobs] = await Promise.allSettled([
-        listExperimentImports(),
-        loadAllPages((page, size) => dataApi.listExperimentJobs({ page, size })),
-        dataApi.conversions(),
-      ]);
-      if (!isCurrent()) return;
+      const result = await listExperimentUploadHistory({
+        page: page.current, size: page.pageSize, status: filter, keyword: search,
+      }, request.signal);
+      if (!request.current()) return;
       if (!silent) requestedAssemblyStatuses.current.clear();
-      if (free.status === 'fulfilled') setFreeJobs(free.value);
-      if (conversionJobs.status === 'fulfilled') setConversions(conversionJobs.value);
-      if (allTemplateJobs.status === 'fulfilled') setTemplateJobs(allTemplateJobs.value
-        .filter((item) => item.importPurpose === 'EXPERIMENT_DRAFT'));
-      const failures = [free, allTemplateJobs, conversionJobs].filter(item => item.status === 'rejected');
-      if (failures.length && !silent) void message.error('部分导入记录加载失败，请刷新重试');
-    } catch (error) {
-      if (isCurrent() && !silent) void message.error(error instanceof Error ? error.message : '实验上传记录加载失败');
+      setJobs(result.items);
+      setTotal(result.total);
+      if (result.page !== page.current) setPage({ current: result.page, pageSize: page.pageSize });
+    } catch {
+      if (request.current() && !silent) void message.error('导入记录加载失败，请刷新重试');
     } finally {
-      if (isCurrent()) setLoading(false);
+      if (activeLoad.current === active) activeLoad.current = undefined;
+      if (request.current()) setLoading(false);
     }
-  }, [message, loads]);
+  }, [beginLoad, filter, message, page.current, page.pageSize, queryKey, search]);
+
+  useEffect(() => {
+    if (keyword.trim() === search) return;
+    const timer = window.setTimeout(() => {
+      setSearch(keyword.trim());
+      setPage((current) => ({ ...current, current: 1 }));
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [keyword, search]);
+  useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
     setTemplatesLoading(true);
@@ -119,16 +132,15 @@ export function ExperimentUploadPage() {
         }).catch((error) => void message.error(error instanceof Error ? error.message : '实验模板加载失败')).finally(() => setTemplatesLoading(false)),
       ]
       : [Promise.resolve().finally(() => setTemplatesLoading(false))];
-    void Promise.all([...catalog, load()]);
-  }, [canUpload, load]);
+    void Promise.all(catalog);
+  }, [canUpload, message]);
 
-  const running = useMemo(
-    () => [...freeJobs, ...templateJobs].some((job) => ACTIVE_JOB_STATES.includes(job.status)) || conversions.some(job => ['QUEUED', 'ACCEPTED', 'RUNNING'].includes(job.status)),
-    [freeJobs, templateJobs, conversions],
-  );
-  usePolling(() => load({ silent: true }), running, 2000);
+  const running = jobs.some((job) => job.kind === 'CONVERSION'
+    ? ['QUEUED', 'ACCEPTED', 'RUNNING'].includes(job.status)
+    : ACTIVE_JOB_STATES.includes(job.status));
+  usePolling(() => document.visibilityState === 'visible' ? load({ silent: true }) : Promise.resolve(), running, 3000, queryKey);
   useEffect(() => {
-    const refresh = () => { if (document.visibilityState === 'visible') void load({ silent: false }); };
+    const refresh = () => { if (document.visibilityState === 'visible') void load({ silent: true }); };
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => { window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
@@ -250,53 +262,37 @@ export function ExperimentUploadPage() {
     }
   };
 
-  const retry = async (job: ExperimentImportJob) => {
+  const retry = async (job: FreeJob) => {
     setRetryingId(job.id);
     try { await retryExperimentImport(job.id); await load(); void message.success(`“${job.sourceFileName}”已提交重新解析`); }
     catch (error) { void message.error(error instanceof Error ? error.message : '重新解析失败'); }
     finally { setRetryingId(undefined); }
   };
 
-  const jobs = useMemo<UnifiedJob[]>(() => [
-    ...freeJobs.map((job) => ({ kind: 'FREEFORM' as const, job })),
-    ...templateJobs.filter(job => !conversions.some(item => item.importJobId === job.id)).map((job) => ({ kind: 'TEMPLATE' as const, job })),
-    ...conversions.map((job) => ({ kind: 'CONVERSION' as const, job: { ...job, sourceFileName: job.sourceName } })),
-  ].filter((item) => {
-    const convertedJob = item.kind === 'CONVERSION' ? templateJobs.find(job => job.id === item.job.importJobId) : undefined;
-    const status = item.kind === 'CONVERSION'
-      ? convertedJob?.status === 'COMPLETED' ? 'COMPLETED' : ['FAILED', 'START_FAILED'].includes(item.job.status) || convertedJob?.status === 'FAILED' ? 'FAILED' : item.job.status === 'WAITING_REVIEW' ? 'WAITING_MAPPING' : 'PARSING'
-      : item.job.status === 'WAITING_CONFIRM' ? 'WAITING_MAPPING' : item.job.status;
-    return (filter === 'ALL' || status === filter)
-      && (!keyword || item.job.sourceFileName.toLowerCase().includes(keyword.toLowerCase()));
-  }).sort((a, b) => new Date(b.job.createdAt).getTime() - new Date(a.job.createdAt).getTime()), [filter, freeJobs, keyword, templateJobs, conversions]);
-
-  const visibleJobs = useMemo(
-    () => jobs.slice((page.current - 1) * page.pageSize, page.current * page.pageSize),
-    [jobs, page.current, page.pageSize],
-  );
   useEffect(() => {
-    const targets = visibleJobs.flatMap(({ kind, job }) =>
-      kind === 'TEMPLATE' && job.status === 'COMPLETED' && !requestedAssemblyStatuses.current.has(job.id) ? [job.id] : [],
+    const targets = jobs.flatMap((job) =>
+      job.kind === 'TEMPLATE' && job.status === 'COMPLETED' && !requestedAssemblyStatuses.current.has(job.id) ? [job.id] : [],
     );
     if (!targets.length) return;
     targets.forEach((id) => requestedAssemblyStatuses.current.add(id));
-    void Promise.all(targets.map(async (id) => [id, await dataApi.experimentSyncStatus(id)] as const))
+    void Promise.all(targets.map(async (id) => [id, await dataApi.experimentSyncStatus(id, 'summary')] as const))
       .then((items) => setAssemblyStatuses((current) => ({ ...current, ...Object.fromEntries(items) })))
       .catch(() => targets.forEach((id) => requestedAssemblyStatuses.current.delete(id)));
-  }, [assemblyStatuses, visibleJobs]);
-  const assemblyPollingKey = visibleJobs.flatMap(({ kind, job }) =>
-    kind === 'TEMPLATE' && assemblyActivity(assemblyStatuses[job.id]) === 'running' ? [job.id] : [],
+  }, [jobs]);
+  const assemblyPollingKey = jobs.flatMap((job) =>
+    job.kind === 'TEMPLATE' && assemblyActivity(assemblyStatuses[job.id]) === 'running' ? [job.id] : [],
   ).join('|');
   const assemblyReads = useLatestRequest(assemblyPollingKey);
   usePolling(async () => {
+    if (document.visibilityState !== 'visible') return;
     const isCurrent = assemblyReads.begin();
     const ids = assemblyPollingKey.split('|');
-    const items = await Promise.all(ids.map(async (id) => [id, await dataApi.experimentSyncStatus(id)] as const));
+    const items = await Promise.all(ids.map(async (id) => [id, await dataApi.experimentSyncStatus(id, 'summary')] as const));
     if (isCurrent()) setAssemblyStatuses((current) => ({ ...current, ...Object.fromEntries(items) }));
-  }, Boolean(assemblyPollingKey), 1800, assemblyPollingKey);
+  }, Boolean(assemblyPollingKey), 3000, assemblyPollingKey);
 
-  const records: UploadWorkspaceRecord[] = visibleJobs
-    .map((item) => item.kind === 'TEMPLATE' ? templateRecord(item.job) : item.kind === 'CONVERSION' ? conversionRecord(item.job) : freeRecord(item.job));
+  const records: UploadWorkspaceRecord[] = jobs
+    .map((job) => job.kind === 'TEMPLATE' ? templateRecord(job) : job.kind === 'CONVERSION' ? conversionRecord(job) : freeRecord(job));
 
   return (
     <UploadWorkspace
@@ -345,20 +341,20 @@ export function ExperimentUploadPage() {
       submitting={uploading}
       submitDisabled={mode !== 'CONTENT_ONLY' && !chosenTemplate}
       rightTitle="导入历史"
-      rightCount={jobs.length}
+      rightCount={total}
       rightFilters={[{ key: 'ALL', label: '全部' }, { key: 'PARSING', label: '处理中' }, { key: 'WAITING_MAPPING', label: '待核对' }, { key: 'COMPLETED', label: '导入完成' }, { key: 'FAILED', label: '失败' }]}
       activeFilter={filter}
       onFilterChange={(value) => { setFilter(value); setPage((current) => ({ ...current, current: 1 })); }}
       searchValue={keyword}
-      onSearchChange={(value) => { setKeyword(value); setPage((current) => ({ ...current, current: 1 })); }}
+      onSearchChange={setKeyword}
       records={records}
-      recordsLoading={loading && freeJobs.length + templateJobs.length === 0}
-      pagination={{ current: page.current, pageSize: page.pageSize, total: jobs.length }}
+      recordsLoading={loading}
+      pagination={{ current: page.current, pageSize: page.pageSize, total }}
       onPageChange={(current, pageSize) => setPage({ current, pageSize })}
     />
   );
 
-  function freeRecord(job: ExperimentImportJob): UploadWorkspaceRecord {
+  function freeRecord(job: FreeJob): UploadWorkspaceRecord {
     const progress = job.status === 'COMPLETED' ? 100 : job.status === 'FAILED' ? 0 : Math.min(99, Math.max(0, job.progress ?? 0));
     const stage = job.currentStage === 'CONVERTING_WORKBOOK' ? '正在转换 Excel'
       : job.currentStage === 'WAITING_WORKBOOK_PARSE' ? '转换完成，等待解析'
@@ -406,10 +402,9 @@ export function ExperimentUploadPage() {
     }
   }
 
-  function conversionRecord(job: ExperimentConversion): UploadWorkspaceRecord {
-    const linked = templateJobs.find(item => item.id === job.importJobId);
-    const reviewed = linked?.status === 'COMPLETED';
-    const failed = job.status === 'FAILED' || linked?.status === 'FAILED';
+  function conversionRecord(job: ConversionJob): UploadWorkspaceRecord {
+    const reviewed = job.linkedStatus === 'COMPLETED';
+    const failed = job.status === 'FAILED' || job.linkedStatus === 'FAILED';
     const status = reviewed ? { label: '导入已核对', color: 'success' }
       : failed ? { label: '转换失败', color: 'error' }
       : job.importJobId ? { label: '待人工核对', color: 'warning' }
@@ -418,31 +413,24 @@ export function ExperimentUploadPage() {
       : job.status === 'ACCEPTED' ? { label: '专家已受理', color: 'processing' }
       : { label: '未提交', color: 'default' };
     return {
-      id: `conversion-${job.id}`, name: job.sourceName,
+      id: `conversion-${job.id}`, name: job.sourceFileName,
       meta: `专家转换 · ${new Date(job.createdAt).toLocaleString('zh-CN')}`,
-      detail: job.errorMessage || linked?.errorMessage,
+      detail: job.errorMessage || job.linkedError,
       status,
       actions: <Space size={2} wrap>
         {job.importJobId && (canUpload || can('update')) && <Button type="link" onClick={() => navigate(`/experiments/template-imports/${job.importJobId}`)}>核对结果</Button>}
         {canAI && ['QUEUED', 'START_FAILED'].includes(job.status) && <Button type="link" loading={startingBatches.has(job.batchId)} onClick={() => void startBatch(job.batchId)}>{job.status === 'START_FAILED' ? '重试启动' : '启动转换'}</Button>}
         {canAI && job.status === 'FAILED' && <Button type="link" loading={startingBatches.has(job.batchId)} onClick={() => void startBatch(job.batchId, true)}>重试转换</Button>}
         {canAI && <Button type="link" href={`/agent/?conversion=${job.id}`}>查看专家处理</Button>}
-        {canUpload && <Button type="link" onClick={() => triggerNativeDownload(`/api/v1/data/experiment-conversions/${job.id}/source`, job.sourceName)}>下载原件</Button>}
+        {canUpload && <Button type="link" onClick={() => triggerNativeDownload(`/api/v1/data/experiment-conversions/${job.id}/source`, job.sourceFileName)}>下载原件</Button>}
       </Space>,
     };
   }
 
-  function templateRecord(job: DataJob): UploadWorkspaceRecord {
+  function templateRecord(job: TemplateJob): UploadWorkspaceRecord {
     const progress = dataParseProgress(job);
     const assembly = assemblyStatuses[job.id];
-    const assemblyLinks = assembly?.links ?? [];
-    const pendingCandidates = assembly?.plan?.candidates.filter((item) =>
-      ['NEEDS_REVIEW', 'BLOCKED', 'FAILED'].includes(item.status),
-    ) ?? [];
-    const pendingReasons = pendingCandidates.flatMap((item) =>
-      [...item.conflicts, ...item.warnings].map((entry) => entry.message),
-    );
-    const assemblyIssue = pendingReasons.find(Boolean) || assemblyLinks.find(item => item.errorMessage)?.errorMessage;
+    const assemblyIssue = assembly?.links.find(item => item.errorMessage)?.errorMessage;
     const needsDataReview = job.status === 'WAITING_MAPPING' || job.status === 'WAITING_CONFIRM';
     const showProgress = ACTIVE_JOB_STATES.includes(job.status) && !needsDataReview;
     return {
@@ -466,14 +454,14 @@ export function ExperimentUploadPage() {
     };
   }
 
-  async function retryTemplate(job: DataJob) {
+  async function retryTemplate(job: TemplateJob) {
     setRetryingId(job.id);
     try { await dataApi.retryExperimentJob(job.id,job.revision); await load(); void message.success(`“${job.sourceFileName}”已加入重新处理队列`); }
     catch (error) { void message.error(error instanceof Error ? error.message : '重试失败'); }
     finally { setRetryingId(undefined); }
   }
 
-  async function deleteTemplate(job: DataJob) {
+  async function deleteTemplate(job: TemplateJob) {
     try {
       await dataApi.deleteExperimentJob(job.id,job.revision);
       setAssemblyStatuses((current) => { const next = { ...current }; delete next[job.id]; return next; });
@@ -483,7 +471,7 @@ export function ExperimentUploadPage() {
     } catch (error) { void message.error(error instanceof Error ? error.message : '删除失败'); }
   }
 
-  async function deleteFree(job: ExperimentImportJob) {
+  async function deleteFree(job: FreeJob) {
     try { await deleteExperimentImport(job.id); await load(); void message.success('无模板导入记录已删除'); }
     catch (error) { void message.error(error instanceof Error ? error.message : '删除失败'); }
   }

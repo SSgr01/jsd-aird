@@ -8,6 +8,33 @@ import org.springframework.mock.web.MockHttpServletRequest;
 
 class PermissionRouteFilterTest {
     @Test
+    void experimentUploadPartsUseCreatePermissionWithoutExperimentId() throws Exception {
+        var actor = new com.jsd.aird.shared.security.Actor(java.util.UUID.randomUUID(),
+                java.util.UUID.randomUUID(), "uploader", "USER");
+        com.jsd.aird.shared.security.ActorContext.set(actor);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
+                        actor, null, java.util.List.of()));
+        try {
+            var filter = new PermissionRouteFilter(check -> {
+                assertThat(check.permissionCode()).isEqualTo("eln.upload.create");
+                assertThat(check.operation()).isEqualTo("WRITE");
+                return new com.jsd.aird.iam.api.PermissionDecision(check.resourceId() == null,
+                        check.permissionCode(), "ALLOW", "CREATOR", "TEST");
+            }, new ObjectMapper(), false);
+            var request = new MockHttpServletRequest("PUT",
+                    "/api/v1/files/staged/experiment-uploads/" + java.util.UUID.randomUUID() + "/parts/2");
+            var response = new org.springframework.mock.web.MockHttpServletResponse();
+            filter.doFilter(request, response, (req, res) ->
+                    ((jakarta.servlet.http.HttpServletResponse) res).setStatus(204));
+            assertThat(response.getStatus()).isEqualTo(204);
+        } finally {
+            com.jsd.aird.shared.security.ActorContext.clear();
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
     void experimentDraftUsesWorkspaceEditPermission() throws Exception {
         var actor = new com.jsd.aird.shared.security.Actor(java.util.UUID.randomUUID(),
                 java.util.UUID.randomUUID(), "editor", "USER");

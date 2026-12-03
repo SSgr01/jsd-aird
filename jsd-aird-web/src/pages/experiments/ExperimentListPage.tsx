@@ -16,6 +16,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { copyExperiment, createCategory, deleteExperiment, exportExperiment, getExperiment, listCategories, listExperiments, saveExperiment, deleteCategory as deleteExperimentCategory, updateCategory, type Category, type ExperimentDetail, type ExperimentSummary } from '@/services/experiments/experiment-api';
 import { getProjectStages, getProjects, getStageTasks, type ProjectStage, type ProjectTask } from '@/services/project/project-api';
 import { downloadBlob } from '@/services/files/file-api';
+import { searchExperimentOwnerNames } from '@/services/experiments/experiment-api';
 import './experiments.css';
 import './category-actions.css';
 import './category-modal.css';
@@ -53,6 +54,14 @@ export function ExperimentListPage(){
  const listQuery=useBusinessQuery('experiments',filters,signal=>listExperiments(filters,signal),{keepPage:true});
   useListPageBounds(url, listQuery, 10);
  const allQuery=useBusinessQuery('experiments',{kind:'category-counts',page:1,size:100},signal=>listExperiments({page:1,size:100},signal));
+ const [ownerSearch,setOwnerSearch]=useState('');
+ const [ownerKeyword,setOwnerKeyword]=useState('');
+ useEffect(()=>{
+  const timer=window.setTimeout(()=>setOwnerKeyword(ownerSearch.trim()),250);
+  return ()=>window.clearTimeout(timer);
+ },[ownerSearch]);
+ const ownerQuery=useBusinessQuery('experiments',{kind:'owner-names',keyword:ownerKeyword},signal=>searchExperimentOwnerNames(ownerKeyword,signal));
+ const ownerOptions=[...new Set([...(ownerName?[ownerName]:[]),...(ownerQuery.data??[])])].map(value=>({value,label:value}));
  const uncategorizedQuery=useBusinessQuery('experiments',{uncategorized:true,page:1,size:1},signal=>listExperiments({uncategorized:true,page:1,size:1},signal));
  const categoryQuery=useBusinessQuery('experiments',{kind:'categories'},signal=>listCategories(false,signal),{dictionary:true,live:true});
  const projectQuery=useBusinessQuery('projects',{kind:'options',page:1,size:200},signal=>getProjects({page:1,size:200},signal),{dictionary:true});
@@ -122,7 +131,7 @@ export function ExperimentListPage(){
      {key:'category',advanced:true,label:'实验分类',control:<Select aria-label="实验分类" allowClear showSearch optionFilterProp="label" placeholder="全部分类" value={categoryId} onChange={value=>selectCategory(value||'ALL')} options={[...cats.map(item=>({value:item.id,label:item.name})),{value:'UNCATEGORIZED',label:'未分类'}]}/>},
      {key:'status',label:'实验状态',control:<Select aria-label="实验状态" allowClear placeholder="全部状态" value={status} onChange={value=>{setStatus(value);setPage(1)}} options={Object.entries(statusLabels).map(([value,label])=>({value,label}))}/>},
      {key:'project',label:'所属项目',control:<Select aria-label="所属项目" allowClear showSearch optionFilterProp="label" placeholder="全部项目" value={projectId} loading={projectsLoading} popupMatchSelectWidth={false} classNames={{popup:{root:'project-relation-picker-dropdown'}}} onChange={value=>{setProjectId(value);setPage(1)}} options={projects.map(item=>({value:item.id,label:`${item.projectCode} · ${item.name}`}))}/>},
-     {key:'owner',advanced:true,label:'实验人',control:<Select aria-label="实验人" allowClear showSearch optionFilterProp="label" placeholder="全部实验人" value={ownerName} onChange={value=>{setOwnerName(value);setPage(1)}} options={[...new Set(allRows.map(item=>item.ownerName).filter(Boolean))].map(value=>({value,label:value}))}/>},
+     {key:'owner',advanced:true,label:'实验人',control:<Select aria-label="实验人" allowClear showSearch filterOption={false} searchValue={ownerSearch} onSearch={setOwnerSearch} placeholder="全部实验人" value={ownerName} loading={ownerQuery.isFetching} onChange={value=>{setOwnerSearch('');setOwnerName(value);setPage(1)}} options={ownerOptions}/>},
      {key:'source',advanced:true,label:'记录来源',control:<Select aria-label="记录来源" allowClear placeholder="全部来源" value={sourceType} onChange={value=>{setSourceType(value);setPage(1)}} options={Object.entries(sourceLabels).map(([value,label])=>({value,label}))}/>},
      {key:'format',advanced:true,label:'文件格式',control:<Select aria-label="文件格式" allowClear placeholder="全部格式" value={format} onChange={value=>{setFormat(value);setPage(1)}} options={[{value:'EXCEL',label:'Excel'},{value:'WORD',label:'Word'}]}/>},
      {key:'date',advanced:true,label:'实验时间',control:<Select aria-label="实验时间" allowClear placeholder="全部时间" value={datePreset} onChange={value=>{setDatePreset(value);setPage(1)}} options={[{value:'7',label:'近7天'},{value:'30',label:'近30天'},{value:'YEAR',label:'本年度'}]}/>},

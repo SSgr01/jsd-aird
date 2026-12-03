@@ -42,6 +42,21 @@ public class JdbcExperimentRepository implements ExperimentRepository {
         args.add(q.size()); args.add(Math.max(0,q.page()-1)*q.size());
         return jdbc.query(SUMMARY_BASE+where+" ORDER BY e.updated_at DESC LIMIT ? OFFSET ?", this::summary, args.toArray());
     }
+    @Override
+    public List<String> searchOwnerNames(UUID org, String keyword, DataScopeFilter scope) {
+        var sql = new StringBuilder("""
+                SELECT DISTINCT e.owner_name FROM rnd.experiment e
+                JOIN rnd.experiment_version v ON v.id=e.current_version_id
+                WHERE e.organization_id=? AND e.deleted=false AND btrim(e.owner_name)<>''
+                  AND strpos(lower(e.owner_name), lower(?)) > 0
+                """);
+        var args = new ArrayList<Object>();
+        args.add(org);
+        args.add(keyword);
+        appendScope(sql, args, scope, org);
+        return jdbc.queryForList(sql.append(" ORDER BY e.owner_name LIMIT 50").toString(), String.class, args.toArray());
+    }
+
     @Override public long count(UUID org, Search q) {
         var where=new StringBuilder(" WHERE e.organization_id=? AND e.deleted=false");var args=new ArrayList<Object>();args.add(org);
         if(text(q.keyword())){where.append(" AND (lower(e.title) LIKE ? OR lower(e.experiment_no) LIKE ?)");var k="%"+q.keyword().toLowerCase()+"%";args.add(k);args.add(k);}

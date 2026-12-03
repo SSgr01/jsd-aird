@@ -856,6 +856,8 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
         // record: the category id in the path must not be resolved as a data
         // scope target.
         if (categoryModule(path) != null) return null;
+        // The upload service checks session ownership independently of experiment data scope.
+        if (path.startsWith("/api/v1/files/staged/experiment-uploads/")) return null;
         if (path.startsWith("/api/v1/crm/")) return null;
         // Repair ids identify candidates; the service authorizes their underlying document.
         if (path.startsWith("/api/v1/knowledge/parse-repairs")) return null;

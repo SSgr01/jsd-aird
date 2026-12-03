@@ -1,6 +1,6 @@
 import { httpClient, LARGE_PAYLOAD_TIMEOUT } from '@/services/http/client';
 import { sharedRead } from '@/services/http/inflight-reads';
-import type { ApiResponse } from '@/types/api';
+import type { ApiResponse, PageResponse } from '@/types/api';
 import type { ImportBinding, TemplateFieldDefinition } from '@/services/data/data-api';
 import type { WorkbookTemplateInstance } from '@/features/template-workspace/workbook-instance';
 import { sha256Hex } from '../../../../jsd-aird-agent/enterprise-plugin/src/browser-crypto.mjs';
@@ -216,6 +216,13 @@ export async function listExperiments(params: Record<string, unknown>, signal?: 
     }),
   );
 }
+export async function searchExperimentOwnerNames(keyword: string, signal?: AbortSignal) {
+  return data(await httpClient.get<ApiResponse<string[]>>('/api/v1/experiments/owner-names', {
+    params: { keyword },
+    signal,
+  }));
+}
+
 /** Project-detail experiment list. The project id is part of the resource path. */
 export async function listProjectExperiments(
   projectId: string,
@@ -443,6 +450,22 @@ export interface ExperimentImportJob {
   createdAt: string;
   progress: number;
   currentStage?: string;
+}
+
+type HistoryBase = Pick<ExperimentImportJob, 'id' | 'sourceFileName' | 'createdAt' | 'status' | 'errorMessage' | 'progress' | 'currentStage'>;
+
+export type ExperimentUploadHistoryItem = HistoryBase & (
+  | { kind: 'FREEFORM'; sourceFormat: string; experimentId?: string }
+  | { kind: 'TEMPLATE'; revision: string }
+  | { kind: 'CONVERSION'; batchId: string; importJobId?: string; linkedStatus?: string; linkedError?: string }
+);
+
+export async function listExperimentUploadHistory(
+  params: { page: number; size: number; status: string; keyword: string }, signal?: AbortSignal,
+) {
+  return data(await httpClient.get<ApiResponse<PageResponse<ExperimentUploadHistoryItem>>>(
+    '/api/v1/experiment-imports/history', { params, signal },
+  ));
 }
 export const EXPERIMENT_UPLOAD_LIMIT = 200 * 1024 * 1024;
 export const EXCEL_UPLOAD_LIMIT = 512 * 1024 * 1024;

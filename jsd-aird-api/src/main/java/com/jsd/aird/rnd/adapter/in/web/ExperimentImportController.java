@@ -2,6 +2,7 @@ package com.jsd.aird.rnd.adapter.in.web;
 
 import com.jsd.aird.platform.web.RequestIdHolder;
 import com.jsd.aird.rnd.application.ExperimentImportService;
+import com.jsd.aird.rnd.application.ExperimentUploadHistoryService;
 import com.jsd.aird.shared.api.ApiResponse;
 import com.jsd.aird.shared.api.ResponseFactory;
 import com.jsd.aird.shared.error.ApiErrorCode;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
@@ -30,11 +32,14 @@ import com.jsd.aird.shared.web.ImportSourceDownload;
 @RequestMapping("/api/v1/experiment-imports")
 public class ExperimentImportController {
     private final ExperimentImportService service;
+    private final ExperimentUploadHistoryService history;
     private final FileStorageFacade files;
 
-    public ExperimentImportController(ExperimentImportService service, FileStorageFacade files) {
+    public ExperimentImportController(ExperimentImportService service, FileStorageFacade files,
+                                      ExperimentUploadHistoryService history) {
         this.service = service;
         this.files = files;
+        this.history = history;
     }
 
     @PostMapping
@@ -53,6 +58,14 @@ public class ExperimentImportController {
     @GetMapping
     public ApiResponse<?> list() {
         return ok(service.list());
+    }
+
+    @GetMapping("/history")
+    public ApiResponse<?> history(@RequestParam(required = false) String status,
+                                  @RequestParam(required = false) String keyword,
+                                  @RequestParam(defaultValue = "1") int page,
+                                  @RequestParam(defaultValue = "8") int size) {
+        return ok(history.list(status, keyword, page, size));
     }
 
     @GetMapping("/{id}")

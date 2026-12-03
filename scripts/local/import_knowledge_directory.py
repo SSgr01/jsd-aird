@@ -733,8 +733,8 @@ def finish_document(api: ApiClient, document_id: str, version_id: str, timeout_s
         if not revision:
             raise ImportErrorWithMessage("解析完成，但没有生成待校对内容")
         if revision.get("status") == "FAILED" and not retry_failed:
-            raise ImportErrorWithMessage((revision.get("failureReason") or "发布或索引生成失败")
-                                         + "；修复原因后可使用 --retry-failed 重试发布")
+            raise TerminalImportFailure((revision.get("failureReason") or "发布或索引生成失败")
+                                        + "；修复原因后可使用 --retry-failed 重试发布")
         if revision.get("status") in {"DRAFT", "FAILED"}:
             ensure_publication_review(api, version_id, auto_approve=auto_approve, retry_failed=retry_failed)
             # Approval may update the revision lock; publish the reviewed state.
@@ -953,10 +953,13 @@ def import_inventory(source: Path, manifest: Path, rescan: bool) -> tuple[str, l
 
 
 def saved_import_result(record: dict[str, Any], args: argparse.Namespace) -> str | None:
-    if record.get("importStatus") == "FAILED" and record.get("terminalImportFailure"):
+    known_document = record.get("documentId") and record.get("versionId")
+    terminal = record.get("terminalImportFailure") or (known_document and (
+        record.get("status") in {"FAILED", "REJECTED"} or record.get("reviewRevisionStatus") == "FAILED"))
+    if record.get("importStatus") == "FAILED" and terminal:
         return None if args.retry_failed else "FAILED"
-    if (record.get("bodyImportStatus") != "COMPLETED" or not record.get("documentId")
-            or not record.get("versionId") or record.get("importStatus") not in {"COMPLETED", "PARTIAL"}):
+    if (record.get("bodyImportStatus") != "COMPLETED" or not known_document
+            or record.get("importStatus") not in {"COMPLETED", "PARTIAL"}):
         return None
     if args.retry_failed or args.metadata_wait_seconds:
         if (record.get("vectorIndexStatus") != "PRESENT"
@@ -1157,6 +1160,14 @@ def import_directory(args: argparse.Namespace) -> int:
 
         parent_api = api
 
+        def restore_result(prior, checkpoint):
+            result = saved_import_result(prior, args)
+            if result is None:
+                return None
+            record = {**prior, **checkpoint, "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+            append_manifest(manifest, record)
+            return result == "COMPLETED", record
+
         def import_file(index, file_path):
             if not hasattr(thread_client, 'api'):
                 thread_client.api = parent_api.fork()
@@ -1173,11 +1184,9 @@ def import_directory(args: argparse.Namespace) -> int:
                 digest = sha256_file(file_path)
                 prior = previous.get((relative, digest))
                 if inventory_id and prior and prior.get("directoryImport") == context:
-                    result = saved_import_result(prior, args)
-                    if result:
-                        record = {**prior, **checkpoint, "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
-                        append_manifest(manifest, record)
-                        return result == "COMPLETED", record
+                    restored = restore_result(prior, checkpoint)
+                    if restored is not None:
+                        return restored
                 record = {
                     **(prior or {}),
                     **checkpoint,
@@ -1205,6 +1214,14 @@ def import_directory(args: argparse.Namespace) -> int:
                 metadata = file_metadata(file_path.relative_to(source), category_mode, args.category_id)
                 with category_lock:
                     category = categories.resolve(metadata)
+                if (inventory_id and prior and not prior.get("directoryImport")
+                        and prior.get("targetScope") == args.scope
+                        and prior.get("targetCategoryId") == category["id"]
+                        and (not prior.get("documentUrl") or prior["documentUrl"] ==
+                             f"{api.base_url}/knowledge/documents/{prior.get('documentId')}")):
+                    restored = restore_result(prior, checkpoint)
+                    if restored is not None:
+                        return restored
                 record.update({
                     "categoryMode": category_mode,
                     "targetScope": args.scope,

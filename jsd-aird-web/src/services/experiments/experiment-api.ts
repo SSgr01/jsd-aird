@@ -3,6 +3,7 @@ import { sharedRead } from '@/services/http/inflight-reads';
 import type { ApiResponse } from '@/types/api';
 import type { ImportBinding, TemplateFieldDefinition } from '@/services/data/data-api';
 import type { WorkbookTemplateInstance } from '@/features/template-workspace/workbook-instance';
+import { sha256Hex } from '../../../../jsd-aird-agent/enterprise-plugin/src/browser-crypto.mjs';
 
 export type ExperimentStatus =
   'DRAFT' | 'PENDING' | 'IN_PROGRESS' | 'PENDING_REVIEW' | 'APPROVED' | 'RETURNED' | 'COMPLETED' | 'VOIDED';
@@ -457,15 +458,11 @@ interface ExperimentUploadSession {
 }
 
 async function stageLargeExperimentExcel(file: File, onProgress?: (percent: number) => void) {
-  if (!globalThis.crypto?.subtle) {
-    throw new Error('大文件续传需要通过 HTTPS 或 localhost 打开平台');
-  }
   const count = Math.ceil(file.size / EXCEL_PART_BYTES);
   const part = (index: number) => file.slice((index - 1) * EXCEL_PART_BYTES, index * EXCEL_PART_BYTES);
   const partHashes: string[] = [];
   for (let index = 1; index <= count; index++) {
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await part(index).arrayBuffer()));
-    partHashes.push(Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join(''));
+    partHashes.push(await sha256Hex(await part(index).arrayBuffer()));
   }
   const session = data(await httpClient.post<ApiResponse<ExperimentUploadSession>>(experimentUploadSessions, {
     name: file.name, size: file.size, partHashes,

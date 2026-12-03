@@ -38,6 +38,7 @@ export default defineConfig(({ mode }) => {
         allow: [
           fileURLToPath(new URL('.', import.meta.url)),
           realpathSync(fileURLToPath(new URL('./node_modules', import.meta.url))),
+          fileURLToPath(new URL('../jsd-aird-agent/enterprise-plugin/src/browser-crypto.mjs', import.meta.url)),
         ],
       },
       proxy: {

@@ -53,3 +53,19 @@ it('reuses a completed 512 MiB upload and rejects larger files before sending re
   await expect(stageExperimentFile(fixture(EXCEL_UPLOAD_LIMIT + 1))).rejects.toThrow('512 MiB');
   expect(api.post).toHaveBeenCalledTimes(1);
 });
+
+it('uses the same SHA-256 manifest on LAN HTTP and uploads only the missing part', async () => {
+  vi.stubGlobal('crypto', {});
+  const received = Array.from({ length: 25 }, (_, index) => index + 1);
+  api.post.mockResolvedValueOnce(response({ id: 'session', received }))
+    .mockResolvedValueOnce(response(staged));
+  api.put.mockResolvedValue(undefined);
+
+  await expect(stageExperimentFile(fixture(EXPERIMENT_UPLOAD_LIMIT + 1))).resolves.toEqual(staged);
+
+  const digest = '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81';
+  expect(api.post.mock.calls[0]?.[1].partHashes).toEqual(Array(26).fill(digest));
+  expect(api.put).toHaveBeenCalledTimes(1);
+  expect(api.put.mock.calls[0]?.[0]).toBe('/api/v1/files/staged/experiment-uploads/session/parts/26');
+  expect(api.post.mock.calls[1]?.[0]).toBe('/api/v1/files/staged/experiment-uploads/session/complete');
+});

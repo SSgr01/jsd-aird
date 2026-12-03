@@ -152,6 +152,7 @@ const menusWithoutDataScope = new Set([
   'project.materials',
   'ai.search',
   'ai.qa',
+  'ai.performance',
   'ai.formula',
   'ai.analysis',
   'ai.optimization',
@@ -191,6 +192,11 @@ const approveOnlyMenus = new Set(['knowledge.review']);
 const retiredOperationCodes = new Set(['spectrum.view.publish', 'project.meeting.archive', 'project.meeting.publish']);
 const standardOperationsFor = (menu: PermissionMenu, availableCodes: Set<string>): PermissionDefinition[] => {
   const module = menuModuleKey(menu);
+  if (menu.key === 'ai.performance') {
+    return availableCodes.has('ai.performance.predict')
+      ? [{ code: 'ai.performance.predict', module, name: '查看', risk: 'MEDIUM', defaultScope: 'ALL' }]
+      : [];
+  }
   const withoutApproveAndPublish = modulesWithoutApproveAndPublish.has(module) || menusWithoutApproveAndPublish.has(menu.key);
   const specs = viewOnlyMenus.has(menu.key) || queryOnlyMenus.has(menu.key)
     ? standardOperationSpecs.filter((spec) => spec.suffix === 'view')

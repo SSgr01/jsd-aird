@@ -155,4 +155,10 @@ describe('resolved menu boundaries', () => {
     expect(canViewPathWithMenus('/assistant/model-center', ['ai.use'], ['ai.qa'])).toBe(false);
     expect(canViewPathWithMenus('/assistant', ['ai.model.read'], ['ai.model'])).toBe(false);
   });
+  it('resolves performance prediction independently of AI Q&A', () => {
+    expect(canViewPathWithMenus('/assistant/performance-prediction', ['ai.performance.predict'], ['ai.performance'])).toBe(true);
+    expect(canViewPathWithMenus('/assistant/performance-prediction', ['ai.performance.predict'], ['ai.qa'])).toBe(false);
+    expect(canViewPathWithMenus('/assistant', ['ai.performance.predict'], ['ai.performance'])).toBe(false);
+    expect(filterMenuRoute({ path: '/assistant/performance-prediction', name: '性能预测' }, ['ai.performance.predict'], ['ai.performance'])).not.toBeNull();
+  });
 });

@@ -226,6 +226,7 @@ export function requiredMenuForPath(pathname: string): string | undefined {
   if (path.startsWith('/experiments')) return 'eln.view';
   if (path.startsWith('/knowledge/search')) return 'ai.search';
   if (path === '/assistant/model-center') return 'ai.model';
+  if (path === '/assistant/performance-prediction') return 'ai.performance';
   if (path === '/assistant/formula-prediction') return 'ai.formula';
   if (path === '/assistant/experiment-optimization') return 'ai.optimization';
   if (path.startsWith('/assistant')) return 'ai.qa';

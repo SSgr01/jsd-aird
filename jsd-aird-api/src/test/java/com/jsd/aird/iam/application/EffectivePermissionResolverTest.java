@@ -37,4 +37,14 @@ class EffectivePermissionResolverTest {
         assertThat(MenuViewPermissions.impliedBy(Set.of("quality","project","data","ai","inventory"))).isEmpty();
         assertThat(MenuViewPermissions.impliedBy(Set.of("quality.view"))).contains("quality.view","quality.view.view");
     }
+
+    @Test void performanceMenuDoesNotDependOnQuestionAnswerMenuOrGrantPrediction() {
+        assertThat(PermissionModelCatalog.menus()).anySatisfy(menu -> {
+            assertThat(menu.key()).isEqualTo("ai.performance");
+            assertThat(menu.route()).isEqualTo("/assistant/performance-prediction");
+        });
+        assertThat(MenuViewPermissions.impliedBy(Set.of("ai.performance")))
+                .contains("ai.performance.view")
+                .doesNotContain("ai.use", "ai.performance.predict");
+    }
 }

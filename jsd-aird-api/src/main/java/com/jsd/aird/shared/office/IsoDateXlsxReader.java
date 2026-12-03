@@ -31,7 +31,14 @@ public final class IsoDateXlsxReader {
     private IsoDateXlsxReader() { }
 
     public static XSSFWorkbook open(InputStream source) throws Exception {
-        var pack = OPCPackage.open(source);
+        return openPackage(OPCPackage.open(source), false);
+    }
+
+    public static XSSFWorkbook open(java.nio.file.Path source) throws Exception {
+        return openPackage(OPCPackage.open(source.toFile(), org.apache.poi.openxml4j.opc.PackageAccess.READ_WRITE), true);
+    }
+
+    private static XSSFWorkbook openPackage(OPCPackage pack, boolean discardChanges) throws Exception {
         try {
             XlsxStyleNamespaceCompatibility.prepare(pack);
             boolean date1904 = false;
@@ -84,7 +91,13 @@ public final class IsoDateXlsxReader {
                 try (var target = part.getOutputStream()) { output.writeTo(target); }
                 formats.put(part.getPartName().getName(), converted);
             }
-            var workbook = new XSSFWorkbook(pack);
+            var workbook = discardChanges ? new XSSFWorkbook(pack) {
+                @Override public void close() throws java.io.IOException {
+                    var opened = getPackage();
+                    if (opened != null) opened.revert();
+                    super.close();
+                }
+            } : new XSSFWorkbook(pack);
             try {
                 var defaultStyles = new HashMap<String, org.apache.poi.xssf.usermodel.XSSFCellStyle>();
                 for (var sheet : workbook) {

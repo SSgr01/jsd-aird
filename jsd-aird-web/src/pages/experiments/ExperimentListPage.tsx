@@ -48,16 +48,18 @@ export function ExperimentListPage(){
  const clearSelection=()=>{selectedCache.current.clear();setSelected([])};
  const resolveSelectedRows=()=>selected.map(key=>selectedCache.current.get(String(key))??rows.find(item=>String(item.id)===String(key))??allRows.find(item=>String(item.id)===String(key))).filter((item):item is ExperimentSummary=>Boolean(item));
  const dateRange=useMemo(()=>{if(!datePreset)return {};const end=dayjs();const start=datePreset==='7'?end.subtract(6,'day'):datePreset==='30'?end.subtract(29,'day'):dayjs(`${end.year()}-01-01`);return {dateFrom:start.format('YYYY-MM-DD'),dateTo:end.format('YYYY-MM-DD')}},[datePreset]);
- const filters={keyword:keyword||undefined,status,projectId,ownerName,sourceType,format,...dateRange,categoryId,page,size:pageSize};
+ const uncategorized=categoryId==='UNCATEGORIZED';
+ const filters={keyword:keyword||undefined,status,projectId,ownerName,sourceType,format,...dateRange,categoryId:uncategorized?undefined:categoryId,uncategorized:uncategorized||undefined,page,size:pageSize};
  const listQuery=useBusinessQuery('experiments',filters,signal=>listExperiments(filters,signal),{keepPage:true});
   useListPageBounds(url, listQuery, 10);
  const allQuery=useBusinessQuery('experiments',{kind:'category-counts',page:1,size:100},signal=>listExperiments({page:1,size:100},signal));
+ const uncategorizedQuery=useBusinessQuery('experiments',{uncategorized:true,page:1,size:1},signal=>listExperiments({uncategorized:true,page:1,size:1},signal));
  const categoryQuery=useBusinessQuery('experiments',{kind:'categories'},signal=>listCategories(false,signal),{dictionary:true,live:true});
  const projectQuery=useBusinessQuery('projects',{kind:'options',page:1,size:200},signal=>getProjects({page:1,size:200},signal),{dictionary:true});
  const rows=listQuery.data?.items??[];const total=listQuery.data?.total??0;const loading=listQuery.isPending;
  const allRows=allQuery.data?.items??[];const cats=categoryQuery.data??[];const projects=projectQuery.data?.items??[];const projectsLoading=projectQuery.isPending;
  const load=async()=>{await Promise.all([listQuery.refetch(),categoryQuery.refetch()])};
- const loadAll=async()=>{await allQuery.refetch()};
+ const loadAll=async()=>{await Promise.all([allQuery.refetch(),uncategorizedQuery.refetch()])};
  const loadProjects=async()=>{await projectQuery.refetch()};
  useEffect(()=>{rows.forEach(item=>{if(selectedCache.current.has(String(item.id)))cacheRow(item)})},[listQuery.data]);
  useEffect(()=>{if(searchParams.get('create')==='1')nav('/experiments/new',{replace:true})},[searchParams,nav]);
@@ -65,7 +67,8 @@ export function ExperimentListPage(){
  const categoryCards=useMemo<CatalogCategoryCard[]>(()=>[
   {id:'ALL',name:'全部实验',count:allQuery.data?.total??0,description:'统一查看全部电子实验记录',icon:<ExperimentOutlined/>,tone:'green'},
   ...cats.map((category,index)=>({id:category.id,name:category.name,count:categoryCounts.get(category.id)||0,description:category.description|| (index===0?'配方实验记录及关联实验数据':'实验过程与结构化数据'),icon:<ExperimentOutlined/>,tone:'green' as const,editable:true,allowedActions:category.allowedActions})),
- ],[cats,categoryCounts,allQuery.data?.total]);
+  {id:'UNCATEGORIZED',name:'未分类',count:uncategorizedQuery.data?.total??0,icon:<ExperimentOutlined/>,tone:'green'},
+ ],[cats,categoryCounts,allQuery.data?.total,uncategorizedQuery.data?.total]);
 
  const openEdit=async(row:ExperimentSummary)=>{setEditOpen(true);setEditLoading(true);setEditingDetail(undefined);setEditStages([]);setEditTasks([]);editForm.setFieldsValue({experimentNo:row.experimentNo,title:row.title,ownerName:row.ownerName,experimentDate:row.experimentDate?dayjs(row.experimentDate):undefined,projectId:row.projectId,stageId:row.stageId,taskId:row.taskId});if(!projects.length)void loadProjects();try{const detail=await getExperiment(row.id);setEditingDetail(detail);editForm.setFieldsValue({experimentNo:detail.summary.experimentNo,title:detail.summary.title,ownerName:detail.summary.ownerName,experimentDate:detail.summary.experimentDate?dayjs(detail.summary.experimentDate):undefined,projectId:detail.summary.projectId,stageId:detail.summary.stageId,taskId:detail.summary.taskId});if(detail.summary.projectId){setEditStagesLoading(true);void getProjectStages(detail.summary.projectId).then(setEditStages).catch(error=>message.error(error instanceof Error?error.message:'阶段列表加载失败')).finally(()=>setEditStagesLoading(false))}if(detail.summary.stageId){setEditTasksLoading(true);void getStageTasks(detail.summary.stageId).then(setEditTasks).catch(error=>message.error(error instanceof Error?error.message:'任务列表加载失败')).finally(()=>setEditTasksLoading(false))}}catch(error){message.error(error instanceof Error?error.message:'实验信息加载失败');setEditOpen(false)}finally{setEditLoading(false)}};
  const changeEditProject=(projectId?:string)=>{editForm.setFieldsValue({projectId,stageId:undefined,taskId:undefined});setEditStages([]);setEditTasks([]);if(!projectId)return;setEditStagesLoading(true);void getProjectStages(projectId).then(setEditStages).catch(error=>message.error(error instanceof Error?error.message:'阶段列表加载失败')).finally(()=>setEditStagesLoading(false))};
@@ -94,7 +97,7 @@ export function ExperimentListPage(){
  const reset=()=>{clearSelection();setKeyword('');setStatus(undefined);setCategoryId(undefined);setProjectId(undefined);setOwnerName(undefined);setDatePreset(undefined);setSourceType(undefined);setFormat(undefined);setActiveCategory('ALL');setPage(1)};
  const activeFilterCount=[categoryId,status,projectId,ownerName,sourceType,format,datePreset].filter(Boolean).length;
  const hasFilters=Boolean(keyword||activeFilterCount);
- const filterSummary=[categoryId&&`分类 ${cats.find(item=>item.id===categoryId)?.name||categoryId}`,status&&`状态 ${statusLabels[status]||status}`,projectId&&`项目 ${projects.find(item=>item.id===projectId)?.name||projectId}`,ownerName&&`实验人 ${ownerName}`,sourceType&&`来源 ${sourceLabels[sourceType]||sourceType}`,format&&`格式 ${format}`,datePreset&&datePresetLabels[datePreset]].filter(Boolean).join(' · ');
+ const filterSummary=[categoryId&&`分类 ${uncategorized?'未分类':cats.find(item=>item.id===categoryId)?.name||categoryId}`,status&&`状态 ${statusLabels[status]||status}`,projectId&&`项目 ${projects.find(item=>item.id===projectId)?.name||projectId}`,ownerName&&`实验人 ${ownerName}`,sourceType&&`来源 ${sourceLabels[sourceType]||sourceType}`,format&&`格式 ${format}`,datePreset&&datePresetLabels[datePreset]].filter(Boolean).join(' · ');
   return <div className="eln-prototype-page pm-unified-list-page">
    <div className="page-heading">
     <div>
@@ -116,7 +119,7 @@ export function ExperimentListPage(){
    <ListFilterBar className="experiment-list-filters responsive-list-filters" activeCount={activeFilterCount} summary={filterSummary} canReset={hasFilters} onReset={reset}
     search={<Input aria-label="搜索实验编号或名称" prefix={<SearchOutlined/>} placeholder="搜索实验编号 / 名称" value={keyword} allowClear onChange={e=>setKeyword(e.target.value)}/>}
     fields={[
-     {key:'category',advanced:true,label:'实验分类',control:<Select aria-label="实验分类" allowClear showSearch optionFilterProp="label" placeholder="全部分类" value={categoryId} onChange={value=>selectCategory(value||'ALL')} options={cats.map(item=>({value:item.id,label:item.name}))}/>},
+     {key:'category',advanced:true,label:'实验分类',control:<Select aria-label="实验分类" allowClear showSearch optionFilterProp="label" placeholder="全部分类" value={categoryId} onChange={value=>selectCategory(value||'ALL')} options={[...cats.map(item=>({value:item.id,label:item.name})),{value:'UNCATEGORIZED',label:'未分类'}]}/>},
      {key:'status',label:'实验状态',control:<Select aria-label="实验状态" allowClear placeholder="全部状态" value={status} onChange={value=>{setStatus(value);setPage(1)}} options={Object.entries(statusLabels).map(([value,label])=>({value,label}))}/>},
      {key:'project',label:'所属项目',control:<Select aria-label="所属项目" allowClear showSearch optionFilterProp="label" placeholder="全部项目" value={projectId} loading={projectsLoading} popupMatchSelectWidth={false} classNames={{popup:{root:'project-relation-picker-dropdown'}}} onChange={value=>{setProjectId(value);setPage(1)}} options={projects.map(item=>({value:item.id,label:`${item.projectCode} · ${item.name}`}))}/>},
      {key:'owner',advanced:true,label:'实验人',control:<Select aria-label="实验人" allowClear showSearch optionFilterProp="label" placeholder="全部实验人" value={ownerName} onChange={value=>{setOwnerName(value);setPage(1)}} options={[...new Set(allRows.map(item=>item.ownerName).filter(Boolean))].map(value=>({value,label:value}))}/>},

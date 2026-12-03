@@ -2331,6 +2331,22 @@ a:active,
   background: var(--app-surface-subtle);
 }
 
+.experiment-canvas-ocr {
+  position: absolute;
+  z-index: 30;
+  width: max-content;
+  max-width: min(420px, calc(100% - 24px));
+  max-height: min(9em, 30%);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--app-border);
+  background: var(--workspace-panel, #fff);
+  color: var(--app-text);
+  font-size: 13px;
+}
+
 .univer-editor-surface {
   position: absolute;
   inset: 0;

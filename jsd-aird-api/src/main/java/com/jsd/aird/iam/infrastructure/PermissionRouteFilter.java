@@ -68,6 +68,12 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             return;
         }
         var filePath = request.getRequestURI();
+        if ("GET".equals(request.getMethod()) && filePath.matches(
+                "/api/v1/files/workbook-images/[0-9a-fA-F-]{36}/[a-f0-9]{64}\\.(png|jpg|jpeg|gif|bmp)")) {
+            // WorkbookImageStorage checks the source record and organization before returning the image.
+            chain.doFilter(request, response);
+            return;
+        }
         if (fileBusinessPermissions != null && "GET".equals(request.getMethod())
                 && filePath.matches("/api/v1/files/[0-9a-fA-F-]{36}/(content|preview)")) {
             if (fileBusinessPermissions.mayRead(actor, resourceId(request))) chain.doFilter(request, response);
@@ -422,6 +428,8 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
         // Experiment routes can be nested under a project task, so check them before the project prefix.
         if (path.startsWith("/api/v1/experiments")
                 || path.contains("/experiments/") || path.endsWith("/experiments")) {
+            if (method.equals("POST") && path.endsWith("/workbook-images/retry"))
+                return permission("eln.upload.create", "EXPERIMENT", "WRITE");
             if (method.equals("POST") && path.matches("/api/v1/experiments/[0-9a-f-]{36}/template-drafts"))
                 return permission("experiment.view", "EXPERIMENT", "READ");
             if (method.equals("POST") && path.equals("/api/v1/experiments"))
@@ -735,6 +743,8 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
         if (path.startsWith("/api/v1/ai/rnd")) return aiRndPermission(method, path);
         if (path.startsWith("/api/v1/assistant") || path.startsWith("/api/v1/search"))
             return permission("ai.use", "AI", "USE");
+        if (path.equals("/api/v1/files/staged/experiment-uploads") || path.startsWith("/api/v1/files/staged/experiment-uploads/"))
+            return permission("eln.upload.create", "EXPERIMENT", "WRITE");
         if (path.startsWith("/api/v1/files/staged")) {
             var kind = request.getParameter("kind") == null ? "" : request.getParameter("kind").toUpperCase(java.util.Locale.ROOT);
             if ("AI_MODELING_CATALOG".equals(kind))

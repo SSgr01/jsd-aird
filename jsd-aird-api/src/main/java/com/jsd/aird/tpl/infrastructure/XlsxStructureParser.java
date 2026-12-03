@@ -16,6 +16,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.excel.WorkbookInstanceParser;
+import com.jsd.aird.shared.office.WorkbookRowArtifacts;
+import com.jsd.aird.shared.office.ExperimentWorkbookProgress;
 import com.jsd.aird.tpl.api.OfficeStructureParser;
 import com.jsd.aird.tpl.api.TemplateFormat;
 import org.apache.poi.ss.usermodel.BorderStyle;
@@ -35,6 +37,24 @@ import org.springframework.stereotype.Component;
 /** Converts XLSX OOXML into a business-fidelity Univer workbook and recognition summary. */
 @Component
 public class XlsxStructureParser implements OfficeStructureParser, WorkbookInstanceParser {
+    private com.jsd.aird.shared.office.WorkbookImageStore workbookImages;
+    private com.jsd.aird.shared.office.WorkbookRowCheckpointStore rowCheckpoints;
+    private io.micrometer.core.instrument.Counter missingImages;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void metrics(io.micrometer.core.instrument.MeterRegistry registry) {
+        missingImages = registry.counter("aird.experiment.workbook.images.missing");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setRowCheckpoints(com.jsd.aird.shared.office.WorkbookRowCheckpointStore rowCheckpoints) {
+        this.rowCheckpoints = rowCheckpoints;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWorkbookImages(com.jsd.aird.shared.office.WorkbookImageStore workbookImages) {
+        this.workbookImages = workbookImages;
+    }
     private com.jsd.aird.shared.resource.IsolatedDocumentTasks isolated;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     public void setIsolated(com.jsd.aird.shared.resource.IsolatedDocumentTasks isolated) { this.isolated = isolated; }
@@ -74,8 +94,104 @@ public class XlsxStructureParser implements OfficeStructureParser, WorkbookInsta
         return parseLocal(input,false).initialEditorSnapshot();
     }
 
+    @Override
+    public ParseResult parseExperimentWorkbook(InputStream input, java.util.UUID organization, java.util.UUID original) {
+        return parseExperiment(input, organization, original, false);
+    }
+
+    @Override
+    public com.fasterxml.jackson.databind.JsonNode parseExperimentSnapshot(InputStream input,
+            java.util.UUID organization, java.util.UUID original) {
+        return parseExperiment(input, organization, original, false).initialEditorSnapshot();
+    }
+
+    private ParseResult parseExperiment(InputStream input, java.util.UUID organization, java.util.UUID original,
+                                        boolean includeFacts) {
+        ExperimentWorkbookProgress.report(ExperimentWorkbookProgress.Stage.READING_STRUCTURE);
+        if (isolated == null || workbookImages == null) return parseLocal(input, includeFacts);
+        var argument = objectMapper.createObjectNode().put("facts", includeFacts);
+        var checkpoints = rowCheckpoints == null ? null : rowCheckpoints.forOriginal(organization, original);
+        return isolated.executeArtifact("experiment-xlsx", input, argument, null, (directory, sha) -> {
+            Runnable persist = checkpoints == null ? () -> {} : checkpoints.prepare(directory, sha);
+            var reported = new java.util.concurrent.atomic.AtomicBoolean();
+            return () -> {
+                persist.run();
+                if (java.nio.file.Files.exists(directory.resolve("tables-complete"))
+                        && reported.compareAndSet(false, true)) {
+                    ExperimentWorkbookProgress.report(ExperimentWorkbookProgress.Stage.PROCESSING_WORKBOOK_IMAGES);
+                }
+            };
+        }, (output, directory) -> {
+            long manifestBytes = java.nio.file.Files.size(output);
+            if (manifestBytes > 64L * 1024 * 1024)
+                throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE, "工作表数据超过当前解析容量");
+            var result = objectMapper.readValue(output.toFile(), ParseResult.class);
+            WorkbookRowArtifacts.read(objectMapper, result.initialEditorSnapshot(), directory, manifestBytes);
+            restoreMetadata((ObjectNode) result.initialEditorSnapshot());
+            storeExperimentImages(result, directory, organization, original);
+            return result;
+        });
+    }
+
+    public ParseResult parseExperimentFile(java.nio.file.Path input, java.nio.file.Path media, boolean includeFacts)
+            throws Exception {
+        java.nio.file.Files.createDirectory(media);
+        java.nio.file.Files.createDirectories(media.resolveSibling(WorkbookRowArtifacts.DIRECTORY));
+        return parseWorkbook(com.jsd.aird.shared.office.IsoDateXlsxReader.open(input), includeFacts, media);
+    }
+
+    private void storeExperimentImages(ParseResult result, java.nio.file.Path directory,
+                                       java.util.UUID organization, java.util.UUID original) throws java.io.IOException {
+        var snapshot = (ObjectNode) result.initialEditorSnapshot();
+        var missing = objectMapper.createArrayNode();
+        for (var resource : snapshot.path("resources")) {
+            if (!"SHEET_DRAWING_PLUGIN".equals(resource.path("name").asText())) continue;
+            var drawings = objectMapper.readTree(resource.path("data").asText());
+            for (var sheet : drawings) {
+                for (var node : sheet.path("data")) {
+                    var drawing = (ObjectNode) node;
+                    var mediaName = drawing.path("mediaName").asText();
+                    drawing.remove("mediaName");
+                    var sheetId = drawing.path("subUnitId").asText();
+                    var file = directory.resolve("media").resolve(mediaName);
+                    if (mediaName.matches("[a-f0-9]{64}\\.(png|jpg|jpeg|gif|bmp)")) {
+                        drawing.put("source", com.jsd.aird.shared.office.WorkbookImageStore.URL_PREFIX
+                                + original + "/" + mediaName).put("imageSourceType", "URL");
+                        if (java.nio.file.Files.isRegularFile(file)) {
+                            try {
+                                workbookImages.save(organization, original, mediaName, file);
+                                continue;
+                            } catch (RuntimeException error) {
+                                // The stored reference will resolve after a successful image-only retry.
+                            }
+                        }
+                    }
+                    drawing.put("imageMissing", true);
+                    var warning = missing.addObject().put("drawingId", drawing.path("drawingId").asText())
+                            .put("sheet", snapshot.path("sheets").path(sheetId).path("name").asText(sheetId));
+                    if (!mediaName.isBlank()) warning.put("imageName", mediaName);
+                }
+            }
+            ((ObjectNode) resource).put("data", objectMapper.writeValueAsString(drawings));
+        }
+        if (!missing.isEmpty()) {
+            if (missingImages != null) missingImages.increment(missing.size());
+            snapshot.withObject("/custom").set("missingWorkbookImages", missing);
+        }
+    }
+
     private ParseResult parseLocal(InputStream input,boolean includeFacts) {
-        try (var workbook = com.jsd.aird.shared.office.IsoDateXlsxReader.open(input)) {
+        try {
+            return parseWorkbook(com.jsd.aird.shared.office.IsoDateXlsxReader.open(input), includeFacts, null);
+        } catch (ApiException error) {
+            throw error;
+        } catch (Exception exception) {
+            throw new ApiException(ApiErrorCode.BAD_REQUEST, "XLSX 解析失败：" + exception.getMessage());
+        }
+    }
+
+    private ParseResult parseWorkbook(XSSFWorkbook sourceWorkbook, boolean includeFacts, java.nio.file.Path media) {
+        try (var workbook = sourceWorkbook) {
             var summary = objectMapper.createObjectNode();
             var sheets = objectMapper.createArrayNode();
             var snapshot = objectMapper.createObjectNode();
@@ -99,7 +215,7 @@ public class XlsxStructureParser implements OfficeStructureParser, WorkbookInsta
                         && sheet.getRow(0)!=null && sheet.getRow(0).getCell(0)!=null
                         && "JSD_EXPORT".equals(sheet.getRow(0).getCell(0).toString())) continue;
                 var sheetId = "sheet-" + (sheetIndex + 1);
-                readPictures(sheet, sheetId, snapshot.path("id").asText(), drawings);
+                if (media == null) readPictures(sheet, sheetId, snapshot.path("id").asText(), drawings, null);
                 var dimensions = dimensions(sheet);
                 var sheetCandidates = objectMapper.createArrayNode();
                 var mergedRanges = objectMapper.createArrayNode();
@@ -118,6 +234,10 @@ public class XlsxStructureParser implements OfficeStructureParser, WorkbookInsta
 
                 var cellData = objectMapper.createObjectNode();
                 var rowData = objectMapper.createObjectNode();
+                var rowArtifacts = objectMapper.createArrayNode();
+                var batches = media == null || includeFacts ? null
+                        : new RowBatches(media.resolveSibling(WorkbookRowArtifacts.DIRECTORY), sheetId,
+                                rowArtifacts, snapshotStyles, styleIds);
                 for (var row : sheet) {
                     var univerRow = objectMapper.createObjectNode();
                     if (row.getZeroHeight()) univerRow.put("hd", 1);
@@ -125,6 +245,7 @@ public class XlsxStructureParser implements OfficeStructureParser, WorkbookInsta
                         univerRow.put("h", Math.max(1, Math.round(row.getHeightInPoints() * POINT_TO_PIXEL)));
                     }
                     if (!univerRow.isEmpty()) rowData.set(String.valueOf(row.getRowNum()), univerRow);
+                    if (batches != null && !batches.accept(row.getRowNum())) continue;
 
                     var cells = objectMapper.createObjectNode();
                     for (var cell : row) {
@@ -136,10 +257,17 @@ public class XlsxStructureParser implements OfficeStructureParser, WorkbookInsta
                         }
                         canonicalizeCellStyle(cellJson, snapshotStyles, styleIds);
                         if (!cellJson.isEmpty()) cells.set(String.valueOf(cell.getColumnIndex()), cellJson);
-                        if (cell.getCellType() == CellType.FORMULA) formulaCount++;
+                        if (cell.getCellType() == CellType.FORMULA) {
+                            if (batches == null) formulaCount++;
+                            else batches.formula();
+                        }
                     }
-                    if (!cells.isEmpty()) cellData.set(String.valueOf(row.getRowNum()), cells);
+                    if (!cells.isEmpty()) {
+                        if (batches == null) cellData.set(String.valueOf(row.getRowNum()), cells);
+                        else batches.row(row.getRowNum(), cells);
+                    }
                 }
+                if (batches != null) formulaCount += batches.finish();
 
                 var columnData = objectMapper.createObjectNode();
                 for (int column = 0; column <= dimensions.lastColumn(); column++) {
@@ -199,7 +327,8 @@ public class XlsxStructureParser implements OfficeStructureParser, WorkbookInsta
                                 Math.round(sheet.getDefaultRowHeightInPoints() * POINT_TO_PIXEL)))
                         .put("showGridlines", sheet.isDisplayGridlines() ? 1 : 0)
                         .put("rightToLeft", sheet.isRightToLeft() ? 1 : 0);
-                snapshotSheet.set("cellData", cellData);
+                if (batches == null) snapshotSheet.set("cellData", cellData);
+                else snapshotSheet.set("_rowArtifacts", rowArtifacts);
                 snapshotSheet.set("mergeData", mergeData);
                 snapshotSheet.set("rowData", rowData);
                 snapshotSheet.set("columnData", columnData);
@@ -233,6 +362,14 @@ public class XlsxStructureParser implements OfficeStructureParser, WorkbookInsta
                 summary.set("namedRanges", names);
             }
 
+            if (media != null) {
+                java.nio.file.Files.createFile(media.resolveSibling("tables-complete"));
+                for (int index = 0; index < workbook.getNumberOfSheets(); index++) {
+                    var id = "sheet-" + (index + 1);
+                    if (snapshotSheets.has(id)) readPictures(workbook.getSheetAt(index), id,
+                            snapshot.path("id").asText(), drawings, media);
+                }
+            }
             if(!drawings.isEmpty())snapshot.putArray("resources").addObject().put("name","SHEET_DRAWING_PLUGIN")
                     .put("data",objectMapper.writeValueAsString(drawings));
             snapshot.put("name", "导入的 Excel 模板");
@@ -241,8 +378,7 @@ public class XlsxStructureParser implements OfficeStructureParser, WorkbookInsta
             snapshot.set("styles", snapshotStyles);
             snapshot.set("sheetOrder", sheetOrder);
             snapshot.set("sheets", snapshotSheets);
-            com.jsd.aird.shared.lab.LabWorkbook.restoreMetadata(objectMapper,snapshot);
-            com.jsd.aird.shared.excel.WorkbookStructure.restoreMetadata(objectMapper,snapshot);
+            if (media == null) restoreMetadata(snapshot);
 
             issues.add(new ParseIssue(
                     "INFO",
@@ -251,26 +387,113 @@ public class XlsxStructureParser implements OfficeStructureParser, WorkbookInsta
                     objectMapper.createObjectNode()
             ));
             return new ParseResult(summary, snapshot, List.copyOf(issues));
+        } catch (ApiException error) {
+            throw error;
         } catch (Exception exception) {
             throw new ApiException(ApiErrorCode.BAD_REQUEST, "XLSX 解析失败：" + exception.getMessage());
         }
     }
 
-    private void readPictures(org.apache.poi.xssf.usermodel.XSSFSheet sheet,String sheetId,String unitId,ObjectNode drawings) {
+    private void restoreMetadata(ObjectNode snapshot) {
+        com.jsd.aird.shared.lab.LabWorkbook.restoreMetadata(objectMapper, snapshot);
+        com.jsd.aird.shared.excel.WorkbookStructure.restoreMetadata(objectMapper, snapshot);
+    }
+
+    private final class RowBatches {
+        private final java.nio.file.Path directory;
+        private final String sheet;
+        private final ArrayNode files;
+        private final ObjectNode styles;
+        private final Map<String, String> styleIds;
+        private int group = -1;
+        private int firstStyle;
+        private int formulas;
+        private int totalFormulas;
+        private ObjectNode cells;
+        private String file;
+
+        private RowBatches(java.nio.file.Path directory, String sheet, ArrayNode files,
+                           ObjectNode styles, Map<String, String> styleIds) {
+            this.directory = directory;
+            this.sheet = sheet;
+            this.files = files;
+            this.styles = styles;
+            this.styleIds = styleIds;
+        }
+
+        private boolean accept(int row) throws java.io.IOException {
+            int nextGroup = row / WorkbookRowArtifacts.ROWS_PER_ARTIFACT;
+            if (group == nextGroup) return cells != null;
+            flush();
+            group = nextGroup;
+            file = WorkbookRowArtifacts.name(sheet, group);
+            files.add(file);
+            var path = directory.resolve(file);
+            if (java.nio.file.Files.isRegularFile(path)) {
+                var saved = WorkbookRowArtifacts.batch(objectMapper, path);
+                for (var style : saved.path("styles").properties()) {
+                    styles.set(style.getKey(), style.getValue());
+                    styleIds.put(style.getValue().toString(), style.getKey());
+                }
+                totalFormulas += saved.path("formulas").asInt();
+                return false;
+            }
+            firstStyle = styleIds.size() + 1;
+            cells = objectMapper.createObjectNode();
+            return true;
+        }
+
+        private void formula() { formulas++; }
+
+        private void row(int row, ObjectNode value) { cells.set(Integer.toString(row), value); }
+
+        private int finish() throws java.io.IOException {
+            flush();
+            return totalFormulas;
+        }
+
+        private void flush() throws java.io.IOException {
+            if (cells == null) return;
+            var batch = objectMapper.createObjectNode().put("formulas", formulas);
+            batch.set("cells", cells);
+            var batchStyles = batch.putObject("styles");
+            for (int index = firstStyle; index <= styleIds.size(); index++) {
+                var id = "style-" + index;
+                batchStyles.set(id, styles.get(id));
+            }
+            WorkbookRowArtifacts.write(objectMapper, directory, file, batch);
+            totalFormulas += formulas;
+            formulas = 0;
+            cells = null;
+        }
+    }
+
+    private void readPictures(org.apache.poi.xssf.usermodel.XSSFSheet sheet,String sheetId,String unitId,ObjectNode drawings,
+                              java.nio.file.Path media) {
         var nativeDrawing=sheet.getDrawingPatriarch();if(nativeDrawing==null)return;
         var entry=objectMapper.createObjectNode();var order=entry.putArray("order");var data=entry.putObject("data");
         int index=0;
         for(var shape:nativeDrawing.getShapes())if(shape instanceof org.apache.poi.xssf.usermodel.XSSFPicture picture) {
             var anchor=picture.getClientAnchor();if(anchor==null)continue;
-            var id="xlsx-image-"+sheetId+"-"+(index++);var image=picture.getPictureData();
+            var id="xlsx-image-"+sheetId+"-"+(index++);
             var fromX=columnPixels(sheet,anchor.getCol1())+anchor.getDx1()/9525d;
             var fromY=rowPixels(sheet,anchor.getRow1())+anchor.getDy1()/9525d;
             var toX=columnPixels(sheet,anchor.getCol2())+anchor.getDx2()/9525d;
             var toY=rowPixels(sheet,anchor.getRow2())+anchor.getDy2()/9525d;
-            var size=picture.getImageDimension();
             var drawing=data.putObject(id).put("drawingId",id).put("unitId",unitId).put("subUnitId",sheetId)
-                    .put("drawingType",0).put("imageSourceType","BASE64").put("anchorType",anchor.getAnchorType()==org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_AND_RESIZE?"1":"0")
-                    .put("source","data:"+image.getMimeType()+";base64,"+java.util.Base64.getEncoder().encodeToString(image.getData()));
+                    .put("drawingType",0).put("imageSourceType","BASE64").put("anchorType", switch (anchor.getAnchorType()) {
+                        case MOVE_AND_RESIZE -> "1";
+                        case DONT_MOVE_AND_RESIZE -> "2";
+                        default -> "0";
+                    });
+            var size = media == null ? picture.getImageDimension() : new java.awt.Dimension(100, 100);
+            if (media == null) {
+                var image = picture.getPictureData();
+                drawing.put("source","data:"+image.getMimeType()+";base64,"+java.util.Base64.getEncoder().encodeToString(image.getData()));
+            } else {
+                drawing.put("source", com.jsd.aird.shared.office.WorkbookImageStore.PLACEHOLDER_URL);
+                stageExperimentPicture(picture, drawing, media);
+            }
             drawing.putObject("transform").put("left",fromX).put("top",fromY)
                     .put("width",toX>fromX?toX-fromX:size.getWidth()).put("height",toY>fromY?toY-fromY:size.getHeight());
             var location=drawing.putObject("sheetTransform");
@@ -279,6 +502,28 @@ public class XlsxStructureParser implements OfficeStructureParser, WorkbookInsta
             order.add(id);
         }
         if(!order.isEmpty())drawings.set(sheetId,entry);
+    }
+
+    private void stageExperimentPicture(org.apache.poi.xssf.usermodel.XSSFPicture picture,
+                                        ObjectNode drawing, java.nio.file.Path media) {
+        java.nio.file.Path temp = null;
+        try {
+            var image = picture.getPictureData();
+            var extension = image.suggestFileExtension().toLowerCase(java.util.Locale.ROOT);
+            if (!extension.matches("png|jpg|jpeg|gif|bmp")) return;
+            temp = java.nio.file.Files.createTempFile(media, "picture-", ".tmp");
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            try (var input = image.getPackagePart().getInputStream(); var output = java.nio.file.Files.newOutputStream(temp)) {
+                com.jsd.aird.shared.resource.BoundedStreams.copy(input, output, 128L * 1024 * 1024, digest);
+            }
+            var name = java.util.HexFormat.of().formatHex(digest.digest()) + "." + extension;
+            drawing.put("mediaName", name);
+            java.nio.file.Files.move(temp, media.resolve(name), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception ignored) {
+            // Keep the anchor and placeholder so image failures do not discard the worksheet.
+        } finally {
+            if (temp != null) try { java.nio.file.Files.deleteIfExists(temp); } catch (java.io.IOException ignored) { }
+        }
     }
     private double columnPixels(org.apache.poi.xssf.usermodel.XSSFSheet sheet,int column) {
         double pixels=0;for(int c=0;c<column;c++)pixels+=sheet.getColumnWidthInPixels(c);return pixels;

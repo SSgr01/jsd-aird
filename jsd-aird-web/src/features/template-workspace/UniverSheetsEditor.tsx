@@ -62,7 +62,11 @@ import type {
   WorkbookStructureOperation,
 } from './types';
 
+
+import { attachImageOcrLabels, type ImageOcrResult } from './image-ocr-labels';
+
 interface Props {
+  imageOcr?: ImageOcrResult[];
   snapshot: Record<string, unknown>;
   ariaLabel?: string;
   onDirty: () => void;
@@ -87,6 +91,7 @@ interface Props {
 export const UniverSheetsEditor = forwardRef<EditorHandle, Props>(function UniverSheetsEditor(
   {
     snapshot,
+    imageOcr,
     ariaLabel = 'Excel 模板编辑器',
     onDirty,
     onEditorValue,
@@ -112,6 +117,8 @@ export const UniverSheetsEditor = forwardRef<EditorHandle, Props>(function Unive
   toggleFullscreenRef.current = toggleFullscreen;
   const messageRef = useRef(message); messageRef.current = message;
   const containerRef = useRef<HTMLDivElement>(null);
+  const imageOcrRef = useRef(imageOcr);
+  imageOcrRef.current = imageOcr;
   const [initializationError, setInitializationError] = useState<Error>();
   const univerRef = useRef<ReturnType<typeof createUniver>['univer']>();
   const apiRef = useRef<FUniver>();
@@ -260,6 +267,7 @@ export const UniverSheetsEditor = forwardRef<EditorHandle, Props>(function Unive
     container.replaceChildren(host);
     let cancelled = false;
     let stopObservingSize: (() => void) | undefined;
+    let stopImageOcr: (() => void) | undefined;
     let stopWheelFocus: (() => void) | undefined;
     let stopHandlingEscape: (() => void) | undefined;
     let animationFrame = 0;
@@ -376,6 +384,9 @@ export const UniverSheetsEditor = forwardRef<EditorHandle, Props>(function Unive
         }
       };
       stopObservingSize = observeEditorSize(container, resizeViewport);
+      stopImageOcr = attachImageOcrLabels(container,
+        () => univer.__getInjector().get(IRenderManagerService).getRenderUnitById(workbook.getId())?.scene,
+        () => imageOcrRef.current, () => workbook.getActiveSheet()?.getSheetName());
       const structureOperationFor = (command: { id: string; params?: object }) => operationFromUniverCommand(command.id === 'sheet.command.set-worksheet-name'
         ? { ...command, params: { ...command.params, subUnitId: (command.params as { subUnitId?: string })?.subUnitId ?? workbook.getActiveSheet()?.getSheetId() } } : command);
       clipboardSubscription = univer.__getInjector().get(ISheetClipboardService).addClipboardHook(templatePasteStyleHook(
@@ -878,6 +889,7 @@ export const UniverSheetsEditor = forwardRef<EditorHandle, Props>(function Unive
     return () => {
       cancelled = true;
       stopObservingSize?.();
+      stopImageOcr?.();
       stopWheelFocus?.();
       stopHandlingEscape?.();
       cellChangeEventsArmed = false;

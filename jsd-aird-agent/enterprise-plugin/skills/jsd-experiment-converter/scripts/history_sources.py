@@ -35,7 +35,7 @@ class HistorySource:
         if not self.path.is_file() or self.path.name.startswith('~$'):
             raise ValueError('来源不存在或为Office锁文件')
         if self.path.suffix.lower() not in {'.xlsx', '.docx'}:
-            raise ValueError('历史提取读取XLSX/DOCX工作副本；XLS/DOC须先经项目Java严格规范化')
+            raise ValueError('历史提取读取 XLSX/DOCX 工作副本。请先通过项目 Java 转换 XLS/DOC')
         if self.path.stat().st_size > 64 * 1024 * 1024:
             raise ValueError('本地历史提取单文件超过64MiB；不截断读取')
         self.sha = digest(self.path)

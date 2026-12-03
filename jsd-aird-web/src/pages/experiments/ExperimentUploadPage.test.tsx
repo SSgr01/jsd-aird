@@ -16,6 +16,9 @@ const api = vi.hoisted(() => ({
 vi.mock('@/services/experiments/experiment-api', () => ({
   listCategories: api.categories, listExperimentImports: api.imports, stageExperimentFile: api.stage,
   importExperimentFile: api.importFile,
+  EXCEL_UPLOAD_LIMIT: 512 * 1024 * 1024,
+  EXPERIMENT_UPLOAD_LIMIT: 200 * 1024 * 1024,
+  isExperimentExcel: (name: string) => /\.xlsx?$/i.test(name),
 }));
 vi.mock('@/services/data/data-api', () => ({ dataApi: {
   listTemplates: api.templates, listExperimentJobs: api.jobs, conversions: api.conversions,
@@ -141,17 +144,18 @@ it('keeps completed imports visible while their assembly plan is still preparing
   render(<App><MemoryRouter><ExperimentUploadPage /></MemoryRouter></App>);
   await waitFor(() => expect(api.syncStatus).toHaveBeenCalledWith('preparing'));
   expect(await screen.findByText('导入记录数：1')).toBeInTheDocument();
+  expect(screen.queryByText(/实验草稿生成中|尚未生成实验草稿|正在读取实验状态/)).not.toBeInTheDocument();
 });
 
-it('omits experiment lifecycle details from completed import history', async () => {
+it('shows completed imports without image or experiment lifecycle notices', async () => {
   const createdAt = new Date().toISOString();
   const experiment = { experimentId: 'experiment', experimentNo: 'EXP-1', status: 'COMPLETED' };
   const completedJob = { status: 'COMPLETED', importPurpose: 'EXPERIMENT_DRAFT', createdAt };
   api.imports.mockResolvedValue([
-    { id: 'free', sourceFileName: '无模板.xlsx', status: 'COMPLETED', createdAt, experimentId: experiment.experimentId, experiment },
+    { id: 'free', sourceFileName: '无模板.xlsx', status: 'COMPLETED', createdAt, experimentId: experiment.experimentId, experiment, missingImageSheets: ['表面测试'] },
   ]);
   api.jobs.mockResolvedValue({ items: [
-    { ...completedJob, id: 'template', sourceFileName: '模板.xlsx' },
+    { ...completedJob, id: 'template', sourceFileName: '模板.xlsx', missingImageSheets: ['耐候测试'] },
     { ...completedJob, id: 'converted', sourceFileName: '转换.xlsx' },
   ], totalPages: 1 });
   api.conversions.mockResolvedValue([{ id: 'conversion', importJobId: 'converted', sourceName: '原始.xlsx', createdAt }]);
@@ -169,6 +173,8 @@ it('omits experiment lifecycle details from completed import history', async () 
   });
   expect(screen.queryByText('实验：已发布')).not.toBeInTheDocument();
   expect(screen.queryByText('实验状态暂不可用')).not.toBeInTheDocument();
+  expect(screen.queryByText(/部分图片缺失|缺失 1 张|表面测试|耐候测试/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '浏览工作簿' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: /打开实验$/ })).toBeInTheDocument();
 });
 

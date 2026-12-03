@@ -32,13 +32,17 @@ describe('knowledge API', () => {
 
   it('reads and updates upload records through the server API', async () => {
     const task = { id: 'task-1', fileName: 'report.pdf', size: 1024, status: 'QUEUED', progress: 100 };
-    httpMock.get.mockResolvedValue({ data: { data: [task] } });
+    const params = { page: 2, size: 20, filter: 'PROCESSING' } as const;
+    const history = { page: { items: [task], page: 2, size: 20, total: 21, totalPages: 2 }, counts: { all: 101, processing: 21, completed: 80, failed: 0 } };
+    httpMock.get.mockResolvedValueOnce({ data: { data: history } }).mockResolvedValueOnce({ data: { data: task } });
     httpMock.put.mockResolvedValue({ data: { data: task } });
 
-    expect(await knowledgeApi.uploadTasks()).toEqual([task]);
+    expect(await knowledgeApi.uploadTasks(params)).toEqual(history);
+    expect(await knowledgeApi.uploadTask('task-1')).toEqual(task);
     await knowledgeApi.updateUploadTask('task-1', { status: 'QUEUED', progress: 100, documentId: 'doc-1', documentVersionId: 'version-1' });
 
-    expect(httpMock.get).toHaveBeenCalledWith('/api/v1/knowledge/upload-tasks', { params: { limit: 100 } });
+    expect(httpMock.get).toHaveBeenCalledWith('/api/v1/knowledge/upload-tasks', { params, signal: undefined });
+    expect(httpMock.get).toHaveBeenCalledWith('/api/v1/knowledge/upload-tasks/task-1', { signal: undefined });
     expect(httpMock.put).toHaveBeenCalledWith('/api/v1/knowledge/upload-tasks/task-1', {
       status: 'QUEUED', progress: 100, documentId: 'doc-1', documentVersionId: 'version-1',
     });

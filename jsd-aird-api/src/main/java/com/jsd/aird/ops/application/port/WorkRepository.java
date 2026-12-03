@@ -35,6 +35,10 @@ public interface WorkRepository {
         return true;
     }
 
+    default boolean advanceClaimedJob(AsyncJob job, String nextJobType) {
+        throw new UnsupportedOperationException("Queued stages require a persistent worker");
+    }
+
     void failJob(AsyncJob job, Exception exception);
     default void deferClaimedJob(AsyncJob job){failJob(job,new com.jsd.aird.shared.error.ApiException(com.jsd.aird.shared.error.ApiErrorCode.SERVER_BUSY));}
 

@@ -2,10 +2,10 @@ package com.jsd.aird.kb.infrastructure;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.Comparator;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -41,12 +41,7 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
              WHERE t.organization_id = ? AND t.hidden_at IS NULL
             """;
 
-    private static final String LIST_TASKS = SELECT_TASKS + """
-             ORDER BY t.created_at DESC, t.id DESC
-             LIMIT ?
-            """;
-
-    private static final String LIST_UNTRACKED_VERSIONS = """
+    private static final String SELECT_UNTRACKED_VERSIONS = """
             SELECT v.id, NULL::uuid AS actor_id, v.original_name AS file_name, v.size_bytes,
                    CASE WHEN v.status = 'READY' THEN 'COMPLETED'
                         WHEN v.status IN ('FAILED', 'REJECTED', 'PENDING_PROVIDER') THEN 'FAILED'
@@ -63,8 +58,36 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
                AND NOT EXISTS (SELECT 1 FROM kb.upload_task t
                                 WHERE t.organization_id = d.organization_id
                                   AND t.document_version_id = v.id)
-             ORDER BY v.created_at DESC, v.id DESC
-             LIMIT ?
+            """;
+
+    private static final String HISTORY = "(" + SELECT_TASKS + " UNION ALL " + SELECT_UNTRACKED_VERSIONS + ") history";
+
+    private static final String FILTERED_HISTORY = """
+            SELECT history.*,
+                   CASE
+                       WHEN display_status IN ('STAGING', 'CHECKING', 'SUBMITTING', 'QUEUED') THEN 'PROCESSING'
+                       WHEN display_status IN ('FAILED', 'DUPLICATE') THEN 'FAILED'
+                       ELSE display_status
+                   END AS status_group
+              FROM
+            """ + HISTORY;
+
+    private static final String PAGE_HISTORY = "WITH task_history AS NOT MATERIALIZED (" + FILTERED_HISTORY + ") " + """
+            SELECT counts.*, page.*
+              FROM (
+                SELECT count(*) AS total,
+                       count(*) FILTER (WHERE status_group = 'PROCESSING') AS processing,
+                       count(*) FILTER (WHERE status_group = 'COMPLETED') AS completed,
+                       count(*) FILTER (WHERE status_group = 'FAILED') AS failed
+                  FROM task_history
+              ) counts
+              LEFT JOIN (
+                SELECT * FROM task_history
+                 WHERE ? = 'ALL' OR status_group = ?
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT ? OFFSET ?
+              ) page ON true
+             ORDER BY page.created_at DESC, page.id DESC
             """;
 
     private final JdbcTemplate jdbc;
@@ -88,6 +111,33 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
 
     @Override
     public List<UploadTaskRow> list(UUID organizationId, int limit) {
+        expireInterruptedTasks(organizationId);
+        return jdbc.query("SELECT * FROM " + HISTORY + " ORDER BY created_at DESC, id DESC LIMIT ?",
+                this::map, organizationId, organizationId, limit);
+    }
+
+    @Override
+    public UploadTaskPage page(UUID organizationId, UploadTaskFilter filter, int page, int size) {
+        expireInterruptedTasks(organizationId);
+        return jdbc.query(PAGE_HISTORY, rs -> {
+            rs.next();
+            var counts = new UploadTaskCounts(rs.getLong("total"), rs.getLong("processing"),
+                    rs.getLong("completed"), rs.getLong("failed"));
+            var items = new ArrayList<UploadTaskRow>();
+            do {
+                if (rs.getObject("id") != null) items.add(map(rs, items.size()));
+            } while (rs.next());
+            return new UploadTaskPage(items, counts);
+        }, organizationId, organizationId, filter.name(), filter.name(), size, (page - 1L) * size);
+    }
+
+    @Override
+    public Optional<UploadTaskRow> find(UUID organizationId, UUID id) {
+        return jdbc.query("SELECT * FROM " + HISTORY + " WHERE id = ? ORDER BY actor_id NULLS LAST LIMIT 1",
+                this::map, organizationId, organizationId, id).stream().findFirst();
+    }
+
+    private void expireInterruptedTasks(UUID organizationId) {
         jdbc.update("""
                 UPDATE kb.upload_task
                    SET status = 'FAILED', progress = 100,
@@ -97,10 +147,6 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
                    AND status IN ('STAGING', 'CHECKING', 'SUBMITTING')
                    AND updated_at < now() - interval '30 minutes'
                 """, organizationId);
-        var rows = new java.util.ArrayList<>(jdbc.query(LIST_TASKS, this::map, organizationId, limit));
-        rows.addAll(jdbc.query(LIST_UNTRACKED_VERSIONS, this::map, organizationId, limit));
-        return rows.stream().sorted(Comparator.comparing(UploadTaskRow::createdAt).reversed()
-                .thenComparing(UploadTaskRow::id, Comparator.reverseOrder())).limit(limit).toList();
     }
 
     @Override

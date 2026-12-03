@@ -871,7 +871,7 @@ export const templateApi = {
     const response = await httpClient.post<ApiResponse<{
       originalFileId: string; normalizedFileId: string; originalName: string; normalizedName: string;
       originalFormat: 'XLSX' | 'DOCX' | 'XLS' | 'CSV' | 'DOC'; normalizedFormat: TemplateFormat;
-      normalizationStatus: 'PASSTHROUGH' | 'NORMALIZED'; normalizationMessage: string;
+      normalizationStatus: 'PASSTHROUGH' | 'NORMALIZED' | 'DEGRADED'; normalizationMessage: string;
       originalSha256: string; normalizedSha256: string;
     }>>('/api/v1/template-files/staged', body, { timeout: LARGE_PAYLOAD_TIMEOUT });
     return response.data.data;

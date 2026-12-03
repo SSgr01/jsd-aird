@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import com.jsd.aird.kb.application.KnowledgeService;
 import com.jsd.aird.kb.application.KnowledgeUploadTaskService;
+import com.jsd.aird.kb.application.port.KnowledgeUploadTaskRepository.UploadTaskFilter;
 import com.jsd.aird.kb.api.FileSafetyScanner;
 import com.jsd.aird.platform.web.HttpContentDisposition;
 import com.jsd.aird.kb.application.KnowledgeGovernanceService;
@@ -105,10 +106,22 @@ public class KnowledgeController {
                 request.fileName(), request.size(), request.uploadContext())));
     }
 
-    @GetMapping("/upload-tasks")
+    @GetMapping(value = "/upload-tasks", params = "!page")
     public ApiResponse<List<KnowledgeUploadTaskService.UploadTaskView>> uploadTasks(
             @RequestParam(defaultValue = "100") int limit) {
         return success(uploadTasks.list(limit));
+    }
+
+    @GetMapping(value = "/upload-tasks", params = "page")
+    public ApiResponse<KnowledgeUploadTaskService.UploadTaskHistory> uploadTaskHistory(
+            @RequestParam int page, @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "ALL") UploadTaskFilter filter) {
+        return success(uploadTasks.page(filter, page, size));
+    }
+
+    @GetMapping("/upload-tasks/{id}")
+    public ApiResponse<KnowledgeUploadTaskService.UploadTaskView> uploadTask(@PathVariable UUID id) {
+        return success(uploadTasks.find(id));
     }
 
     @PutMapping("/upload-tasks/{id}")

@@ -202,6 +202,17 @@ public class PostgresWorkRepository implements WorkRepository {
     }
 
     @Override
+    public boolean advanceClaimedJob(AsyncJob job, String nextJobType) {
+        return jdbcTemplate.update("""
+                UPDATE ops.async_job
+                SET job_type=?, status='READY', attempt_count=0, current_stage='WAITING_WORKBOOK_PARSE',
+                    next_attempt_at=now(), lease_owner=NULL, lease_expires_at=NULL, lease_token=NULL,
+                    last_error=NULL, updated_at=now()
+                WHERE id=? AND status='RUNNING' AND lease_token=? AND lease_generation=?
+                """, nextJobType, job.id(), job.leaseToken(), job.leaseGeneration()) == 1;
+    }
+
+    @Override
     public void failJob(AsyncJob job, Exception exception) {
         var terminal = job.attemptCount() >= job.maxAttempts();
         jdbcTemplate.update("""

@@ -48,6 +48,10 @@ public interface TemplateDataImportFacade {
 
     ParsedTabularFile parse(UUID organizationId, UUID templateVersionId, UUID fileId);
 
+    default void prepareExperimentXls(UUID organizationId, UUID fileId) {
+        throw new UnsupportedOperationException("Experiment XLS conversion is unavailable");
+    }
+
     /** Resolve added rows/columns against this file without changing the published template. */
     default ImportExecution prepareImport(UUID organizationId, UUID templateVersionId, UUID fileId) {
         return new ImportExecution(getVersion(organizationId,templateVersionId),getBindings(organizationId,templateVersionId),parse(organizationId,templateVersionId,fileId));

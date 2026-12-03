@@ -24,11 +24,12 @@ class ExperimentImportResourceTest {
     private final ExperimentImportRepository imports=mock(ExperimentImportRepository.class);
     private final ExperimentService experiments=mock(ExperimentService.class);
     private final OpsAsyncFacade asyncJobs=mock(OpsAsyncFacade.class);
-    private final TemplateOfficeNormalizationFacade normalizer=mock(TemplateOfficeNormalizationFacade.class);
+    private final TemplateOfficeNormalizationFacade normalizer=mock(TemplateOfficeNormalizationFacade.class, CALLS_REAL_METHODS);
+    private final OfficeStructureParser parser=mock(OfficeStructureParser.class);
     private ExperimentImportService service;
     private final Actor actor=new Actor(org,user,"capacity-test");
     @BeforeEach void setup(){
-        var json=new ObjectMapper();var parser=mock(OfficeStructureParser.class);var files=mock(FileStorageFacade.class);
+        var json=new ObjectMapper();var files=mock(FileStorageFacade.class);
         when(parser.format()).thenReturn(TemplateFormat.DOCX);
         when(parser.parse(any())).thenAnswer(call->{assertThat(committing.get()).isFalse();return new OfficeStructureParser.ParseResult(json.createObjectNode(),json.createObjectNode().put("id","isolated"),List.of());});
         when(files.open(org,file)).thenReturn(new FileStorageFacade.StoredFile(file,"fixture.docx","application/octet-stream",1,"hash",new ByteArrayInputStream(new byte[]{1})));
@@ -71,6 +72,22 @@ class ExperimentImportResourceTest {
 
         assertThat(service.processQueued(job, command, actor)).isNotNull();
         verify(normalizer, never()).normalizeOfficeFile(anyString(), anyString(), any());
+        verify(imports).complete(eq(job), any(), any());
+    }
+
+    @Test void contentOnlyCreatesDraftFromXlsConversionThatDidNotPassFidelityChecks() {
+        when(parser.format()).thenReturn(TemplateFormat.XLSX);
+        when(parser.parseExperimentWorkbook(any(), eq(org), eq(file))).thenCallRealMethod();
+        var command = new ExperimentImportService.Command(file, "fixture.xls", "hash", TemplateFormat.XLS,
+                null, null, null, null, null, LocalDate.now(), "ALL", false,
+                "CONTENT_ONLY", "旧版 Excel 实验", "测试人");
+        when(normalizer.normalizeOfficeFile(eq("fixture.xls"), eq("application/vnd.ms-excel"), any()))
+                .thenReturn(new TemplateOfficeNormalizationFacade.NormalizedOfficeFile("fixture.xls", "fixture.xlsx",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "XLS", "XLSX",
+                        new byte[]{2}, "DEGRADED", "转换后单元格样式丢失"));
+
+        assertThat(service.processQueued(job, command, actor)).isNotNull();
+        verify(parser).parse(any());
         verify(imports).complete(eq(job), any(), any());
     }
 }

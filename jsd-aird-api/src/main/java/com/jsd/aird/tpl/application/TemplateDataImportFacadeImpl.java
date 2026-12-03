@@ -3,6 +3,7 @@ package com.jsd.aird.tpl.application;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -10,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jsd.aird.ops.application.port.FileObjectRepository;
 import com.jsd.aird.ops.application.port.ObjectStorage;
+import com.jsd.aird.ops.application.port.TemplateOfficeNormalizationFacade;
 import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.office.SnapshotWorkbookExporter;
@@ -34,6 +36,7 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
     private final SnapshotWorkbookExporter workbookExporter;
     private final ObjectMapper objectMapper;
     private final com.jsd.aird.shared.excel.WorkbookInstanceParser workbookInstanceParser;
+    private final TemplateOfficeNormalizationFacade officeNormalization;
 
     public TemplateDataImportFacadeImpl(
             TemplateRepository repository,
@@ -47,10 +50,18 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
         this(repository,files,storage,parser,standardFieldService,workbookExporter,objectMapper,null);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
     public TemplateDataImportFacadeImpl(TemplateRepository repository,FileObjectRepository files,ObjectStorage storage,
             TabularStructureParser parser,StandardFieldService standardFieldService,SnapshotWorkbookExporter workbookExporter,
             ObjectMapper objectMapper,com.jsd.aird.shared.excel.WorkbookInstanceParser workbookInstanceParser) {
+        this(repository, files, storage, parser, standardFieldService, workbookExporter, objectMapper,
+                workbookInstanceParser, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TemplateDataImportFacadeImpl(TemplateRepository repository, FileObjectRepository files, ObjectStorage storage,
+            TabularStructureParser parser, StandardFieldService standardFieldService, SnapshotWorkbookExporter workbookExporter,
+            ObjectMapper objectMapper, com.jsd.aird.shared.excel.WorkbookInstanceParser workbookInstanceParser,
+            TemplateOfficeNormalizationFacade officeNormalization) {
         this.repository = repository;
         this.files = files;
         this.storage = storage;
@@ -59,6 +70,7 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
         this.workbookExporter = workbookExporter;
         this.objectMapper = objectMapper;
         this.workbookInstanceParser=workbookInstanceParser;
+        this.officeNormalization = officeNormalization;
     }
 
     @Override
@@ -373,6 +385,20 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
     }
 
     @Override
+    public void prepareExperimentXls(UUID organizationId, UUID fileId) {
+        var file = files.find(organizationId, fileId)
+                .orElseThrow(() -> new ApiException(ApiErrorCode.FILE_NOT_READY, "实验原件不存在"));
+        try (var stored = storage.get(file.objectKey())) {
+            officeNormalization.readNormalizedXls(organizationId, file.originalName(), stored.stream(),
+                    file.sha256(), converted -> null);
+        } catch (ApiException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new ApiException(ApiErrorCode.FILE_NOT_READY, "XLS 原件读取失败");
+        }
+    }
+
+    @Override
     public ImportExecution prepareImport(UUID organizationId,UUID versionId,UUID fileId) {
         var workspace=repository.findWorkspace(organizationId,versionId).orElseThrow(()->new ApiException(ApiErrorCode.NOT_FOUND,"模板版本不存在"));
         if(!workspace.schema().path("x-jsd-lab-template").isObject()) {
@@ -399,8 +425,12 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
         }
         var file=files.find(organizationId,fileId).orElseThrow(()->new ApiException(ApiErrorCode.FILE_NOT_READY,"数据源文件不存在"));
         try(var stored=storage.get(file.objectKey())) {
-            var source=workbookInstanceParser.parseSnapshot(stored.stream());
+            var source = file.originalName().toLowerCase(Locale.ROOT).endsWith(".xls")
+                    ? officeNormalization.readNormalizedXls(organizationId, file.originalName(), stored.stream(), file.sha256(),
+                            converted -> workbookInstanceParser.parseExperimentSnapshot(converted, organizationId, fileId))
+                    : workbookInstanceParser.parseExperimentSnapshot(stored.stream(), organizationId, fileId);
             var prepared=com.jsd.aird.shared.lab.LabWorkbook.prepare(objectMapper,source,readSnapshot(organizationId,workspace),fileId.toString());
+            var missingImages = source.path("custom").path("missingWorkbookImages");
             // Recompute mass totals from the raw g inputs. POI cannot evaluate all of
             // Univer's array formulas, and an uploaded formula cache is not evidence.
             var labModel=com.jsd.aird.shared.lab.LabWorkbook.extract(objectMapper,prepared,objectMapper.createObjectNode(),fileId.toString());
@@ -425,8 +455,9 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
                     pack.path("schema").path("x-jsd-workbook-instance"));
             var tabularSnapshot=prepared.deepCopy();
             removeLabTotalFormulas(tabularSnapshot);
-            var bytes=workbookExporter.export(tabularSnapshot,objectMapper.createArrayNode(),objectMapper.createObjectNode(),null).content();
-            var parsed=parser.parse(new java.io.ByteArrayInputStream(bytes),"experiment.xlsx");
+            if (missingImages.isArray()) prepared.withObject("/custom").set("missingWorkbookImages", missingImages.deepCopy());
+            var bytes=workbookExporter.exportForImport(tabularSnapshot).content();
+            var parsed=parser.parseExperiment(new java.io.ByteArrayInputStream(bytes),"experiment.xlsx");
             markLabTotals(parsed,prepared);
             parsed=instanceParsedSheets(parsed,prepared);
             return new ImportExecution(definition,bindings(contractBindings(contract),contract),parsed,labModel.path("templateInstance").path("issues"),prepared);

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { InlineNotice } from '@/components/inline-notice/InlineNotice';
+import { HttpError } from '@/services/http/errors';
 
 import { knowledgeApi, type KnowledgeUploadTask } from '@/services/knowledge';
 
@@ -15,14 +16,17 @@ export function KnowledgeUploadTaskDetailPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!id) { setLoading(false); return; }
     setTask(undefined); setLoading(true);
-    let current = true;
-    void knowledgeApi.uploadTasks().then((items) => {
-      if (current) setTask(items.find((item) => item.id === id));
+    const controller = new AbortController();
+    void knowledgeApi.uploadTask(id, controller.signal).then((record) => {
+      if (!controller.signal.aborted) setTask(record);
     }).catch((error) => {
-      if (current) void message.error(error instanceof Error ? error.message : '上传任务加载失败');
-    }).finally(() => { if (current) setLoading(false); });
-    return () => { current = false; };
+      if (!controller.signal.aborted && !(error instanceof HttpError && error.status === 404)) {
+        void message.error(error instanceof Error ? error.message : '上传任务加载失败');
+      }
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [id, message]);
 
   if (loading) return <div className="knowledge-document-page"><Spin /></div>;

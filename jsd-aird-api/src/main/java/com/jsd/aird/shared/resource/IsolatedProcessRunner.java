@@ -18,13 +18,19 @@ public final class IsolatedProcessRunner {
     }
     private final Set<Path> activeDirectories=ConcurrentHashMap.newKeySet();
     public void run(List<String> command,Path directory,long timeoutMillis){
+        run(command, directory, timeoutMillis, () -> {});
+    }
+    public void run(List<String> command, Path directory, long timeoutMillis, Runnable checkpoint){
         var lease=slot.enter(0);Process process=null;List<ProcessHandle> children=List.of();
         var diagnostic=new OutputTail();Thread outputReader=null;
         try{
             OperationBudget.check();
             var builder=new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true);
-            var environment=new HashMap<>(builder.environment());builder.environment().clear();
-            for(var name:List.of("SystemRoot","WINDIR","PATH","Path","LANG","LC_ALL","TEMP","TMP","FONTCONFIG_PATH"))if(environment.containsKey(name))builder.environment().put(name,environment.get(name));
+            var allowed = Set.of("SYSTEMROOT", "WINDIR", "PATH", "LANG", "LC_ALL", "TEMP", "TMP", "FONTCONFIG_PATH",
+                    "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMDRIVE", "PROGRAMFILES", "PROGRAMFILES(X86)",
+                    "PROGRAMW6432", "PROGRAMDATA", "ALLUSERSPROFILE", "PUBLIC", "HOMEDRIVE", "HOMEPATH",
+                    "USERNAME", "COMSPEC", "PATHEXT", "OS", "PROCESSOR_ARCHITECTURE");
+            builder.environment().entrySet().removeIf(entry -> !allowed.contains(entry.getKey().toUpperCase(Locale.ROOT)));
             process=builder.start();activeDirectories.add(directory.toAbsolutePath().normalize());
             var started=process;
             outputReader=Thread.ofVirtual().name("aird-document-output").start(()->{
@@ -38,23 +44,18 @@ public final class IsolatedProcessRunner {
             while(!process.waitFor(Math.min(500,timeout),TimeUnit.MILLISECONDS)){
                 OperationBudget.check();
                 if(System.nanoTime()>=end)throw new ApiException(ApiErrorCode.OPERATION_TIMEOUT);
+                checkpoint.run();
                 if(Files.getFileStore(directory).getUsableSpace()<1_073_741_824L)throw new ApiException(ApiErrorCode.SERVER_BUSY);
-                long bytes=0;try(var paths=Files.walk(directory)){
-                    var iterator=paths.iterator();int visited=0;
-                    while(iterator.hasNext()){
-                        var path=iterator.next();if(++visited>100000)throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE);
-                        if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))bytes=Math.addExact(bytes,Files.size(path));
-                        if(bytes>3L*512*1024*1024)throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE);
-                    }
-                }
+                checkTemporaryUsage(directory);
             }
-            if(process.exitValue()!=0) {
+            checkpoint.run();
+            if(process.exitValue()!=0 || Files.isRegularFile(directory.resolve("normalization-failure.json"))) {
                 outputReader.join(1000);
                 // Never log the command or environment (they may contain credentials).
                 // A bounded tail also prevents a noisy child from retaining unbounded output.
                 log.warn("Document process exited with code {}. Diagnostic tail: {}",process.exitValue(),diagnostic.text());
             }
-            if(process.exitValue()==75)throw new ApiException(ApiErrorCode.SERVER_BUSY,"文档处理资源不足，原文件及编辑内容仍保留");
+            if(process.exitValue()==75)throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE,"文档处理内存不足，原文件及编辑内容仍保留");
             if(process.exitValue()!=0)throw new ApiException(ApiErrorCode.BAD_REQUEST,"文档处理失败，原文件及编辑内容仍保留");
         }catch(InterruptedException error){Thread.currentThread().interrupt();throw new ApiException(ApiErrorCode.OPERATION_TIMEOUT);}
         catch(java.io.IOException error){throw new ApiException(ApiErrorCode.SERVER_BUSY,"文档处理进程暂不可用");}
@@ -78,6 +79,39 @@ public final class IsolatedProcessRunner {
             if((process==null || !process.isAlive()) && children.stream().noneMatch(ProcessHandle::isAlive)){activeDirectories.remove(directory.toAbsolutePath().normalize());lease.close();}
             // If the OS cannot terminate a child, deliberately retain the slot.
         }
+    }
+
+    private void checkTemporaryUsage(Path directory) throws java.io.IOException {
+        Files.walkFileTree(directory, new SimpleFileVisitor<Path>() {
+            private long bytes;
+            private int visited;
+
+            @Override public FileVisitResult preVisitDirectory(Path path, java.nio.file.attribute.BasicFileAttributes attributes) {
+                return count(0);
+            }
+
+            @Override public FileVisitResult visitFile(Path path, java.nio.file.attribute.BasicFileAttributes attributes) {
+                return count(attributes.isRegularFile() ? attributes.size() : 0);
+            }
+
+            @Override public FileVisitResult visitFileFailed(Path path, java.io.IOException error) throws java.io.IOException {
+                if (error instanceof NoSuchFileException) return FileVisitResult.CONTINUE;
+                return super.visitFileFailed(path, error);
+            }
+
+            @Override public FileVisitResult postVisitDirectory(Path path, java.io.IOException error) throws java.io.IOException {
+                if (error instanceof NoSuchFileException) return FileVisitResult.CONTINUE;
+                return super.postVisitDirectory(path, error);
+            }
+
+            private FileVisitResult count(long size) {
+                bytes = Math.addExact(bytes, size);
+                if (++visited > 100_000 || bytes > 3L * 512 * 1024 * 1024) {
+                    throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE, "文档处理临时数据超过容量");
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        });
     }
     static final class OutputTail {
         private final byte[] bytes=new byte[8192];private int cursor,size;

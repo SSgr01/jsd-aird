@@ -13,6 +13,10 @@ public interface WorkbookInstanceParser {
     /** Read an editable workbook without building the template-recognition summary. */
     default JsonNode parseSnapshot(InputStream input) { return parseInstance(input).snapshot(); }
 
+    default JsonNode parseExperimentSnapshot(InputStream input, java.util.UUID organization, java.util.UUID original) {
+        return parseSnapshot(input);
+    }
+
     record ParsedWorkbook(JsonNode structureSummary, JsonNode snapshot, List<Issue> issues) {
     }
 

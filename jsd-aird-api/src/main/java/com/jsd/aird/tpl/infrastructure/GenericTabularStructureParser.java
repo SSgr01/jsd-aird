@@ -39,19 +39,34 @@ public class GenericTabularStructureParser implements TabularStructureParser {
     @Override
     public TemplateDataImportFacade.ParsedTabularFile parse(InputStream input, String fileName) {
         if(isolated!=null)return isolated.execute("tabular",input,com.fasterxml.jackson.databind.node.TextNode.valueOf(fileName),TemplateDataImportFacade.ParsedTabularFile.class);
+        return parseLocal(input, fileName, false);
+    }
+
+    @Override
+    public TemplateDataImportFacade.ParsedTabularFile parseExperiment(InputStream input, String fileName) {
+        if (isolated != null) return isolated.execute("experiment-tabular", input,
+                com.fasterxml.jackson.databind.node.TextNode.valueOf(fileName), TemplateDataImportFacade.ParsedTabularFile.class);
+        return parseLocal(input, fileName, true);
+    }
+
+    private TemplateDataImportFacade.ParsedTabularFile parseLocal(InputStream input, String fileName, boolean rejectTruncation) {
         var lower = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".csv")) return parseCsv(input);
-        if (lower.endsWith(".xls") || lower.endsWith(".xlsx")) return parseWorkbook(input, lower.endsWith(".xlsx"));
+        if (lower.endsWith(".xls") || lower.endsWith(".xlsx")) return parseWorkbook(input, lower.endsWith(".xlsx"), rejectTruncation);
         throw new IllegalArgumentException("数据中心仅支持 XLS、XLSX 或 CSV");
     }
 
-    private TemplateDataImportFacade.ParsedTabularFile parseWorkbook(InputStream input, boolean xlsx) {
+    private TemplateDataImportFacade.ParsedTabularFile parseWorkbook(InputStream input, boolean xlsx, boolean rejectTruncation) {
         try (Workbook workbook = xlsx ? com.jsd.aird.shared.office.IsoDateXlsxReader.open(input) : WorkbookFactory.create(input)) {
             var formatter = new DataFormatter();
             var evaluator = workbook.getCreationHelper().createFormulaEvaluator();
             var sheets = new ArrayList<TemplateDataImportFacade.ParsedSheet>();
             for (int sheetIndex = 0; sheetIndex < workbook.getNumberOfSheets(); sheetIndex++) {
                 var sheet = workbook.getSheetAt(sheetIndex);
+                if (rejectTruncation && sheet.getLastRowNum() >= MAX_ROWS) {
+                    throw new com.jsd.aird.shared.error.ApiException(com.jsd.aird.shared.error.ApiErrorCode.PAYLOAD_TOO_LARGE,
+                            "统一实验模板工作表超过 " + MAX_ROWS + " 行：" + sheet.getSheetName());
+                }
                 var rows = new ArrayList<List<String>>();
                 int firstColumn = Integer.MAX_VALUE;
                 int lastColumn = -1;
@@ -81,6 +96,8 @@ public class GenericTabularStructureParser implements TabularStructureParser {
             }
             return new TemplateDataImportFacade.ParsedTabularFile(
                     xlsx ? "XLSX" : "XLS", xlsx ? "poi-tabular-xlsx-v1" : "poi-tabular-xls-v1", sheets);
+        } catch (com.jsd.aird.shared.error.ApiException exception) {
+            throw exception;
         } catch (Exception exception) {
             throw new IllegalArgumentException("Excel 解析失败：" + exception.getMessage(), exception);
         }

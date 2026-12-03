@@ -20,6 +20,7 @@ public class CapacityFilter extends OncePerRequestFilter {
     public static final String OWNED_DOWNLOAD=CapacityFilter.class.getName()+".ownedDownload";
     private final CapacityProperties limits;private final TemporarySpace temporary;private final ObjectMapper json;
     private final BoundedGate requests,writes,heavy,streams;
+    private final BoundedGate experimentParts = new BoundedGate(4, 8);
     private final io.micrometer.core.instrument.Counter loginRejected;
     private org.springframework.web.cors.CorsConfigurationSource cors;
     public void setCorsSource(org.springframework.web.cors.CorsConfigurationSource source){cors=source;}
@@ -41,8 +42,12 @@ public class CapacityFilter extends OncePerRequestFilter {
         var leases=new ArrayList<AutoCloseable>();
         boolean login=request.getMethod().equals("POST") && request.getRequestURI().equals("/api/v1/auth/login");
         try{
-            String path=request.getRequestURI();boolean stream=Objects.toString(request.getHeader("Accept"),"").contains("text/event-stream") || path.endsWith("/events") || path.matches("/api/v1/files/[0-9a-fA-F-]+/content");
+            String path=request.getRequestURI();boolean stream=Objects.toString(request.getHeader("Accept"),"").contains("text/event-stream") || path.endsWith("/events") || path.matches("/api/v1/files/[0-9a-fA-F-]+/content")
+                    || path.startsWith("/api/v1/files/workbook-images/");
             boolean upload=Objects.toString(request.getContentType(),"").toLowerCase(Locale.ROOT).startsWith("multipart/");
+            boolean experimentPart = upload && path.matches("/api/v1/files/staged/experiment-uploads/[0-9a-fA-F-]+/parts/[0-9]+");
+            boolean experimentMerge = request.getMethod().equals("POST")
+                    && path.matches("/api/v1/files/staged/experiment-uploads/[0-9a-fA-F-]+/complete");
             boolean read=request.getMethod().equals("GET") || request.getMethod().equals("HEAD");
             boolean workspaceCommand=path.contains("workspace") || path.endsWith("/workbook-draft") || path.endsWith("/workbook-snapshot") || path.endsWith("/draft") || path.endsWith("/edit-model") || path.endsWith("/word-preview") || path.equals("/api/v1/quality/records/batch");
             // Full sample projection reads and parses many source documents. Limit its concurrency
@@ -61,20 +66,24 @@ public class CapacityFilter extends OncePerRequestFilter {
                     && path.matches("/api/v1/experiments/[0-9a-fA-F-]+/(?:confirm-data|submit-review|approve|return)");
             boolean experimentWorkbookReview=read
                     && path.matches("/api/v1/experiments/[0-9a-fA-F-]+/(?:data-review|presentation)");
-            boolean expensive=upload || workspaceCommand || datasetProjection || researchSubmission || importValidation || importPreview || experimentReview || experimentWorkbookReview || path.endsWith("/re-extract") || path.endsWith("/publish") || path.endsWith("/export") || path.endsWith("/rollback");
+            boolean expensive=upload || experimentMerge || workspaceCommand || datasetProjection || researchSubmission || importValidation || importPreview || experimentReview || experimentWorkbookReview || path.endsWith("/re-extract") || path.endsWith("/publish") || path.endsWith("/export") || path.endsWith("/rollback");
             leases.add((stream?streams:requests).enter(limits.admissionMillis()));
             // Import preview reads staged database metadata; it does not parse documents.
             // Keep its large-response budget, but do not block opening other records
             // behind workbook parsing jobs occupying the document-operation slots.
             boolean ordinaryLogin=login && !upload && limits.loginUsesRequestCapacity();
-            if(!ordinaryLogin && (!read || upload || (expensive && !importPreview))){
+            if (experimentPart) {
+                leases.add(experimentParts.enter(limits.admissionMillis()));
+            } else if(!ordinaryLogin && (!read || upload || (expensive && !importPreview))){
                 leases.add((expensive?heavy:writes).enter(limits.admissionMillis()));
             }
-            if(upload)leases.add(temporary.reserve(545259520L));
+            if (experimentPart && request.getContentLengthLong() > 9L * 1024 * 1024)
+                throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE);
+            if(upload)leases.add(temporary.reserve(experimentPart ? 9L * 1024 * 1024 : 545259520L));
             long maximum=workspaceCommand?limits.workspaceJsonBytes():limits.jsonBytes();
             if(!upload && !read && request.getContentLengthLong()>maximum)throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE);
             var kind=upload?OperationBudget.Kind.UPLOAD:expensive?OperationBudget.Kind.HEAVY:read?OperationBudget.Kind.READ:OperationBudget.Kind.WRITE;
-            long duration=upload?limits.uploadMillis():workspaceCommand
+            long duration=upload||experimentMerge?limits.uploadMillis():workspaceCommand
                     ?Math.min(limits.heavyMillis(),read?60000L:120000L)
                     :expensive?limits.heavyMillis():read?limits.readMillis():limits.writeMillis();
             var uploadInput=upload?request.getInputStream():null;

@@ -40,10 +40,21 @@ public interface ExperimentImportRepository {
     record Job(UUID id, UUID sourceFileId, String sourceFileName, String sourceSha256, String sourceFormat,
                String status, UUID experimentId, String errorMessage, String categoryName,
                UUID projectId, String projectName, UUID stageId, String stageName, UUID taskId,
-               String taskName, String visibility, Instant createdAt, int progress, String currentStage) {
+               String taskName, String visibility, Instant createdAt, int progress, String currentStage,
+               List<String> missingImageSheets) {
+        public Job(UUID id, UUID sourceFileId, String sourceFileName, String sourceSha256, String sourceFormat,
+                   String status, UUID experimentId, String errorMessage, String categoryName, UUID projectId,
+                   String projectName, UUID stageId, String stageName, UUID taskId, String taskName,
+                   String visibility, Instant createdAt, int progress, String currentStage) {
+            this(id, sourceFileId, sourceFileName, sourceSha256, sourceFormat, status, experimentId, errorMessage,
+                    categoryName, projectId, projectName, stageId, stageName, taskId, taskName, visibility,
+                    createdAt, progress, currentStage, List.of());
+        }
+
         public Job withoutExperimentLink() {
             return new Job(id, sourceFileId, sourceFileName, sourceSha256, sourceFormat, status, null, errorMessage,
-                    categoryName, projectId, projectName, stageId, stageName, taskId, taskName, visibility, createdAt, progress, currentStage);
+                    categoryName, projectId, projectName, stageId, stageName, taskId, taskName, visibility,
+                    createdAt, progress, currentStage, missingImageSheets);
         }
         public List<String> getAllowedActions() {
             return AllowedActions.experimentImport(status, experimentId != null);

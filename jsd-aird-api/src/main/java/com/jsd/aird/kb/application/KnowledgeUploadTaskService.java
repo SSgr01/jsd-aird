@@ -8,7 +8,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.jsd.aird.kb.application.port.KnowledgeRepository;
 import com.jsd.aird.kb.application.port.KnowledgeUploadTaskRepository;
+import com.jsd.aird.kb.application.port.KnowledgeUploadTaskRepository.UploadTaskCounts;
+import com.jsd.aird.kb.application.port.KnowledgeUploadTaskRepository.UploadTaskFilter;
 import com.jsd.aird.kb.application.port.KnowledgeUploadTaskRepository.UploadTaskRow;
+import com.jsd.aird.shared.api.PageResponse;
 import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.security.ActorContext;
@@ -46,6 +49,24 @@ public class KnowledgeUploadTaskService {
         var actor = ActorContext.required();
         var limit = Math.min(100, Math.max(1, requestedLimit));
         return tasks.list(actor.organizationId(), limit).stream().map(this::view).toList();
+    }
+
+    @Transactional
+    public UploadTaskHistory page(UploadTaskFilter filter, int requestedPage, int requestedSize) {
+        var actor = ActorContext.required();
+        var page = Math.max(1, requestedPage);
+        var size = Math.min(100, Math.max(1, requestedSize));
+        var result = tasks.page(actor.organizationId(), filter, page, size);
+        var total = result.counts().total(filter);
+        return new UploadTaskHistory(new PageResponse<>(result.items().stream().map(this::view).toList(),
+                page, size, total, Math.ceilDiv(total, size)), result.counts());
+    }
+
+    @Transactional(readOnly = true)
+    public UploadTaskView find(UUID id) {
+        var actor = ActorContext.required();
+        return tasks.find(actor.organizationId(), id).map(this::view)
+                .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "上传记录不存在"));
     }
 
     @Transactional
@@ -98,6 +119,7 @@ public class KnowledgeUploadTaskService {
     }
 
     public record CreateCommand(String fileName, long size, JsonNode uploadContext) { }
+    public record UploadTaskHistory(PageResponse<UploadTaskView> page, UploadTaskCounts counts) { }
     public record UpdateCommand(String status, int progress, UUID sourceFileId, JsonNode uploadContext,
                                 UUID documentId, UUID documentVersionId, String message) { }
     public record UploadTaskView(UUID id, UUID actorId, String fileName, long size, String status, int progress,

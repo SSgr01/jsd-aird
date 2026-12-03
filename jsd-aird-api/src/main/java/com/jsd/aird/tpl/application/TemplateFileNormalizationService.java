@@ -59,9 +59,16 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class TemplateFileNormalizationService implements TemplateOfficeNormalizationFacade {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(TemplateFileNormalizationService.class);
     private com.jsd.aird.shared.resource.IsolatedDocumentTasks isolated;
     @Autowired(required=false)
     public void setIsolated(com.jsd.aird.shared.resource.IsolatedDocumentTasks isolated) { this.isolated = isolated; }
+    private com.jsd.aird.ops.api.WorkbookWorkingCopyStore workingCopies;
+
+    @Autowired(required = false)
+    public void setWorkingCopies(com.jsd.aird.ops.api.WorkbookWorkingCopyStore workingCopies) {
+        this.workingCopies = workingCopies;
+    }
 
     private static final String XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private static final String DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -69,6 +76,8 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
     private final FileStorageFacade storage;
     private final String libreOfficeExecutable;
     private final Duration libreOfficeTimeout;
+    @Value("${app.template-normalization.libreoffice.experiment-workbook-timeout:8m}")
+    private Duration experimentWorkbookConversionTimeout = Duration.ofMinutes(8);
 
     @Autowired
     public TemplateFileNormalizationService(
@@ -90,19 +99,25 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
     public Result normalize(String originalName, String contentType, byte[] source, boolean lenientPreview) {
         String name = originalName == null || originalName.isBlank() ? "template.bin" : originalName;
         String extension = extension(name);
+        Result result;
         if(isolated!=null && java.util.Set.of("xls","csv","doc").contains(extension)){
             var argument=com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("name",name).put("contentType",contentType).put("lenient",lenientPreview).put("executable",libreOfficeExecutable).put("timeout",libreOfficeTimeout.toMillis());
-            return isolated.execute("normalize",new ByteArrayInputStream(source),argument,Result.class);
+            result = isolated.execute("normalize",new ByteArrayInputStream(source),argument,Result.class);
+        } else {
+            result = switch (extension) {
+                case "xlsx" -> passthrough(name, contentType, source, "XLSX");
+                case "docx" -> passthrough(name, contentType, source, "DOCX");
+                case "xls" -> convertWorkbook(name, source, "XLS");
+                case "csv" -> convertCsv(name, source);
+                case "doc" -> convertDoc(name, source, lenientPreview);
+                default -> throw new ApiException(ApiErrorCode.BAD_REQUEST,
+                        "模板中心仅支持 XLSX、DOCX、XLS、CSV 或 DOC 文件");
+            };
         }
-        return switch (extension) {
-            case "xlsx" -> passthrough(name, contentType, source, "XLSX");
-            case "docx" -> passthrough(name, contentType, source, "DOCX");
-            case "xls" -> convertWorkbook(name, source, "XLS");
-            case "csv" -> convertCsv(name, source);
-            case "doc" -> convertDoc(name, source, lenientPreview);
-            default -> throw new ApiException(ApiErrorCode.BAD_REQUEST,
-                    "模板中心仅支持 XLSX、DOCX、XLS、CSV 或 DOC 文件");
-        };
+        if ("xls".equals(extension) && "DEGRADED".equals(result.normalizationStatus())) {
+            log.warn("XLS conversion continued with a fidelity warning: {}", result.normalizationMessage());
+        }
+        return result;
     }
 
     @Override
@@ -121,6 +136,71 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
                 result.normalizationStatus(), result.normalizationMessage());
     }
 
+    @Override
+    public <T> T readNormalizedXls(java.util.UUID organization, String name, InputStream source, String sha256,
+                                   java.util.function.Function<InputStream, T> reader) {
+        if (isolated == null) return TemplateOfficeNormalizationFacade.super.readNormalizedXls(organization, name, source, sha256, reader);
+        if (workingCopies != null) {
+            var cached = workingCopies.open(organization, sha256);
+            if (cached.isPresent()) {
+                try (var converted = cached.get()) { return reader.apply(converted); }
+                catch (IOException error) { throw new ApiException(ApiErrorCode.FILE_NOT_READY, "XLSX 工作副本读取失败"); }
+            }
+        }
+        com.jsd.aird.shared.office.ExperimentWorkbookProgress.report(
+                com.jsd.aird.shared.office.ExperimentWorkbookProgress.Stage.CONVERTING_WORKBOOK);
+        var argument = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                .put("executable", libreOfficeExecutable).put("timeout", experimentWorkbookConversionTimeout.toMillis());
+        return isolated.executeArtifact("normalize-xls", source, argument, sha256, (output, directory) -> {
+            if (Files.size(output) > 512L * 1024 * 1024)
+                throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE, "转换后的 XLSX 副本超过 512 MiB");
+            var warning = directory.resolve("normalization-warning.txt");
+            if (Files.isRegularFile(warning)) log.warn("XLS conversion: {}", Files.readString(warning));
+            if (workingCopies != null) workingCopies.save(organization, sha256, output);
+            try (var converted = Files.newInputStream(output)) { return reader.apply(converted); }
+        });
+    }
+
+    public void normalizeXlsFile(Path source, Path output) throws IOException {
+        try (var input = Files.newInputStream(source)) { validateMagic("XLS", input.readNBytes(8)); }
+        var sourceFacts = readLegacyWorkbookFacts(source);
+        convertWithLibreOffice("xls", "xlsx", "XLS", output.resolveSibling("lo"),
+                target -> Files.copy(source, target), converted -> {
+            try (var input = Files.newInputStream(converted)) { validateMagic("XLSX", input.readNBytes(4)); }
+            Files.move(converted, output);
+            return null;
+        });
+        try (var converted = new XSSFWorkbook(output.toFile())) {
+            validateConvertedTable(sourceFacts, converted);
+            var difference = xlsFidelityDifference(sourceFacts, converted);
+            if (difference != null) Files.writeString(output.resolveSibling("normalization-warning.txt"), difference);
+        } catch (ApiException error) {
+            throw error;
+        } catch (IOException | org.apache.poi.openxml4j.exceptions.InvalidFormatException | RuntimeException error) {
+            throw invalidXlsConversion("转换结果不是可解析的 XLSX 文件");
+        }
+    }
+
+    private void validateConvertedTable(LegacyWorkbookFacts source, XSSFWorkbook converted) {
+        var target = workbookFacts(converted);
+        if (!target.sheetNames().equals(source.sheetNames())) {
+            throw invalidXlsConversion("转换后工作表数量、名称或顺序变化");
+        }
+        if (target.nonEmptyCells() < source.nonEmptyCells() || target.formulaCount() < source.formulaCount()
+                || target.mergedRegions() < source.mergedRegions()) {
+            throw invalidXlsConversion("转换后表格单元格、公式或合并区域丢失");
+        }
+    }
+
+    private LegacyWorkbookFacts readLegacyWorkbookFacts(Path source) {
+        try (var filesystem = new org.apache.poi.poifs.filesystem.POIFSFileSystem(source.toFile(), true);
+             var workbook = new HSSFWorkbook(filesystem)) {
+            return workbookFacts(workbook);
+        } catch (IOException | RuntimeException error) {
+            throw new ApiException(ApiErrorCode.BAD_REQUEST, "XLS 文件损坏或无法读取");
+        }
+    }
+
     private Result passthrough(String name, String contentType, byte[] bytes, String format) {
         validateMagic(format, bytes);
         return new Result(name, name, contentType == null ? "application/octet-stream" : contentType,
@@ -132,7 +212,11 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
         var sourceFacts = legacyWorkbookFacts(bytes);
         var normalized = convertWithLibreOffice(bytes, "xls", "xlsx", sourceFormat);
         validateMagic("XLSX", normalized);
-        validateXlsConversion(sourceFacts, normalized);
+        var difference = xlsFidelityDifference(sourceFacts, normalized);
+        if (difference != null) {
+            return new Result(name, replaceExtension(name, "xlsx"), XLSX_MIME,
+                    sourceFormat, "XLSX", normalized, "DEGRADED", "XLS 转换告警：" + difference);
+        }
         return new Result(name, replaceExtension(name, "xlsx"), XLSX_MIME,
                 sourceFormat, "XLSX", normalized, "NORMALIZED", "已通过 LibreOffice 高保真转换为标准 XLSX 工作区");
     }
@@ -145,15 +229,27 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
     private byte[] convertWithLibreOffice(
             byte[] bytes, String sourceExtension, String targetExtension, String sourceFormat
     ) {
+        return convertWithLibreOffice(sourceExtension, targetExtension, sourceFormat, null,
+                source -> Files.write(source, bytes), Files::readAllBytes);
+    }
+
+    @FunctionalInterface
+    private interface SourceWriter { void write(Path source) throws IOException; }
+    @FunctionalInterface
+    private interface ConvertedReader<T> { T read(Path output) throws IOException; }
+
+    private <T> T convertWithLibreOffice(String sourceExtension, String targetExtension, String sourceFormat,
+                                        Path privateDirectory, SourceWriter writer, ConvertedReader<T> reader) {
         Path workDirectory = null;
         Process process = null;
         try {
-            workDirectory = Files.createTempDirectory("jsd-aird-" + sourceExtension + "-convert-")
-                    .toAbsolutePath().normalize();
+            workDirectory = (privateDirectory == null ? Files.createTempDirectory("aird-lo-")
+                    : Files.createDirectory(privateDirectory)).toAbsolutePath().normalize();
             Path sourceFile = workDirectory.resolve("source." + sourceExtension);
             Path outputFile = workDirectory.resolve("source." + targetExtension);
-            Path profileDirectory = workDirectory.resolve("libreoffice-profile");
-            Files.write(sourceFile, bytes);
+            Path diagnostic = workDirectory.resolve("conversion.log");
+            Path profileDirectory = workDirectory.resolve("p");
+            writer.write(sourceFile);
             Files.createDirectories(profileDirectory);
 
             process = new ProcessBuilder(
@@ -168,7 +264,8 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
                     "--outdir",
                     workDirectory.toString(),
                     sourceFile.toString()
-            ).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            ).directory(workDirectory.toFile()).redirectErrorStream(true)
+                    .redirectOutput(diagnostic.toFile()).start();
 
             boolean completed = process.waitFor(Math.max(1, libreOfficeTimeout.toMillis()), TimeUnit.MILLISECONDS);
             if (!completed) {
@@ -178,10 +275,16 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
                                 + " 秒），请检查 LibreOffice 服务");
             }
             if (process.exitValue() != 0 || !Files.isRegularFile(outputFile)) {
+                try (var stream = Files.newInputStream(diagnostic)) {
+                    log.warn("LibreOffice {} conversion failed with exit code {}. Diagnostic: {}", sourceFormat,
+                            process.exitValue(), new String(stream.readNBytes(4096), java.nio.charset.StandardCharsets.UTF_8));
+                } catch (IOException ignored) {
+                    log.warn("LibreOffice {} conversion failed with exit code {}", sourceFormat, process.exitValue());
+                }
                 throw new ApiException(ApiErrorCode.BAD_REQUEST,
                         "LibreOffice 未生成可用的 " + sourceFormat + " 转换文件");
             }
-            return Files.readAllBytes(outputFile);
+            return reader.read(outputFile);
         } catch (ApiException exception) {
             throw exception;
         } catch (IOException exception) {
@@ -249,51 +352,55 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
                 mergedRegions, formulaCount, customRowDimensions, columns, workbook.getAllPictures().size());
     }
 
-    private void validateXlsConversion(LegacyWorkbookFacts source, byte[] converted) {
+    private String xlsFidelityDifference(LegacyWorkbookFacts source, byte[] converted) {
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(converted))) {
-            if (workbook.getNumberOfSheets() != source.sheetNames().size()) {
-                throw invalidXlsConversion("工作表数量变化");
-            }
-            for (int index = 0; index < source.sheetNames().size(); index++) {
-                if (!source.sheetNames().get(index).equals(workbook.getSheetName(index))) {
-                    throw invalidXlsConversion("工作表名称或顺序变化");
-                }
-            }
-            var target = workbookFacts(workbook);
-            if (source.nonEmptyCells() > 0
-                    && target.nonEmptyCells() < minimumRetained(source.nonEmptyCells(), 0.98d)) {
-                throw invalidXlsConversion("转换后非空单元格丢失");
-            }
-            if (source.mergedRegions() > 0
-                    && target.mergedRegions() < minimumRetained(source.mergedRegions(), 0.90d)) {
-                throw invalidXlsConversion("转换后合并关系丢失");
-            }
-            if (source.styledCells() > 0
-                    && target.styledCells() < minimumRetained(source.styledCells(), 0.90d)) {
-                throw invalidXlsConversion("转换后单元格样式丢失");
-            }
-            if (source.borderedCells() > 0
-                    && target.borderedCells() < minimumRetained(source.borderedCells(), 0.90d)) {
-                throw invalidXlsConversion("转换后边框结构丢失");
-            }
-            if (source.formulaCount() > 0 && target.formulaCount() < source.formulaCount()) {
-                throw invalidXlsConversion("转换后公式丢失");
-            }
-            if (source.customRowDimensions() > 0 && target.customRowDimensions() == 0) {
-                throw invalidXlsConversion("转换后行高或隐藏行设置丢失");
-            }
-            for (int index = 0; index < source.columns().size(); index++) {
-                validateColumnLayout(source.columns().get(index), target.columns().get(index));
-            }
-            if (target.pictureCount() < source.pictureCount()) throw invalidXlsConversion("转换后嵌入图片丢失");
-        } catch (ApiException exception) {
-            throw exception;
+            return xlsFidelityDifference(source, workbook);
         } catch (IOException | RuntimeException exception) {
             throw invalidXlsConversion("转换结果不是可解析的 XLSX 文件");
         }
     }
 
-    private void validateColumnLayout(ColumnLayout source, ColumnLayout target) {
+    private String xlsFidelityDifference(LegacyWorkbookFacts source, XSSFWorkbook workbook) {
+            if (workbook.getNumberOfSheets() != source.sheetNames().size()) {
+                return "工作表数量变化";
+            }
+            for (int index = 0; index < source.sheetNames().size(); index++) {
+                if (!source.sheetNames().get(index).equals(workbook.getSheetName(index))) {
+                    return "工作表名称或顺序变化";
+                }
+            }
+            var target = workbookFacts(workbook);
+            if (source.nonEmptyCells() > 0
+                    && target.nonEmptyCells() < minimumRetained(source.nonEmptyCells(), 0.98d)) {
+                return "转换后非空单元格丢失";
+            }
+            if (source.mergedRegions() > 0
+                    && target.mergedRegions() < minimumRetained(source.mergedRegions(), 0.90d)) {
+                return "转换后合并关系丢失";
+            }
+            if (source.styledCells() > 0
+                    && target.styledCells() < minimumRetained(source.styledCells(), 0.90d)) {
+                return "转换后单元格样式丢失";
+            }
+            if (source.borderedCells() > 0
+                    && target.borderedCells() < minimumRetained(source.borderedCells(), 0.90d)) {
+                return "转换后边框结构丢失";
+            }
+            if (source.formulaCount() > 0 && target.formulaCount() < source.formulaCount()) {
+                return "转换后公式丢失";
+            }
+            if (source.customRowDimensions() > 0 && target.customRowDimensions() == 0) {
+                return "转换后行高或隐藏行设置丢失";
+            }
+            for (int index = 0; index < source.columns().size(); index++) {
+                if (columnLayoutChanged(source.columns().get(index), target.columns().get(index))) {
+                    return "转换后列宽或隐藏列设置丢失";
+                }
+            }
+            return target.pictureCount() < source.pictureCount() ? "转换后嵌入图片丢失" : null;
+    }
+
+    private boolean columnLayoutChanged(ColumnLayout source, ColumnLayout target) {
         // LibreOffice may encode a uniform BIFF8 range as the XLSX default width.
         // It may also rebase explicit widths on a different default font metric.
         boolean targetHasExplicitWidths = Arrays.stream(target.widths()).anyMatch(width -> width != target.defaultWidth());
@@ -301,9 +408,10 @@ public class TemplateFileNormalizationService implements TemplateOfficeNormaliza
             if (source.hidden()[column] && !target.hidden()[column]
                     || !targetHasExplicitWidths && source.widths()[column] != source.defaultWidth()
                     && Math.abs(source.widths()[column] - target.widths()[column]) > 128) {
-                throw invalidXlsConversion("转换后列宽或隐藏列设置丢失");
+                return true;
             }
         }
+        return false;
     }
 
     private int minimumRetained(int sourceCount, double ratio) {

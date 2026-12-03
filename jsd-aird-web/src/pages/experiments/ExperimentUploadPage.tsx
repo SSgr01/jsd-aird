@@ -25,6 +25,9 @@ import {
   listExperimentImports,
   retryExperimentImport,
   stageExperimentFile,
+  EXCEL_UPLOAD_LIMIT,
+  EXPERIMENT_UPLOAD_LIMIT,
+  isExperimentExcel,
   type Category,
   type ExperimentImportJob,
 } from '@/services/experiments/experiment-api';
@@ -141,7 +144,11 @@ export function ExperimentUploadPage() {
       void message.error('专家转换支持 XLSX / DOCX，单个文件最大 8 MiB'); return Upload.LIST_IGNORE;
     }
     const accepted = mode === 'CONTENT_ONLY' ? /\.(xlsx|xls|csv|doc|docx|pdf|jpg|jpeg|png|gif|webp|bmp|tif|tiff)$/i : /\.(xlsx|xls|csv|docx|jpg|jpeg|png|gif|webp|bmp|tif|tiff)$/i;
-    if (file.size === 0 || file.size > 200 * 1024 * 1024 || !accepted.test(file.name)) {
+    if (file.size > (isExperimentExcel(file.name) ? EXCEL_UPLOAD_LIMIT : EXPERIMENT_UPLOAD_LIMIT)) {
+      void message.error(isExperimentExcel(file.name) ? '实验 Excel 原件最大 512 MiB' : '其他实验文件最大 200 MiB');
+      return Upload.LIST_IGNORE;
+    }
+    if (file.size === 0 || !accepted.test(file.name)) {
       void message.error('实验模板导入支持 XLSX / XLS / CSV / DOCX 及常见图片格式');
       return Upload.LIST_IGNORE;
     }
@@ -168,7 +175,10 @@ export function ExperimentUploadPage() {
       const experimentDate = new Date().toLocaleDateString('sv-SE');
       for (const { uid, file } of sourceFiles) {
         try {
-          const staged = await stageExperimentFile(file);
+          const staged = await stageExperimentFile(file, (percent) => {
+            setFiles((current) => current.map((entry) =>
+              entry.uid === uid ? { ...entry, status: 'uploading', percent } : entry));
+          });
           const createImport = async (duplicateOverride: boolean) => {
             if (mode === 'CONVERSION') {
               await dataApi.createConversion({
@@ -288,14 +298,13 @@ export function ExperimentUploadPage() {
   const records: UploadWorkspaceRecord[] = visibleJobs
     .map((item) => item.kind === 'TEMPLATE' ? templateRecord(item.job) : item.kind === 'CONVERSION' ? conversionRecord(item.job) : freeRecord(item.job));
 
-  return <>
+  return (
     <UploadWorkspace
       uploadDisabled={!canUpload || uploading}
       uploadReadOnly={!canUpload}
       showSubmit={canUpload}
       breadcrumbs={[{ title: '电子实验记录本' }, { title: '实验数据导入' }]}
       title="文件导入"
-      description="原始实验可批量交给专家转换，结果保留为待人工核对。无模板导入的草稿负责人和日期默认使用当前用户及今天，可在编辑页修改。"
       headerActions={<Space>
         <Button type="primary" onClick={() => navigate('/experiments')}>实验列表</Button>
       </Space>}
@@ -315,7 +324,7 @@ export function ExperimentUploadPage() {
             <Select showSearch optionFilterProp="label" loading={templatesLoading} value={templateVersionId} onChange={setTemplateVersionId} options={templates.map((item) => ({ value: item.versionId, label: `${item.name} · ${item.templateCode} · V${item.versionNo}` }))} placeholder="请选择实验数据模板" notFoundContent={templatesLoading ? '加载中' : '没有匹配的实验数据模板'} />
           </Form.Item>
         </>}
-        {mode === 'CONVERSION' ? <p>转换后在核对工作台关联项目。机器校验通过仍需人工确认。</p> : <Form.Item label="关联项目 / 阶段 / 任务"><ProjectRelationPicker value={projectRelations} onChange={setProjectRelations} multiple={false} /></Form.Item>}
+        {mode !== 'CONVERSION' && <Form.Item label="关联项目 / 阶段 / 任务"><ProjectRelationPicker value={projectRelations} onChange={setProjectRelations} multiple={false} /></Form.Item>}
       </Form>}
       accept={mode === 'CONVERSION' ? '.xlsx,.docx' : mode === 'CONTENT_ONLY' ? '.doc,.docx,.pdf,.xls,.xlsx,.csv,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tif,.tiff' : '.docx,.xls,.xlsx,.csv,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tif,.tiff'}
       beforeUpload={validate}
@@ -324,7 +333,11 @@ export function ExperimentUploadPage() {
       onFilesChange={setFiles}
       onRemoveFile={(file) => setFiles((current) => current.filter((item) => item.uid !== file.uid))}
       onClearFiles={() => setFiles([])}
-      uploadHint={mode === 'CONVERSION' ? '支持 XLSX / DOCX 原件，每批最多100份，单份最大8 MiB。原件保留，转换后逐份核对。' : mode === 'CONTENT_ONLY' ? '支持 Excel / Word / PDF / 图片，可批量上传，单个文件最大200MB。' : '支持 XLSX / DOCX / 图片，可批量上传，单个文件最大200MB。'}
+      uploadHint={mode === 'CONVERSION'
+        ? '支持 XLSX / DOCX 原件，每批最多 100 份，单个文件最大 8 MiB。'
+        : mode === 'CONTENT_ONLY'
+          ? '支持 Excel / Word / PDF / 图片，可批量上传。单个 Excel 文件最大 512 MiB，其他文件最大 200 MiB。'
+          : '支持 Excel / DOCX / 图片，可批量上传。单个 Excel 文件最大 512 MiB，其他文件最大 200 MiB。'}
       uploadMainText="拖拽文件到此处或点击选择文件"
       submitLabel={mode === 'CONVERSION' ? '上传并交给专家转换' : '开始上传'}
       submitIcon={<CloudUploadOutlined />}
@@ -343,18 +356,31 @@ export function ExperimentUploadPage() {
       pagination={{ current: page.current, pageSize: page.pageSize, total: jobs.length }}
       onPageChange={(current, pageSize) => setPage({ current, pageSize })}
     />
-  </>;
+  );
 
   function freeRecord(job: ExperimentImportJob): UploadWorkspaceRecord {
     const progress = job.status === 'COMPLETED' ? 100 : job.status === 'FAILED' ? 0 : Math.min(99, Math.max(0, job.progress ?? 0));
+    const stage = job.currentStage === 'CONVERTING_WORKBOOK' ? '正在转换 Excel'
+      : job.currentStage === 'WAITING_WORKBOOK_PARSE' ? '转换完成，等待解析'
+      : job.currentStage === 'READING_STRUCTURE' ? '正在解析工作表'
+      : job.currentStage === 'PROCESSING_WORKBOOK_IMAGES' ? '正在处理图片' : job.currentStage;
     return {
       id: `free-${job.id}`,
       name: job.sourceFileName,
       meta: `${formatLabel(job.sourceFormat)} · 无模板导入 · ${new Date(job.createdAt).toLocaleString('zh-CN')}`,
-      detail: job.status === 'COMPLETED' ? undefined : [job.currentStage || '等待读取', job.errorMessage ? `失败原因：${job.errorMessage}` : null].filter(Boolean).join(' · '),
-      status: job.status === 'COMPLETED' ? { label: '导入完成', color: 'success' } : job.status === 'FAILED' ? { label: '解析失败', color: 'error' } : { label: `处理中 ${progress}%`, color: 'processing' },
-      progress,
-      actions: <Space size={2}>{job.experimentId ? <Button type="link" icon={<EyeOutlined />} onClick={() => navigate(`/experiments/${job.experimentId}`)}>打开实验</Button> : null}{can('view') && <Button type="link" icon={<DownloadOutlined />} onClick={() => triggerNativeDownload(`/api/v1/experiment-imports/${job.id}/source`, job.sourceFileName)}>下载原文件</Button>}{(canUpload || can('retry')) && <Button type="link" icon={<ReloadOutlined />} disabled={!['FAILED', 'CANCELLED'].includes(job.status)} loading={retryingId === job.id} onClick={() => void retry(job)}>重试</Button>}{can('delete') && <Popconfirm title="确认删除该导入记录？" description="删除后记录将从列表中移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => deleteFree(job)}><Button type="link" danger icon={<DeleteOutlined />} disabled={ACTIVE_JOB_STATES.includes(job.status)}>删除</Button></Popconfirm>}</Space>,
+      detail: job.status === 'COMPLETED' ? undefined : job.errorMessage || stage,
+      status: job.status === 'COMPLETED'
+        ? { label: '导入完成', color: 'success' }
+        : job.status === 'FAILED' ? { label: '解析失败', color: 'error' } : { label: `处理中 ${progress}%`, color: 'processing' },
+      progress: ACTIVE_JOB_STATES.includes(job.status) ? progress : undefined,
+      actions: <Space size={2} wrap>
+        {job.experimentId && <Button type="link" icon={<EyeOutlined />} onClick={() => navigate(`/experiments/${job.experimentId}`)}>打开实验</Button>}
+        {can('view') && <Button type="link" icon={<DownloadOutlined />} onClick={() => triggerNativeDownload(`/api/v1/experiment-imports/${job.id}/source`, job.sourceFileName)}>下载原文件</Button>}
+        {(canUpload || can('retry')) && <Button type="link" icon={<ReloadOutlined />} disabled={!['FAILED', 'CANCELLED'].includes(job.status)} loading={retryingId === job.id} onClick={() => void retry(job)}>重试</Button>}
+        {can('delete') && <Popconfirm title="确认删除该导入记录？" description="删除后记录将从列表中移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => deleteFree(job)}>
+          <Button type="link" danger icon={<DeleteOutlined />} disabled={ACTIVE_JOB_STATES.includes(job.status)}>删除</Button>
+        </Popconfirm>}
+      </Space>,
     };
   }
 
@@ -394,9 +420,7 @@ export function ExperimentUploadPage() {
     return {
       id: `conversion-${job.id}`, name: job.sourceName,
       meta: `专家转换 · ${new Date(job.createdAt).toLocaleString('zh-CN')}`,
-      detail: job.errorMessage || linked?.errorMessage || (reviewed ? undefined : job.importJobId
-        ? `未落位 ${job.report?.unplaced?.length ?? 0} 项 · 源冲突 ${job.report?.source_conflicts?.length ?? 0} 项 · 请对照原件核对`
-        : job.status === 'QUEUED' ? '原件已保存' : undefined),
+      detail: job.errorMessage || linked?.errorMessage,
       status,
       actions: <Space size={2} wrap>
         {job.importJobId && (canUpload || can('update')) && <Button type="link" onClick={() => navigate(`/experiments/template-imports/${job.importJobId}`)}>核对结果</Button>}
@@ -412,38 +436,33 @@ export function ExperimentUploadPage() {
     const progress = dataParseProgress(job);
     const assembly = assemblyStatuses[job.id];
     const assemblyLinks = assembly?.links ?? [];
-    const linkedExperiments = assemblyLinks.filter((item) => item.experimentId);
     const pendingCandidates = assembly?.plan?.candidates.filter((item) =>
       ['NEEDS_REVIEW', 'BLOCKED', 'FAILED'].includes(item.status),
     ) ?? [];
     const pendingReasons = pendingCandidates.flatMap((item) =>
       [...item.conflicts, ...item.warnings].map((entry) => entry.message),
     );
-    const linkReasons = assemblyLinks.flatMap((item) =>
-      item.errorMessage || item.resolutionReason ? [item.errorMessage || item.resolutionReason || ''] : [],
-    );
-    const hasPendingAssembly = pendingCandidates.length > 0;
-    const activity = assemblyActivity(assembly);
-    const assemblyText = linkedExperiments.length
-      ? hasPendingAssembly ? `已生成 ${linkedExperiments.length} 个实验；另有 ${pendingCandidates.length} 项待处理` : undefined
-      : hasPendingAssembly ? '待处理，尚未生成草稿' + (pendingReasons[0] ? '：' + pendingReasons[0] : '')
-        : activity === 'loading' ? '正在读取实验状态'
-          : activity === 'running' ? '实验草稿生成中'
-            : activity === 'ready' ? '可生成实验草稿' : '尚未生成实验草稿';
-    const assemblyDetails = [assemblyText, ...[...pendingReasons, ...linkReasons].filter(Boolean).slice(0, 2)].filter(Boolean);
+    const assemblyIssue = pendingReasons.find(Boolean) || assemblyLinks.find(item => item.errorMessage)?.errorMessage;
+    const needsDataReview = job.status === 'WAITING_MAPPING' || job.status === 'WAITING_CONFIRM';
+    const showProgress = ACTIVE_JOB_STATES.includes(job.status) && !needsDataReview;
     return {
       id: `template-${job.id}`,
       name: job.sourceFileName,
       meta: `按模板导入 · ${new Date(job.createdAt).toLocaleString('zh-CN')}`,
       detail: job.status === 'COMPLETED'
-        ? assemblyDetails.length > 0 && <Space direction="vertical" size={0}>{assemblyDetails.map(detail => <span key={detail}>{detail}</span>)}</Space>
-        : dataParseStageLabel(job),
+        ? assemblyIssue
+        : job.errorMessage || (showProgress && progress < 100 ? dataParseStageLabel(job) : undefined),
       status: job.status === 'COMPLETED'
         ? { label: '导入完成', color: 'success' }
         : job.status === 'FAILED' ? { label: '处理失败', color: 'error' }
-          : { label: job.status === 'WAITING_MAPPING' || job.status === 'WAITING_CONFIRM' ? '待核对数据' : `处理中 ${progress}%`, color: job.status === 'WAITING_MAPPING' || job.status === 'WAITING_CONFIRM' ? 'warning' : 'processing' },
-      progress,
-      actions: <Space size={2}>{(canUpload || can('update')) && <Button type="link" icon={<EyeOutlined />} onClick={() => navigate(`/experiments/template-imports/${job.id}`)}>确认数据</Button>}{(canUpload || can('retry')) && <Button type="link" icon={<ReloadOutlined />} disabled={!['FAILED', 'CANCELLED'].includes(job.status)} loading={retryingId === job.id} onClick={() => void retryTemplate(job)}>重试</Button>}{can('delete') && <Popconfirm title="确认删除该导入记录？" description="删除后记录将从列表中移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => deleteTemplate(job)}><Button type="link" danger icon={<DeleteOutlined />} disabled={ACTIVE_JOB_STATES.includes(job.status)}>删除</Button></Popconfirm>}{can('view') && <Button type="link" icon={<DownloadOutlined />} onClick={() => triggerNativeDownload(`/api/v1/data/experiment-import-jobs/${job.id}/source`, job.sourceFileName)}>下载原文件</Button>}</Space>,
+          : { label: needsDataReview ? '待核对数据' : `处理中 ${progress}%`, color: needsDataReview ? 'warning' : 'processing' },
+      progress: showProgress ? progress : undefined,
+      actions: <Space size={2} wrap>
+        {(canUpload || can('update')) && <Button type="link" icon={<EyeOutlined />} onClick={() => navigate(`/experiments/template-imports/${job.id}`)}>确认数据</Button>}
+        {(canUpload || can('retry')) && <Button type="link" icon={<ReloadOutlined />} disabled={!['FAILED', 'CANCELLED'].includes(job.status)} loading={retryingId === job.id} onClick={() => void retryTemplate(job)}>重试</Button>}
+        {can('delete') && <Popconfirm title="确认删除该导入记录？" description="删除后记录将从列表中移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => deleteTemplate(job)}><Button type="link" danger icon={<DeleteOutlined />} disabled={ACTIVE_JOB_STATES.includes(job.status)}>删除</Button></Popconfirm>}
+        {can('view') && <Button type="link" icon={<DownloadOutlined />} onClick={() => triggerNativeDownload(`/api/v1/data/experiment-import-jobs/${job.id}/source`, job.sourceFileName)}>下载原文件</Button>}
+      </Space>,
     };
   }
 

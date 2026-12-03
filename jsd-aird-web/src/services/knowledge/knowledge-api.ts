@@ -4,8 +4,13 @@ import { appEnv } from '@/app/config/env';
 
 export type KnowledgeStatus = 'QUEUED' | 'PROCESSING' | 'READY' | 'FAILED' | 'REJECTED' | 'PENDING_PROVIDER';
 export type KnowledgeUploadTaskStatus = 'STAGING' | 'CHECKING' | 'SUBMITTING' | 'QUEUED' | 'COMPLETED' | 'DUPLICATE' | 'FAILED';
+export type KnowledgeUploadTaskFilter = 'ALL' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
 export interface KnowledgeUploadContext { libraryScope: string; categoryId?: string; tags?: string[]; sourceDescription?: string; visibility?: string; projectRelations?: Array<{ projectId: string; stageId?: string; taskId?: string }> }
 export interface KnowledgeUploadTask { id: string; actorId?: string; fileName: string; size: number; status: KnowledgeUploadTaskStatus; progress: number; sourceFileId?: string; uploadContext?: KnowledgeUploadContext; documentId?: string; documentVersionId?: string; message?: string; createdAt: string; updatedAt: string }
+interface KnowledgeUploadTaskHistory {
+  page: PageResponse<KnowledgeUploadTask>;
+  counts: { all: number; processing: number; completed: number; failed: number };
+}
 export type AiStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'REVOKED';
 export type ReviewRevisionStatus = 'DRAFT' | 'BUILDING' | 'PUBLISHED' | 'FAILED' | 'SUPERSEDED';
 export type StructuredDocument = { type: 'doc'; schemaVersion?: number; content?: StructuredNode[] };
@@ -65,7 +70,14 @@ function loadContentBlob(path: string): Promise<Blob> {
 
 export const knowledgeApi = {
   async list(params: { keyword?: string; status?: string; scope?: string; categoryId?: string; lifecycleStatus?: string; reviewStatus?: string; projectId?: string; page?: number; size?: number } = {}, signal?: AbortSignal) { const response = await httpClient.get<ApiResponse<PageResponse<KnowledgeDocument>>>('/api/v1/knowledge/documents', { params, signal }); return response.data.data; },
-  async uploadTasks(limit = 100) { const response = await httpClient.get<ApiResponse<KnowledgeUploadTask[]>>('/api/v1/knowledge/upload-tasks', { params: { limit } }); return response.data.data; },
+  async uploadTasks(params: { page: number; size: number; filter: KnowledgeUploadTaskFilter }, signal?: AbortSignal) {
+    const response = await httpClient.get<ApiResponse<KnowledgeUploadTaskHistory>>('/api/v1/knowledge/upload-tasks', { params, signal });
+    return response.data.data;
+  },
+  async uploadTask(id: string, signal?: AbortSignal) {
+    const response = await httpClient.get<ApiResponse<KnowledgeUploadTask>>(`/api/v1/knowledge/upload-tasks/${id}`, { signal });
+    return response.data.data;
+  },
   async uploadCapabilities() { const response = await httpClient.get<ApiResponse<KnowledgeUploadCapabilities>>('/api/v1/knowledge/upload-capabilities'); return response.data.data; },
   async createUploadTask(input: { fileName: string; size: number; uploadContext?: KnowledgeUploadContext }) { const response = await httpClient.post<ApiResponse<KnowledgeUploadTask>>('/api/v1/knowledge/upload-tasks', input); return response.data.data; },
   async updateUploadTask(id: string, input: { status: Exclude<KnowledgeUploadTaskStatus, 'COMPLETED'>; progress: number; sourceFileId?: string; uploadContext?: KnowledgeUploadContext; documentId?: string; documentVersionId?: string; message?: string }) { const response = await httpClient.put<ApiResponse<KnowledgeUploadTask>>(`/api/v1/knowledge/upload-tasks/${id}`, input); return response.data.data; },

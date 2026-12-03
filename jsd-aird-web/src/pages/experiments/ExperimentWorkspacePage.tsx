@@ -77,6 +77,9 @@ import {
   exportExperiment,
   getExperimentTemplateDataReview,
   confirmExperimentTemplateData,
+  experimentWorkbookImageStatus,
+  retryExperimentWorkbookImages,
+  type ExperimentWorkbookImageStatus,
   type ExperimentTemplateDataReview,
 } from '@/services/experiments/experiment-api';
 import { downloadBlob, fetchFilePreviewBlob, fileContentUrl } from '@/services/files/file-api';
@@ -1386,24 +1389,24 @@ export function ExperimentWorkspacePage({
     </Space>
   );
   const workspaceNavigation = (
-    <nav className="workspace-view-tabs" aria-label="实验页面">
-      <Tabs
-        activeKey={view}
-        onChange={(key) => changeView(key as WorkspaceView)}
-        items={[
-          {
-            key: 'preview',
-            label: (
-              <>
-                <EyeOutlined /> 预览
-              </>
-            ),
-          },
-          ...(canUpdate ? [{ key: 'edit', label: '编辑', disabled: statusLocked }] : []),
-          { key: 'versions', label: '版本记录' },
-        ]}
-      />
-    </nav>
+      <nav className="workspace-view-tabs" aria-label="实验页面">
+        <Tabs
+          activeKey={view}
+          onChange={(key) => changeView(key as WorkspaceView)}
+          items={[
+            {
+              key: 'preview',
+              label: (
+                <>
+                  <EyeOutlined /> 预览
+                </>
+              ),
+            },
+            ...(canUpdate ? [{ key: 'edit', label: '编辑', disabled: statusLocked }] : []),
+            { key: 'versions', label: '版本记录' },
+          ]}
+        />
+      </nav>
   );
   const workspaceDialogs = (
     <>
@@ -1576,10 +1579,12 @@ export function ExperimentWorkspacePage({
     /> : undefined;
   const workspaceCanvas = (
     <Suspense fallback={<ContentLoading label="加载编辑器…" />}>
+      <ExperimentWorkbookImageNotice experimentId={id} snapshot={snapshot} originalUrl={sourceFile?.downloadUrl} />
       {documentFormatOf(editModel, snapshot) === 'word' ? (
         <div className={view === 'preview' ? 'document-readonly' : undefined}>
           <DocsEditor
             ref={editorRef}
+            imageOcr={editModel.embeddedImageOcr}
             snapshot={snapshot}
             editable={editable}
             onDirty={() => {
@@ -1592,6 +1597,7 @@ export function ExperimentWorkspacePage({
         <div className={view === 'preview' ? 'document-readonly' : undefined}>
           <SheetsEditor
             ref={editorRef}
+            imageOcr={editModel.embeddedImageOcr}
             snapshot={
               view === 'preview' && unifiedDefinition
                 ? (presentationSnapshot ?? snapshot)
@@ -1981,6 +1987,46 @@ export function ExperimentWorkspacePage({
       {workspaceDialogs}
     </WorkspaceFrame>
   );
+}
+
+function ExperimentWorkbookImageNotice({ experimentId, snapshot, originalUrl }: {
+  experimentId: string;
+  snapshot: Record<string, unknown>;
+  originalUrl?: string;
+}) {
+  const { message } = App.useApp();
+  const [status, setStatus] = useState<ExperimentWorkbookImageStatus>();
+  const [retrying, setRetrying] = useState(false);
+  const images = (snapshot.custom as { missingWorkbookImages?: Array<{ sheet: string }> } | undefined)?.missingWorkbookImages;
+  const hasWarnings = Boolean(images?.length);
+  useEffect(() => {
+    if (!hasWarnings) return;
+    let active = true;
+    void experimentWorkbookImageStatus(experimentId)
+      .then((result) => { if (active) setStatus(result); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [experimentId, hasWarnings]);
+  const missing = status?.missingSheets ?? images?.map((image) => image.sheet) ?? [];
+  if (!missing.length) return null;
+  async function retry() {
+    setRetrying(true);
+    try {
+      const result = await retryExperimentWorkbookImages(experimentId);
+      setStatus(result);
+      void message.success(result.missingSheets.length ? '图片重试完成，仍有缺失项' : '图片已恢复');
+    } catch (error) {
+      void message.error(error instanceof Error ? error.message : '图片恢复失败');
+    } finally {
+      setRetrying(false);
+    }
+  }
+  return <Alert type="warning" showIcon message={`缺失 ${missing.length} 张图片`}
+    description={[...new Set(missing)].join('、')}
+    action={<Space wrap>
+      {originalUrl && <a href={originalUrl} download>下载原件</a>}
+      {status?.retryable && <Button size="small" loading={retrying} onClick={() => void retry()}>重试缺失图片</Button>}
+    </Space>} />;
 }
 
 function statusIsVoided(status: string) {

@@ -493,8 +493,18 @@ public class DataImportService {
         return saveWorkbookDraft(id,revision,source,provided,operations);
     }
 
+    public void convertExperimentXls(UUID organizationId, UUID importJobId) {
+        var job = requireJob(organizationId, importJobId);
+        repository.updateJobStatus(organizationId, importJobId, "PARSING", 20, "CONVERTING_WORKBOOK", null);
+        templates.prepareExperimentXls(organizationId, job.sourceFileId());
+        repository.updateJobStatus(organizationId, importJobId, "PARSING", 20, "WAITING_WORKBOOK_PARSE", null);
+    }
+
     public void parseInternal(UUID organizationId, UUID importJobId) {
-        parseInternal(organizationId, importJobId, false);
+        try (var workbookProgress = com.jsd.aird.shared.office.ExperimentWorkbookProgress.reportTo(stage ->
+                repository.updateJobStatus(organizationId, importJobId, "PARSING", stage.percent(), stage.name(), null))) {
+            parseInternal(organizationId, importJobId, false);
+        }
     }
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
@@ -574,6 +584,10 @@ public class DataImportService {
                     compatibilityEvaluator.evaluate(definition.importContract(), parsed.sheets(),
                             labelResolution.fieldResolutions()), overrides);
             var compatibilityReport = objectMapper.createObjectNode();
+            if (labExecution != null && labExecution.preparedSnapshot() != null) {
+                var missing = labExecution.preparedSnapshot().path("custom").path("missingWorkbookImages");
+                if (missing.isArray() && !missing.isEmpty()) compatibilityReport.set("missingWorkbookImages", missing);
+            }
             compatibilityReport.put("status", documentSource ? "COMPATIBLE" : compatibility.status());
             compatibilityReport.set("componentMatches", documentSource
                     ? objectMapper.createArrayNode() : compatibility.componentMatches().deepCopy());

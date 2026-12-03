@@ -6,6 +6,8 @@ so every file appears in the normal knowledge list. Metadata enrichment uses the
 shared backend task APIs; the script does not create upload-task records. Progress
 and resume state stay in a local JSONL manifest beside the selected source directory
 (or --manifest), with body, metadata and vector status tracked separately.
+Directory imports keep the file list beside the manifest. Use --rescan after
+adding, removing or replacing source files.
 Only public papers are eligible for external bibliography lookup. Recognized
 business documents use local metadata; optional local review does not block import.
 
@@ -131,6 +133,10 @@ DOCUMENT_STATUSES = {"QUEUED", "PROCESSING", "READY", "FAILED", "REJECTED", "PEN
 
 
 class ImportErrorWithMessage(Exception):
+    pass
+
+
+class TerminalImportFailure(ImportErrorWithMessage):
     pass
 
 
@@ -423,7 +429,9 @@ def read_manifest(path: Path) -> dict[tuple[str, str], dict[str, Any]]:
         for line in stream:
             try:
                 item = json.loads(line)
-                latest[(item["relativePath"], item["sha256"])] = item
+                key = (item["relativePath"], item["sha256"])
+                latest.pop(key, None)
+                latest[key] = item
             except (json.JSONDecodeError, KeyError, TypeError):
                 continue
     return latest
@@ -707,8 +715,10 @@ def finish_document(api: ApiClient, document_id: str, version_id: str, timeout_s
                             and processing.get("parseRunStatus") != "SUCCEEDED"))
         if parse_failed and not parsing_active:
             if not retry_failed:
-                raise ImportErrorWithMessage(processing.get("parseRunError") or processing.get("lastError")
-                                             or "文件解析失败；可使用 --retry-failed 重试")
+                message = processing.get("parseRunError") or processing.get("lastError") or "文件解析失败；可使用 --retry-failed 重试"
+                if processing.get("documentStatus") == "PENDING_PROVIDER":
+                    raise ImportErrorWithMessage(message)
+                raise TerminalImportFailure(message)
             failed_review = api.json("GET", f"{api_path_document(document_id)}/versions/{version_id}/review-status")
             failed_revision = failed_review.get("reviewRevision") or {}
             queue_api_call(api, lambda: api.json(
@@ -872,8 +882,14 @@ def enrich_existing(args: argparse.Namespace) -> int:
             api.json("POST", "/api/v1/auth/logout", {})
 
 
+def import_inventory_path(manifest: Path) -> Path:
+    return manifest.with_name(manifest.name + ".files.json")
+
+
 def collect_files(source: Path, manifest: Path, included: list[str] | None = None) -> list[Path]:
     """An explicit selection stays inside the source directory and never follows links."""
+    state_files = {manifest.resolve(), import_inventory_path(manifest).resolve()}
+
     def importable(path: Path) -> bool:
         return (not path.name.startswith(("~$", "._"))
                 and path.name != ".DS_Store"
@@ -883,7 +899,7 @@ def collect_files(source: Path, manifest: Path, included: list[str] | None = Non
 
     if included is None:
         return sorted(path for path in source.rglob("*")
-                      if path.is_file() and not path.is_symlink() and path.resolve() != manifest.resolve() and importable(path))
+                      if path.is_file() and not path.is_symlink() and path.resolve() not in state_files and importable(path))
     selected: set[Path] = set()
     for name in included:
         relative = Path(name)
@@ -893,11 +909,60 @@ def collect_files(source: Path, manifest: Path, included: list[str] | None = Non
         if any(part.is_symlink() for part in (path, *path.parents) if part != source and source in part.parents):
             raise ImportErrorWithMessage("选择的文件不能经过符号链接")
         resolved = path.resolve(strict=True)
-        if not resolved.is_relative_to(source) or not resolved.is_file() or resolved == manifest.resolve():
+        if not resolved.is_relative_to(source) or not resolved.is_file() or resolved in state_files:
             raise ImportErrorWithMessage("选择的文件不是来源目录内的普通文件")
         if importable(path):
             selected.add(path)
     return sorted(selected)
+
+
+def import_inventory(source: Path, manifest: Path, rescan: bool) -> tuple[str, list[Path]]:
+    path = import_inventory_path(manifest)
+    if path.exists() and not rescan:
+        try:
+            snapshot = json.loads(path.read_text(encoding="utf-8"))
+            if snapshot["source"] != str(source):
+                raise ImportErrorWithMessage("文件清单对应其他来源目录，请用 --rescan 更新清单")
+            inventory_id = snapshot["id"]
+            if not isinstance(inventory_id, str) or not isinstance(snapshot["files"], list):
+                raise ValueError("invalid import inventory")
+            paths = [Path(name) for name in snapshot["files"]]
+            if any(not p.parts or p.anchor or ".." in p.parts for p in paths) or len(paths) != len(set(paths)):
+                raise ValueError("invalid import paths")
+            return inventory_id, [source / p for p in paths]
+        except (KeyError, TypeError, ValueError) as error:
+            raise ImportErrorWithMessage(f"文件清单无法读取，请用 --rescan 重新建立：{path}") from error
+
+    files = collect_files(source, manifest)
+    inventory_id = uuid.uuid4().hex
+    snapshot = {"source": str(source), "id": inventory_id,
+                "files": [file.relative_to(source).as_posix() for file in files]}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stream = tempfile.NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False,
+                                         mode="w", encoding="utf-8")
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            json.dump(snapshot, stream, ensure_ascii=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return inventory_id, files
+
+
+def saved_import_result(record: dict[str, Any], args: argparse.Namespace) -> str | None:
+    if record.get("importStatus") == "FAILED" and record.get("terminalImportFailure"):
+        return None if args.retry_failed else "FAILED"
+    if (record.get("bodyImportStatus") != "COMPLETED" or not record.get("documentId")
+            or not record.get("versionId") or record.get("importStatus") not in {"COMPLETED", "PARTIAL"}):
+        return None
+    if args.retry_failed or args.metadata_wait_seconds:
+        if (record.get("vectorIndexStatus") != "PRESENT"
+                or record.get("metadataStatus") not in {"ACCEPTED", "NEEDS_REVIEW", "NO_MATCH"}):
+            return None
+    return "COMPLETED"
 
 
 def create_or_resolve_duplicate(api, record, create):
@@ -935,12 +1000,11 @@ def import_directory(args: argparse.Namespace) -> int:
     if not source.is_dir():
         raise ImportErrorWithMessage("来源路径不是文件夹")
     manifest = Path(args.manifest).expanduser().resolve() if args.manifest else source / ".knowledge-import.jsonl"
-    previous = read_manifest(manifest)
-    files = collect_files(source, manifest, args.include)
     category_mode = args.category_mode or ("fixed" if args.category_id else "first-directory")
     if category_mode == "fixed" and not args.category_id:
         raise ImportErrorWithMessage("固定分类模式需要 --category-id")
     if args.dry_run:
+        files = collect_files(source, manifest, args.include)
         total_bytes = sum(path.stat().st_size for path in files)
         emit(f"扫描到 {len(files)} 个文件，总计 {total_bytes / (1024 ** 3):.2f} GB。"
               f"dry-run 不登录，因此未执行服务端格式校验。清单：{manifest}")
@@ -969,10 +1033,34 @@ def import_directory(args: argparse.Namespace) -> int:
     curl = shutil.which("curl")
     if not curl:
         raise ImportErrorWithMessage("需要在服务器安装 curl")
+    previous = read_manifest(manifest)
+    inventory_id = None
+    if args.include is None:
+        inventory_id, files = import_inventory(source, manifest, args.rescan)
+    else:
+        files = collect_files(source, manifest, args.include)
+    context = {
+        "source": str(source), "baseUrl": args.base_url.rstrip("/"), "username": username,
+        "scope": args.scope, "categoryMode": category_mode, "categoryId": args.category_id,
+    }
+    latest_by_path = {record["relativePath"]: record for record in previous.values()
+                      if record.get("directoryImport") == context}
     completed = 0
     failed = 0
+    remaining = []
     pending = set()
     finished_records: list[dict[str, Any]] = []
+    for index, path in enumerate(files, start=1):
+        prior = latest_by_path.get(path.relative_to(source).as_posix(), {})
+        result = (saved_import_result(prior, args)
+                  if inventory_id and prior.get("inventoryId") == inventory_id else None)
+        if result == "COMPLETED":
+            completed += 1
+            finished_records.append(prior)
+        elif result == "FAILED":
+            failed += 1
+        else:
+            remaining.append((index, path))
     progress_started = time.monotonic()
     pending_paths = {}
     with tempfile.TemporaryDirectory(prefix="jsd-kb-import-") as temp_dir, SessionThreadPool(max_workers=args.max_in_flight) as executor:
@@ -988,7 +1076,6 @@ def import_directory(args: argparse.Namespace) -> int:
         organization_limit = max(1, int(capabilities["queue"].get("organizationJobLimit") or 1))
         effective_max_in_flight = min(args.max_in_flight, max(1, organization_limit // 2))
         queue_timeout_seconds = args.queue_wait_timeout_minutes * 60
-        processed_pending = 0
         thread_client = threading.local()
         document_locks = {}
 
@@ -1019,6 +1106,8 @@ def import_directory(args: argparse.Namespace) -> int:
                 require_session(error)
                 record.update({"sha256": record.get("sha256", ""), "message": str(error), "importStatus": "FAILED",
                                "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
+                if isinstance(error, TerminalImportFailure):
+                    record["terminalImportFailure"] = True
                 if document_id:
                     try:
                         refresh_document_state(api, record, document_id)
@@ -1047,7 +1136,7 @@ def import_directory(args: argparse.Namespace) -> int:
                                  list(pending_paths.values())[:effective_max_in_flight]))
 
         def finish_next():
-            nonlocal completed, failed, processed_pending
+            nonlocal completed, failed
             while True:
                 done, _ = wait(pending, timeout=15, return_when=FIRST_COMPLETED)
                 if done:
@@ -1059,7 +1148,6 @@ def import_directory(args: argparse.Namespace) -> int:
                 pending.remove(future)
                 pending_paths.pop(future, None)
                 success, record = future.result()
-                processed_pending += 1
                 if success:
                     completed += 1
                     finished_records.append(record)
@@ -1076,19 +1164,29 @@ def import_directory(args: argparse.Namespace) -> int:
             relative = file_path.relative_to(source).as_posix()
             digest = ""
             prior = None
-            record: dict[str, Any] = {"relativePath": relative}
+            checkpoint = {"relativePath": relative, "directoryImport": context, "inventoryId": inventory_id}
+            record: dict[str, Any] = checkpoint.copy()
             try:
+                if file_path.resolve(strict=True) != file_path or not file_path.is_file():
+                    raise ImportErrorWithMessage("文件已变为链接或不再是普通文件，请核对来源后用 --rescan 更新清单")
                 size = file_path.stat().st_size
                 digest = sha256_file(file_path)
                 prior = previous.get((relative, digest))
+                if inventory_id and prior and prior.get("directoryImport") == context:
+                    result = saved_import_result(prior, args)
+                    if result:
+                        record = {**prior, **checkpoint, "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+                        append_manifest(manifest, record)
+                        return result == "COMPLETED", record
                 record = {
                     **(prior or {}),
-                    "relativePath": relative,
+                    **checkpoint,
                     "sha256": digest,
                     "size": size,
                     "importStatus": "PENDING",
                     "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                 }
+                record.pop("terminalImportFailure", None)
                 if record.get("status") not in DOCUMENT_STATUSES:
                     record.pop("status", None)
                 if size > max_file_bytes:
@@ -1195,9 +1293,10 @@ def import_directory(args: argparse.Namespace) -> int:
 
                 return False, record
 
-        emit(f"本轮共 {len(files)} 个文件；有效并发 {effective_max_in_flight}；等待时每15秒输出进度。进度表示文件处理数，不表示向量已全部完成。")
+        emit(f"清单共 {len(files)} 个文件；已恢复正文完成 {completed}，失败 {failed}，待继续 {len(remaining)}；"
+             f"有效并发 {effective_max_in_flight}；等待时每15秒输出进度。")
         report_progress()
-        for index, file_path in enumerate(files, start=1):
+        for index, file_path in remaining:
             while not parent_api.storage_recovery.ready.wait(15):
                 report_progress()
                 if parent_api.cancelled.is_set():
@@ -1599,7 +1698,8 @@ def main() -> int:
     parser.add_argument("--scope", choices=("INTERNAL", "EXTERNAL"),
                         help="资料范围；导入默认 INTERNAL，重建向量默认全部范围")
     parser.add_argument("--manifest", help="断点清单 JSONL；导入默认在来源目录内，重建默认 .runtime/knowledge-vector-rebuild.jsonl")
-    parser.add_argument("--include", action="append", help="只导入指定相对路径，可重复；不传时扫描全部来源文件")
+    parser.add_argument("--include", action="append", help="只导入指定相对路径，可重复")
+    parser.add_argument("--rescan", action="store_true", help="刷新目录文件清单，发现新增或替换的文件；默认续用原清单")
     parser.add_argument("--parse-timeout-minutes", type=int, default=24 * 60)
     parser.add_argument("--publish-timeout-minutes", type=int, default=120,
                         help="单份资料等待发布的分钟数，默认 120；超时保留后台任务和断点，不重新上传")

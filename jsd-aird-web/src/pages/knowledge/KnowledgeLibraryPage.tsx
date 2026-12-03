@@ -2,8 +2,8 @@ import { UploadMetadataFields } from '@/components/upload-workspace/UploadMetada
 import { FileTextOutlined, UploadOutlined } from '@ant-design/icons';
 import { App, Form, Input, Select, Space, Typography, Upload } from 'antd';
 import type { UploadFile } from 'antd';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLatestRequest } from '@/services/query/use-request-guard';
+import { useEffect, useRef, useState } from 'react';
+import { useBusinessQuery } from '@/services/query/use-business-query';
 import { usePolling } from '@/hooks/use-polling';
 import { useNavigate } from 'react-router-dom';
 
@@ -12,10 +12,16 @@ import { usePermission } from '@/components/auth/usePermission';
 import { ProjectRelationPicker } from '@/components/project-relations/ProjectRelationPicker';
 import { downloadPreviewFile } from '@/components/file-preview';
 import { fetchFileBlob, fileContentUrl, stageFile } from '@/services/files';
-import { knowledgeApi, type KnowledgeCategory, type KnowledgeUploadCapabilities, type KnowledgeUploadContext, type KnowledgeUploadTask, type UploadPreflight } from '@/services/knowledge';
+import { knowledgeApi, type KnowledgeCategory, type KnowledgeUploadCapabilities, type KnowledgeUploadContext, type KnowledgeUploadTask, type KnowledgeUploadTaskFilter, type UploadPreflight } from '@/services/knowledge';
 import type { ProjectRelationTarget } from '@/services/project/project-resource-api';
 
 const formatSize = (size: number) => size < 1024 * 1024 ? `${Math.ceil(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
+const taskFilters = [
+  { key: 'ALL', label: '全部', countKey: 'all' },
+  { key: 'PROCESSING', label: '进行中', countKey: 'processing' },
+  { key: 'COMPLETED', label: '已完成', countKey: 'completed' },
+  { key: 'FAILED', label: '需处理', countKey: 'failed' },
+] as const;
 
 async function runLimited<T, R>(items: T[], limit: number, worker: (item: T, index: number) => Promise<R>) {
   const results = new Array<R>(items.length);
@@ -53,7 +59,7 @@ export function KnowledgeLibraryPage() {
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
   const [fileList, setFileList] = useState<UploadFile[]>([]);
-  const [taskFilter, setTaskFilter] = useState('ALL');
+  const [history, setHistory] = useState<{ page: number; size: number; filter: KnowledgeUploadTaskFilter }>({ page: 1, size: 20, filter: 'ALL' });
   const [libraryScope, setLibraryScope] = useState<'INTERNAL' | 'EXTERNAL'>('INTERNAL');
   const [categoryId, setCategoryId] = useState<string>();
   const [uploadTags, setUploadTags] = useState<string[]>([]);
@@ -62,36 +68,32 @@ export function KnowledgeLibraryPage() {
   const [categories, setCategories] = useState<KnowledgeCategory[]>([]);
   const [uploading, setUploading] = useState(false);
   const [projectRelations, setProjectRelations] = useState<ProjectRelationTarget[]>([]);
-  const [uploadTasks, setUploadTasks] = useState<KnowledgeUploadTask[]>([]);
   const [uploadCapabilities, setUploadCapabilities] = useState<KnowledgeUploadCapabilities>();
-  const [tasksLoading, setTasksLoading] = useState(true);
   const uploadLock = useRef(false);
-  const taskLoads = useLatestRequest('knowledge-uploads');
-  const updateUploadTasks = (update: Parameters<typeof setUploadTasks>[0]) => {
-    taskLoads.invalidate(); setUploadTasks(update);
-  };
+  const tasksQuery = useBusinessQuery('knowledge', { kind: 'upload-history', ...history },
+    (signal) => knowledgeApi.uploadTasks(history, signal), { enabled: canView, keepPage: true, live: false });
+  const taskPage = tasksQuery.data?.page;
+  const taskCounts = tasksQuery.data?.counts;
+  const lastPage = Math.max(1, taskPage?.totalPages ?? 1);
+  const pageOutsideHistory = Boolean(taskPage && !tasksQuery.isPlaceholderData && history.page > lastPage);
 
-  const loadUploadTasks = useCallback(async (silent = false) => {
-    const isCurrent = taskLoads.begin();
-    if (!silent) setTasksLoading(true);
-    try {
-      const next = await knowledgeApi.uploadTasks();
-      if (isCurrent()) setUploadTasks(next);
-    } catch (error) {
-      if (isCurrent() && !silent) void message.error(error instanceof Error ? error.message : '上传记录加载失败');
-    } finally {
-      if (isCurrent()) setTasksLoading(false);
+  useEffect(() => {
+    if (pageOutsideHistory) {
+      setHistory((current) => current === history ? { ...current, page: lastPage } : current);
     }
-  }, [message, taskLoads]);
+  }, [history, lastPage, pageOutsideHistory]);
 
-  useEffect(() => { void loadUploadTasks(); }, [loadUploadTasks]);
+  useEffect(() => {
+    if (tasksQuery.isLoadingError) void message.error(tasksQuery.error.message || '上传记录加载失败');
+  }, [message, tasksQuery.error, tasksQuery.isLoadingError]);
+
+  usePolling(() => tasksQuery.refetch({ cancelRefetch: false }),
+    canView && (uploading || Boolean(taskCounts?.processing)), 4000);
 
   useEffect(() => {
     void knowledgeApi.uploadCapabilities().then(setUploadCapabilities)
       .catch((error) => void message.error(error instanceof Error ? error.message : '上传能力加载失败'));
   }, [message]);
-
-  usePolling(() => loadUploadTasks(true), uploadTasks.some((task) => ['STAGING', 'CHECKING', 'SUBMITTING', 'QUEUED'].includes(task.status)), 4000);
 
   useEffect(() => {
     setCategoryId(undefined);
@@ -124,7 +126,6 @@ export function KnowledgeLibraryPage() {
   const removeUploadTask = async (taskId: string) => {
     try {
       await knowledgeApi.deleteUploadTask(taskId);
-      updateUploadTasks((current) => current.filter((item) => item.id !== taskId));
       void message.success('上传记录已移除');
     } catch (error) {
       void message.error(error instanceof Error ? error.message : '移除上传记录失败');
@@ -135,12 +136,11 @@ export function KnowledgeLibraryPage() {
     if (task.documentId && task.documentVersionId) {
       try {
         await knowledgeApi.reparseUploadTask(task.documentId, task.documentVersionId);
-        const updated = await knowledgeApi.updateUploadTask(task.id, {
+        await knowledgeApi.updateUploadTask(task.id, {
           status: 'QUEUED', progress: 8, sourceFileId: task.sourceFileId,
           uploadContext: task.uploadContext, documentId: task.documentId,
           documentVersionId: task.documentVersionId, message: '已重新提交解析',
         });
-        updateUploadTasks((current) => [updated, ...current.filter((item) => item.id !== updated.id)]);
         void message.success('已重新提交解析，历史解析记录会保留');
       } catch (error) { void message.error(error instanceof Error ? error.message : '重新解析失败'); }
       return;
@@ -156,8 +156,7 @@ export function KnowledgeLibraryPage() {
       if (preflight.decision === 'EXACT_DUPLICATE') {
         const selected = await chooseExactDuplicateResolution(preflight);
         if (selected.resolution === 'SKIP') {
-          const updated = await knowledgeApi.updateUploadTask(task.id, { status: 'DUPLICATE', progress: 100, message: '与已有文件内容相同，已跳过' });
-          updateUploadTasks((current) => [updated, ...current.filter((item) => item.id !== updated.id)]);
+          await knowledgeApi.updateUploadTask(task.id, { status: 'DUPLICATE', progress: 100, message: '与已有文件内容相同，已跳过' });
           return;
         }
         resolution = { resolution: 'NEW_VERSION', targetDocumentId: selected.targetDocumentId };
@@ -175,11 +174,10 @@ export function KnowledgeLibraryPage() {
         sourceInfo: { description: context.sourceDescription || '', originalName: task.fileName, visibility: context.visibility },
         projectRelations: context.projectRelations,
       });
-      const updated = await knowledgeApi.updateUploadTask(task.id, {
+      await knowledgeApi.updateUploadTask(task.id, {
         status: 'QUEUED', progress: 100, sourceFileId: task.sourceFileId, uploadContext: context,
         documentId: created.id, documentVersionId: created.currentVersionId, message: '已重新提交解析',
       });
-      updateUploadTasks((current) => [updated, ...current.filter((item) => item.id !== updated.id)]);
       void message.success('已重新进入解析队列');
     } catch (error) { void message.error(error instanceof Error ? error.message : '上传记录重试失败'); }
   };
@@ -212,13 +210,11 @@ export function KnowledgeLibraryPage() {
         }
       }));
       const entries = createdEntries.filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
-      updateUploadTasks((current) => [...entries.map((entry) => entry.task), ...current]);
+      if (entries.length) setHistory((current) => ({ ...current, page: 1, filter: 'ALL' }));
       const prepared = await runLimited(entries, 3, async ({ file, task }) => {
         const update = async (status: Exclude<KnowledgeUploadTask['status'], 'COMPLETED'>, progress: number,
           extra: Partial<Pick<KnowledgeUploadTask, 'sourceFileId' | 'uploadContext' | 'documentId' | 'documentVersionId' | 'message'>> = {}) => {
-          const updated = await knowledgeApi.updateUploadTask(task.id, { status, progress, ...extra });
-          updateUploadTasks((current) => [updated, ...current.filter((item) => item.id !== updated.id)]);
-          return updated;
+          await knowledgeApi.updateUploadTask(task.id, { status, progress, ...extra });
         };
         try {
           const staged = await stageFile(file, 'KNOWLEDGE');
@@ -282,10 +278,9 @@ export function KnowledgeLibraryPage() {
         }
       }
       setFileList([]);
-      await loadUploadTasks(true);
       if (duplicates || failed) void message.warning(`${succeeded} 个文件已进入解析队列，${duplicates} 个完全重复，${failed} 个失败`);
       else void message.success(`已提交 ${succeeded} 个文件；解析完成后进入人工校对`);
-    } catch (error) { void message.error(error instanceof Error ? error.message : '文件上传失败'); await loadUploadTasks(true); }
+    } catch (error) { void message.error(error instanceof Error ? error.message : '文件上传失败'); }
     finally { uploadLock.current = false; setUploading(false); }
   };
 
@@ -307,15 +302,8 @@ export function KnowledgeLibraryPage() {
     return false;
   };
 
-  const allTasks = [...uploadTasks].sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
-  const inProgressCount = allTasks.filter((task) => ['STAGING', 'CHECKING', 'SUBMITTING', 'QUEUED'].includes(task.status)).length;
-  const failedCount = allTasks.filter((task) => ['FAILED', 'DUPLICATE'].includes(task.status)).length;
-  const completedCount = allTasks.filter((task) => task.status === 'COMPLETED').length;
-  const visibleTask = (task: KnowledgeUploadTask) => taskFilter === 'ALL'
-    || (taskFilter === 'PROCESSING' && ['STAGING', 'CHECKING', 'SUBMITTING', 'QUEUED'].includes(task.status))
-    || (taskFilter === 'FAILED' && ['FAILED', 'DUPLICATE'].includes(task.status))
-    || (taskFilter === 'COMPLETED' && task.status === 'COMPLETED');
-  const taskRecords: UploadWorkspaceRecord[] = allTasks.filter(visibleTask).map((task) => {
+  const uploadTasks = tasksQuery.isPlaceholderData || pageOutsideHistory ? [] : taskPage?.items ?? [];
+  const taskRecords: UploadWorkspaceRecord[] = uploadTasks.map((task) => {
     const state = taskStatus(task);
     const active = ['STAGING', 'CHECKING', 'SUBMITTING', 'QUEUED'].includes(task.status);
     return {
@@ -378,11 +366,17 @@ export function KnowledgeLibraryPage() {
       uploadMainText="拖拽文件到此处/点击选择文件/点击拍照上传"
       uploadHint={uploadCapabilities ? `支持文档、图片、音频和视频，可批量上传，单个文件最大 ${formatSize(uploadCapabilities.maxFileBytes)}。` : '正在读取服务端支持的文件格式和大小限制…'}
       submitLabel="开始上传" submitIcon={<UploadOutlined />} onSubmit={() => void upload()} submitting={uploading}
-      rightTitle="上传记录" rightCount={taskRecords.length}
-      rightFilters={[{ key: 'ALL', label: '全部', count: allTasks.length }, { key: 'PROCESSING', label: '进行中', count: inProgressCount }, { key: 'COMPLETED', label: '已完成', count: completedCount }, { key: 'FAILED', label: '需处理', count: failedCount }]}
-      activeFilter={taskFilter} onFilterChange={setTaskFilter}
-      recordsLoading={tasksLoading}
+      rightTitle="上传记录" rightCount={taskPage?.total}
+      rightFilters={taskFilters.map(({ key, label, countKey }) => ({ key, label, count: taskCounts?.[countKey] }))}
+      activeFilter={history.filter}
+      onFilterChange={(key) => {
+        const filter = taskFilters.find((option) => option.key === key)?.key;
+        if (filter && filter !== history.filter) setHistory((current) => ({ ...current, page: 1, filter }));
+      }}
+      recordsLoading={(tasksQuery.isPending && canView) || tasksQuery.isPlaceholderData || pageOutsideHistory}
       records={taskRecords}
+      pagination={canView ? { current: history.page, pageSize: history.size, total: taskPage?.total ?? 0 } : undefined}
+      onPageChange={(page, size) => setHistory((current) => ({ ...current, page: size === current.size ? page : 1, size }))}
     />
   </>;
 }

@@ -202,7 +202,13 @@ public class JdbcExperimentImportRepository implements ExperimentImportRepositor
                 SELECT j.id, j.source_file_id, j.source_file_name, j.source_sha256, j.source_format, j.status,
                        j.experiment_id, j.error_message, j.category_name, j.project_id,
                        p.name project_name, j.stage_id, s.name stage_name,
-                       j.task_id, t.name task_name, j.visibility, j.created_at
+                       j.task_id, t.name task_name, j.visibility, j.created_at,
+                       ARRAY(SELECT item->>'sheet' FROM jsonb_array_elements(
+                           COALESCE(j.parse_result_jsonb #> '{custom,missingWorkbookImages}', '[]'::jsonb)) item
+                           WHERE NOT EXISTS (
+                               SELECT 1 FROM ops.experiment_workbook_image i WHERE i.organization_id=j.organization_id
+                                 AND i.source_file_id=j.source_file_id AND i.image_name=item->>'imageName'))
+                           AS missing_image_sheets
                 FROM rnd.experiment_import_job j
                 LEFT JOIN mdm.project p ON p.id=j.project_id
                 LEFT JOIN mdm.project_stage s ON s.id=j.stage_id
@@ -227,7 +233,8 @@ public class JdbcExperimentImportRepository implements ExperimentImportRepositor
                 result.getObject("task_id", UUID.class),
                 result.getString("task_name"),
                 result.getString("visibility"),
-                result.getTimestamp("created_at").toInstant(), 0, null), args.toArray());
+                result.getTimestamp("created_at").toInstant(), 0, null,
+                List.of((String[]) result.getArray("missing_image_sheets").getArray())), args.toArray());
     }
 
     @Override

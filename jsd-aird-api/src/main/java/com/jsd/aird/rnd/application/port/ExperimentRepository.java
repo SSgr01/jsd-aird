@@ -16,11 +16,11 @@ public interface ExperimentRepository extends com.jsd.aird.tpl.api.ExperimentTem
 
     record Search(String keyword, String status, String sourceType, UUID projectId, UUID stageId, UUID taskId,
                   UUID categoryId, String ownerName, LocalDate dateFrom, LocalDate dateTo, String format, int page, int size,
-                  DataScopeFilter scope) {
+                  DataScopeFilter scope, boolean uncategorized) {
         public Search(String keyword, String status, String sourceType, UUID projectId, UUID stageId, UUID taskId,
                       UUID categoryId, String ownerName, LocalDate dateFrom, LocalDate dateTo, String format, int page, int size) {
             this(keyword, status, sourceType, projectId, stageId, taskId, categoryId, ownerName, dateFrom, dateTo,
-                    format, page, size, DataScopeFilter.all());
+                    format, page, size, DataScopeFilter.all(), false);
         }
         public Search(String keyword, String status, String sourceType, UUID projectId, UUID stageId, UUID taskId,
                       UUID categoryId, String ownerName, LocalDate dateFrom, LocalDate dateTo, int page, int size) {
@@ -28,7 +28,11 @@ public interface ExperimentRepository extends com.jsd.aird.tpl.api.ExperimentTem
         }
         public Search withScope(DataScopeFilter value) {
             return new Search(keyword, status, sourceType, projectId, stageId, taskId, categoryId, ownerName,
-                    dateFrom, dateTo, format, page, size, value);
+                    dateFrom, dateTo, format, page, size, value, uncategorized);
+        }
+        public Search withUncategorized(boolean value) {
+            return new Search(keyword, status, sourceType, projectId, stageId, taskId, categoryId, ownerName,
+                    dateFrom, dateTo, format, page, size, scope, value);
         }
     }
     default com.jsd.aird.rnd.domain.ExperimentModels.Summary createPrepared(Create command, String templateJson, String modelJson) {

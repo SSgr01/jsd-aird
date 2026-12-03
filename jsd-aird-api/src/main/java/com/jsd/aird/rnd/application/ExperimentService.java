@@ -873,7 +873,7 @@ public class ExperimentService {
                 query.dateTo(),
                 page,
                 size
-        );
+        ).withUncategorized(query.uncategorized());
     }
 
     private String status(String value) {

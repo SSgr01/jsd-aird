@@ -32,7 +32,7 @@ import { conversionLauncher, conversionContext, conversionId, conversionError, r
 import { installSessionLifecycle } from './session-lifecycle.mjs';
 import { installTaskDirectories, ensureTaskDirectory } from './task-directories.mjs';
 import { installExperts } from './experts.mjs';
-import { ensureDefaultWorkspace } from './default-workspace.mjs';
+import { ensureDefaultWorkspace, reconcileDefaultWorkspace } from './default-workspace.mjs';
 import { installAdmission, inputSignature, previewTurnInput } from './admission.mjs';
 import { createUserMessage, createAssistantMessage, BlockAssembler } from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 
@@ -165,7 +165,12 @@ export async function apply(ctx) {
     catch (error) { if (error.code !== 'ENTERPRISE_GATE_404') throw error; }
   }
   installTaskDirectories(ctx);
-  const prepareWorkspace = () => bootStage('workspace_ms', () => ensureDefaultWorkspace(ctx.workspaceRegistry,executionRoot));
+  const prepareWorkspace = () => bootStage('workspace_ms', async () => {
+    const workspace = await ensureDefaultWorkspace(ctx.workspaceRegistry,executionRoot);
+    await reconcileDefaultWorkspace(ctx.workspaceRegistry,ctx.sessionQuery,workspace).catch(error => {
+      ctx.logger.warn(`Default workspace reconciliation pending: ${String(error)}`);
+    });
+  });
   const readCatalog = () => bootStage('catalog_ms', () => business('catalog', { profile:'agent' }));
   await prepareWorkspace();
   const expertActions = installExperts(ctx,{business,executionRoot});

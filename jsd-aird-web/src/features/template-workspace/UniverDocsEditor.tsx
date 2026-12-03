@@ -38,7 +38,10 @@ import { upgradeLegacyDocxTextRunEnds } from './word-snapshot-compatibility';
 import { docsFeatureLocale, docsFeaturePlugins, docsFeaturePresets } from './docs-features';
 import { EditorChanges, isPersistentMutation } from './editor-changes';
 
+import { attachImageOcrLabels, type ImageOcrResult } from './image-ocr-labels';
+
 interface Props {
+  imageOcr?: ImageOcrResult[];
   snapshot: Record<string, unknown>;
   editable: boolean;
   onDirty: () => void;
@@ -53,6 +56,7 @@ let pendingRuntimeDisposal: Promise<void> = Promise.resolve();
 export const UniverDocsEditor = forwardRef<EditorHandle, Props>(function UniverDocsEditor(
   {
     snapshot,
+    imageOcr,
     editable,
     onDirty,
     onEditorValue = () => undefined,
@@ -61,6 +65,8 @@ export const UniverDocsEditor = forwardRef<EditorHandle, Props>(function UniverD
   ref,
 ) {
   const normalizedSnapshot = useMemo(() => normalizeDocumentSnapshot(snapshot), [snapshot]);
+  const imageOcrRef = useRef(imageOcr);
+  imageOcrRef.current = imageOcr;
   const [initializationError, setInitializationError] = useState<Error>();
   const containerRef = useRef<HTMLDivElement>(null);
   const univerRef = useRef<ReturnType<typeof createUniver>['univer']>();
@@ -99,6 +105,7 @@ export const UniverDocsEditor = forwardRef<EditorHandle, Props>(function UniverD
     let initialSelectionTimer = 0;
     let initialized = false;
     let stopObservingSize: (() => void) | undefined;
+    let stopImageOcr: (() => void) | undefined;
     let commandSubscription: { dispose(): void } | undefined;
     let ownedUniver: ReturnType<typeof createUniver>['univer'] | undefined;
     let ownedApi: FUniver | undefined;
@@ -161,6 +168,9 @@ export const UniverDocsEditor = forwardRef<EditorHandle, Props>(function UniverD
         const restored = modeSnapshotRef.current?.source === normalizedSnapshot ? modeSnapshotRef.current : undefined;
         const initialSnapshot = restored?.value ?? normalizedSnapshot;
         const document = univerAPI.createDocument(withDrawingResource(initialSnapshot));
+        stopImageOcr = attachImageOcrLabels(container,
+          () => univer.__getInjector().get(IRenderManagerService).getRenderUnitById(document.getId())?.scene,
+          () => imageOcrRef.current);
         stopObservingSize = observeEditorSize(container, () => {
           if (!cancelled) univer.__getInjector().get(IRenderManagerService).getRenderUnitById(document.getId())?.engine.resize();
         });
@@ -253,6 +263,7 @@ export const UniverDocsEditor = forwardRef<EditorHandle, Props>(function UniverD
     return () => {
       cancelled = true;
       stopObservingSize?.();
+      stopImageOcr?.();
       // An explicit edit/preview mode change must retain the current document.
       // Save acknowledgements intentionally leave the original snapshot prop stable.
       if (editableRef.current !== editable && sourceSnapshotRef.current === (normalizedSnapshot as unknown) && ownedApi?.getActiveDocument()) {

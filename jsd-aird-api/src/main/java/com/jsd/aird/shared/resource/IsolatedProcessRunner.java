@@ -18,6 +18,15 @@ public final class IsolatedProcessRunner {
     }
     private final Set<Path> activeDirectories=ConcurrentHashMap.newKeySet();
     public void run(List<String> command,Path directory,long timeoutMillis){
+        run(command, directory, timeoutMillis, Map.of(), true);
+    }
+
+    public void run(List<String> command, Path directory, long timeoutMillis, Map<String, String> environment) {
+        run(command, directory, timeoutMillis, environment, false);
+    }
+
+    private void run(List<String> command, Path directory, long timeoutMillis,
+                     Map<String, String> overrides, boolean logOutput) {
         var lease=slot.enter(0);Process process=null;List<ProcessHandle> children=List.of();
         var diagnostic=new OutputTail();Thread outputReader=null;
         try{
@@ -25,6 +34,7 @@ public final class IsolatedProcessRunner {
             var builder=new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true);
             var environment=new HashMap<>(builder.environment());builder.environment().clear();
             for(var name:List.of("SystemRoot","WINDIR","PATH","Path","LANG","LC_ALL","TEMP","TMP","FONTCONFIG_PATH"))if(environment.containsKey(name))builder.environment().put(name,environment.get(name));
+            builder.environment().putAll(overrides);
             process=builder.start();activeDirectories.add(directory.toAbsolutePath().normalize());
             var started=process;
             outputReader=Thread.ofVirtual().name("aird-document-output").start(()->{
@@ -48,7 +58,7 @@ public final class IsolatedProcessRunner {
                     }
                 }
             }
-            if(process.exitValue()!=0) {
+            if(process.exitValue()!=0 && logOutput) {
                 outputReader.join(1000);
                 // Never log the command or environment (they may contain credentials).
                 // A bounded tail also prevents a noisy child from retaining unbounded output.

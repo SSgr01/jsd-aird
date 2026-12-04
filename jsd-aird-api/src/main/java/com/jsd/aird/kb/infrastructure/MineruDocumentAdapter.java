@@ -602,6 +602,23 @@ final class MineruDocumentAdapter {
         return result;
     }
 
+    JsonNode ocrMiddleJson(Path zipPath) throws IOException {
+        try (var archive = inspect(zipPath)) {
+            var entries = archive.entries().stream().filter(entry -> {
+                var name = lower(entry.getName());
+                return name.endsWith("_middle.json") || name.endsWith("/middle.json")
+                        || name.equals("middle.json") || name.endsWith("middle_json.json");
+            }).toList();
+            if (entries.size() == 1) return readJson(archive.zip(), entries.getFirst());
+            if (!entries.isEmpty()) return null;
+            var layouts = archive.entries().stream().filter(entry -> {
+                var name = lower(entry.getName());
+                return name.equals("layout.json") || name.endsWith("/layout.json");
+            }).toList();
+            return layouts.size() == 1 ? readJson(archive.zip(), layouts.getFirst()) : null;
+        }
+    }
+
     private JsonNode readJson(ZipFile zip, ZipEntry entry) throws IOException {
         try (var input = zip.getInputStream(entry)) {
             return mapper.readTree(readLimited(input, Math.min(MAX_ENTRY_BYTES, MAX_JSON_BYTES), "JSON"));

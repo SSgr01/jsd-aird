@@ -613,6 +613,7 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
         }
 
         if (path.startsWith("/api/v1/knowledge")) {
+            if (path.contains("/pdf-translation/") || path.contains("/file-translation/")) return permission("knowledge.view", "KNOWLEDGE", "READ");
             if (path.startsWith("/api/v1/knowledge/parse-repairs"))
                 return permission(read ? "knowledge.view" : "knowledge.update", "KNOWLEDGE", read ? "READ" : "WRITE");
             if (path.equals("/api/v1/knowledge/search") || path.equals("/api/v1/knowledge/assistant"))
@@ -869,6 +870,10 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
         if (path.startsWith("/api/v1/stages/") || path.startsWith("/api/v1/tasks/")
                 || path.startsWith("/api/v1/meetings/")) return null;
         var segments = path.split("/");
+        if (path.startsWith("/api/v1/knowledge/documents/") &&
+                (path.contains("/pdf-translation/") || path.contains("/file-translation/"))) {
+            try { return UUID.fromString(segments[5]); } catch (IllegalArgumentException ignored) { return null; }
+        }
         for (var index = segments.length - 1; index >= 0; index--) {
             try { return UUID.fromString(segments[index]); } catch (Exception ignored) { }
         }

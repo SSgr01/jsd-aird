@@ -3,10 +3,28 @@ export function shortSourceTitle(value = '') {
   return String(value).replace(/\.pdf$/i,'').replace(/^(?:PMC\d+|W\d+)[_\s-]+/i,'')
     .replace(/_?sub_?(\d+)_?sub_?/gi,'$1').replace(/[_\s]+/g,' ').trim().slice(0,64) || '论文';
 }
+export function legacyCitationId(value, origin) {
+  try {
+    const url=new URL(value,origin), current=new URL(origin);
+    const localPreview=url.hostname===current.hostname && url.protocol===current.protocol
+      && ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+    if (url.origin!==current.origin && !localPreview) return null;
+    if (url.pathname!=='/agent/' || url.hash || [...url.searchParams].length!==1) return null;
+    const id=url.searchParams.get('e');
+    return /^(?:e)?[a-f0-9]{24}$/.test(id || '') ? 'e'+id.slice(-24) : null;
+  } catch { return null; }
+}
+
 export function originalAddress(value, origin) {
   try {
     const url=new URL(String(value).replace(/\\([&()])/g,'$1'),origin), id='[0-9a-f-]{36}';
-    if(url.origin!==new URL(origin).origin) return null;
+    const current = new URL(origin);
+    if (url.origin !== current.origin) {
+      const localPreview = url.hostname === current.hostname && url.protocol === current.protocol
+        && ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+      if (!localPreview || url.username || url.password) return null;
+      url.port = current.port;
+    }
     if(new RegExp('^/api/v1/agents/business/images/SPECTRUM/'+id+'$').test(url.pathname)
       && url.searchParams.has('ref') && /^[1-9]\d*$/.test(url.searchParams.get('page')||'')) return url;
     if(new RegExp('^/api/v1/knowledge/documents/'+id+'/versions/'+id+'/content$').test(url.pathname)) return url;
@@ -56,12 +74,16 @@ export function normalizeOriginalLinks(text, origin='http://localhost', renderLi
       value=>/^`#page=[1-9]\d*`$/.test(value) ? value : raw(value));
     // A streaming Markdown destination must finish before it becomes a citation.
     line=line.replace(/\[(?:\\.|[^\]\\\n])*\]\([^\n)]*$/g,raw);
-    const linkPattern=new RegExp(String.raw`\[((?:\\.|[^\]\\\n])*)\]\(\s*<?(${address})>?(?:[ \t]+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'))?\s*\)`,'g');
-    line=line.replace(linkPattern,(all,label,target,title,singleTitle)=>{
+    const linkPattern=new RegExp(String.raw`(📄[ \t]*)?\[((?:\\.|[^\]\\\n])*)\]\(\s*<?(${address})>?(?:[ \t]+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'))?\s*\)`,'g');
+    line=line.replace(linkPattern,(all,icon='',label,target,title,singleTitle)=>{
+      if(legacyCitationId(target,origin)) return raw(all.slice(icon.length));
       const url=originalAddress(target,origin);
-      if(!url)return raw(renderOtherLink?.(label,target,title||singleTitle) ?? all);
+      if(!url) {
+        const rendered=renderOtherLink?.(label,target,title||singleTitle);
+        return raw(rendered == null ? all : icon+rendered);
+      }
       if(!url.hash)base=url;
-      return save(renderLink ? label : sourceLinkLabel(label,url),url,title||singleTitle);
+      return icon+save(renderLink ? label : sourceLinkLabel(label,url),url,title||singleTitle);
     });
     if(renderOtherLink) line=line.replace(/<(https?:\/\/[^\s<>]+)>/g,(all,target)=>raw(renderOtherLink('',target) ?? all));
     line=line.replace(new RegExp(address,'g'),target=>{

@@ -24,20 +24,33 @@ export function OriginalDocumentViewer(props: OriginalDocumentViewerProps) {
   if (type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|flac|ogg|opus)$/.test(name)) return <AudioViewer blob={blob} selected={selected?.sourceAnchor} sourceNodes={props.sourceNodes} onSourceSelect={props.onSourceSelect} />;
   if (type.startsWith('video/') || /\.(mp4|m4v|mov|webm)$/.test(name)) return <VideoViewer blob={blob} />;
   if (/\.docx?$/.test(name)) return <DocxViewer blob={blob} selected={selected?.sourceAnchor} sourceNodes={props.sourceNodes} onSourceSelect={props.onSourceSelect} />;
-  if (/\.(xlsx|xls|csv)$/.test(name)) return <WorkbookViewer blob={blob} selected={selected?.sourceAnchor} sourceNodes={props.sourceNodes} onSourceSelect={props.onSourceSelect} />;
+  if (/\.(xlsx|xls|csv)$/.test(name)) return <WorkbookViewer blob={blob} csv={name.endsWith('.csv')} selected={selected?.sourceAnchor} sourceNodes={props.sourceNodes} onSourceSelect={props.onSourceSelect} />;
   if (type.startsWith('text/') || /\.(txt|md)$/.test(name)) return <TextViewer blob={blob} />;
   return <div className="knowledge-viewer-state"><Empty image={<FileUnknownOutlined style={{ fontSize: 36 }} />} description="此格式首期仅提供解析文本对照，请下载原文件查看完整格式" /></div>;
 }
 
-function PdfViewer({ source, selected, sourceNodes, onSourceSelect }: { source: Blob | string; selected?: SourceAnchor; sourceNodes: SourceNode[]; onSourceSelect?: (key: string) => void }) {
+export function PdfViewer({ source, selected, sourceNodes, onSourceSelect, followPage, onPageChange }: { source: Blob | string; selected?: SourceAnchor; sourceNodes: SourceNode[]; onSourceSelect?: (key: string) => void; followPage?: number; onPageChange?: (page: number) => void }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>(); const [error, setError] = useState<string>();
   const parent = useRef<HTMLDivElement>(null);
   const virtual = useVirtualizer({ count: pdf?.numPages ?? 0, getScrollElement: () => parent.current, estimateSize: () => 1080, overscan: 2 });
   useEffect(() => { let active = true; let task: PDFDocumentLoadingTask | undefined; setPdf(undefined); setError(undefined); void (async () => { const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString(); const input = typeof source === 'string' ? { url: source, withCredentials: true } : { data: new Uint8Array(await source.arrayBuffer()) }; if (!active) return; task = pdfjs.getDocument(input); const value = await task.promise; if (active) setPdf(value); })().catch(() => { if (active) setError('PDF 预览加载失败，请刷新后重试或下载原文件查看'); }); return () => { active = false; void task?.destroy(); }; }, [source]);
   useEffect(() => { if (pdf && selected?.page && selected.page <= pdf.numPages) virtual.scrollToIndex(selected.page - 1, { align: 'start' }); }, [pdf, selected?.page, virtual]);
+  const visiblePage = useRef(1);
+  useEffect(() => {
+    if (pdf && followPage && followPage <= pdf.numPages && visiblePage.current !== followPage) {
+      visiblePage.current = followPage;
+      virtual.scrollToIndex(followPage - 1, { align: 'start' });
+    }
+  }, [pdf, followPage, virtual]);
   if (error) return <div className="knowledge-viewer-state"><Alert type="error" showIcon message={error} /></div>;
   if (!pdf) return <div className="knowledge-viewer-state"><Spin /></div>;
-  return <div className="knowledge-pdf-pages" ref={parent}><div className="knowledge-pdf-virtual-canvas" style={{ height: virtual.getTotalSize() }}>{virtual.getVirtualItems().map((row) => { const pageNo = row.index + 1; return <div className="knowledge-pdf-page-slot" data-index={row.index} key={row.key} ref={virtual.measureElement} style={{ transform: `translateY(${row.start}px)` }}><PdfPage pdf={pdf} pageNo={pageNo} highlight={selected?.page === pageNo ? selected : undefined} onClick={(x, y) => { const node = sourceNodes.find((item) => item.sourceAnchor.page === pageNo && anchorContainsPoint(item.sourceAnchor, x, y)) || sourceNodes.find((item) => item.sourceAnchor.page === pageNo); if (node) onSourceSelect?.(node.sourceNodeKey); }} /></div>; })}</div></div>;
+  return <div className="knowledge-pdf-pages" ref={parent} onScroll={onPageChange && (event => {
+    const row = virtual.getVirtualItemForOffset(event.currentTarget.scrollTop + 20);
+    if (row && row.index + 1 !== visiblePage.current) {
+      visiblePage.current = row.index + 1;
+      onPageChange(visiblePage.current);
+    }
+  })}><div className="knowledge-pdf-virtual-canvas" style={{ height: virtual.getTotalSize() }}>{virtual.getVirtualItems().map((row) => { const pageNo = row.index + 1; return <div className="knowledge-pdf-page-slot" data-index={row.index} key={row.key} ref={virtual.measureElement} style={{ transform: `translateY(${row.start}px)` }}><PdfPage pdf={pdf} pageNo={pageNo} highlight={selected?.page === pageNo ? selected : undefined} onClick={(x, y) => { const node = sourceNodes.find((item) => item.sourceAnchor.page === pageNo && anchorContainsPoint(item.sourceAnchor, x, y)) || sourceNodes.find((item) => item.sourceAnchor.page === pageNo); if (node) onSourceSelect?.(node.sourceNodeKey); }} /></div>; })}</div></div>;
 }
 
 function PdfPage({ pdf, pageNo, highlight, onClick }: { pdf: PDFDocumentProxy; pageNo: number; highlight?: SourceAnchor; onClick: (x: number, y: number) => void }) {
@@ -104,7 +117,20 @@ function DocxViewer({ blob, selected, sourceNodes, onSourceSelect }: { blob: Blo
 
 type XlsxModule = typeof XLSX;
 
-function WorkbookViewer({ blob, selected, sourceNodes, onSourceSelect }: { blob: Blob; selected?: SourceAnchor; sourceNodes: SourceNode[]; onSourceSelect?: (key: string) => void }) { const [xlsx, setXlsx] = useState<XlsxModule>(); const [workbook, setWorkbook] = useState<XLSX.WorkBook>(); const [sheetName, setSheetName] = useState(''); useEffect(() => { void Promise.all([blob.arrayBuffer(), import('xlsx')]).then(([data, module]) => { const book = module.read(data, { type: 'array' }); setXlsx(module); setWorkbook(book); setSheetName(selected?.sheetName && book.SheetNames.includes(selected.sheetName) ? selected.sheetName : book.SheetNames[0] || ''); }); }, [blob]); useEffect(() => { if (selected?.sheetName) setSheetName(selected.sheetName); }, [selected]); const sheet = workbook?.Sheets[sheetName]; const range = sheet?.['!ref'] && xlsx ? xlsx.utils.decode_range(sheet['!ref']) : undefined; const rows = range ? range.e.r + 1 : 0; const columns = range ? Math.min(100, range.e.c + 1) : 0; const parent = useRef<HTMLDivElement>(null); const virtual = useVirtualizer({ count: rows, getScrollElement: () => parent.current, estimateSize: () => 32, overscan: 12 }); useEffect(() => { if (selected?.range && xlsx) virtual.scrollToIndex(xlsx.utils.decode_range(selected.range).s.r, { align: 'center' }); }, [selected, virtual, xlsx]); if (!sheet || !xlsx) return <div className="knowledge-viewer-state"><Spin /></div>; return <div className="knowledge-workbook"><div className="knowledge-sheet-tabs">{workbook?.SheetNames.map((name) => <button className={name === sheetName ? 'is-active' : ''} key={name} onClick={() => setSheetName(name)}>{name}</button>)}</div><div className="knowledge-sheet-grid" ref={parent}><div style={{ height: virtual.getTotalSize(), position: 'relative', minWidth: columns * 132 }}>{virtual.getVirtualItems().map((row) => <div className="knowledge-sheet-row" key={row.key} style={{ transform: `translateY(${row.start}px)`, position: 'absolute', top: 0, left: 0, height: row.size }}><span className="knowledge-sheet-row-number">{row.index + 1}</span>{Array.from({ length: columns }, (_, column) => { const address = xlsx.utils.encode_cell({ r: row.index, c: column }); const value = workbookCellText(sheet, address); const active = selected?.sheetName === sheetName && selected.range ? anchorContainsCell(selected.range, row.index, column, xlsx) : false; return <button key={column} className={active ? 'is-selected' : ''} onClick={() => { const source = sourceNodes.find((item) => item.sourceAnchor.sheetName === sheetName && item.sourceAnchor.range && anchorContainsCell(item.sourceAnchor.range, row.index, column, xlsx)); if (source) onSourceSelect?.(source.sourceNodeKey); }}>{value}</button>; })}</div>)}</div></div></div>; }
+function WorkbookViewer({ blob, csv, selected, sourceNodes, onSourceSelect }: { blob: Blob; csv: boolean; selected?: SourceAnchor; sourceNodes: SourceNode[]; onSourceSelect?: (key: string) => void }) {
+  const [xlsx, setXlsx] = useState<XlsxModule>();
+  const [workbook, setWorkbook] = useState<XLSX.WorkBook>();
+  const [sheetName, setSheetName] = useState('');
+  useEffect(() => {
+    const input = csv ? blob.text() : blob.arrayBuffer();
+    void Promise.all([input, import('xlsx')]).then(([data, module]) => {
+      const book = module.read(data, { type: typeof data === 'string' ? 'string' : 'array' });
+      setXlsx(module);
+      setWorkbook(book);
+      setSheetName(selected?.sheetName && book.SheetNames.includes(selected.sheetName) ? selected.sheetName : book.SheetNames[0] || '');
+    });
+  }, [blob, csv]);
+  useEffect(() => { if (selected?.sheetName) setSheetName(selected.sheetName); }, [selected]); const sheet = workbook?.Sheets[sheetName]; const range = sheet?.['!ref'] && xlsx ? xlsx.utils.decode_range(sheet['!ref']) : undefined; const rows = range ? range.e.r + 1 : 0; const columns = range ? Math.min(100, range.e.c + 1) : 0; const parent = useRef<HTMLDivElement>(null); const virtual = useVirtualizer({ count: rows, getScrollElement: () => parent.current, estimateSize: () => 32, overscan: 12 }); useEffect(() => { if (selected?.range && xlsx) virtual.scrollToIndex(xlsx.utils.decode_range(selected.range).s.r, { align: 'center' }); }, [selected, virtual, xlsx]); if (!sheet || !xlsx) return <div className="knowledge-viewer-state"><Spin /></div>; return <div className="knowledge-workbook"><div className="knowledge-sheet-tabs">{workbook?.SheetNames.map((name) => <button className={name === sheetName ? 'is-active' : ''} key={name} onClick={() => setSheetName(name)}>{name}</button>)}</div><div className="knowledge-sheet-grid" ref={parent}><div style={{ height: virtual.getTotalSize(), position: 'relative', minWidth: columns * 132 }}>{virtual.getVirtualItems().map((row) => <div className="knowledge-sheet-row" key={row.key} style={{ transform: `translateY(${row.start}px)`, position: 'absolute', top: 0, left: 0, height: row.size }}><span className="knowledge-sheet-row-number">{row.index + 1}</span>{Array.from({ length: columns }, (_, column) => { const address = xlsx.utils.encode_cell({ r: row.index, c: column }); const value = workbookCellText(sheet, address); const active = selected?.sheetName === sheetName && selected.range ? anchorContainsCell(selected.range, row.index, column, xlsx) : false; return <button key={column} className={active ? 'is-selected' : ''} onClick={() => { const source = sourceNodes.find((item) => item.sourceAnchor.sheetName === sheetName && item.sourceAnchor.range && anchorContainsCell(item.sourceAnchor.range, row.index, column, xlsx)); if (source) onSourceSelect?.(source.sourceNodeKey); }}>{value}</button>; })}</div>)}</div></div></div>; }
 
 function workbookCellText(sheet: XLSX.WorkSheet, address: string) { const value: unknown = sheet[address]; if (!value || typeof value !== 'object') return ''; const cell = value as Record<string, unknown>; const display = cell.w ?? cell.v; return typeof display === 'string' || typeof display === 'number' || typeof display === 'boolean' ? String(display) : ''; }
 

@@ -56,7 +56,8 @@ test('source projection keeps native reasoning and image renderers with authoriz
  assert.equal(compactView.component,nativeAssistant);
  assert.equal(compactView.props.node.data.blocks[0],block);
  assert.equal(compactView.props.node.data.blocks[1].text,'实验方法 [实验方法 · p5]('+url+')');
- assert.equal(compact.children.length,1);
+ assert.equal(compact.children.length,2);
+ assert.equal(compact.children[1].props['data-jsd-translation-receipt'],'');
  assert.equal(compact.props.onClickCapture,undefined);
  const attrs={};
  const link={textContent:'实验方法 · p5',href:url,closest:()=>null,querySelector:()=>null,setAttribute:(key,value)=>{attrs[key]=value;}};

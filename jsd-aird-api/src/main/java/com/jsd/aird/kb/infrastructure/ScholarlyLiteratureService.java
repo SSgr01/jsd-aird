@@ -12,6 +12,7 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -19,17 +20,26 @@ import org.springframework.web.util.UriComponentsBuilder;
 public class ScholarlyLiteratureService implements ScholarlyLiteratureFacade {
     private final OpenAlexClient client;
     private final ObjectMapper mapper;
-    private final HttpClient crossref = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
-        .followRedirects(HttpClient.Redirect.NEVER).build();
+    private final HttpClient crossref;
+    private static final String CROSSREF = "https://api.crossref.org/works";
     private static final Duration RECORD_TTL = Duration.ofDays(7);
     private static final Duration SEARCH_TTL = Duration.ofMinutes(15);
 
+    @Autowired
     public ScholarlyLiteratureService(OpenAlexClient client, ObjectMapper mapper) {
-        this.client = client; this.mapper = mapper;
+        this(client, mapper, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
+            .followRedirects(HttpClient.Redirect.NEVER).build());
+    }
+
+    ScholarlyLiteratureService(OpenAlexClient client, ObjectMapper mapper, HttpClient crossref) {
+        this.client = client;
+        this.mapper = mapper;
+        this.crossref = crossref;
     }
 
     @Override public JsonNode lookup(JsonNode args) {
         var query = text(args, "query", 1000);
+        if (args.path("verify_doi").asBoolean()) return verifyDoi(query);
         try {
             var envelope = envelope("OpenAlex");
             var results = envelope.putArray("results");
@@ -55,6 +65,9 @@ public class ScholarlyLiteratureService implements ScholarlyLiteratureFacade {
     @Override public JsonNode search(JsonNode args) {
         var query = text(args, "query", 2000);
         var mode = args.path("mode").asText("keyword");
+        var database = args.path("database").asText("openalex");
+        if ("crossref".equals(database)) return searchCrossref(args, query, mode);
+        if (!"openalex".equals(database)) throw new IllegalArgumentException("Invalid literature database");
         if (!Set.of("keyword", "semantic").contains(mode)) throw new IllegalArgumentException("Invalid search mode");
         var params = new LinkedHashMap<String, String>();
         params.put("semantic".equals(mode) ? "search.semantic" : "search", query);
@@ -86,6 +99,7 @@ public class ScholarlyLiteratureService implements ScholarlyLiteratureFacade {
         try {
             var raw = client.get("/works", params, "semantic".equals(mode) ? "semantic" : "search", SEARCH_TTL);
             var result = page(raw).put("query", query).put("mode", mode);
+            if (args.has("database")) result.put("executed_filter", params.get("filter"));
             if ("semantic".equals(mode)) {
                 int available = Math.min(50, raw.path("meta").path("count").asInt());
                 if (semanticPage * size < available && raw.path("results").size() == size)
@@ -214,32 +228,117 @@ public class ScholarlyLiteratureService implements ScholarlyLiteratureFacade {
         return item;
     }
 
+    private JsonNode searchCrossref(JsonNode args, String query, String mode) {
+        if (!"keyword".equals(mode) || args.has("open_access"))
+            throw new IllegalArgumentException("Crossref supports keyword searches without an open-access filter");
+        int size = pageSize(args);
+        var token = cursor(args, "crossref:0");
+        if (!token.matches("crossref:(?:0|[1-9][0-9]{0,2})")) throw new IllegalArgumentException("Invalid Crossref cursor");
+        int offset = Integer.parseInt(token.substring("crossref:".length()));
+        var filters = new ArrayList<String>();
+        int from = args.path("from_year").asInt(0), to = args.path("to_year").asInt(0);
+        if ((from != 0 && (from < 1600 || from > 2200)) || (to != 0 && (to < 1600 || to > 2200))
+                || (from > 0 && to > 0 && from > to)) throw new IllegalArgumentException("Invalid year range");
+        if (from > 0) filters.add("from-pub-date:" + from + "-01-01");
+        if (to > 0) filters.add("until-pub-date:" + to + "-12-31");
+        if (args.hasNonNull("type")) {
+            var type = switch (args.path("type").asText()) {
+                case "article" -> "journal-article";
+                case "preprint" -> "posted-content";
+                case "book-chapter", "dissertation", "report" -> args.path("type").asText();
+                default -> throw new IllegalArgumentException("Unsupported Crossref work type");
+            };
+            filters.add("type:" + type);
+        }
+        var request = UriComponentsBuilder.fromUriString(CROSSREF).queryParam("query.bibliographic", "{query}")
+            .queryParam("rows", size).queryParam("offset", offset);
+        var filter = String.join(",", filters);
+        if (!filter.isBlank()) request.queryParam("filter", filter);
+        try {
+            var message = crossrefGet(request.encode().buildAndExpand(query).toUri()).path("message");
+            if (!message.path("items").isArray() || !message.path("total-results").canConvertToLong())
+                throw new Unavailable("CROSSREF_INVALID_RESPONSE", 0);
+            long total = message.path("total-results").asLong();
+            var result = envelope("Crossref").put("query", query).put("mode", mode).put("total", total)
+                .put("executed_filter", filter);
+            var items = result.putArray("results");
+            for (var record : message.path("items")) items.add(projectCrossref(record));
+            int next = offset + items.size();
+            boolean more = !items.isEmpty() && next < total;
+            if (more && next < 1000) result.put("next_cursor", "crossref:" + next);
+            else result.putNull("next_cursor");
+            if (more && next >= 1000) result.put("truncated", true);
+            return result;
+        } catch (Unavailable error) { return failure(error); }
+    }
+
+    private JsonNode verifyDoi(String query) {
+        var doi = query.replaceFirst("(?i)^(?:https?://(?:dx\\.)?doi.org/|doi:\\s*)", "").toLowerCase(Locale.ROOT);
+        if (!doi.matches("10\\.[0-9]{4,9}/[^\\s?#\\\\]+")
+                || Arrays.stream(doi.split("/")).anyMatch(part -> part.equals(".") || part.equals("..")))
+            throw new IllegalArgumentException("A DOI is required for verification");
+        var uri = UriComponentsBuilder.fromUriString(CROSSREF).pathSegment("{doi}").encode().buildAndExpand(doi).toUri();
+        try {
+            var record = crossrefGet(uri).path("message");
+            if (!doi.equalsIgnoreCase(record.path("DOI").asText())) throw new Unavailable("CROSSREF_DOI_MISMATCH", 0);
+            var result = envelope("Crossref").put("query", doi);
+            result.putArray("results").add(projectCrossref(record));
+            return result;
+        } catch (Unavailable error) { return failure(error); }
+    }
+
+    private ObjectNode projectCrossref(JsonNode record) {
+        var item = mapper.createObjectNode().put("title", record.path("title").path(0).asText())
+            .put("doi", record.path("DOI").asText()).put("source", record.path("container-title").path(0).asText())
+            .put("source_url", record.path("URL").asText()).put("type", record.path("type").asText()).put("metadata_only", true);
+        if (record.hasNonNull("abstract")) item.put("abstract", record.path("abstract").asText());
+        item.set("authors", record.path("author"));
+        item.set("published", record.path("published"));
+        var year = record.path("published").path("date-parts").path(0).path(0);
+        if (year.isInt()) item.put("publication_year", year.asInt());
+        var related = item.putArray("related_version_dois");
+        for (var key : List.of("is-preprint-of", "has-preprint", "is-version-of", "has-version"))
+            for (var relation : record.path("relation").path(key))
+                if ("doi".equalsIgnoreCase(relation.path("id-type").asText()) && related.size() < 30)
+                    related.add(relation.path("id").asText());
+        var notices = item.putArray("notices");
+        for (var update : record.path("updated-by")) {
+            if (notices.size() >= 30) break;
+            notices.addObject().put("type", update.path("type").asText()).put("doi", update.path("DOI").asText())
+                .put("source", update.path("source").asText());
+        }
+        return item;
+    }
+
     private JsonNode crossref(String query) {
         try {
-            var uri = UriComponentsBuilder.fromUriString("https://api.crossref.org/works")
-                .queryParam("query.bibliographic", query).queryParam("rows", 10).build().encode().toUri();
+            var uri = UriComponentsBuilder.fromUriString(CROSSREF).queryParam("query.bibliographic", "{query}")
+                .queryParam("rows", 10).encode().buildAndExpand(query).toUri();
+            var raw = crossrefGet(uri);
+            var result = envelope("Crossref");
+            var items = result.putArray("results");
+            for (var record : raw.path("message").path("items")) items.add(projectCrossref(record));
+            result.set("result", raw);
+            return result;
+        } catch (Unavailable error) { return failure(error); }
+    }
+
+    private JsonNode crossrefGet(URI uri) {
+        try {
             var response = crossref.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20))
                 .header("User-Agent", "JSD-AIRD-Research/1.0").GET().build(), HttpResponse.BodyHandlers.ofInputStream());
             try (var body = response.body()) {
-                if (response.statusCode() != 200) return failure(new Unavailable("CROSSREF_UNAVAILABLE", 60));
+                if (response.statusCode() == 404) throw new Unavailable("CROSSREF_NOT_FOUND", 0);
+                if (response.statusCode() != 200) throw new Unavailable("CROSSREF_UNAVAILABLE", 60);
                 var bytes = body.readNBytes(1024 * 1024 + 1);
-                if (bytes.length > 1024 * 1024) return failure(new Unavailable("CROSSREF_RESPONSE_TOO_LARGE", 0));
+                if (bytes.length > 1024 * 1024) throw new Unavailable("CROSSREF_RESPONSE_TOO_LARGE", 0);
                 var raw = mapper.readTree(bytes);
-                var result = envelope("Crossref");
-                var items = result.putArray("results");
-                for (var record : raw.path("message").path("items")) {
-                    var item = items.addObject().put("title", record.path("title").path(0).asText())
-                        .put("doi", record.path("DOI").asText()).put("source", record.path("container-title").path(0).asText())
-                        .put("source_url", record.path("URL").asText()).put("metadata_only", true);
-                    item.set("authors", record.path("author")); item.set("published", record.path("published"));
-                }
-                // Keep the historical envelope member; normalized results are the agent-facing contract.
-                result.set("result", raw);
-                return result;
+                if (raw == null || !raw.path("message").isObject()) throw new Unavailable("CROSSREF_INVALID_RESPONSE", 0);
+                return raw;
             }
         } catch (InterruptedException error) {
-            Thread.currentThread().interrupt(); return failure(new Unavailable("CROSSREF_INTERRUPTED", 0));
-        } catch (Exception error) { return failure(new Unavailable("CROSSREF_UNAVAILABLE", 60)); }
+            Thread.currentThread().interrupt(); throw new Unavailable("CROSSREF_INTERRUPTED", 0);
+        } catch (java.io.IOException error) { throw new Unavailable("CROSSREF_UNAVAILABLE", 60); }
     }
 
     private ObjectNode envelope(String provider) {

@@ -68,9 +68,11 @@ public class SpectrumController {
     public ApiResponse<?> charts(@RequestParam(required = false) String keyword,
                                  @RequestParam(required = false) UUID categoryId,
                                  @RequestParam(required = false) String status,
+                                 @RequestParam(required = false) String sampleName,
+                                 @RequestParam(required = false) String batchNo,
                                  @RequestParam(defaultValue = "1") int page,
                                  @RequestParam(defaultValue = "20") int size) {
-        return success(service.listCharts(keyword, categoryId, status, page, size));
+        return success(service.listCharts(keyword, categoryId, status, sampleName, batchNo, page, size));
     }
 
     @PostMapping("/charts")
@@ -101,10 +103,17 @@ public class SpectrumController {
         }
     }
 
-    @GetMapping("/uploads/attempts")
+    @GetMapping(value = "/uploads/attempts", params = "!page")
     public ApiResponse<List<SpectrumService.UploadAttemptView>> uploadAttempts(
             @RequestParam(defaultValue = "100") int limit) {
         return success(service.uploadAttempts(limit));
+    }
+
+    @GetMapping(value = "/uploads/attempts", params = "page")
+    public ApiResponse<com.jsd.aird.shared.api.PageResponse<SpectrumService.UploadAttemptView>> pageUploadAttempts(
+            @RequestParam int page, @RequestParam(defaultValue = "8") int size,
+            @RequestParam(defaultValue = "ALL") String status, @RequestParam(defaultValue = "") String keyword) {
+        return success(service.pageUploadAttempts(status, keyword, page, size));
     }
 
     @PostMapping("/uploads/attempts")

@@ -12,12 +12,13 @@ const permissionPrefixes: Record<WorkspaceReviewType, string> = {
   KNOWLEDGE_VERSION: 'knowledge.view',
 };
 
-export function WorkspaceReviewActions({ type, id, saved, enabled = true, published = false, refreshKey, onStatusChange }: {
+export function WorkspaceReviewActions({ type, id, saved, enabled = true, published = false, showStatus = true, refreshKey, onStatusChange }: {
   type: WorkspaceReviewType;
   id: string;
   saved: boolean;
   enabled?: boolean;
   published?: boolean;
+  showStatus?: boolean;
   refreshKey?: unknown;
   onStatusChange?: (status: WorkspaceReviewState['status']) => void;
 }) {
@@ -79,7 +80,7 @@ export function WorkspaceReviewActions({ type, id, saved, enabled = true, publis
   };
 
   return <>
-    {state && <Tag title={state.status === 'REJECTED' ? state.reviewComment : undefined} color={published ? 'green' : state.status === 'APPROVED' ? 'success' : state.status === 'SUBMITTED' ? 'processing' : state.status === 'REJECTED' ? 'error' : 'default'}>
+    {state && showStatus && <Tag title={state.status === 'REJECTED' ? state.reviewComment : undefined} color={published ? 'green' : state.status === 'APPROVED' ? 'success' : state.status === 'SUBMITTED' ? 'processing' : state.status === 'REJECTED' ? 'error' : 'default'}>
       {published ? '已发布' : state.status === 'APPROVED' ? '审核通过' : state.status === 'SUBMITTED' ? '待审核' : state.status === 'REJECTED' ? '已退回' : '草稿'}
     </Tag>}
     {canSubmit && !published && (state?.status === 'NOT_SUBMITTED' || state?.status === 'REJECTED') && <Button disabled={!enabled || !saved || busy} onClick={() => void run('submit')}>提交审核</Button>}

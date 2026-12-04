@@ -36,6 +36,40 @@ export function PdfViewer({ source, selected, sourceNodes, onSourceSelect, follo
   useEffect(() => { let active = true; let task: PDFDocumentLoadingTask | undefined; setPdf(undefined); setError(undefined); void (async () => { const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString(); const input = typeof source === 'string' ? { url: source, withCredentials: true } : { data: new Uint8Array(await source.arrayBuffer()) }; if (!active) return; task = pdfjs.getDocument(input); const value = await task.promise; if (active) setPdf(value); })().catch(() => { if (active) setError('PDF 预览加载失败，请刷新后重试或下载原文件查看'); }); return () => { active = false; void task?.destroy(); }; }, [source]);
   useEffect(() => { if (pdf && selected?.page && selected.page <= pdf.numPages) virtual.scrollToIndex(selected.page - 1, { align: 'start' }); }, [pdf, selected?.page, virtual]);
   const visiblePage = useRef(1);
+  const requestedPage = useRef(followPage);
+  requestedPage.current = followPage;
+  const trackedWidth = useRef(0);
+  const restoringPage = useRef(false);
+  const tracksPage = followPage != null;
+  useEffect(() => {
+    const host = parent.current;
+    if (!pdf || !host || !tracksPage || typeof ResizeObserver === 'undefined') return;
+    trackedWidth.current = host.clientWidth;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      const width = host.clientWidth;
+      if (trackedWidth.current === width) return;
+      trackedWidth.current = width;
+      cancelAnimationFrame(frame);
+      restoringPage.current = width > 0;
+      if (!width) return;
+      frame = requestAnimationFrame(() => {
+        const page = requestedPage.current;
+        if (page && page <= pdf.numPages) {
+          visiblePage.current = page;
+          virtual.scrollToIndex(page - 1, { align: 'start' });
+        }
+        restoringPage.current = false;
+      });
+    });
+    observer.observe(host);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      restoringPage.current = false;
+      trackedWidth.current = 0;
+    };
+  }, [pdf, tracksPage, virtual]);
   useEffect(() => {
     if (pdf && followPage && followPage <= pdf.numPages && visiblePage.current !== followPage) {
       visiblePage.current = followPage;
@@ -45,6 +79,8 @@ export function PdfViewer({ source, selected, sourceNodes, onSourceSelect, follo
   if (error) return <div className="knowledge-viewer-state"><Alert type="error" showIcon message={error} /></div>;
   if (!pdf) return <div className="knowledge-viewer-state"><Spin /></div>;
   return <div className="knowledge-pdf-pages" ref={parent} onScroll={onPageChange && (event => {
+    const width = event.currentTarget.clientWidth;
+    if (!width || restoringPage.current || (trackedWidth.current && trackedWidth.current !== width)) return;
     const row = virtual.getVirtualItemForOffset(event.currentTarget.scrollTop + 20);
     if (row && row.index + 1 !== visiblePage.current) {
       visiblePage.current = row.index + 1;

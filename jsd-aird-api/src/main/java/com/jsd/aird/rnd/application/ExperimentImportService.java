@@ -3,6 +3,8 @@ import com.jsd.aird.shared.office.ExperimentImagePdfConverter;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jsd.aird.iam.api.PermissionCheck;
+import com.jsd.aird.iam.api.RecordDataScope;
 import com.jsd.aird.ops.application.port.FileStorageFacade;
 import com.jsd.aird.ops.application.port.OpsAsyncFacade;
 import com.jsd.aird.kb.api.DocumentParser;
@@ -552,14 +554,7 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
 
     public List<ExperimentImportRepository.Job> list() {
         var actor = ActorContext.required();
-        var scope = com.jsd.aird.iam.api.RecordDataScope.all();
-        if (authorization != null) {
-            var resolved = authorization.resolveScope(new com.jsd.aird.iam.api.PermissionCheck(
-                    actor.organizationId(), actor.userId(), "eln.upload.view", "EXPERIMENT_IMPORT", null, "READ"));
-            if (!resolved.allowed()) throw new ApiException(ApiErrorCode.PERMISSION_DENIED, "当前用户没有实验上传查看权限");
-            scope = new com.jsd.aird.iam.api.RecordDataScope(resolved.scopeType(), actor.userId(), resolved.targetIds());
-        }
-        var result = imports.list(actor.organizationId(), scope).stream()
+        var result = imports.list(actor.organizationId(), uploadViewScope(actor)).stream()
                 .map(job -> enrichProgress(actor.organizationId(), job))
                 .toList();
         if (experimentAccess == null) return result;
@@ -567,6 +562,24 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
                 .filter(java.util.Objects::nonNull).toList());
         return result.stream().map(job -> job.experimentId() == null || visible.contains(job.experimentId())
                 ? job : job.withoutExperimentLink()).toList();
+    }
+
+    public UUID findJobIdForExperiment(UUID experimentId) {
+        var actor = ActorContext.required();
+        var scope = uploadViewScope(actor);
+        if (experimentAccess != null && experimentAccess.readableIds(List.of(experimentId)).contains(experimentId)) {
+            var jobId = imports.findLatestIdByExperiment(actor.organizationId(), experimentId, scope);
+            if (jobId.isPresent()) return jobId.get();
+        }
+        throw new ApiException(ApiErrorCode.NOT_FOUND, "当前实验没有可重新识别的上传任务");
+    }
+
+    private RecordDataScope uploadViewScope(Actor actor) {
+        if (authorization == null) return RecordDataScope.all();
+        var resolved = authorization.resolveScope(new PermissionCheck(
+                actor.organizationId(), actor.userId(), "eln.upload.view", "EXPERIMENT_IMPORT", null, "READ"));
+        if (!resolved.allowed()) throw new ApiException(ApiErrorCode.PERMISSION_DENIED, "当前用户没有实验上传查看权限");
+        return new RecordDataScope(resolved.scopeType(), actor.userId(), resolved.targetIds());
     }
 
     private com.jsd.aird.rnd.api.ExperimentAccessFacade experimentAccess;

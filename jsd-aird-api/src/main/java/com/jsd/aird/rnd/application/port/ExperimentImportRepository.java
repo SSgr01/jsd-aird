@@ -1,6 +1,7 @@
 package com.jsd.aird.rnd.application.port;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.jsd.aird.iam.api.RecordDataScope;
 import java.util.UUID;
 import java.time.Instant;
 import java.util.List;
@@ -20,6 +21,7 @@ public interface ExperimentImportRepository {
     void complete(UUID id, UUID experimentId, JsonNode parseResult);
     void fail(UUID id, String errorMessage);
     Optional<Job> find(UUID organizationId, UUID id);
+    Optional<UUID> findLatestIdByExperiment(UUID organizationId, UUID experimentId, RecordDataScope scope);
     Optional<Job> findCompletedBySourceHash(UUID organizationId, String sourceSha256);
     int markRetrying(UUID organizationId, UUID id);
     /** Marks an in-flight parse as cancelled so a worker cannot publish its result. */

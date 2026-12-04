@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import com.jsd.aird.spc.application.port.SpectrumRepository;
 import com.jsd.aird.iam.api.RecordDataScope;
+import com.jsd.aird.shared.api.PageResponse;
 import org.postgresql.util.PGobject;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -205,23 +206,16 @@ public class JdbcSpectrumRepository implements SpectrumRepository {
     @Override
     public List<ChartRow> listCharts(UUID organizationId, String keyword, UUID categoryId, String status,
                                     int page, int size, RecordDataScope scope) {
-        var normalized = blank(keyword);
-        var normalizedStatus = blank(status);
+        return listCharts(organizationId, new ChartFilter(keyword, categoryId, status, null, null), page, size, scope);
+    }
+
+    @Override
+    public List<ChartRow> listCharts(UUID organizationId, ChartFilter filter, int page, int size, RecordDataScope scope) {
         var args = new ArrayList<Object>();
-        args.add(organizationId);
-        args.add(normalized); args.add(normalized); args.add(normalized); args.add(normalized); args.add(normalized);
-        args.add(categoryId); args.add(categoryId); args.add(normalizedStatus); args.add(normalizedStatus);
-        var scopeSql = chartScope(scope, args);
-        args.add(size); args.add(Math.max(0, page - 1) * size);
-        return jdbc.query(chartQuery("""
-                WHERE a.organization_id = ?
-                  AND (CAST(? AS text) IS NULL OR a.title ILIKE '%' || ? || '%'
-                       OR a.original_name ILIKE '%' || ? || '%' OR coalesce(a.sample_name, '') ILIKE '%' || ? || '%'
-                       OR coalesce(a.batch_no, '') ILIKE '%' || ? || '%')
-                  AND (CAST(? AS uuid) IS NULL OR a.category_id = ?)
-                  AND (CAST(? AS text) IS NULL OR a.status = ?)
-                """ + scopeSql + "\n" + """
-                ORDER BY a.updated_at DESC
+        var where = chartWhere(organizationId, filter, scope, args);
+        args.add(size); args.add(Math.max(0L, (long) page - 1) * size);
+        return jdbc.query(chartQuery(where + "\n" + """
+                ORDER BY a.updated_at DESC, a.id
                 LIMIT ? OFFSET ?
                 """), this::mapChart, args.toArray());
     }
@@ -233,22 +227,37 @@ public class JdbcSpectrumRepository implements SpectrumRepository {
 
     @Override
     public long countCharts(UUID organizationId, String keyword, UUID categoryId, String status, RecordDataScope scope) {
-        var normalized = blank(keyword);
-        var normalizedStatus = blank(status);
+        return countCharts(organizationId, new ChartFilter(keyword, categoryId, status, null, null), scope);
+    }
+
+    @Override
+    public long countCharts(UUID organizationId, ChartFilter filter, RecordDataScope scope) {
         var args = new ArrayList<Object>();
-        args.add(organizationId); args.add(normalized); args.add(normalized); args.add(normalized);
-        args.add(normalized); args.add(normalized); args.add(categoryId); args.add(categoryId);
-        args.add(normalizedStatus); args.add(normalizedStatus);
-        var scopeSql = chartScope(scope, args);
-        return jdbc.queryForObject("""
-                SELECT count(*) FROM spc.chart_asset a
+        var where = chartWhere(organizationId, filter, scope, args);
+        return jdbc.queryForObject("SELECT count(*) FROM spc.chart_asset a\n" + where, Long.class, args.toArray());
+    }
+
+    private String chartWhere(UUID organizationId, ChartFilter filter, RecordDataScope scope, List<Object> args) {
+        var keyword = blank(filter.keyword());
+        var status = blank(filter.status());
+        var sampleName = blank(filter.sampleName());
+        var batchNo = blank(filter.batchNo());
+        args.add(organizationId);
+        args.add(keyword); args.add(keyword); args.add(keyword); args.add(keyword); args.add(keyword);
+        args.add(filter.categoryId()); args.add(filter.categoryId());
+        args.add(status); args.add(status);
+        args.add(sampleName); args.add(sampleName);
+        args.add(batchNo); args.add(batchNo);
+        return """
                 WHERE a.organization_id = ?
                   AND (CAST(? AS text) IS NULL OR a.title ILIKE '%' || ? || '%'
                        OR a.original_name ILIKE '%' || ? || '%' OR coalesce(a.sample_name, '') ILIKE '%' || ? || '%'
                        OR coalesce(a.batch_no, '') ILIKE '%' || ? || '%')
                   AND (CAST(? AS uuid) IS NULL OR a.category_id = ?)
                   AND (CAST(? AS text) IS NULL OR a.status = ?)
-                """ + scopeSql, Long.class, args.toArray());
+                  AND (CAST(? AS text) IS NULL OR strpos(lower(coalesce(a.sample_name, '')), lower(?)) > 0)
+                  AND (CAST(? AS text) IS NULL OR strpos(lower(coalesce(a.batch_no, '')), lower(?)) > 0)
+                """ + chartScope(scope, args);
     }
 
     private String chartScope(RecordDataScope scope, List<Object> args) {
@@ -365,21 +374,46 @@ public class JdbcSpectrumRepository implements SpectrumRepository {
 
     @Override
     public List<UploadAttemptRow> listUploadAttempts(UUID organizationId, int limit) {
+        return uploadAttempts("FROM spc.chart_upload_attempt a WHERE a.organization_id = ? AND a.hidden_at IS NULL"
+                + " ORDER BY created_at DESC, request_id DESC LIMIT ?", organizationId, Math.max(1, Math.min(limit, 200)));
+    }
+
+    @Override
+    public PageResponse<UploadAttemptRow> pageUploadAttempts(UUID organizationId, RecordDataScope scope,
+                                                             String status, String keyword, int page, int size) {
+        var args = new ArrayList<Object>();
+        args.add(organizationId);
+        // Spectrum upload permissions identify attempts by request_id.
+        var where = "FROM spc.chart_upload_attempt a WHERE a.organization_id = ? AND a.hidden_at IS NULL"
+                + scope.sqlCondition("a", args).replace("a.id IN (", "a.request_id IN (");
+        if (!"ALL".equals(status)) {
+            where += " AND a.status = ?";
+            args.add(status);
+        }
+        if (!keyword.isBlank()) {
+            where += " AND strpos(lower(a.original_name), lower(?)) > 0";
+            args.add(keyword.trim());
+        }
+        long total = jdbc.queryForObject("SELECT count(*) " + where, Long.class, args.toArray());
+        long offset = (page - 1L) * size;
+        if (offset >= total) return new PageResponse<>(List.of(), page, size, total, Math.ceilDiv(total, size));
+        args.add(size);
+        args.add(offset);
+        var rows = uploadAttempts(where + " ORDER BY created_at DESC, request_id DESC LIMIT ? OFFSET ?", args.toArray());
+        return new PageResponse<>(rows, page, size, total, Math.ceilDiv(total, size));
+    }
+
+    private List<UploadAttemptRow> uploadAttempts(String from, Object... args) {
         return jdbc.query("""
                 SELECT request_id, category_id, chart_id, original_name, file_object_id, size_bytes, status,
                        error_code, error_message, upload_context_jsonb::text, parent_request_id, created_at
-                  FROM spc.chart_upload_attempt
-                 WHERE organization_id = ?
-                   AND hidden_at IS NULL
-                 ORDER BY created_at DESC
-                 LIMIT ?
-                """, (rs, ignored) -> new UploadAttemptRow(rs.getObject("request_id", UUID.class),
+                """ + from, (rs, ignored) -> new UploadAttemptRow(rs.getObject("request_id", UUID.class),
                 rs.getObject("category_id", UUID.class), rs.getObject("chart_id", UUID.class),
                 rs.getString("original_name"), rs.getObject("file_object_id", UUID.class),
                 rs.getLong("size_bytes"), rs.getString("status"), rs.getString("error_code"),
                 rs.getString("error_message"), rs.getString("upload_context_jsonb"),
                 rs.getObject("parent_request_id", UUID.class), instant(rs, "created_at")),
-                organizationId, Math.max(1, Math.min(limit, 200)));
+                args);
     }
 
     @Override

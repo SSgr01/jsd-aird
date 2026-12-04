@@ -14,7 +14,6 @@ export function legacyCitationId(value, origin) {
     return /^(?:e)?[a-f0-9]{24}$/.test(id || '') ? 'e'+id.slice(-24) : null;
   } catch { return null; }
 }
-
 export function originalAddress(value, origin) {
   try {
     const url=new URL(String(value).replace(/\\([&()])/g,'$1'),origin), id='[0-9a-f-]{36}';

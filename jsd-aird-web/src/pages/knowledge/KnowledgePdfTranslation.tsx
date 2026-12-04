@@ -1,11 +1,12 @@
 import { DownloadOutlined } from '@ant-design/icons';
-import { Alert, Button, InputNumber, Modal, Select, Space, Tooltip } from 'antd';
+import { Alert, Button, InputNumber, Modal, Select, Space, Spin, Tooltip } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
+import { DocumentComparisonViewer, type DocumentReadingView } from '@/components/knowledge-document/DocumentComparisonViewer';
 import { PdfViewer } from '@/components/knowledge-document/OriginalDocumentViewer';
 import { appEnv } from '@/app/config/env';
 import { triggerNativeDownload } from '@/services/files/file-api';
 import { defaultLanguages, pdfTranslationApi, type PageRange, type TranslationBatch } from '@/services/knowledge/pdf-translation-api';
-import { KnowledgeTranslationToolbar, TranslationLanguageField, TranslationOptions, languageName, type TranslationMode } from './KnowledgeTranslationToolbar';
+import { KnowledgeTranslationActions, TranslationLanguageField, TranslationOptions, languageName, translationViewLabels } from './KnowledgeTranslationToolbar';
 const ready = (batch?: TranslationBatch | null) => Boolean(batch && !batch.processing &&
   !batch.failedPages && batch.translatedPages === batch.lastPage - batch.firstPage + 1);
 
@@ -16,7 +17,7 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
   const [scope, setScope] = useState('all');
   const [first, setFirst] = useState<number | null>(1);
   const [last, setLast] = useState<number | null>(1);
-  const [mode, setMode] = useState<TranslationMode>('原文');
+  const [view, setView] = useState<DocumentReadingView>('source');
   const [page, setPage] = useState(1);
   const [batch, setBatch] = useState<TranslationBatch | null>();
   const [pageStatus, setPageStatus] = useState<{ key: string; status: string }>();
@@ -59,8 +60,9 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
   const fileKey = available ? `${languages.sourceLanguage}:${languages.targetLanguage}:${whole ? batch?.id : page}` : '';
   const file = files[fileKey];
   const firstTranslatedPage = whole ? batch!.firstPage : page;
+  const readingTranslation = view !== 'source';
   useEffect(() => {
-    if (!fileKey || file || mode === '原文') return;
+    if (!fileKey || file || !readingTranslation) return;
     const controller = new AbortController();
     setPdfError('');
     api.content(contentPage, controller.signal).then(blob => {
@@ -69,7 +71,7 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
       if (!controller.signal.aborted) setPdfError('译文 PDF 暂时无法读取');
     });
     return () => controller.abort();
-  }, [api, contentPage, file, fileKey, mode === '原文', refresh]);
+  }, [api, contentPage, file, fileKey, readingTranslation, refresh]);
 
   async function submit(pair = defaultLanguages, range?: PageRange, single?: number, confirmed = false) {
     setSubmitting(true);
@@ -108,7 +110,7 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
 
   function download() {
     if (!file) return;
-    if (mode === '对照') {
+    if (view === 'compare') {
       triggerNativeDownload(appEnv.apiBaseUrl + api.comparison(contentPage, whole ? batch?.id : undefined));
       return;
     }
@@ -120,12 +122,10 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  const compare = mode === '对照' && Boolean(file);
-  const downloadLabel = mode === '对照' ? '下载对照' : '下载译文';
-  const showOriginal = mode !== '译文' || !file;
-  return <section className="knowledge-pdf-translation" aria-label="PDF 翻译">
-    <KnowledgeTranslationToolbar leading={<span className="knowledge-translation-page">PDF 第 {page} 页</span>}
-      languages={languages} mode={mode} onModeChange={setMode} translated={available}
+  const compare = view === 'compare' && Boolean(file);
+  const downloadLabel = view === 'compare' ? '下载对照' : '下载译文';
+  const showOriginal = view !== 'result' || !available;
+  const actions = <KnowledgeTranslationActions
       action={batch?.processing ? <span className="knowledge-translation-meter">
           <span aria-hidden="true">{batch.translatedPages} / {batch.lastPage - batch.firstPage + 1}</span>
           <progress aria-label="翻译进度" value={batch.translatedPages} max={batch.lastPage - batch.firstPage + 1} />
@@ -148,28 +148,26 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
             (scope === 'range' && (!first || !last || first > last))}
             onClick={() => void submit(draft, scope === 'range' && first && last ? { firstPage: first, lastPage: last } : undefined, scope === 'page' ? page : undefined)}>提交翻译</Button>
         </TranslationOptions>}
-      download={<Tooltip title={downloadLabel}><Button size="small" type="text" icon={<DownloadOutlined />} aria-label={downloadLabel} disabled={!file} onClick={download} /></Tooltip>} />
+      download={<Tooltip title={downloadLabel}><Button size="small" type="text" icon={<DownloadOutlined />} aria-label={downloadLabel} disabled={!file} onClick={download} /></Tooltip>} />;
+  return <section className="knowledge-translation-view" aria-label="PDF 翻译">
     {batch && !batch.processing && batch.failedPages > 0 && <div className="knowledge-translation-status" role="status">
       {batch.failedPages} 页失败
       <Button type="link" size="small" aria-label="重试失败页" loading={submitting} onClick={() => void submit(languages, { firstPage: batch.firstPage, lastPage: batch.lastPage })}>重试</Button>
     </div>}
     {status === 'UNAVAILABLE' && <Alert type="info" message="此版本暂不支持翻译" />}
     {status === 'FAILED' && <Button type="link" loading={submitting} onClick={() => void submit(languages, undefined, page)}>重试本页</Button>}
-    {mode !== '原文' && available && !file && !pdfError && <div role="status">读取译文…</div>}
-    {(error || pdfError) && <Alert type="error" message={error || pdfError} action={<Button onClick={() => setRefresh(value => value + 1)}>重试</Button>} />}
-    <div className="knowledge-translation-panes" data-compare={compare}>
-      <div className="knowledge-translation-pane" hidden={!showOriginal}>
-        {compare && <span className="knowledge-translation-status">{languageName(languages.sourceLanguage)}</span>}
-        <PdfViewer source={appEnv.apiBaseUrl + api.original} sourceNodes={[]} followPage={page}
+    {error && <Alert type="error" message={error} action={<Button onClick={() => setRefresh(value => value + 1)}>重试</Button>} />}
+    <DocumentComparisonViewer preferOriginal originalTitle="原文" resultTabLabel="译文"
+      resultTitle={languageName(languages.targetLanguage)}
+      reader={{ hasResult: available, view, onViewChange: setView, labels: translationViewLabels(languages), context: `PDF 第 ${page} 页`, actions }}
+      original={<PdfViewer source={appEnv.apiBaseUrl + api.original} sourceNodes={[]} followPage={page}
           onPageChange={showOriginal ? next => {
             if (!compare || !whole || (batch && next >= batch.firstPage && next <= batch.lastPage)) setPage(next);
-          } : undefined} />
-      </div>
-      {file && <div className="knowledge-translation-pane" hidden={mode === '原文'}>
-        {compare && <span className="knowledge-translation-status">{languageName(languages.targetLanguage)}</span>}
-        <PdfViewer source={file} sourceNodes={[]} followPage={page - firstTranslatedPage + 1}
-          onPageChange={whole && mode !== '原文' ? next => setPage(next + firstTranslatedPage - 1) : undefined} />
-      </div>}
-    </div>
+          } : undefined} />}
+      result={file ? <PdfViewer source={file} sourceNodes={[]} followPage={page - firstTranslatedPage + 1}
+          onPageChange={whole && readingTranslation ? next => setPage(next + firstTranslatedPage - 1) : undefined} />
+        : <div className="knowledge-viewer-state">{pdfError
+          ? <Alert type="error" message={pdfError} action={<Button onClick={() => setRefresh(value => value + 1)}>重试</Button>} />
+          : <Spin />}</div>} />
   </section>;
 }

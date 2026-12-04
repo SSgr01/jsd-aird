@@ -1,4 +1,5 @@
-import { Alert, App, Button, Descriptions, Form, Input, Select, Space, Spin, Typography } from 'antd';
+import { EditOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Descriptions, Form, Input, Select, Space, Spin, Tooltip, Typography } from 'antd';
 import { FormModal } from '@/components/form-dialog/FormModal';
 import { useCallback, useEffect, useState } from 'react';
 import { bibliographyApi, bibliographyStatus, type Bibliography } from '@/services/knowledge/bibliography-api';
@@ -66,14 +67,18 @@ export function BibliographyPanel({ documentId, versionId, canUpdate = false }: 
   const items = value ? Object.entries(labels).filter(([key]) => display(value.accepted[key])).map(([key, label]) => ({
     key, label, children: <><span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{display(value.accepted[key])}</span>{value.provenance[key]?.anchor?.page && <Typography.Text type="secondary"> · 原文第 {value.provenance[key].anchor?.page} 页</Typography.Text>}</>,
   })) : [];
-  const heading = value && !['PAPER', 'PATENT'].includes(value.documentType) ? '资料信息' : '书目信息';
+  const heading = value && ['PAPER', 'PATENT'].includes(value.documentType) ? '书目信息' : '资料信息';
   const extraItems = extraFields(value?.accepted.extra_fields).map((item, index) => ({ key: `extra-${index}`, label: item.label, children: <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.value}</span> }));
   const isBibliographic = !!value && ['PAPER', 'PATENT'].includes(value.documentType);
-  return <details className="knowledge-document-metadata">
-    <summary>{heading}</summary>
+  return <section className="knowledge-bibliography">
+    <header>
+      <h2>{heading}</h2>
+      {canUpdate && value && !error && <Tooltip title={`编辑${heading}`}>
+        <Button type="text" size="small" aria-label={`编辑${heading}`} icon={<EditOutlined />} onClick={edit} />
+      </Tooltip>}
+    </header>
     {error ? <Alert type="error" message={error} action={<Button onClick={() => void load()}>重新加载</Button>} /> : !value ? <Spin /> : <>
-      {canUpdate && <Space style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}><Button aria-label={`编辑${heading}`} onClick={edit}>编辑</Button></Space>}
-      {items.length + extraItems.length > 0 && <Descriptions column={{ xs: 1, md: 2 }} items={[...items, ...extraItems]} />}
+      {items.length + extraItems.length > 0 && <Descriptions size="small" column={1} colon={false} items={[...items, ...extraItems]} />}
       {value.status !== 'ACCEPTED' && <Typography.Paragraph type="secondary">{value.provenance._model_extraction?.status === 'SUCCEEDED'
         ? '已从原文提取资料信息，保留原文依据；不代表已通过外部书目核验'
         : ['FAILED', 'UNKNOWN', 'INVALID_RESPONSE'].includes(value.provenance._model_extraction?.status || '') ? '原文信息提取未完成，已保留已有信息。'
@@ -96,5 +101,5 @@ export function BibliographyPanel({ documentId, versionId, canUpdate = false }: 
         </Form>
       </FormModal>
     </>}
-  </details>;
+  </section>;
 }

@@ -67,7 +67,7 @@ import {
   createRevision,
   getExperiment,
   getExperimentImport,
-  listExperimentImports,
+  getExperimentImportLink,
   listVersions,
   retryExperimentImport,
   saveExperiment,
@@ -478,14 +478,12 @@ export function ExperimentWorkspacePage({
     setRecognitionBusy(true);
     setReviewTrigger((current) => current + 1);
     try {
-      const jobs = await listExperimentImports();
-      const job = jobs.find((item) => item.experimentId === detail.summary.id);
-      if (!job) throw new Error('当前实验没有可重新识别的上传任务');
-      await retryExperimentImport(job.id);
+      const { jobId } = await getExperimentImportLink(detail.summary.id);
+      await retryExperimentImport(jobId);
       setRecognitionProgress(0);
       for (let attempt = 0; attempt < 120; attempt++) {
         await new Promise((resolve) => window.setTimeout(resolve, 1000));
-        const latest = await getExperimentImport(job.id);
+        const latest = await getExperimentImport(jobId);
         setRecognitionProgress(latest.progress);
         if (latest.status === 'COMPLETED') {
           await load();

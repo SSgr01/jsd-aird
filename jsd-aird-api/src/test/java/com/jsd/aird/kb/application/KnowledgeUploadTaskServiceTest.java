@@ -30,7 +30,8 @@ class KnowledgeUploadTaskServiceTest {
 
     private final KnowledgeUploadTaskRepository tasks = mock(KnowledgeUploadTaskRepository.class);
     private final KnowledgeRepository knowledge = mock(KnowledgeRepository.class);
-    private final KnowledgeUploadTaskService service = new KnowledgeUploadTaskService(tasks, knowledge);
+    private final KnowledgeUploadTaskService service = new KnowledgeUploadTaskService(tasks, knowledge,
+            mock(KnowledgeGovernanceService.class));
 
     @BeforeEach
     void setActor() {

@@ -9,6 +9,7 @@ import com.jsd.aird.shared.web.ImportSourceDownload;
 
 import com.jsd.aird.platform.web.RequestIdHolder;
 import com.jsd.aird.shared.api.ApiResponse;
+import com.jsd.aird.shared.api.PageResponse;
 import com.jsd.aird.shared.api.ResponseFactory;
 import com.jsd.aird.tpl.application.TemplateImportService;
 import com.jsd.aird.tpl.application.port.TemplateImportRepository;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -35,9 +37,16 @@ public class TemplateImportController {
         this.files = files;
     }
 
-    @GetMapping
+    @GetMapping(params = "!page")
     public ApiResponse<List<TemplateImportRepository.ImportJobView>> list() {
         return success(service.list());
+    }
+
+    @GetMapping(params = "page")
+    public ApiResponse<PageResponse<TemplateImportRepository.ImportJobView>> page(
+            @RequestParam int page, @RequestParam(defaultValue = "8") int size,
+            @RequestParam(defaultValue = "ALL") String status, @RequestParam(defaultValue = "") String keyword) {
+        return success(service.page(status, keyword, page, size));
     }
 
     @GetMapping("/scope-targets")

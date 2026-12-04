@@ -3,6 +3,7 @@ import { Alert, Button, Progress, Spin, Tooltip } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { OriginalDocumentViewer } from '@/components/knowledge-document';
+import { DocumentComparisonViewer, type DocumentReadingView } from '@/components/knowledge-document/DocumentComparisonViewer';
 import { appEnv } from '@/app/config/env';
 import { fetchFilePreviewBlob, triggerNativeDownload } from '@/services/files/file-api';
 import { httpClient } from '@/services/http/client';
@@ -10,13 +11,13 @@ import { knowledgeApi, type KnowledgeVersion } from '@/services/knowledge';
 import { defaultLanguages } from '@/services/knowledge/pdf-translation-api';
 import type { ApiResponse } from '@/types/api';
 
-import { KnowledgeTranslationToolbar, TranslationLanguageField, TranslationOptions, languageName, type TranslationMode } from './KnowledgeTranslationToolbar';
+import { KnowledgeTranslationActions, TranslationLanguageField, TranslationOptions, languageName, translationViewLabels } from './KnowledgeTranslationToolbar';
 
 type TranslationState = { status: string; progress: number };
 export function KnowledgeFileTranslation({ documentId, version }: { documentId: string; version: KnowledgeVersion }) {
   const [languages, setLanguages] = useState(defaultLanguages);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [mode, setMode] = useState<TranslationMode>('原文');
+  const [view, setView] = useState<DocumentReadingView>('source');
   const [state, setState] = useState<TranslationState>();
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -57,8 +58,9 @@ export function KnowledgeFileTranslation({ documentId, version }: { documentId: 
     return () => { controller.abort(); clearTimeout(timer); };
   }, [path, languages, refresh]);
 
+  const readingTranslation = view !== 'source';
   useEffect(() => {
-    if (state?.status !== 'SUCCEEDED' || file || mode === '原文') return;
+    if (state?.status !== 'SUCCEEDED' || file || !readingTranslation) return;
     const controller = new AbortController();
     httpClient.get<Blob>(content, { responseType: 'blob', signal: controller.signal, timeout: 0 })
       .then(response => {
@@ -69,7 +71,7 @@ export function KnowledgeFileTranslation({ documentId, version }: { documentId: 
         if (!controller.signal.aborted) setError('译文加载失败');
       });
     return () => controller.abort();
-  }, [content, file, mode, params, refresh, state?.status]);
+  }, [content, file, readingTranslation, params, refresh, state?.status]);
 
   async function submit() {
     setSubmitting(true);
@@ -86,14 +88,13 @@ export function KnowledgeFileTranslation({ documentId, version }: { documentId: 
   }
 
   const ready = state?.status === 'SUCCEEDED';
-  const originalOnly = mode === '原文' || !ready;
   const translatedExtension = audio ? 'txt' : /\.doc$/i.test(version.originalName) ? 'docx'
     : /\.ppt$/i.test(version.originalName) ? 'pptx' : version.originalName.split('.').at(-1);
   const original = <OriginalDocumentViewer fileName={audio ? '转写.txt' : version.originalName}
     contentType={audio ? 'text/plain' : version.contentType}
     load={loadOriginal} sourceNodes={[]} />;
   const download = () => triggerNativeDownload(appEnv.apiBaseUrl + content);
-  const downloadComparison = mode === '对照';
+  const downloadComparison = view === 'compare';
   const downloadLabel = downloadComparison ? '下载对照' : '下载译文';
   const downloadSelected = () => downloadComparison
     ? triggerNativeDownload(appEnv.apiBaseUrl + `${path}/comparison?${params}`)
@@ -104,10 +105,7 @@ export function KnowledgeFileTranslation({ documentId, version }: { documentId: 
         load={loadTranslation} sourceNodes={[]} />
     : <div className="knowledge-viewer-state"><Spin /></div>;
 
-  return <section className="knowledge-pdf-translation" aria-label="文件翻译">
-    <KnowledgeTranslationToolbar
-      leading={<span className="knowledge-translation-version">{languageName(languages.sourceLanguage)} → {languageName(languages.targetLanguage)}</span>}
-      languages={languages} mode={mode} onModeChange={setMode} translated={ready}
+  const actions = <KnowledgeTranslationActions
       action={processing ? <Progress percent={state.progress} size="small" style={{ width: 100 }} />
         : <Button size="small" type="text" className="knowledge-translation-submit" aria-busy={submitting}
           disabled={ready || submitting || !state || state.status === 'UNAVAILABLE' || languages.sourceLanguage === languages.targetLanguage}
@@ -120,13 +118,14 @@ export function KnowledgeFileTranslation({ documentId, version }: { documentId: 
         )}
       </TranslationOptions>}
       download={ready && <Tooltip title={downloadLabel}><Button size="small" type="text" icon={<DownloadOutlined />}
-        aria-label={downloadLabel} onClick={downloadSelected} /></Tooltip>} />
+        aria-label={downloadLabel} onClick={downloadSelected} /></Tooltip>} />;
+  return <section className="knowledge-translation-view" aria-label="文件翻译">
     {state?.status === 'UNAVAILABLE' && <Alert type="info" message="文件翻译服务尚未配置" />}
     {state?.status === 'FAILED' && <Alert type="error" message="译文生成失败" />}
     {error && <Alert type="error" message={error} action={<Button onClick={() => setRefresh(value => value + 1)}>重试</Button>} />}
-    <div className="knowledge-translation-panes" data-compare={!originalOnly && mode === '对照'}>
-      {(originalOnly || mode === '对照') && <div className="knowledge-translation-pane">{original}</div>}
-      {!originalOnly && <div className="knowledge-translation-pane">{translated}</div>}
-    </div>
+    <DocumentComparisonViewer preferOriginal originalTitle="原文" resultTabLabel="译文"
+      resultTitle={languageName(languages.targetLanguage)} original={original} result={translated}
+      reader={{ hasResult: ready, view, onViewChange: setView, labels: translationViewLabels(languages),
+        context: `${languageName(languages.sourceLanguage)} → ${languageName(languages.targetLanguage)}`, actions }} />
   </section>;
 }

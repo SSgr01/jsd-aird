@@ -84,6 +84,15 @@ public class LiteratureResearchService {
 
     @Transactional
     public ObjectNode create(String kind, ObjectNode payload, String key) {
+        return create(kind, payload, key, true);
+    }
+
+    @Transactional
+    public ObjectNode ensureConversationTopic(UUID conversationId, ObjectNode payload) {
+        return create("topic", payload, "conversation-topic:" + conversationId, false);
+    }
+
+    private ObjectNode create(String kind, ObjectNode payload, String key, boolean requireSameRequest) {
         if ("artifact".equals(kind)) return artifacts.create(payload, key);
         requireUse();
         if (!KINDS.contains(kind) || key == null || key.isBlank() || key.length() > 128 || payload.toString().length() > 1000000)
@@ -138,6 +147,7 @@ public class LiteratureResearchService {
         var saved = jdbc.queryForObject("SELECT id FROM ai.research_record WHERE kind=? AND organization_id=? AND owner_id=? AND idempotency_key=?",
             UUID.class, kind, actor.organizationId(), actor.userId(), key);
         var result = get(kind, saved);
+        if (!requireSameRequest) return result;
         var sameRequest = jdbc.queryForObject("SELECT request_payload=?::jsonb FROM ai.research_record WHERE kind=? AND id=? AND organization_id=? AND owner_id=?",
             Boolean.class, request.toString(), kind, saved, actor.organizationId(), actor.userId());
         if (!Boolean.TRUE.equals(sameRequest)) throw new ApiException(ApiErrorCode.IDEMPOTENCY_CONFLICT);

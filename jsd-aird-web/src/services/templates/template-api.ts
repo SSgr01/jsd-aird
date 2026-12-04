@@ -911,6 +911,13 @@ export const templateApi = {
     return response.data.data;
   },
 
+  async pageImports(params: { page: number; size: number; status: string; keyword: string }, signal?: AbortSignal) {
+    const response = await httpClient.get<ApiResponse<PageResponse<TemplateImportJob>>>(
+      '/api/v1/template-imports', { params, signal },
+    );
+    return response.data.data;
+  },
+
   async listImportTargets() {
     const response = await httpClient.get<ApiResponse<Array<{ id: string; name: string }>>>(
       '/api/v1/template-imports/scope-targets',

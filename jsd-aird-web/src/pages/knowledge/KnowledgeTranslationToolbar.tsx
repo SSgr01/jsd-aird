@@ -4,8 +4,6 @@ import { useState, type ReactNode } from 'react';
 import type { Languages } from '@/services/knowledge/pdf-translation-api';
 import './knowledge-pdf-translation.css';
 
-export type TranslationMode = '原文' | '译文' | '对照';
-
 const common = ['en', 'zh-CN', 'ja', 'ko'];
 const additional = (
   'zh-HK zh-TW pl ru es pt pt-BR fr ms id tk tl vi kk de nl ga it el sv da no is fi uk cs ro hu sk hr et lv lt be mk sq sr sl ca bg mt sw am om ti ht la lo ml gu th my ta te or hy mn ka km bs lb rm tr si uz ky tg ab aa af ak an av ee ay oj oc os pi ba eu br ch ce cv tn nr ng fo fj fy lg kg kl cu gn ia hz ki rn rw gl kr kw kv xh co cr qu ku kj li ln gv mg mh mi nv na ny nn sc se sm sg sn eo gd so st tt ty to tw wa cy ve vo ie ho ig io iu ik ii yo za ts zu'
@@ -13,6 +11,10 @@ const additional = (
 const names = new Intl.DisplayNames(['zh-CN'], { type: 'language' });
 
 export const languageName = (code: string) => ({ 'zh-CN': '简体中文', 'zh-HK': '繁体中文（香港）', 'zh-TW': '繁体中文（台湾）' }[code] ?? names.of(code) ?? code);
+export function translationViewLabels({ sourceLanguage, targetLanguage }: Languages) {
+  const code = (language: string) => language === 'zh-CN' ? 'CN' : language.toUpperCase();
+  return { source: code(sourceLanguage), result: code(targetLanguage) };
+}
 const extraOptions = additional.map(value => ({ value, label: languageName(value) }))
   .sort((a, b) => a.label.localeCompare(b.label, 'zh-CN'));
 
@@ -36,32 +38,15 @@ export function TranslationLanguageField({ label, value, onChange }: {
     onChange={onChange} /></label>;
 }
 
-export function KnowledgeTranslationToolbar({ leading, languages, mode, onModeChange, translated, action, options, download }: {
-  leading?: ReactNode;
-  languages: Languages;
-  mode: TranslationMode;
-  onModeChange: (mode: TranslationMode) => void;
-  translated: boolean;
+export function KnowledgeTranslationActions({ action, options, download }: {
   action: ReactNode;
   options: ReactNode;
   download?: ReactNode;
 }) {
-  const code = (value: string) => value === 'zh-CN' ? 'CN' : value.toUpperCase();
-  return <div className="knowledge-translation-toolbar">
-    <div className="knowledge-translation-leading">{leading}</div>
-    {translated && <div className="knowledge-translation-controls" role="group" aria-label="阅读模式">
-        <Button type="text" size="small" className="knowledge-translation-mode" title={`原文 · ${languageName(languages.sourceLanguage)}`}
-          aria-label="原文" aria-pressed={mode === '原文'} onClick={() => onModeChange('原文')}>{code(languages.sourceLanguage)}</Button>
-        <Button type="text" size="small" className="knowledge-translation-mode" title={`译文 · ${languageName(languages.targetLanguage)}`}
-          aria-label="译文" aria-pressed={mode === '译文'} onClick={() => onModeChange('译文')}>{code(languages.targetLanguage)}</Button>
-        <Button type="text" size="small" className="knowledge-translation-mode" title="左右对照" aria-label="左右对照"
-          aria-pressed={mode === '对照'} onClick={() => onModeChange('对照')} icon={<span className="knowledge-translation-split" aria-hidden="true" />} />
-    </div>}
-    <div className="knowledge-translation-actions">
-      {action}
-      {options}
-      {download}
-    </div>
+  return <div className="knowledge-translation-actions" role="group" aria-label="翻译操作">
+    {action}
+    {options}
+    {download}
   </div>;
 }
 

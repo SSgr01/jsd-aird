@@ -428,6 +428,7 @@ class BusinessService:
         evidence = {}
         discovered_tools = set()
         file_source_context = {}
+        snapshots = {}
         if request.conversation_id:
             conversation = await self.store.get(principal, "conversation", str(request.conversation_id))
             # Native messages can refer to evidence from any earlier turn. Recheck
@@ -494,6 +495,9 @@ class BusinessService:
                 available = {tool['name'] for tool in self.tools_for(state)}
                 state['active_tools'] = sorted(available & (
                     set(self.bindings.initial_tools(state)) | discovered_tools | set(previous.get('active_tools', []))))
+                if (previous["id"] in snapshots and previous["status"] == "SUCCEEDED"
+                        and not previous.get("automation") and previous.get("report_checks")):
+                    state["previous_report_run_id"] = previous["id"]
             run = await self.store.create(principal, "run", state, conn)
             conversation.update(engine_version="dsh-v1", active_run=run["id"], scope_hash=run["scope_hash"])
             conversation["messages"].append({"id": str(uuid4()), "role": "user", "text": request.request, "run_id": run["id"]})

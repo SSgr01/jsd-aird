@@ -10,6 +10,8 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
   const expertsUI = /* @experts-ui */ null;
   const tasks = /* @workbench-tasks */ null;
   const spectrumUI = /* @spectrum-ui */ null;
+  const experimentUI = /* @experiment-ui */ null;
+  const businessPicker = /* @business-picker */ null;
   const base = '/agent/';
   async function api(action, body, signal) {
     const response = await fetch(base + 'business/' + action, { method: 'POST',
@@ -1070,7 +1072,8 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       codec:{
         clipboardText(value) {const item=JSON.parse(value);return marker(item.label,item.ref);},
         async serialize(value,signal) {
-          const item=JSON.parse(value), verified=await api('resource',{ref:refOnly(item.ref)},signal);
+          const item=JSON.parse(value);
+          const verified=await api('resource',{ref:refOnly(item.ref), ...(item.ref.kind === 'EXPERIMENT' ? {outline:true} : {})},signal);
           return marker(item.ref.only ? '只检索：'+verified.title : verified.title,{...verified.ref,...(item.ref.only ? {only:true} : {})});
         },
       },
@@ -1330,10 +1333,26 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
     });
     ctx.inject(['contextMenus'],registerPluginMenuPolicy);
     ctx.inject(['uiWorkspace','conversation','sessions','layout'],scope=>{
-      const {Modal,Menu,MenuItemButton}=require('@deepseek-ai/dsh-client-ui-primitives');
+      const {Modal,Menu,MenuItemButton,IconSearchOutlineRegular,IconChevronLeftOutlineRegular,
+        IconChevronRightOutlineRegular,IconSlidersTwoOutlineRegular,
+        IconRefreshOutlineRegular}=require('@deepseek-ai/dsh-client-ui-primitives');
+      const icons={search:IconSearchOutlineRegular,previous:IconChevronLeftOutlineRegular,
+        next:IconChevronRightOutlineRegular,
+        filters:IconSlidersTwoOutlineRegular,reset:IconRefreshOutlineRegular};
       const expertActions=expertsUI.registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,tasks});
       const {useExpert}=expertActions;
-      spectrumUI.registerSpectrumUI(scope,{React,api,Modal,useExpert,marker});
+      scope.inject(['commandUi','inputTriggers'],commandScope=>{
+        const {IconDataOutlineRegular}=require('@deepseek-ai/dsh-client-ui-primitives');
+        const pickerOptions={React,marker,icons,
+          replaceBusinessReferences:spectrumUI.replaceBusinessReferences,ResourceSelectionDialog:spectrumUI.ResourceSelectionDialog};
+        const [projectPicker, knowledgePicker]=businessPicker.catalogPickerSources(commandScope,pickerOptions);
+        businessPicker.registerBusinessPicker(commandScope,{React,Modal,useExpert,icon:IconDataOutlineRegular,createSources:show=>[
+          projectPicker,
+          experimentUI.experimentPickerSource(commandScope,pickerOptions),
+          spectrumUI.spectrumPickerSource(commandScope,{React,api,marker,icons,show}),
+          knowledgePicker,
+        ]});
+      });
       registerWelcomeCards(scope,expertActions);
     });
     registerSourceMarkdown(ctx);

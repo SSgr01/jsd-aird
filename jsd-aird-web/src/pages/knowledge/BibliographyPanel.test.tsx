@@ -42,7 +42,6 @@ describe('automatic bibliography display', () => {
     vi.spyOn(bibliographyApi, 'get').mockResolvedValue({ ...value, status: 'ACCEPTED' });
     const save = vi.spyOn(bibliographyApi, 'confirm').mockResolvedValue({ ...value, status: 'ACCEPTED', revision: 3 });
     render(<App><BibliographyPanel documentId="doc" versionId="version" canUpdate /></App>);
-    fireEvent.click(screen.getByText('书目信息', { exact: true }));
     fireEvent.click(await screen.findByRole('button', { name: '编辑书目信息' }));
     fireEvent.change(await screen.findByLabelText('题名'), { target: { value: 'Corrected title' } });
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
@@ -57,7 +56,6 @@ describe('automatic bibliography display', () => {
     await screen.findByText('储存条件');
     expect(screen.getByText('4°C')).toBeTruthy();expect(screen.getByText('AX-77')).toBeTruthy();
     expect(screen.queryByText('DOI')).toBeNull();expect(screen.queryByText('会议日期')).toBeNull();
-    fireEvent.click(screen.getByText('资料信息', { exact: true }));
     fireEvent.click(screen.getByRole('button', { name: '编辑资料信息' }));
     expect(await screen.findByRole('textbox', { name: '扩展信息名称 1' })).toHaveValue('储存条件');
     expect(screen.queryByLabelText('DOI')).toBeNull();
@@ -67,7 +65,7 @@ describe('automatic bibliography display', () => {
     vi.spyOn(bibliographyApi, 'get').mockResolvedValue(record);
     const save = vi.spyOn(bibliographyApi, 'confirm').mockResolvedValue({ ...record, revision: 3 });
     render(<App><BibliographyPanel documentId="doc" versionId="version" canUpdate /></App>);
-    await screen.findByText('AX-77');fireEvent.click(screen.getByText('资料信息', { exact: true }));
+    await screen.findByText('AX-77');
     fireEvent.click(screen.getByRole('button', { name: '编辑资料信息' }));
     fireEvent.change(await screen.findByRole('textbox', { name: '扩展信息内容 1' }), { target: { value: 'AX-78' } });
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));

@@ -19,6 +19,7 @@ class ContextRef(Contract):
     resource_id: UUID
     publication_id: UUID | None = None
     version_id: str | None = Field(default=None, min_length=1, max_length=100)
+    version_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     pages: list[StrictInt] | None = Field(default=None, min_length=1, max_length=5)
 
     @model_validator(mode="after")
@@ -36,6 +37,8 @@ class ContextRef(Contract):
             if self.version_id is None:
                 raise ValueError("An experiment reference must pin a version")
             UUID(self.version_id)
+        elif self.version_hash is not None:
+            raise ValueError("A content hash is only supported for experiments")
         if self.kind == "PROJECT" and self.version_id is not None and not self.version_id.isdecimal():
             raise ValueError("Project versions are numeric")
         return self

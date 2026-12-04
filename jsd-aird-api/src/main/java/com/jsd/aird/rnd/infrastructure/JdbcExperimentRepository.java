@@ -2,6 +2,7 @@ package com.jsd.aird.rnd.infrastructure;
 
 import com.fasterxml.jackson.databind.*;
 import com.jsd.aird.rnd.api.ExperimentEvents;
+import com.jsd.aird.rnd.api.AgentExperimentFacade.Reference;
 import com.jsd.aird.rnd.application.port.ExperimentRepository;
 import com.jsd.aird.rnd.domain.ExperimentModels.*;
 import com.jsd.aird.rnd.domain.ExperimentStatus;
@@ -42,6 +43,25 @@ public class JdbcExperimentRepository implements ExperimentRepository {
         args.add(q.size()); args.add(Math.max(0,q.page()-1)*q.size());
         return jdbc.query(SUMMARY_BASE+where+" ORDER BY e.updated_at DESC LIMIT ? OFFSET ?", this::summary, args.toArray());
     }
+    @Override
+    public List<Reference> searchReferencesByNumber(
+            UUID org, String prefix, int limit, DataScopeFilter scope) {
+        var where = new StringBuilder("""
+                FROM rnd.experiment e
+                WHERE e.organization_id=? AND e.deleted=false AND e.current_version_id IS NOT NULL
+                  AND starts_with(lower(e.experiment_no), lower(?))
+                """);
+        var args = new ArrayList<Object>(List.of(org, prefix));
+        appendScope(where, args, scope, org);
+        args.add(prefix);
+        args.add(limit);
+        return jdbc.query("SELECT e.id, e.current_version_id, e.experiment_no, e.title " + where
+                + " ORDER BY (lower(e.experiment_no)=lower(?)) DESC, e.updated_at DESC, e.id LIMIT ?",
+            (rs, row) -> new Reference(
+                rs.getObject("id", UUID.class), rs.getObject("current_version_id", UUID.class),
+                rs.getString("experiment_no"), rs.getString("title")), args.toArray());
+    }
+
     @Override
     public List<String> searchOwnerNames(UUID org, String keyword, DataScopeFilter scope) {
         var sql = new StringBuilder("""

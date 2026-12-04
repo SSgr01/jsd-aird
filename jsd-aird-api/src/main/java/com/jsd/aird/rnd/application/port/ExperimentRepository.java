@@ -1,6 +1,7 @@
 package com.jsd.aird.rnd.application.port;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.jsd.aird.rnd.api.AgentExperimentFacade.Reference;
 import com.jsd.aird.rnd.domain.ExperimentModels.*;
 import com.jsd.aird.rnd.domain.ExperimentStatus;
 import java.time.LocalDate;
@@ -73,6 +74,7 @@ public interface ExperimentRepository extends com.jsd.aird.tpl.api.ExperimentTem
                            JsonNode recognitionSnapshot, String contentHash,
                            boolean sourceUpdated, Instant createdAt) {}
     List<Summary> search(UUID organizationId, Search search);
+    List<Reference> searchReferencesByNumber(UUID organizationId, String prefix, int limit, DataScopeFilter scope);
     List<UUID> readableIds(UUID organizationId, Collection<UUID> ids, DataScopeFilter scope);
     default Optional<JsonNode> initialReviewedImport(UUID organizationId, UUID experimentId) { return Optional.empty(); }
     long count(UUID organizationId, Search search);

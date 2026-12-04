@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import com.jsd.aird.iam.api.RecordDataScope;
+import com.jsd.aird.shared.api.PageResponse;
 
 public interface SpectrumRepository {
     void lockCategory(UUID organizationId, UUID categoryId);
@@ -36,6 +37,11 @@ public interface SpectrumRepository {
                              RecordDataScope scope) {
         return countCharts(organizationId, keyword, categoryId, status);
     }
+    List<ChartRow> listCharts(UUID organizationId, ChartFilter filter, int page, int size, RecordDataScope scope);
+    long countCharts(UUID organizationId, ChartFilter filter, RecordDataScope scope);
+
+    record ChartFilter(String keyword, UUID categoryId, String status, String sampleName, String batchNo) { }
+
     ChartRow insertChart(NewChart command);
     void updateChart(UUID organizationId, UUID chartId, String title, String sampleName, String batchNo,
                      String testConditions, String metadataJson);
@@ -44,6 +50,8 @@ public interface SpectrumRepository {
     void deleteChart(UUID organizationId, UUID chartId);
     void recordUploadAttempt(NewUploadAttempt attempt);
     List<UploadAttemptRow> listUploadAttempts(UUID organizationId, int limit);
+    PageResponse<UploadAttemptRow> pageUploadAttempts(UUID organizationId, RecordDataScope scope,
+                                                       String status, String keyword, int page, int size);
     int hideUploadAttempt(UUID organizationId, UUID requestId);
 
     record CategoryRow(UUID id, UUID organizationId, String code, String name, String description,

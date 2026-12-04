@@ -2,15 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 const upstream = fileURLToPath(new URL('../../vendor/deepseek-harness/', import.meta.url));
-const run = args => execFileSync('git', args, {cwd:upstream,stdio:'pipe'});
+const run = (args, patch) => execFileSync('git', [...args, '-'], {cwd: upstream, input: patch, stdio: 'pipe'});
 for (const name of ['chemistry-markdown.patch', 'native-markdown-link-chips.patch', 'native-input-plain-commands.patch']) {
-  const patch = fileURLToPath(new URL('./patches/'+name, import.meta.url));
-  // Windows checkouts may convert patch context line endings.
-  try { run(['apply','--reverse','--check','--ignore-space-change','-C1',patch]); }
+  const patch = readFileSync(new URL(`./patches/${name}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  try { run(['apply', '--reverse', '--check', '--ignore-space-change', '-C1'], patch); }
   catch {
     // Fail on upstream drift instead of silently shipping an unpatched chat.
-    run(['apply','--check',patch]);
-    run(['apply',patch]);
+    run(['apply', '--check'], patch);
+    run(['apply'], patch);
   }
 }
 // The patch carries a generated copy so Harness builds stay local to its package graph.

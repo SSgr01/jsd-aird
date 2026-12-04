@@ -564,6 +564,13 @@ export async function listExperimentImports() {
     await httpClient.get<ApiResponse<ExperimentImportJob[]>>('/api/v1/experiment-imports'),
   );
 }
+export async function getExperimentImportLink(experimentId: string) {
+  return data(
+    await httpClient.get<ApiResponse<{ jobId: string }>>('/api/v1/experiment-imports/by-experiment', {
+      params: { experimentId },
+    }),
+  );
+}
 export async function getExperimentImport(id: string) {
   return data(
     await httpClient.get<ApiResponse<ExperimentImportJob>>(`/api/v1/experiment-imports/${id}`),

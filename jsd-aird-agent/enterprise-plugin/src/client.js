@@ -145,33 +145,364 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
   const refOnly = value => {const {only, ...ref} = value; return ref;};
   const originalPdfSlot = '@jsd-aird/original.pdf';
   const nativePdfKey = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/pdf';
+  const pdfLanguages = {
+    en: {code:'EN', name:'英文'}, 'zh-CN': {code:'CN', name:'简体中文'},
+    ja: {code:'JA', name:'日文'}, ko: {code:'KO', name:'韩文'},
+  };
+  const commonPdfLanguages = Object.keys(pdfLanguages);
+  // PDFMathTranslate-next 2.10.2 GUI language catalog.
+  const additionalPdfLanguages = [
+    "zh-HK", "zh-TW", "pl", "ru", "es", "pt", "pt-BR", "fr",
+    "ms", "id", "tk", "tl", "vi", "kk", "de", "nl", "ga", "it", "el", "sv",
+    "da", "no", "is", "fi", "uk", "cs", "ro", "hu", "sk", "hr", "et", "lv",
+    "lt", "be", "mk", "sq", "sr", "sl", "ca", "bg", "mt", "sw", "am", "om",
+    "ti", "ht", "la", "lo", "ml", "gu", "th", "my", "ta", "te", "or", "hy",
+    "mn", "ka", "km", "bs", "lb", "rm", "tr", "si", "uz", "ky", "tg", "ab",
+    "aa", "af", "ak", "an", "av", "ee", "ay", "oj", "oc", "os", "pi", "ba",
+    "eu", "br", "ch", "ce", "cv", "tn", "nr", "ng", "fo", "fj", "fy", "lg",
+    "kg", "kl", "cu", "gn", "ia", "hz", "ki", "rn", "rw", "gl", "kr", "kw",
+    "kv", "xh", "co", "cr", "qu", "ku", "kj", "li", "ln", "gv", "mg", "mh",
+    "mi", "nv", "na", "ny", "nn", "sc", "se", "sm", "sg", "sn", "eo", "gd",
+    "so", "st", "tt", "ty", "to", "tw", "wa", "cy", "ve", "vo", "ie", "ho",
+    "ig", "io", "iu", "ik", "ii", "yo", "za", "ts", "zu",
+  ];
+  const languageNames = new Intl.DisplayNames(['zh-CN'], {type:'language'});
+  for (const code of additionalPdfLanguages) {
+    pdfLanguages[code] = {code:code.toUpperCase(), name:languageNames.of(code)};
+  }
+  pdfLanguages['zh-HK'].name = '繁体中文（香港）';
+  pdfLanguages['zh-TW'].name = '繁体中文（台湾）';
+  additionalPdfLanguages.sort((a,b)=>pdfLanguages[a].name.localeCompare(pdfLanguages[b].name,'zh-CN'));
+  const defaultPdfLanguages = {sourceLanguage:'en', targetLanguage:'zh-CN'};
+  function translationEndpoint(path, {sourceLanguage, targetLanguage}, content = false) {
+    if (!path) return null;
+    const endpoint = content ? path+'/content' : path;
+    if (sourceLanguage === 'en' && targetLanguage === 'zh-CN') return endpoint;
+    return endpoint+'?'+new URLSearchParams({sourceLanguage, targetLanguage});
+  }
   // Only immutable, same-origin source endpoints enter this adapter. Content
   // authorization remains in Java; the PDF renderer and sidebar belong to dsh.
   function originalUrl(value) {
-    try {
-      const url = new URL(value, location.origin), id = '[0-9a-f-]{36}';
-      if (url.origin !== location.origin) return null;
-      const privateSource = new RegExp('^/api/v1/agents/private-sources/'+id+'/content$').test(url.pathname)
-        && new RegExp('^'+id+'$').test(url.searchParams.get('version_id') || '');
-      const publishedSource = new RegExp('^/api/v1/knowledge/documents/'+id+'/versions/'+id+'/content$').test(url.pathname);
-      const spectrumPage = new RegExp('^/api/v1/agents/business/images/SPECTRUM/'+id+'$').test(url.pathname)
-        && url.searchParams.has('ref') && /^[1-9]\d*$/.test(url.searchParams.get('page') || '');
-      return privateSource || publishedSource || spectrumPage ? url : null;
-    } catch { return null; }
+    return sourceLinks.originalAddress(value, location.origin);
   }
+  async function requestPdfTranslation(endpoint) {
+    const csrfResponse = await fetch('/api/v1/auth/csrf', {credentials:'same-origin', cache:'no-store'});
+    if (!csrfResponse.ok) throw new Error('无法获取提交凭据');
+    const {data:csrf} = await csrfResponse.json();
+    const headers = csrf?.token ? {'X-XSRF-TOKEN':csrf.token} : {};
+    const response = await fetch(endpoint, {method:'POST', headers, credentials:'same-origin', cache:'no-store'});
+    const result = await response.json().catch(()=>null);
+    if (!response.ok || !result?.data) throw new Error(result?.message || '翻译提交失败');
+    return result.data;
+  }
+
+  function usePageTranslation(endpoint, visible, batchProcessing) {
+    const [states, setStates] = useState({});
+    const submissions = useRef(new Set());
+    const [refresh, setRefresh] = useState(0);
+    const state = states[endpoint] ?? null;
+    function update(endpoint, status) {
+      setStates(previous=>({...previous, [endpoint]:status}));
+    }
+    useEffect(() => {
+      if (!endpoint || !visible) return;
+      const controller = new AbortController();
+      let timer;
+      async function poll() {
+        try {
+          const response = await fetch(endpoint, {
+            credentials:'same-origin', cache:'no-store', signal:controller.signal
+          });
+          if (!response.ok) throw new Error('译文状态暂时无法读取');
+          const {data} = await response.json();
+          if (controller.signal.aborted || submissions.current.has(endpoint)) return;
+          update(endpoint, data.status);
+          if (data.status === 'QUEUED' || data.status === 'TRANSLATING' ||
+              (batchProcessing && data.status !== 'TRANSLATED')) timer = setTimeout(poll, 1800);
+        } catch {
+          if (!controller.signal.aborted && !submissions.current.has(endpoint)) update(endpoint, 'LOOKUP_FAILED');
+          if (!controller.signal.aborted && batchProcessing) timer = setTimeout(poll, 3000);
+        }
+      }
+      void poll();
+      return () => {controller.abort(); clearTimeout(timer);};
+    }, [endpoint, visible, refresh, batchProcessing]);
+    async function submit(requestEndpoint) {
+      const status = states[requestEndpoint];
+      if (status === 'LOOKUP_FAILED') {
+        setRefresh(value => value + 1);
+        return;
+      }
+      if (status === 'TRANSLATED' || status === 'QUEUED' || status === 'TRANSLATING') return;
+      if (submissions.current.has(requestEndpoint)) return;
+      submissions.current.add(requestEndpoint);
+      update(requestEndpoint, 'SUBMITTING');
+      try {
+        const data = await requestPdfTranslation(requestEndpoint);
+        update(requestEndpoint, data.status);
+        setRefresh(value => value + 1);
+      } catch {
+        update(requestEndpoint, 'SUBMIT_FAILED');
+      } finally {
+        submissions.current.delete(requestEndpoint);
+      }
+    }
+    return {state, submit};
+  }
+
+  function usePdfTranslationBatch(endpoint, visible) {
+    const [batches, setBatches] = useState({});
+    const [refresh, setRefresh] = useState(0);
+    const submissions = useRef(new Set());
+    const current = batches[endpoint];
+    useEffect(()=>{
+      if (!endpoint || !visible) return;
+      const controller = new AbortController();
+      let timer;
+      async function poll() {
+        if (submissions.current.has(endpoint)) return;
+        try {
+          const response = await fetch(endpoint, {credentials:'same-origin', cache:'no-store', signal:controller.signal});
+          if (!response.ok) throw new Error('无法读取翻译进度');
+          const {data} = await response.json();
+          if (controller.signal.aborted || submissions.current.has(endpoint)) return;
+          setBatches(previous=>({...previous,[endpoint]:{...previous[endpoint],data}}));
+          if (data?.processing) timer = setTimeout(poll, 3500);
+        } catch {
+          if (!controller.signal.aborted && current?.data?.processing) timer = setTimeout(poll, 5000);
+        }
+      }
+      void poll();
+      return ()=>{controller.abort(); clearTimeout(timer);};
+    }, [endpoint, visible, refresh, current?.data?.processing]);
+    async function submit(batchEndpoint, range, confirmed = false) {
+      if (submissions.current.has(batchEndpoint)) return;
+      submissions.current.add(batchEndpoint);
+      setBatches(previous=>({...previous,[batchEndpoint]:{...previous[batchEndpoint],submitting:true,error:null,confirmation:null}}));
+      try {
+        const url = new URL(batchEndpoint, location.origin);
+        if (range) {
+          url.searchParams.set('firstPage', range.firstPage);
+          url.searchParams.set('lastPage', range.lastPage);
+        }
+        if (confirmed) url.searchParams.set('confirmed', 'true');
+        const result = await requestPdfTranslation(url);
+        setBatches(previous=>({...previous,[batchEndpoint]:{
+          data:result.confirmation ? previous[batchEndpoint]?.data : result.batch,
+          confirmation:result.confirmation,
+        }}));
+      } catch (error) {
+        setBatches(previous=>({...previous,[batchEndpoint]:{...previous[batchEndpoint],submitting:false,error:error.message}}));
+      } finally {
+        submissions.current.delete(batchEndpoint);
+        setRefresh(value=>value+1);
+      }
+    }
+    function dismissConfirmation() {
+      setBatches(previous=>({...previous,[endpoint]:{...previous[endpoint],confirmation:null}}));
+    }
+    return {batch:current?.data, batchError:current?.error, batchSubmitting:current?.submitting,
+      confirmation:current?.confirmation, submitBatch:submit, dismissConfirmation};
+  }
+
+  function TranslationPageProgress({batch}) {
+    const total = batch.lastPage-batch.firstPage+1;
+    return h('span',{className:'jsd-translation-meter'},
+      h('span',{'aria-hidden':true},batch.translatedPages+' / '+total),
+      h('progress',{'aria-label':'翻译进度',value:batch.translatedPages,max:total}));
+  }
+  function PdfLanguagePicker({languages, currentPage, batchSubmitting, apply, openRange, onRangeOpened}) {
+    const details = useRef(null);
+    const [draft, setDraft] = useState(languages);
+    const [moreLanguages, setMoreLanguages] = useState({});
+    const [openLanguage, setOpenLanguage] = useState(null);
+    const [scope, setScope] = useState('all');
+    const [first, setFirst] = useState(currentPage);
+    const [last, setLast] = useState(currentPage);
+    const firstInput = useRef(null);
+    useEffect(()=>{
+      if (!openRange) return;
+      setDraft(languages); setScope('range'); setFirst(currentPage); setLast(currentPage);
+      details.current.open = true;
+      onRangeOpened();
+    }, [openRange]);
+    useEffect(()=>{
+      if (scope === 'range' && details.current.open) firstInput.current?.focus();
+    }, [scope]);
+    useEffect(() => {
+      function closeOutside(event) {
+        if (details.current?.open && !details.current.contains(event.target)) details.current.open = false;
+      }
+      document.addEventListener('pointerdown', closeOutside);
+      return () => document.removeEventListener('pointerdown', closeOutside);
+    }, []);
+    function field(label, key) {
+      const expanded = openLanguage === key;
+      const values = moreLanguages[key] ? [...commonPdfLanguages,...additionalPdfLanguages] :
+        [...new Set([...commonPdfLanguages,draft[key]])];
+      return h('div',{className:'jsd-pdf-language-field'},label,
+        h('div',null,h('button',{type:'button',className:'jsd-pdf-language-trigger',
+          'aria-label':label+'：'+pdfLanguages[draft[key]].name,'aria-expanded':expanded,
+          onClick:()=>setOpenLanguage(expanded ? null : key)},pdfLanguages[draft[key]].name),
+        expanded && h('div',{className:'jsd-pdf-language-menu'},
+          h('div',{className:'jsd-pdf-language-items'},values.map(value=>h('button',{key:value,type:'button',
+            'aria-pressed':draft[key]===value,onClick:()=>{setDraft({...draft,[key]:value});setOpenLanguage(null);}},
+            pdfLanguages[value].name))),
+          !moreLanguages[key] && h('button',{type:'button',className:'jsd-pdf-more-languages',
+            onClick:()=>setMoreLanguages(previous=>({...previous,[key]:true}))},'加载更多语言'))));
+    }
+    return h('details',{ref:details,className:'jsd-pdf-languages',onKeyDown:event=>{
+      if (event.key === 'Escape' && details.current.open) {
+        event.stopPropagation();
+        if (openLanguage) {
+          details.current.querySelector('.jsd-pdf-language-trigger[aria-expanded="true"]')?.focus();
+          setOpenLanguage(null);
+          return;
+        }
+        details.current.open = false;
+        details.current.querySelector('summary')?.focus();
+      }
+    }},
+      h('summary',{title:'翻译选项','aria-label':'翻译选项',onClick:()=>{
+        if (!details.current.open) {
+          setOpenLanguage(null);
+          setDraft(languages); setScope('all'); setFirst(currentPage); setLast(currentPage);
+        }
+      }},h('span',{'aria-hidden':true})),
+      h('form',{className:'jsd-pdf-language-form',onSubmit:event=>{
+        event.preventDefault();
+        details.current.open = false;
+        details.current.querySelector('summary')?.focus();
+        apply(draft, scope, scope === 'range' ? {firstPage:Number(first),lastPage:Number(last)} : null);
+      }},
+        field('源语言','sourceLanguage'),field('目标语言','targetLanguage'),
+        h('label',null,'范围',h('select',{value:scope,onChange:event=>setScope(event.target.value)},
+          h('option',{value:'page'},'当前页'),h('option',{value:'range'},'页码范围'),h('option',{value:'all'},'整篇文献'))),
+        scope === 'range' && h('div',{className:'jsd-pdf-page-range'},
+          h('input',{ref:firstInput,type:'number',min:1,step:1,required:true,'aria-label':'起始页',value:first,
+            onChange:event=>setFirst(event.target.value)}),
+          h('span',{'aria-hidden':true},'–'),
+          h('input',{type:'number',min:Math.max(1,Number(first)),step:1,required:true,'aria-label':'结束页',value:last,
+            onChange:event=>setLast(event.target.value)})),
+        h('button',{type:'submit',disabled:draft.sourceLanguage === draft.targetLanguage ||
+            (scope !== 'page' && batchSubmitting)},scope === 'page' ? '翻译本页' : scope === 'all' ? '翻译整篇' : '提交翻译')));
+  }
+
+  function PdfTranslationConfirmation({confirmation, dismiss, confirm, chooseRange}) {
+    const dialog = useRef(null);
+    const title = React.useId();
+    const description = React.useId();
+    useEffect(()=>{ dialog.current.showModal(); }, []);
+    return h('dialog',{ref:dialog,className:'jsd-pdf-translation-confirmation',
+      'aria-labelledby':title,'aria-describedby':description,onCancel:event=>{event.preventDefault(); dismiss();}},
+      h('h2',{id:title},'翻译整篇文献'),
+      h('p',{id:description},'共 '+confirmation.totalPages+' 页，已缓存 '+confirmation.cachedPages+
+        ' 页，本次需翻译 '+(confirmation.totalPages-confirmation.cachedPages)+' 页。'),
+      h('div',null,
+        chooseRange && h('button',{type:'button',autoFocus:true,onClick:chooseRange},'选页码范围'),
+        h('button',{type:'button',onClick:confirm},'翻译整篇')));
+  }
+
   function OriginalBody({useTabInfo, renderSlot}) {
+    const {IconDownloadOutlineRegular, Tooltip} = require('@deepseek-ai/dsh-client-ui-primitives');
     const {tab} = useTabInfo(), root = useRef(null);
     const url = originalUrl(decode(tab.navigation.address.split('/').at(-1)));
     const address = url?.href, page = Number(new URLSearchParams(url?.hash.slice(1)).get('page')) || 1;
     const [content, setContent] = useState(null), [error, setError] = useState('');
+    const [fileTranslation, setFileTranslation] = useState(null);
+    const target = new URLSearchParams(url?.hash.slice(1));
+    const initialLanguages = {sourceLanguage:target.get('sourceLanguage'),targetLanguage:target.get('targetLanguage')};
+    const opensTranslation = knowledgePdfPath(url?.pathname) && target.get('translation') === '1' &&
+      Object.hasOwn(pdfLanguages,initialLanguages.sourceLanguage) && Object.hasOwn(pdfLanguages,initialLanguages.targetLanguage) &&
+      initialLanguages.sourceLanguage !== initialLanguages.targetLanguage;
+    const [location, setLocation] = useState(null);
+    const [translationView, setTranslationView] = useState(()=>opensTranslation ? {
+      endpoint:translationEndpoint(url.pathname.replace(/\/content$/, '/pdf-translation/')+page,initialLanguages),
+      mode:'translated',
+    } : null);
+    const [selectedLanguages, setSelectedLanguages] = useState(()=>opensTranslation ? {address,languages:initialLanguages} : null);
+    const [openRange, setOpenRange] = useState(false);
+    const originalPane = useRef(null), translatedPane = useRef(null);
+    const readingPosition = useRef(null), syncedScroll = useRef(new WeakMap());
+    const [translated, setTranslated] = useState({});
+    const [translationLoad, setTranslationLoad] = useState(0);
+    const currentPage = location?.address === address ? location.page : page;
+    const knowledgePdf = knowledgePdfPath(url?.pathname);
+    const linkedFileTranslation = fileTranslation?.address === address ? fileTranslation.href : null;
+    const readingAddress = knowledgePdf ? (() => {
+      const reading = new URL(address);
+      reading.searchParams.set('readingCopy', 'true');
+      return reading.href;
+    })() : address;
+    const translationBase = content?.kind === 'bytes' && knowledgePdf
+      ? url.pathname.replace(/\/content$/, '/pdf-translation/') : null;
+    const translationPath = translationBase ? translationBase+currentPage : null;
+    const languages = selectedLanguages?.address === address ? selectedLanguages.languages : defaultPdfLanguages;
+    const sourceLanguage = pdfLanguages[languages.sourceLanguage], targetLanguage = pdfLanguages[languages.targetLanguage];
+    const endpoint = translationEndpoint(translationPath, languages);
+    const batchPath = translationBase ? translationBase+'batch' : null;
+    const batchEndpoint = translationEndpoint(batchPath, languages);
+    const {batch, batchError, batchSubmitting, confirmation, submitBatch, dismissConfirmation} =
+      usePdfTranslationBatch(batchEndpoint, tab.visible);
+    const batchProcessing = Boolean(batch?.processing && currentPage >= batch.firstPage && currentPage <= batch.lastPage);
+    const {state:translationState, submit} = usePageTranslation(endpoint, tab.visible, batchProcessing);
+    const wantsTranslation = endpoint && translationView?.endpoint === endpoint;
+    const batchReady = batch && !batch.processing && !batch.failedPages &&
+      batch.translatedPages === batch.lastPage-batch.firstPage+1;
+    const continuousTranslation = wantsTranslation &&
+      batchReady && currentPage >= batch.firstPage && currentPage <= batch.lastPage;
+    const translatedAddress = continuousTranslation ? translationEndpoint(batchPath, languages, true) :
+      wantsTranslation && translationState === 'TRANSLATED'
+      ? translationEndpoint(translationPath, languages, true) : null;
+    const translatedPage = continuousTranslation ? currentPage-batch.firstPage+1 : 1;
+    const translationKey = continuousTranslation ? translatedAddress+'#'+batch.id : translatedAddress;
+    const translationContent = translated[translationKey];
+    const showingTranslation = Boolean(translationContent?.content);
+    const compareSelected = wantsTranslation && translationView.mode === 'compare';
+    const comparing = showingTranslation && compareSelected;
+    const comparisonAddress = comparing ? translationEndpoint(
+      (continuousTranslation ? batchPath : translationPath)+'/comparison', languages) : null;
+    const downloadAddress = compareSelected
+      ? comparisonAddress && (continuousTranslation
+        ? comparisonAddress+(comparisonAddress.includes('?') ? '&' : '?')+'batchId='+encodeURIComponent(batch.id)
+        : comparisonAddress)
+      : showingTranslation ? translatedAddress : readingAddress;
+
+    useEffect(() => {
+      if (!translatedAddress || translationContent?.content) return;
+      const controller = new AbortController();
+      fetch(translatedAddress, {credentials:'same-origin', cache:'no-store', signal:controller.signal})
+        .then(async response => {
+          if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'application/pdf') {
+            throw new Error('无法加载译文');
+          }
+          const data = new Uint8Array(await response.arrayBuffer());
+          if (!controller.signal.aborted) setTranslated(previous=>Object.fromEntries(
+            [...Object.entries(previous).filter(([key])=>key!==translationKey),
+              [translationKey,{content:{kind:'bytes', data}}]].slice(-4)));
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setTranslated(previous=>({...previous,[translationKey]:{error:'无法加载译文'}}));
+        });
+      return () => controller.abort();
+    }, [translationKey, translationLoad]);
     useEffect(() => {
       const controller = new AbortController(); let imageUrl; setContent(null); setError('');
-      if (!address) {setError('原文地址无效。'); return;}
-      fetch(address, {signal:controller.signal, cache:'no-store', credentials:'same-origin'})
+      if (!readingAddress) {setError('原文地址无效。'); return;}
+      fetch(readingAddress, {signal:controller.signal, cache:'no-store', credentials:'same-origin'})
         .then(async response => {
           if (!response.ok) throw new Error('无法读取原文，请检查当前权限和版本。');
           const mime = response.headers.get('content-type')?.split(';')[0];
-          if (mime === 'image/png') {
+          if (mime !== 'application/pdf' && knowledgePdf) {
+            const state = await fetch(url.pathname.replace(/\/content$/, '/file-translation/status'), {
+              signal:controller.signal, cache:'no-store', credentials:'same-origin',
+            }).then(response=>response.ok ? response.json() : null).catch(()=>null);
+            const version = url.pathname.match(/^\/api\/v1\/knowledge\/documents\/([a-f0-9-]{36})\/versions\/([a-f0-9-]{36})\/content$/);
+            if (!controller.signal.aborted && state?.data?.status && state.data.status !== 'UNAVAILABLE' && version) {
+              setFileTranslation({address,href:'/knowledge/documents/'+version[1]+'?view=translation&versionId='+version[2]});
+            }
+          }
+          if (mime?.startsWith('image/')) {
             const blob = await response.blob();
             if (!controller.signal.aborted) {imageUrl = URL.createObjectURL(blob); setContent({kind:'image',url:imageUrl});}
             return;
@@ -181,12 +512,12 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
           if (!controller.signal.aborted) setContent({kind:'bytes',data});
         }).catch(e => {if (!controller.signal.aborted) setError(e.message);});
       return () => {controller.abort(); if (imageUrl) URL.revokeObjectURL(imageUrl);};
-    }, [address]);
+    }, [readingAddress]);
     useEffect(() => {
       if (!content || !root.current || !tab.visible) return;
       const node = root.current;
       const locate = () => {
-        const target = node.querySelector('[data-pdf-page="'+page+'"]');
+        const target = originalPane.current?.querySelector('[data-pdf-page="'+page+'"]');
         if (!target) return;
         target.scrollIntoView({block:'start'});
         if (target.querySelector('canvas')?.closest('[hidden]') === null) observer.disconnect();
@@ -195,14 +526,185 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       observer.observe(node,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
       locate(); return () => observer.disconnect();
     }, [content, page, tab.visible]);
+    const scrollport = pane => pane.current?.querySelector('[data-document-zoom-scrollport]');
+    function pageOffset(port, pageNumber) {
+      const target = port.querySelector('[data-pdf-page="'+pageNumber+'"]');
+      return target ? target.getBoundingClientRect().top - port.getBoundingClientRect().top + port.scrollTop : 0;
+    }
+    function getPosition(port, pageNumber) {
+      const target = port?.querySelector('[data-pdf-page="'+pageNumber+'"]');
+      return target?.offsetHeight ? {
+        x:port.scrollLeft / Math.max(1, port.scrollWidth - port.clientWidth),
+        y:(port.scrollTop - pageOffset(port, pageNumber)) / target.offsetHeight,
+      } : null;
+    }
+    function restorePosition(port, pageNumber, position, waitForCanvas = true) {
+      const target = port?.querySelector('[data-pdf-page="'+pageNumber+'"]');
+      if (!target?.offsetHeight ||
+          (waitForCanvas && !target.querySelector('canvas')?.closest('[data-document-zoom-surface]:not([hidden])'))) return false;
+      port.scrollLeft = position.x * (port.scrollWidth - port.clientWidth);
+      port.scrollTop = pageOffset(port, pageNumber) + position.y * target.offsetHeight;
+      syncedScroll.current.set(port, [port.scrollLeft, port.scrollTop]);
+      return true;
+    }
+    React.useLayoutEffect(() => {
+      const position = readingPosition.current;
+      if (position?.path !== translationPath || !tab.visible) return;
+      const pending = [];
+      if (!showingTranslation || comparing) pending.push([originalPane, currentPage]);
+      if (showingTranslation) pending.push([translatedPane, translatedPage]);
+      const observer = new MutationObserver(locate);
+      function locate() {
+        for (let index = pending.length - 1; index >= 0; index--) {
+          const [pane, number] = pending[index];
+          if (restorePosition(scrollport(pane), number, position)) pending.splice(index, 1);
+        }
+        if (!pending.length) {
+          if (showingTranslation || !wantsTranslation) readingPosition.current = null;
+          observer.disconnect();
+        }
+      }
+      observer.observe(root.current, {subtree:true, childList:true, attributes:true, attributeFilter:['hidden']});
+      locate();
+      return () => observer.disconnect();
+    }, [translatedAddress, translationPath, showingTranslation, comparing, tab.visible]);
+    function selectMode(mode, requestedEndpoint = endpoint) {
+      const original = scrollport(originalPane);
+      const chinese = scrollport(translatedPane);
+      const position = getPosition(comparing || !showingTranslation ? original : chinese,
+        comparing || !showingTranslation ? currentPage : translatedPage);
+      if (position) readingPosition.current = {...position, path:translationPath};
+      if (translationContent?.error && mode !== 'original') {
+        setTranslated(({[translationKey]: ignored,...previous})=>previous);
+        setTranslationLoad(value=>value+1);
+      }
+      setTranslationView(mode === 'original' ? null : {endpoint:requestedEndpoint, mode});
+    }
+    function translatePage(pair) {
+      const requestedEndpoint = translationEndpoint(translationPath, pair);
+      setSelectedLanguages({address, languages:pair});
+      const mode = comparing ? 'compare' : 'translated';
+      selectMode(mode, requestedEndpoint);
+      void submit(requestedEndpoint);
+    }
+    function applyTranslation(pair, scope, range) {
+      if (scope === 'page') {
+        translatePage(pair);
+        return;
+      }
+      setSelectedLanguages({address,languages:pair});
+      void submitBatch(translationEndpoint(batchPath, pair), range);
+    }
+    function handlePdfScroll(event, isOriginal) {
+      const port = scrollport(isOriginal ? originalPane : translatedPane);
+      if (event.target !== port) return;
+      const synced = syncedScroll.current.get(port);
+      syncedScroll.current.delete(port);
+      if (synced?.[0] === port.scrollLeft && synced[1] === port.scrollTop) return;
+      if (comparing) {
+        const visiblePage = continuousTranslation ? visiblePdfPage(event) : isOriginal ? currentPage : 1;
+        if (!visiblePage) return;
+        const documentPage = isOriginal ? visiblePage : continuousTranslation ? batch.firstPage+visiblePage-1 : currentPage;
+        const matchingPage = isOriginal ? continuousTranslation ? visiblePage-batch.firstPage+1 : 1 : documentPage;
+        const position = getPosition(port, visiblePage);
+        if (position) restorePosition(scrollport(isOriginal ? translatedPane : originalPane),
+          matchingPage, position, false);
+        if (continuousTranslation) updateVisiblePage(documentPage);
+        return;
+      }
+      if ((isOriginal && !wantsTranslation) || (!isOriginal && continuousTranslation)) {
+        const visiblePage = visiblePdfPage(event);
+        if (visiblePage) updateVisiblePage(isOriginal ? visiblePage : batch.firstPage+visiblePage-1);
+      }
+    }
+    function visiblePdfPage(event) {
+      const bounds = event.target.getBoundingClientRect();
+      let largest = 0, visiblePage = 0;
+      for (const element of event.currentTarget.querySelectorAll('[data-pdf-page]')) {
+        const rect = element.getBoundingClientRect();
+        const overlap = Math.min(bounds.bottom, rect.bottom) - Math.max(bounds.top, rect.top);
+        if (overlap > largest) {
+          largest = overlap;
+          visiblePage = Number(element.getAttribute('data-pdf-page'));
+        }
+      }
+      return visiblePage;
+    }
+    function updateVisiblePage(nextPage) {
+      if (nextPage === currentPage) return;
+      setLocation({address, page:nextPage});
+      if (wantsTranslation) setTranslationView({endpoint:translationEndpoint(translationBase+nextPage, languages),
+        mode:translationView.mode});
+    }
+    function renderPdf(pdfAddress, pdfContent) {
+      return renderSlot(originalPdfSlot, {resourceAddress:pdfAddress,content:pdfContent,wrap:false,
+        scrollportRef:()=>{},addResource:()=>{},setResources:()=>{}},
+        {entryKey:nativePdfKey,hookContext:useTabInfo});
+    }
+    const labels = {SUBMITTING:'单页提交中…', QUEUED:'本页排队中…', TRANSLATING:'本页翻译中…',
+      FAILED:'本页翻译失败', LOOKUP_FAILED:'无法读取本页状态', SUBMIT_FAILED:'本页提交失败'};
+    const pending = ['SUBMITTING','QUEUED','TRANSLATING'].includes(translationState);
+    const downloadLabel = compareSelected ? '下载对照' :
+      showingTranslation ? (continuousTranslation ? '下载译文 PDF' : '下载本页译文') :
+      content?.kind === 'image' ? '下载此页图片' : '下载原文件';
     return h('section',{ref:root,className:'jsd-original'},
-      h('div',{className:'jsd-original-toolbar'},h('span',null,'原文 · 第 '+page+' 页'),
-        address && h('a',{href:address,download:true},content?.kind === 'image' ? '下载此页图片' : '下载原文件')),
-      error ? h('p',{role:'alert'},error) : !content ? h('p',{role:'status'},'读取原文…') :
+      h('div',{className:'jsd-original-toolbar'},h('span',null,
+        linkedFileTranslation ? '原文' : (content?.kind === 'image' ? '原文 · 第 ' : 'PDF 第 ')+currentPage+' 页'),
+        endpoint && translationState === 'TRANSLATED' && h('div',{className:'jsd-translation-modes',role:'group','aria-label':'阅读模式'},
+            h('button',{key:'original',type:'button',className:'jsd-pdf-mode-button',
+              title:'原文 · '+sourceLanguage.name,'aria-label':'原文 · '+sourceLanguage.name,
+              'aria-pressed':!wantsTranslation,onClick:()=>selectMode('original')},sourceLanguage.code),
+            h('button',{key:'translated',type:'button',className:'jsd-pdf-mode-button',
+              title:'译文 · '+targetLanguage.name,'aria-label':'译文 · '+targetLanguage.name,
+              'aria-pressed':Boolean(wantsTranslation && translationView.mode === 'translated'),
+              onClick:()=>selectMode('translated')},targetLanguage.code),
+            h('button',{key:'compare',type:'button',className:'jsd-pdf-mode-button jsd-compare-button',title:'左右对照','aria-label':'左右对照',
+              'aria-pressed':Boolean(wantsTranslation && translationView.mode === 'compare'),
+              onClick:()=>selectMode('compare')},h('span',{'aria-hidden':true}))),
+        h('div',{className:'jsd-translation-actions'},
+          linkedFileTranslation && h('a',{className:'jsd-translation-action',href:linkedFileTranslation},'翻译'),
+          endpoint && translationState !== 'UNAVAILABLE' && h(React.Fragment,null,
+          batch?.processing ? h(TranslationPageProgress,{batch}) :
+          pending ? h('span',{className:'jsd-translation-meter',role:'status'},labels[translationState]) :
+            h('button',{className:'jsd-translation-action',type:'button',disabled:batchSubmitting || !translationState,
+              title:'翻译整篇 · 英文 → 简体中文','aria-label':batchSubmitting ? '提交中' : '翻译整篇',
+              onClick:()=>applyTranslation(defaultPdfLanguages,'all',null)},
+              batchSubmitting ? '提交中…' : '翻译整篇'),
+          h(PdfLanguagePicker,{key:translationPath,languages,currentPage,batchSubmitting,apply:applyTranslation,
+            openRange,onRangeOpened:()=>setOpenRange(false)})),
+        downloadAddress && h(Tooltip,{label:downloadLabel,side:'bottom',align:'end',delayMs:500,portal:true},
+          h('a',{className:'jsd-original-download','aria-label':downloadLabel,
+            href:downloadAddress,
+            download:!comparing && showingTranslation && !continuousTranslation ? '第 '+currentPage+' 页-'+targetLanguage.name+'.pdf' : true},
+            h(IconDownloadOutlineRegular,{size:16}))))),
+      labels[translationState] && !pending && !batchProcessing && h('span',{className:'jsd-translation-feedback',role:'alert'},
+        labels[translationState]),
+      confirmation && h(PdfTranslationConfirmation,{confirmation,dismiss:dismissConfirmation,
+        confirm:()=>void submitBatch(batchEndpoint,null,true),
+        chooseRange:()=>{dismissConfirmation(); setOpenRange(true);}}),
+      batch && !batch.processing && batch.failedPages > 0 && h('div',{className:'jsd-pdf-batch-progress'},
+        h('span',{role:'status'},batch.failedPages+' 页失败'),
+        h('button',{type:'button',disabled:batchSubmitting, 'aria-label':'重试失败页',
+          onClick:()=>void submitBatch(batchEndpoint,{firstPage:batch.firstPage,lastPage:batch.lastPage})},'重试')),
+      batchError && h('span',{className:'jsd-translation-feedback',role:'alert'},batchError),
+      translatedAddress && !translationContent && h('span',{className:'jsd-translation-feedback',role:'status'},'读取译文…'),
+      translationContent?.error && h('span',{className:'jsd-translation-feedback',role:'alert'},translationContent.error),
+      error ? h('p',{role:linkedFileTranslation ? undefined : 'alert'},error) : !content ? h('p',{role:'status'},'读取原文…') :
         content.kind === 'image' ? h('img',{className:'jsd-spectrum-original',src:content.url,alt:'图谱原始页面 · 第 '+page+' 页'}) :
-        renderSlot(originalPdfSlot, {resourceAddress:address,content,wrap:false,
-          scrollportRef:()=>{},addResource:()=>{},setResources:()=>{}},
-          {entryKey:nativePdfKey,hookContext:useTabInfo}));
+        h('div',{className:'jsd-pdf-panes','data-comparing':comparing || undefined},
+          comparing && h('style',null,
+            continuousTranslation
+              ? `[data-jsd-compare-range="${batch.firstPage}-${batch.lastPage}"] [data-pdf-page]:nth-child(-n+${batch.firstPage-1}), [data-jsd-compare-range="${batch.firstPage}-${batch.lastPage}"] [data-pdf-page]:nth-child(n+${batch.lastPage+1}) { display:none }`
+              : `[data-jsd-compare-page="${currentPage}"] [data-pdf-page]:not([data-pdf-page="${currentPage}"]) { display:none }`),
+          h('div',{ref:originalPane,className:'jsd-original-pdf',hidden:showingTranslation && !comparing,
+            'data-jsd-compare-range':comparing && continuousTranslation ? batch.firstPage+'-'+batch.lastPage : undefined,
+            'data-jsd-compare-page':comparing && !continuousTranslation ? currentPage : undefined,onScrollCapture:event=>handlePdfScroll(event,true)},
+            comparing && h('span',{className:'jsd-pdf-pane-label'},sourceLanguage.name),
+            renderPdf(address, content)),
+          showingTranslation && h('div',{ref:translatedPane,className:'jsd-original-pdf',key:translatedAddress,
+            onScrollCapture:event=>handlePdfScroll(event,false)},
+            comparing && h('span',{className:'jsd-pdf-pane-label'},targetLanguage.name),
+            renderPdf(translatedAddress, translationContent.content))));
   }
   function registerSourceMarkdown(scope) {
     const {MarkdownDelegateProvider,useMarkdownDelegate}=require('@deepseek-ai/dsh-client-ui-primitives');
@@ -269,6 +771,13 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
             node?.querySelectorAll('a[data-dsh-markdown-link][href]:not([download])').forEach(link=>{
               // Inline programs and linked images retain their native treatment.
               if(link.closest('code,pre,[data-markdown-variant="compact"]')||link.querySelector('img'))return;
+              if(sourceLinks.legacyCitationId(link.href,location.origin)) {
+                link.setAttribute('data-jsd-citation','paper');
+                link.removeAttribute('target');
+                link.title=link.textContent.trim() || '论文原文';
+                link.setAttribute('aria-label','查看论文原文：'+link.title);
+                return;
+              }
               const item=sources.find(candidate=>candidate.locations.some(place=>place.url===link.href));
               const address=sourceLinks.originalAddress(link.href,location.origin);
               const other=address ? null : links.find(candidate=>candidate.url===link.href)
@@ -285,7 +794,8 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
               link.setAttribute('data-jsd-citation','paper');
             });
           },onPointerOverCapture:showSourceTitle,onFocusCapture:showSourceTitle},
-            h(MarkdownDelegateProvider,{...markdownDelegate,resolveFileUrl:sourceLinks.workspaceFileDestination},native));
+            h(MarkdownDelegateProvider,{...markdownDelegate,resolveFileUrl:sourceLinks.workspaceFileDestination},native),
+            h('div',{'data-jsd-translation-receipt':''}));
         }
         dispose=scope.slots.register({name:'conversation.chat.node',key:'assistant-step',priority:-100,
           children:Object.fromEntries(Object.values(seats).map(name=>[name,{kind:'single',scope:'session'}])),
@@ -340,9 +850,24 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
         const link = event.target.closest?.('a[href]');
         if (!link || link.hasAttribute('download')) return;
         const url = originalUrl(link.href);
-        if (!url) return;
+        const evidenceId = !url && link.closest('.jsd-cited-answer')
+          && sourceLinks.legacyCitationId(link.href, location.origin);
+        if (!url && !evidenceId) return;
         event.preventDefault(); event.stopPropagation();
-        scope.sidebarRight.openResource('dsh-resource://enterprise-original/'+encode(url.href));
+        const show = address => scope.sidebarRight.openResource('dsh-resource://enterprise-original/'+encode(address.href));
+        if (url) { show(url); return; }
+        void api('citation-original',{evidence_id:evidenceId}).then(value=>{
+          const address=originalUrl(value.url);
+          if (!address) throw new Error('Invalid citation original');
+          if(link.isConnected) show(address);
+        }).catch(()=>{
+          if (link.isConnected) {
+            const status=document.createElement('span');
+            status.setAttribute('role','status');
+            status.textContent=' 无法打开此引用的原文';
+            if(link.nextElementSibling?.getAttribute('role')!=='status') link.after(status);
+          }
+        });
       };
       document.addEventListener('click',open,true);
       return () => document.removeEventListener('click',open,true);
@@ -372,7 +897,143 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       offset > 0 && button('上一段',()=>setOffset(Math.max(0,offset-8))),
       value.next_offset != null && button('下一段',()=>setOffset(value.next_offset)));
   }
+  function knowledgePdfPath(path) {
+    return /^\/api\/v1\/knowledge\/documents\/[a-f0-9-]{36}\/versions\/[a-f0-9-]{36}\/content$/.test(path);
+  }
+  function registerTranslationCommands(scope) {
+    const eventName = 'jsd-translation-task';
+    const keyFor = id => 'jsd-translation-task:'+id;
+    const read = id => sessionStorage.getItem(keyFor(id));
+    const publish = (id, task) => {
+      sessionStorage.setItem(keyFor(id), JSON.stringify(task));
+      window.dispatchEvent(new Event(eventName));
+    };
+    async function choicesFor(sessionId, signal) {
+      const conversation = document.querySelector('[data-conversation-session="'+CSS.escape(sessionId)+'"]');
+      const links = Array.from(conversation?.querySelectorAll('.jsd-cited-answer a[data-jsd-citation="paper"]') || []).reverse();
+      const choices = await Promise.all(links.map(async link => {
+        let address = originalUrl(link.href), label = link.title || link.textContent.trim();
+        const id = sourceLinks.legacyCitationId(link.href, location.origin);
+        if (!address && id) {
+          const value = await api('citation-original', {evidence_id:id}, signal).catch(()=>null);
+          address = originalUrl(value?.url);
+          label = value?.label || label;
+        }
+        return address && knowledgePdfPath(address.pathname) ? {path:address.pathname,label,href:link.href} : null;
+      }));
+      return [...new Map(choices.filter(Boolean).reverse().map(choice=>[choice.path,choice])).values()].reverse();
+    }
+    function parse(line) {
+      const command = /^\/翻译(?:\s|$)/.test(line);
+      if (!command && !/^(?:请(?:帮我)?\s*)?(?:(?:把|将).{0,100}?(?:论文|文献|PDF).{0,30}?翻(?:译)?(?:成|为)|翻译(?:一下)?(?:刚才|上面|这)?(?:那篇|这篇)?(?:论文|文献|PDF))/i.test(line)) return;
+      const names = Object.entries(pdfLanguages).sort(([,a],[,b])=>b.name.length-a.name.length);
+      const targetText = line.split(/翻(?:译)?(?:成|为)/).at(-1);
+      const language = names.find(([,item])=>targetText.includes(item.name))?.[0] ??
+        (/繁体/.test(targetText) ? 'zh-TW' : /日语/.test(targetText) ? 'ja' : /韩语/.test(targetText) ? 'ko' : 'zh-CN');
+      const page = line.match(/第\s*(\d+)\s*(?:[-–—至到]\s*(?:第\s*)?(\d+)\s*)?页/);
+      return {languages:{sourceLanguage:language==='en' ? 'zh-CN' : 'en',targetLanguage:language},
+        range:page ? {firstPage:Number(page[1]),lastPage:Number(page[2] || page[1])} : null};
+    }
+    async function start(sessionId, line, signal) {
+      const choices = await choicesFor(sessionId, signal);
+      if (signal?.aborted) return {kind:'error'};
+      if (!choices.length) return {kind:'error',text:'当前对话没有可翻译的论文引用。'};
+      publish(sessionId,{...parse(line),choices,selected:choices.length===1 ? choices[0] : null,
+        pending:choices.length===1});
+      return {kind:'success'};
+    }
+    const claim = (sessionId, line) => ({
+      name:'翻译',token:'/翻译 ',hint:'翻译对话中的论文',
+      submit:(args)=>start(sessionId,line ?? '/翻译 '+args),
+    });
+    scope.effect(()=>scope.inputTriggers.registerSource({
+      trigger:'/',name:'论文翻译',matchPlainEnter:true,
+      async candidates(_session,{query}) {
+        return '翻译'.startsWith(query) ? [{name:'翻译',label:'翻译',value:'翻译',description:'翻译对话中的论文'}] : [];
+      },
+      onPick({session}) {return {claim:claim(session.sessionId)};},
+      async matchClaim({sessionId},token) {return token==='/翻译' ? claim(sessionId) : undefined;},
+      async matchEnter({sessionId},line,signal,envelope) {
+        if (!parse(line)) return;
+        if (envelope.attachments) throw new Error('请先移除附件，再翻译对话中的论文。');
+        return {claim:{...claim(sessionId,line),submit:()=>start(sessionId,line,signal)}};
+      },
+    }));
+    function TranslationTask({sessionId}) {
+      const raw = React.useSyncExternalStore(callback=>{
+        window.addEventListener(eventName,callback);
+        return ()=>window.removeEventListener(eventName,callback);
+      },()=>read(sessionId));
+      const task = raw ? JSON.parse(raw) : null;
+      const [receiptHost,setReceiptHost] = useState(null);
+      useEffect(()=>{
+        if (!task) {setReceiptHost(null); return;}
+        const conversation = document.querySelector('[data-conversation-session="'+CSS.escape(sessionId)+'"]');
+        if (!conversation) return;
+        const controller = new AbortController();
+        const legacyPaths = new Map();
+        function locate() {
+          const links = Array.from(conversation.querySelectorAll('.jsd-cited-answer a[data-jsd-citation="paper"]'));
+          const choice = task.selected;
+          const link = choice ? links.findLast(item=>item.href===choice.href ||
+            originalUrl(item.href)?.pathname===choice.path || legacyPaths.get(item.href)===choice.path) : links.at(-1);
+          setReceiptHost(link?.closest('.jsd-cited-answer')?.querySelector('[data-jsd-translation-receipt]') ?? null);
+          if (link || !choice) return;
+          for (const item of links) {
+            const href = item.href;
+            const evidenceId = sourceLinks.legacyCitationId(href,location.origin);
+            if (!evidenceId || legacyPaths.has(href)) continue;
+            legacyPaths.set(href,null);
+            void api('citation-original',{evidence_id:evidenceId},controller.signal).then(value=>{
+              legacyPaths.set(href,originalUrl(value.url)?.pathname);
+              if (!controller.signal.aborted) locate();
+            }).catch(()=>{});
+          }
+        }
+        const observer = new MutationObserver(locate);
+        observer.observe(conversation,{childList:true,subtree:true});
+        locate();
+        return ()=>{observer.disconnect(); controller.abort();};
+      },[raw,sessionId]);
+      const receipt = node => receiptHost?.isConnected ? require('react-dom').createPortal(node,receiptHost) : node;
+      const endpoint = task?.selected && translationEndpoint(
+        task.selected.path.replace(/\/content$/, '/pdf-translation/batch'),task.languages);
+      const {batch,batchSubmitting,batchError,confirmation,submitBatch,dismissConfirmation} =
+        usePdfTranslationBatch(endpoint,true);
+      useEffect(()=>{
+        if (!task?.pending || !endpoint) return;
+        publish(sessionId,{...task,pending:false});
+        void submitBatch(endpoint,task.range);
+      },[raw,endpoint]);
+      if (!task) return null;
+      if (!task.selected) return receipt(h('div',{className:'jsd-chat-translation'},'选择论文',
+        task.choices.map(choice=>button(choice.label,()=>publish(sessionId,{...task,selected:choice,pending:true}),
+          {key:choice.path,title:choice.label}))));
+      const status = batchError || (batchSubmitting || task.pending ? '提交中' : confirmation ? '待确认' :
+        batch?.failedPages ? batch.failedPages+' 页失败' : !batch ? '读取进度…' : null);
+      function open() {
+        const address = new URL(task.selected.path,location.origin);
+        address.hash = new URLSearchParams({page:batch.firstPage,sourceLanguage:task.languages.sourceLanguage,
+          targetLanguage:task.languages.targetLanguage,translation:'1'}).toString();
+        scope.sidebarRight.openResource('dsh-resource://enterprise-original/'+encode(address.href));
+      }
+      return receipt(h('div',{className:'jsd-chat-translation',title:task.selected.label},
+        batch?.processing && h(TranslationPageProgress,{batch}),
+        status && h('span',{role:'status'},status),
+        batch && !batch.processing && !batch.failedPages && button('打开译文',open),
+        batch && !batch.processing && batch.failedPages>0 && button('重试失败页',()=>void submitBatch(endpoint,
+          {firstPage:batch.firstPage,lastPage:batch.lastPage}),{'aria-label':'重试失败页'}),
+        batchError && !batch && button('重试',()=>void submitBatch(endpoint,task.range)),
+        confirmation && h(PdfTranslationConfirmation,{confirmation,dismiss:dismissConfirmation,
+          confirm:()=>void submitBatch(endpoint,task.range,true)})));
+    }
+    scope.slots.inject('conversation.input.dock',()=>scope.slots.register({
+      name:'conversation.input.dock',id:'enterprise-pdf-translation',
+      inject:sessionId=>({sessionId}),
+    },TranslationTask));
+  }
   function registerInputs(scope) {
+    registerTranslationCommands(scope);
     const open = value => scope.sidebarRight.openResource(addressFor(value));
     scope.sidebarRightTabs.register({id:'@jsd-aird/enterprise-resource',kind:'enterprise-resource',
       patterns:['dsh-resource://enterprise/**'],title:()=> '资料原文'});

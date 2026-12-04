@@ -75,6 +75,17 @@ class Store:
             "updated_at": row["updated_at"].isoformat(),
         }
 
+    async def citation_evidence(self, principal: Principal, evidence_id: str):
+        async with self.connection() as conn:
+            row = await (await conn.execute(
+                """SELECT payload->'evidence'->%s::text AS candidate FROM agent_runtime.harness_records
+                   WHERE kind='run' AND organization_id=%s AND actor_id=%s
+                   AND coalesce(payload->>'session_deleted','false') <> 'true'
+                   AND payload->'evidence' ? %s ORDER BY updated_at DESC LIMIT 1""",
+                (evidence_id, *principal.key, evidence_id),
+            )).fetchone()
+        return row["candidate"] if row else None
+
     async def list(self, principal: Principal, kind: str, limit: int = 100):
         async with self.pool.connection() as conn:
             rows = await (

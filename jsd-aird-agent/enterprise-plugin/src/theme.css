@@ -428,17 +428,234 @@ body[data-jsd-workbench] [data-composer-card]:focus-within {
 .jsd-resource h2 { margin: 0 0 12px; font-size: 20px; font-weight: 600; }
 .jsd-resource pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .jsd-resource section { margin-block: 20px; }
-.jsd-resource a, .jsd-original-toolbar a { color: var(--dsw-alias-link); }
+.jsd-resource a { color: var(--dsw-alias-link); }
 .jsd-resource small { color: var(--dsw-alias-label-secondary); }
-.jsd-original { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.jsd-original-toolbar {
+.jsd-original { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
+.jsd-original-pdf { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.jsd-original-pdf[hidden] { display: none; }
+.jsd-pdf-panes { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.jsd-pdf-panes > .jsd-original-pdf { min-width: 0; }
+.jsd-pdf-panes[data-comparing] > .jsd-original-pdf + .jsd-original-pdf {
+  border-inline-start: 1px solid var(--dsw-alias-border-l1);
+}
+.jsd-pdf-panes[data-comparing] > .jsd-original-pdf + .jsd-original-pdf [data-document-zoom-controls] {
+  display: none;
+}
+.jsd-pdf-pane-label {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.jsd-translation-modes .jsd-pdf-mode-button { display: grid; place-items: center; width: 28px; height: 26px; padding: 0; }
+.jsd-compare-button > span { display: block; width: 14px; height: 11px; border: 1px solid currentColor; border-radius: 2px; }
+.jsd-compare-button > span::before { content: ""; display: block; width: 1px; height: 100%; margin: auto; background: currentColor; }
+.jsd-translation-modes { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; }
+.jsd-translation-modes button, .jsd-translation-action { padding: 3px 7px; border-radius: 4px; }
+.jsd-translation-modes button, .jsd-translation-actions button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.jsd-translation-modes button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.jsd-translation-modes button[aria-pressed="true"], .jsd-translation-action:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.jsd-translation-actions .jsd-translation-action:disabled { color: var(--dsw-alias-label-secondary); cursor: default; }
+.jsd-pdf-languages { position: relative; border-inline-start: 1px solid var(--dsw-alias-border-l1); }
+.jsd-pdf-languages summary {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 26px;
+  border-radius: 4px;
+  list-style: none;
+  cursor: pointer;
+}
+.jsd-pdf-languages summary::-webkit-details-marker { display: none; }
+.jsd-pdf-languages summary:hover, .jsd-pdf-languages[open] summary {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.jsd-pdf-languages summary span {
+  width: 5px;
+  height: 5px;
+  margin-block-start: -3px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+.jsd-pdf-language-form {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  display: grid;
+  gap: 8px;
+  width: 168px;
+  padding: 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+.jsd-pdf-language-form label, .jsd-pdf-language-field { display: grid; grid-template-columns: 4em minmax(0,1fr); align-items: center; gap: 8px; }
+.jsd-pdf-language-field > div { position: relative; }
+.jsd-pdf-language-form .jsd-pdf-language-trigger {
+  width: 100%;
+  text-align: start;
+}
+.jsd-pdf-language-trigger::after { content: "⌄"; float: inline-end; }
+.jsd-pdf-language-menu {
+  position: absolute;
+  z-index: 3;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + 4px);
+  min-width: max(100%, 136px);
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+.jsd-pdf-language-items { max-height: min(210px, 36vh); overflow: auto; }
+.jsd-pdf-language-menu button { display: block; width: 100%; text-align: start; }
+.jsd-pdf-language-form .jsd-pdf-language-menu button:not(:hover):not([aria-pressed="true"]) { background: transparent; }
+.jsd-pdf-language-form .jsd-pdf-more-languages { border-top: 1px solid var(--dsw-alias-border-l2); }
+.jsd-translation-actions .jsd-translation-action {
+  display: grid;
+  place-items: center;
+  min-width: 68px;
+  height: 26px;
+  padding: 0 6px;
+  white-space: nowrap;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.jsd-pdf-language-form select, .jsd-pdf-page-range input {
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: inherit;
+  font: inherit;
+}
+.jsd-pdf-page-range { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 6px; }
+.jsd-pdf-language-form button {
+  justify-self: end;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.jsd-pdf-language-form button:disabled { opacity: .5; cursor: default; }
+.jsd-pdf-batch-progress {
   display: flex;
-  justify-content: space-between;
-  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 5px 16px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.jsd-pdf-batch-progress button {
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-link);
+  font: inherit;
+  cursor: pointer;
+}
+.jsd-translation-feedback { padding: 4px 12px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.jsd-pdf-translation-confirmation {
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 32px));
+  padding: 18px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+}
+.jsd-pdf-translation-confirmation::backdrop { background: rgb(0 0 0 / 25%); }
+.jsd-pdf-translation-confirmation h2 { margin: 0; font-size: 16px; }
+.jsd-pdf-translation-confirmation p { margin: 8px 0 16px; }
+.jsd-pdf-translation-confirmation > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.jsd-pdf-translation-confirmation button {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.jsd-pdf-translation-confirmation button:last-child { background: var(--dsw-alias-interactive-bg-hover); }
+.jsd-original-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
   padding: 12px 16px;
   border-bottom: 1px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-1);
   font-size: 13px;
+}
+.jsd-original-toolbar > .jsd-translation-modes { grid-column: 2; justify-self: center; }
+.jsd-translation-actions {
+  grid-column: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  justify-self: end;
+}
+@container (max-width: 380px) {
+  .jsd-original-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .jsd-original-toolbar > .jsd-translation-modes { grid-column: 1 / -1; grid-row: 2; }
+  .jsd-translation-actions { grid-column: 2; grid-row: 1; }
+}
+.jsd-chat-translation {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-block-start: 4px;
+  padding: 2px 6px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-interactive-bg-hover);
+  font-size: 12px;
+}
+.jsd-translation-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.jsd-translation-meter progress {
+  width: 40px;
+  height: 4px;
+  accent-color: currentColor;
+}
+.jsd-chat-translation > button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.jsd-original-toolbar .jsd-original-download {
+  display: inline-grid;
+  flex: none;
+  align-self: center;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  text-decoration: none;
+}
+.jsd-original-toolbar .jsd-original-download:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.jsd-original-download:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 /* Keep the native primary action's layout seat; the empty paused state uses
    the input extension to place Continue in that same seat. */
@@ -528,26 +745,6 @@ body[data-jsd-workbench] [data-composer-card]:has(.jsd-continue-action) button[a
   .jsd-continue-spinner { animation: none; }
 }
 
-/* Source links stay ordinary native Markdown links and retain keyboard/menu behavior. */
-body[data-jsd-workbench] a[href*="/api/v1/knowledge/documents/"][href*="/content"],
-body[data-jsd-workbench] a[href*="/api/v1/agents/private-sources/"][href*="/content"],
-.jsd-source-link {
-  color: inherit;
-  font-size: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--dsw-alias-border-l2, #d4d4d4);
-  text-underline-offset: .2em;
-  overflow-wrap: anywhere;
-}
-body[data-jsd-workbench] a[href*="/content"]:hover, .jsd-source-link:hover {
-  text-decoration-color: currentColor;
-}
-body[data-jsd-workbench] a[href*="/content"]:focus-visible, .jsd-source-link:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 3px;
-  border-radius: 2px;
-}
-
 /* Citation chrome stays inline; the native message owns all layout and media. */
 .jsd-cited-answer { display: contents; }
 body[data-jsd-workbench] .jsd-cited-answer code[data-dsh-markdown-file-mention] {
@@ -559,9 +756,6 @@ body[data-jsd-workbench] .jsd-cited-answer code[data-dsh-markdown-file-mention] 
   padding: 0;
 }
 body[data-jsd-workbench] :is(
-  .jsd-cited-answer a[data-jsd-citation],
-  .jsd-cited-answer button[data-dsh-markdown-file-reference]:not(:has(img)),
-  [data-web="search"] a[data-dsh-markdown-link]:is([href^="http:" i], [href^="https:" i]):not(code *, pre *, :has(img)),
   a[data-dsh-web-source],
   a.jsd-source-link,
   button[data-ref-chip="file"]

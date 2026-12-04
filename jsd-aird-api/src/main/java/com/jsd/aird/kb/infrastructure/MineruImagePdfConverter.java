@@ -37,7 +37,7 @@ public final class MineruImagePdfConverter {
         }
     }
 
-    private static BufferedImage orient(BufferedImage source, int orientation) {
+    static BufferedImage orient(BufferedImage source, int orientation) {
         if (orientation < 2 || orientation > 8) return source;
         var width = source.getWidth();
         var height = source.getHeight();

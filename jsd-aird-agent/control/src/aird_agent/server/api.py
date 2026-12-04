@@ -348,6 +348,16 @@ def create_app(settings=None, store=None, service=None):
             return await service.briefings.revoke(user)
         if action in {"context", "resource"}:
             return await service.session_view(user, action, body)
+        if action == "citation-original":
+            import re
+            from aird_agent.evidence.links import citation_links
+            evidence_id = body.get("evidence_id")
+            if user.automation_grant_id or not isinstance(evidence_id, str) or not re.fullmatch(r"e[a-f0-9]{24}", evidence_id):
+                raise HTTPException(404, "CITATION_NOT_FOUND")
+            candidate = await store.citation_evidence(user, evidence_id)
+            if not candidate or candidate.get("source", {}).get("kind") != "KB_PUBLICATION":
+                raise HTTPException(404, "CITATION_NOT_FOUND")
+            return citation_links({evidence_id: candidate}, "")[evidence_id]
         if action == "experts":
             from aird_agent.hosts.jsd.experts import expert_action
             return await expert_action(service, user, body)

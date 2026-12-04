@@ -249,14 +249,23 @@ public class KnowledgeController {
     public void versionContent(
             @PathVariable UUID documentId,
             @PathVariable UUID versionId,
+            @RequestParam(defaultValue = "false") boolean readingCopy,
             HttpServletResponse response
     ) throws IOException {
         var file = service.openVersionContent(documentId, versionId);
         response.setContentType(file.contentType());
-        response.setContentLengthLong(file.size());
         response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
                 HttpContentDisposition.inline(file.originalName()));
         try (file) {
+            if (readingCopy && org.springframework.http.MediaType.APPLICATION_PDF_VALUE.equals(file.contentType())
+                    && file.originalName().matches("(?i)PMC[0-9]+.*") && file.size() <= 16L * 1024 * 1024) {
+                byte[] original = file.stream().readAllBytes();
+                byte[] reading = com.jsd.aird.kb.infrastructure.OpenAccessReadingPdf.readingCopy(original);
+                response.setContentLengthLong(reading.length);
+                response.getOutputStream().write(reading);
+                return;
+            }
+            response.setContentLengthLong(file.size());
             file.stream().transferTo(response.getOutputStream());
         } catch (Exception exception) {
             throw new IOException("知识文件版本读取失败", exception);

@@ -174,6 +174,15 @@ public class JdbcOpsAsyncFacade implements OpsAsyncFacade {
     }
 
     @Override
+    public int countSucceededJobs(UUID organizationId, String jobType, String idempotencyKeyPrefix) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM ops.async_job
+                WHERE organization_id = ? AND job_type = ? AND status = 'SUCCEEDED'
+                  AND idempotency_key LIKE ?
+                """, Integer.class, organizationId, jobType, idempotencyKeyPrefix + "%");
+    }
+
+    @Override
     public QueueCapacityView queueCapacity(UUID organizationId) {
         var counts = jdbc.queryForObject("""
                 SELECT count(*) FILTER (WHERE status IN ('READY', 'RUNNING')) AS total_active,

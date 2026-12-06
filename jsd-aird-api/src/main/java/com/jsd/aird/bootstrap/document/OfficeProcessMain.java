@@ -48,8 +48,8 @@ public final class OfficeProcessMain {
             case "inventory-cells"->{
                 try(var input=Files.newInputStream(source);var workbook=new org.apache.poi.xssf.usermodel.XSSFWorkbook(input);var generator=json.getFactory().createGenerator(output.toFile(),com.fasterxml.jackson.core.JsonEncoding.UTF8)){
                     var sheet=workbook.getSheetAt(0);var formatter=new org.apache.poi.ss.usermodel.DataFormatter();
-                    generator.writeStartArray();generator.writeStartArray();generator.writeEndArray();
-                    for(int i=1;i<=sheet.getLastRowNum();i++){var row=sheet.getRow(i);generator.writeStartArray();for(int column=0;column<4;column++)generator.writeString(row==null?"":formatter.formatCellValue(row.getCell(column)));generator.writeEndArray();}
+                    generator.writeStartArray();
+                    for(int i=0;i<=sheet.getLastRowNum();i++){var row=sheet.getRow(i);generator.writeStartArray();for(int column=0;column<9;column++)generator.writeString(row==null?"":formatter.formatCellValue(row.getCell(column)));generator.writeEndArray();}
                     generator.writeEndArray();
                 }
             }

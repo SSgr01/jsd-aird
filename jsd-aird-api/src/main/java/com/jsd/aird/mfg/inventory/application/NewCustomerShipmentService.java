@@ -61,7 +61,7 @@ public class NewCustomerShipmentService {
                 shipment.businessDate(), shipment.productId(), shipment.scope(), shipment.packageQuantity(),
                 customerId, shipment.senderName(), shipment.note(), shipment.coaNo(), shipment.batchNo(),
                 shipment.specification(), recipient, phone, address, shipment.courierCompany(), shipment.trackingNo(),
-                shipment.status()),
+                shipment.status(),shipment.storageLocation()),
                 idempotencyKey);
     }
 
@@ -82,7 +82,7 @@ public class NewCustomerShipmentService {
         return inventory.updateShipment(id, new InventoryService.ShipmentUpdateInput(shipment.revision(), shipment.shipmentNo(),
                 shipment.businessDate(), customerId, shipment.senderName(), shipment.note(), shipment.batchNo(),
                 recipient, phone, address, shipment.courierCompany(), shipment.trackingNo(), shipment.coaNo(),
-                shipment.status()));
+                shipment.status(),shipment.storageLocation()));
     }
 
     private UUID createCustomer(String name, String recipient, String phone, String address) {

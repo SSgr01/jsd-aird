@@ -16,20 +16,36 @@ public interface InventoryRepository {
     default java.util.Set<UUID> productIdsForTransactions(UUID org, Scope scope, java.util.Set<UUID> transactionIds) {
         return java.util.Set.of();
     }
-    ProductOption createProduct(UUID org,String name,Scope scope,UUID actor);
+    ProductOption createProduct(UUID org,String name,Scope scope,String category,UUID actor);
     java.util.List<ProductOption> productOptionsExact(UUID org,Scope scope,String name);
     BalancePage balances(UUID org,String keyword,Scope scope,AlertStatus alert,int page,int size,String sort,com.jsd.aird.iam.api.RecordDataScope dataScope);
     Optional<Balance> balance(UUID org,UUID productId,Scope scope);
     void upsertPolicy(UUID org,UUID productId,Scope scope,BigDecimal packageKg,BigDecimal lowStockKg,UUID actor);
     BigDecimal lockBalance(UUID org,UUID product,Scope scope,UUID actor);
     void updateBalance(UUID org,UUID product,Scope scope,BigDecimal quantity);
+    java.util.List<LotBalance> lots(UUID org,UUID product,Scope scope,String category,String batchNo,
+                                    LocalDate asOf,LocalDate startDate,LocalDate endDate,int page,int size,com.jsd.aird.iam.api.RecordDataScope dataScope);
+    long lotCount(UUID org,UUID product,Scope scope,String category,String batchNo,
+                  LocalDate startDate,LocalDate endDate,com.jsd.aird.iam.api.RecordDataScope dataScope);
+    boolean lotExists(UUID org,String productCode,Scope scope,String batchNo,String location);
+    java.util.List<LotAllocation> availableLots(UUID org,UUID product,Scope scope,String batchNo,String location);
+    BigDecimal lockLot(UUID org,UUID product,Scope scope,String batchNo,String location,String displayUnit);
+    void updateLot(UUID org,UUID product,Scope scope,String batchNo,String location,BigDecimal quantity);
+    void insertAllocation(UUID transactionId,UUID org,UUID product,Scope scope,LotAllocation allocation);
+    java.util.List<LotAllocation> allocations(UUID transactionId);
     void insertTransaction(UUID org,Transaction tx,String idempotencyKey);
     int updateTransaction(UUID org,UUID id,LocalDate businessDate,String documentNo,String reason,String note,String actorName);
     java.util.List<String> transactionReasons(UUID org,Scope scope,com.jsd.aird.iam.api.RecordDataScope dataScope);
     Optional<Transaction> findTransaction(UUID org,UUID id);
     Optional<Transaction> findByIdempotency(UUID org,String key);
     Optional<Transaction> findByDocumentNo(UUID org,String documentNo,String businessType);
-    Page<Transaction> transactions(UUID org,Scope scope,String keyword,String direction,String reason,int page,int size,com.jsd.aird.iam.api.RecordDataScope dataScope);
+    Page<Transaction> transactions(UUID org,Scope scope,String keyword,String direction,String reason,
+                                   UUID productId,String category,LocalDate startDate,LocalDate endDate,
+                                   int page,int size,com.jsd.aird.iam.api.RecordDataScope dataScope);
+    default Page<Transaction> transactions(UUID org,Scope scope,String keyword,String direction,String reason,
+                                            int page,int size,com.jsd.aird.iam.api.RecordDataScope dataScope){
+        return transactions(org,scope,keyword,direction,reason,null,null,null,null,page,size,dataScope);
+    }
     void insertSample(UUID org,Sample sample,UUID actor);
     void insertShipment(UUID org,Shipment shipment,UUID actor);
     Optional<String> activeCustomerName(UUID customerId);
@@ -63,10 +79,15 @@ public interface InventoryRepository {
     int updateSample(UUID org,UUID id,LocalDate businessDate,String dispatchNo,String specification,java.math.BigDecimal packageQuantity,UUID customerId,String customerName,
                      String recipientName,String recipientPhone,String sampleAddress,String courierCompany,String trackingNo,
                      String clientContact,String clientContactPhone,String senderName,
-                     String customerRequirement,String customerFeedback,String status,java.math.BigDecimal quantityKg);
+                     String customerRequirement,String customerFeedback,String status,java.math.BigDecimal quantityKg,
+                     String batchNo,String storageLocation);
     int updateShipment(UUID org,UUID id,Shipment shipment);
     Optional<UUID> productIdByCode(UUID org,String code);
-    void insertImport(UUID id,UUID org,String status,JsonNode rows,JsonNode errors,UUID actor);
+    Optional<ProductOption> productByCode(UUID org,String code);
+    ProductOption createImportedProduct(UUID org,String code,String name,String category,Scope scope,UUID actor);
+    void updateImportedCategory(UUID org,UUID product,String category);
+    void insertImport(UUID id,UUID org,String status,JsonNode rows,JsonNode errors,UUID actor,String fileSha256);
+    Optional<ImportData> findImportByFile(UUID org,String fileSha256);
     Optional<ImportData> findImport(UUID org,UUID id);
     int markImportCommitted(UUID org,UUID id);
     record ImportData(UUID id,String status,String rowsJson,String errorsJson,Instant createdAt,Instant committedAt){}

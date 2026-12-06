@@ -27,15 +27,18 @@ class InventoryConcurrencyPostgresTest {
     private static final UUID ORG=UUID.randomUUID(),USER=UUID.randomUUID(),PRODUCT=UUID.randomUUID();
     @BeforeAll static void setup() {
         db=new IsolatedPostgres(Map.of("mfg.inventory_product","product","mfg.inventory_stock_balance","balance","mfg.inventory_policy","policy",
-            "mfg.inventory_transaction","movement","mfg.inventory_sample_dispatch","sample","mfg.inventory_shipment","shipment","iam.app_user","app_user","mdm.business_partner","customer"));
+            "mfg.inventory_transaction","movement","mfg.inventory_lot_balance","lot","mfg.inventory_lot_allocation","allocation",
+            "mfg.inventory_sample_dispatch","sample","mfg.inventory_shipment","shipment","iam.app_user","app_user","mdm.business_partner","customer"));
         db.table("product","id uuid PRIMARY KEY,organization_id uuid,code text,name text,category text,inventory_scope text,status text DEFAULT 'ACTIVE',updated_at timestamptz DEFAULT now()");
         db.table("app_user","id uuid PRIMARY KEY,display_name text");
         db.table("customer","id uuid PRIMARY KEY,name text,status text");
         db.table("balance","id uuid PRIMARY KEY,organization_id uuid,product_id uuid,inventory_scope text,quantity_kg numeric DEFAULT 0,version bigint DEFAULT 0,updated_at timestamptz DEFAULT now(),UNIQUE(organization_id,product_id,inventory_scope)");
         db.table("policy","id uuid PRIMARY KEY,organization_id uuid,product_id uuid,inventory_scope text,package_kg numeric,low_stock_kg numeric,created_by uuid,updated_by uuid,updated_at timestamptz DEFAULT now(),UNIQUE(organization_id,product_id,inventory_scope)");
-        db.table("movement","id uuid PRIMARY KEY,organization_id uuid,product_id uuid,inventory_scope text,direction text,reason text,quantity_kg numeric,before_kg numeric,after_kg numeric,business_date date,document_no text,business_type text,business_id uuid,reversal_of uuid UNIQUE,idempotency_key text,note text,actor_id uuid,actor_name text,created_at timestamptz DEFAULT now(),UNIQUE(organization_id,idempotency_key),UNIQUE(organization_id,document_no,business_type)");
-        db.table("shipment","id uuid PRIMARY KEY,organization_id uuid,shipment_no text,business_date date,product_id uuid,inventory_scope text,quantity_kg numeric,customer_id uuid,customer_name text,sender_name text,note text,inventory_transaction_id uuid,actor_id uuid,created_at timestamptz DEFAULT now()");
-        db.table("sample","id uuid PRIMARY KEY,organization_id uuid,dispatch_no text,business_date date,product_id uuid,inventory_scope text,quantity_kg numeric,customer_id uuid,customer_name text,recipient_name text,recipient_phone text,sample_address text,courier_company text,tracking_no text,client_contact text,client_contact_phone text,sender_name text,customer_requirement text,customer_feedback text,inventory_transaction_id uuid,actor_id uuid,created_at timestamptz DEFAULT now()");
+        db.table("movement","id uuid PRIMARY KEY,organization_id uuid,product_id uuid,inventory_scope text,direction text,reason text,quantity_kg numeric,before_kg numeric,after_kg numeric,business_date date,document_no text,business_type text,business_id uuid,reversal_of uuid UNIQUE,idempotency_key text,note text,actor_id uuid,actor_name text,batch_no text,storage_location text,source_quantity numeric,source_unit text,created_at timestamptz DEFAULT now(),UNIQUE(organization_id,idempotency_key),UNIQUE(organization_id,document_no,business_type)");
+        db.table("lot","id uuid PRIMARY KEY,organization_id uuid,product_id uuid,inventory_scope text,batch_no text,storage_location text,quantity_kg numeric DEFAULT 0,display_unit text DEFAULT 'KG',version bigint DEFAULT 0,updated_at timestamptz DEFAULT now(),UNIQUE(organization_id,product_id,inventory_scope,batch_no,storage_location)");
+        db.table("allocation","transaction_id uuid,organization_id uuid,product_id uuid,inventory_scope text,batch_no text,storage_location text,quantity_kg numeric,PRIMARY KEY(transaction_id,batch_no,storage_location)");
+        db.table("shipment","id uuid PRIMARY KEY,organization_id uuid,shipment_no text,business_date date,product_id uuid,inventory_scope text,quantity_kg numeric,customer_id uuid,customer_name text,sender_name text,batch_no text,storage_location text,note text,inventory_transaction_id uuid,actor_id uuid,created_at timestamptz DEFAULT now()");
+        db.table("sample","id uuid PRIMARY KEY,organization_id uuid,dispatch_no text,business_date date,product_id uuid,inventory_scope text,quantity_kg numeric,customer_id uuid,customer_name text,recipient_name text,recipient_phone text,sample_address text,courier_company text,tracking_no text,client_contact text,client_contact_phone text,sender_name text,customer_requirement text,customer_feedback text,batch_no text,storage_location text,inventory_transaction_id uuid,actor_id uuid,created_at timestamptz DEFAULT now()");
         repository=new JdbcInventoryRepository(db.jdbc);
     }
     @AfterAll static void cleanup(){if(db!=null)db.close();}
@@ -47,8 +50,8 @@ class InventoryConcurrencyPostgresTest {
         audit=mock(AuditLogFacade.class); service=new InventoryService(repository,audit,new ObjectMapper().findAndRegisterModules(),mock(QualityDataStore.class));
     }
     @AfterEach void clearActor(){ActorContext.clear();}
-    private Movement movement(Direction direction,int quantity,String number){return new Movement(PRODUCT,Scope.RND,direction,"TEST",BigDecimal.valueOf(quantity),LocalDate.now(),number,"MANUAL",null,null,null);}
-    private void stock(int quantity){db.tx.executeWithoutResult(status->{repository.lockBalance(ORG,PRODUCT,Scope.RND,USER);repository.updateBalance(ORG,PRODUCT,Scope.RND,BigDecimal.valueOf(quantity));});}
+    private Movement movement(Direction direction,int quantity,String number){return new Movement(PRODUCT,Scope.RND,direction,"TEST",BigDecimal.valueOf(quantity),LocalDate.now(),number,"MANUAL",null,null,null,"LOT-1","A-01",BigDecimal.valueOf(quantity),"KG");}
+    private void stock(int quantity){db.tx.executeWithoutResult(status->{repository.lockBalance(ORG,PRODUCT,Scope.RND,USER);repository.updateBalance(ORG,PRODUCT,Scope.RND,BigDecimal.valueOf(quantity));repository.lockLot(ORG,PRODUCT,Scope.RND,"LOT-1","A-01","KG");repository.updateLot(ORG,PRODUCT,Scope.RND,"LOT-1","A-01",BigDecimal.valueOf(quantity));});}
     private BigDecimal quantity(){return db.jdbc.queryForObject("SELECT quantity_kg FROM "+db.table("balance"),BigDecimal.class);}
     private long movements(){return db.jdbc.queryForObject("SELECT count(*) FROM "+db.table("movement"),Long.class);}
     private List<String> race(java.util.function.IntConsumer action) throws Exception {
@@ -88,13 +91,13 @@ class InventoryConcurrencyPostgresTest {
     @Test void concurrentShipmentFormsCannotOverwriteEachOther() throws Exception {
         var id=UUID.randomUUID();db.jdbc.update("INSERT INTO "+db.table("shipment")+"(id,organization_id,product_id,inventory_scope,shipment_no,business_date,quantity_kg,actor_id) VALUES(?,?,?,'RND','SHIP',current_date,1,?)",id,ORG,PRODUCT,USER);
         var original=repository.findShipment(ORG,id).orElseThrow().getRevision();
-        assertThat(race(i->service.updateShipment(id,new InventoryService.ShipmentUpdateInput(original,"SHIP",LocalDate.now(),USER,"sender","edit-"+i,null,"recipient","123","address",null,null,null,null))))
+        assertThat(race(i->service.updateShipment(id,new InventoryService.ShipmentUpdateInput(original,"SHIP",LocalDate.now(),USER,"sender","edit-"+i,"LOT-1","recipient","123","address",null,null,null,null,"A-01"))))
             .containsExactlyInAnyOrder("saved","conflict");
     }
     @Test void concurrentSampleFormsCannotOverwriteEachOther() throws Exception {
         var id=UUID.randomUUID();db.jdbc.update("INSERT INTO "+db.table("sample")+"(id,organization_id,product_id,inventory_scope,dispatch_no,business_date,quantity_kg,actor_id) VALUES(?,?,?,'RND','SAMPLE',current_date,1,?)",id,ORG,PRODUCT,USER);
         var original=repository.findSample(ORG,id).orElseThrow().getRevision();
-        assertThat(race(i->service.updateSample(id,new InventoryService.SampleUpdateInput(original,"SAMPLE",LocalDate.now(),"1",BigDecimal.ONE,USER,"recipient","123","address",null,null,null,null,null,null,"edit-"+i,null))))
+        assertThat(race(i->service.updateSample(id,new InventoryService.SampleUpdateInput(original,"SAMPLE",LocalDate.now(),"1",BigDecimal.ONE,USER,"recipient","123","address",null,null,null,null,null,null,"edit-"+i,null,"LOT-1","A-01"))))
             .containsExactlyInAnyOrder("saved","conflict");
     }
     @Test void failureAfterLedgerWriteRollsBackLedgerAndBalanceTogether() {

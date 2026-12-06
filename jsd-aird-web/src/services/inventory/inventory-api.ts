@@ -4,7 +4,7 @@ import { generateUUID } from '@/utils/uuid';
 
 export type InventoryScope = 'RND' | 'PRODUCTION';
 export type InventoryDirection = 'INBOUND' | 'OUTBOUND';
-export type AlertStatus = 'NORMAL' | 'LOW_STOCK' | 'OUT_OF_STOCK';
+export type AlertStatus = 'NORMAL' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'NEGATIVE_STOCK';
 export interface InventoryBalance {
   policyRevision: string;
   productId: string;
@@ -56,6 +56,24 @@ export interface InventoryTransaction {
   actorName: string;
   createdAt: string;
   reversed: boolean;
+  batchNo: string;
+  storageLocation: string;
+  sourceQuantity?: number;
+  sourceUnit: 'KG' | 'G' | 'T';
+}
+export interface InventoryLot {
+  productId: string;
+  productCode: string;
+  productName: string;
+  category: string;
+  scope: InventoryScope;
+  batchNo: string;
+  storageLocation: string;
+  quantityKg: number;
+  quantity: number;
+  unit: 'KG' | 'G' | 'T';
+  updatedAt: string;
+  lastBusinessDate?: string;
 }
 export interface SampleDispatch {
   revision: string;
@@ -84,6 +102,8 @@ export interface SampleDispatch {
   transactionId: string;
   operator: string;
   createdAt: string;
+  batchNo?: string;
+  storageLocation?: string;
 }
 export interface Shipment {
   revision: string;
@@ -98,6 +118,7 @@ export interface Shipment {
   customerName: string;
   senderName?: string;
   batchNo?: string;
+  storageLocation?: string;
   specification?: string;
   packageQuantity?: number;
   totalQuantityKg?: number;
@@ -148,6 +169,8 @@ export interface SampleDispatchUpdateInput {
   customerRequirement?: string;
   customerFeedback?: string;
   status?: 'PENDING' | 'COMPLETED';
+  batchNo?: string;
+  storageLocation?: string;
 }
 export interface ShipmentUpdateInput {
   revision: string;
@@ -156,6 +179,7 @@ export interface ShipmentUpdateInput {
   customerId: string;
   senderName?: string;
   batchNo?: string;
+  storageLocation?: string;
   recipientName?: string;
   recipientPhone?: string;
   shippingAddress?: string;
@@ -168,7 +192,7 @@ export interface ShipmentUpdateInput {
 export interface InitialImport {
   id: string;
   status: 'VALIDATED' | 'INVALID' | 'COMMITTED';
-  rows: Array<Record<string, string | number>>;
+  rows: Array<Record<string, string | number | boolean>>;
   errors: Array<{ rowNumber: number; field: string; message: string }>;
   committedAt?: string;
 }
@@ -191,11 +215,12 @@ export interface InventoryProductOption {
 const key = (input: Record<string, unknown>, fallback: string) =>
   String(input.idempotencyKey ?? (fallback || generateUUID()));
 export const inventoryApi = {
-  async createCustomProduct(name: string, scope: InventoryScope) {
+  async createCustomProduct(name: string, scope: InventoryScope, category: '原材料' | '中间体' | '成品' = '成品') {
     return (
       await httpClient.post<ApiResponse<InventoryProductOption>>('/api/v1/inventory/products', {
         name,
         scope,
+        category,
       })
     ).data.data.id;
   },
@@ -209,6 +234,11 @@ export const inventoryApi = {
   async balances(params: Record<string, unknown> = {}, signal?: AbortSignal) {
     return (
       await httpClient.get<ApiResponse<BalancePage>>('/api/v1/inventory/balances', { params, signal })
+    ).data.data;
+  },
+  async lots(params: Record<string, unknown> = {}) {
+    return (
+      await httpClient.get<ApiResponse<Page<InventoryLot>>>('/api/v1/inventory/lots', { params })
     ).data.data;
   },
   async transactions(params: Record<string, unknown> = {}) {

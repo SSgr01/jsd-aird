@@ -73,7 +73,7 @@ export interface ProductionUpload {
     model?: string;
     message?: string;
     recognitionWarning?: string;
-    recognitionMode?: 'FULL' | 'RULE';
+    recognitionMode?: 'FULL' | 'RULE' | 'TEMPLATE_DATA';
     data?: Record<string, unknown>;
     items?: Array<Record<string, unknown>>;
     issues?: Array<Record<string, unknown>>;

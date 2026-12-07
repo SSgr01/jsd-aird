@@ -156,22 +156,7 @@ public class ProductionUploadRecognitionService {
         result.set("templateCandidates", candidates(matches));
         result.set("issues", objectMapper.valueToTree(parsed.issues()));
 
-        // Experiment uploads use the complete template recognition pipeline;
-        // the light rule pass below only finds a few explicit label/value pairs.
-        // Reuse the complete candidates for production Excel as well, without
-        // replacing the production order's own workbook snapshot.
-        TemplateOfficeFacade.RecognitionBatch fullRecognition = null;
-        if (originalName.endsWith(".xlsx")) {
-            try {
-                var upload = uploads.find(organizationId, uploadId).orElseThrow();
-                fullRecognition = officeStructure.recognizeExperimentWorkbook(
-                        organizationId, upload.createdBy(), fileId, fileId).batch();
-            } catch (RuntimeException exception) {
-                result.put("recognitionWarning", "完整字段识别未完成，已使用规则识别结果："
-                        + exception.getMessage());
-            }
-        }
-        result.put("recognitionMode", fullRecognition == null ? "RULE" : "FULL");
+        result.put("recognitionMode", "TEMPLATE_DATA");
 
         UUID selectedVersionId = null;
         JsonNode metadataMapping = objectMapper.createArrayNode();
@@ -187,11 +172,7 @@ public class ProductionUploadRecognitionService {
             result.set("data", extraction.data());
             result.set("mapping", template.mapping().deepCopy());
             result.set("items", objectMapper.valueToTree(extraction.items()));
-            // The workspace reviews fields with the template center's field manager,
-            // so the recognition result carries that contract plus the engine's own
-            // candidates for anything the template's mapping does not bind.
-            reviewAssembler.attach(result, "XLSX", file.originalName(), parsed.structureSummary(),
-                    template.schema(), template.mapping(), extraction.data(), fullRecognition);
+            result.set("fieldModel", template.schema().path("x-jsd-field-model").deepCopy());
             // A template can contain a perfectly valid physical mapping while
             // its field is still carrying an AUTO.* code (for example when the
             // template was imported before standard-field confirmation).  The
@@ -204,27 +185,6 @@ public class ProductionUploadRecognitionService {
             result.set("data", objectMapper.createObjectNode());
             result.set("mapping", objectMapper.createArrayNode());
             result.set("items", objectMapper.createArrayNode());
-            // Free Excel uploads still need a review queue. Reuse the template
-            // recognition contract with an empty mapping and persist its field
-            // suggestions so confirmation has a durable target.
-            reviewAssembler.attach(result, "XLSX", file.originalName(), parsed.structureSummary(),
-                    objectMapper.createObjectNode(), objectMapper.createArrayNode(), result.path("data"),
-                    fullRecognition);
-            var items = (ArrayNode) result.path("items");
-            for (var suggestion : result.path("recognitionReview").path("items")) {
-                if (!"SCALAR".equals(suggestion.path("kind").asText("SCALAR"))) continue;
-                var payload = suggestion.path("payload");
-                var dataPath = payload.path("dataPath").asText("");
-                if (dataPath.isBlank()) continue;
-                var item = objectMapper.createObjectNode();
-                item.put("itemKey", suggestion.path("id").asText(UUID.randomUUID().toString()));
-                item.put("itemKind", suggestion.path("kind").asText("SCALAR"));
-                item.put("fieldCode", payload.path("fieldCode").asText(""));
-                item.put("dataPath", dataPath);
-                item.put("confidence", suggestion.path("confidence").asDouble(0.5d));
-                item.set("sourceLocator", payload.path("locator").deepCopy());
-                items.add(item);
-            }
         }
 
         uploads.replaceRecognitionFields(uploadId, extractionFields(result));

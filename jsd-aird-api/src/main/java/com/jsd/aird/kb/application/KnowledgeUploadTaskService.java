@@ -8,11 +8,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.jsd.aird.kb.application.port.KnowledgeRepository;
 import com.jsd.aird.kb.application.port.KnowledgeUploadTaskRepository;
+import com.jsd.aird.kb.application.port.KnowledgeUploadTaskRepository.UploadTaskCounts;
+import com.jsd.aird.kb.application.port.KnowledgeUploadTaskRepository.UploadTaskFilter;
 import com.jsd.aird.kb.application.port.KnowledgeUploadTaskRepository.UploadTaskRow;
+import com.jsd.aird.kb.application.port.KnowledgeUploadTaskRepository.UploadTaskState;
+import com.jsd.aird.shared.api.PageResponse;
 import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.security.ActorContext;
 import org.springframework.stereotype.Service;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
@@ -24,10 +29,13 @@ public class KnowledgeUploadTaskService {
 
     private final KnowledgeUploadTaskRepository tasks;
     private final KnowledgeRepository knowledge;
+    private final KnowledgeGovernanceService governance;
 
-    public KnowledgeUploadTaskService(KnowledgeUploadTaskRepository tasks, KnowledgeRepository knowledge) {
+    public KnowledgeUploadTaskService(KnowledgeUploadTaskRepository tasks, KnowledgeRepository knowledge,
+                                      KnowledgeGovernanceService governance) {
         this.tasks = tasks;
         this.knowledge = knowledge;
+        this.governance = governance;
     }
 
     @Transactional
@@ -41,11 +49,61 @@ public class KnowledgeUploadTaskService {
                 command.uploadContext() == null ? JsonNodeFactory.instance.objectNode() : command.uploadContext()));
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public List<UploadTaskView> list(int requestedLimit) {
         var actor = ActorContext.required();
         var limit = Math.min(100, Math.max(1, requestedLimit));
         return tasks.list(actor.organizationId(), limit).stream().map(this::view).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public UploadTaskHistory page(UploadTaskFilter filter, int requestedPage, int requestedSize) {
+        var actor = ActorContext.required();
+        var page = Math.max(1, requestedPage);
+        var size = Math.min(100, Math.max(1, requestedSize));
+        var result = tasks.page(actor.organizationId(), filter, page, size);
+        var total = result.counts().total(filter);
+        return new UploadTaskHistory(new PageResponse<>(result.items().stream().map(this::view).toList(),
+                page, size, total, Math.ceilDiv(total, size)), result.counts());
+    }
+
+    @Transactional(readOnly = true)
+    public List<UploadTaskState> states(List<UUID> ids) {
+        return tasks.states(ActorContext.required().organizationId(), checkedIds(ids));
+    }
+
+    @Transactional
+    public void heartbeat(List<UUID> ids) {
+        var actor = ActorContext.required();
+        tasks.heartbeat(actor.organizationId(), actor.userId(), checkedIds(ids));
+    }
+
+    @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
+    @Transactional
+    public void expireInterrupted() {
+        tasks.expireInterrupted(500);
+    }
+
+    @Transactional
+    public void submit(UUID id, KnowledgeGovernanceService.CreateCommand command) {
+        var actor = ActorContext.required();
+        var task = tasks.lockForSubmission(actor.organizationId(), actor.userId(), id, command.fileId())
+                .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "上传记录不存在"));
+        if (task.documentVersionId() != null) return;
+        if (!Set.of("CHECKING", "SUBMITTING", "FAILED").contains(task.status())) {
+            throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT, "当前上传记录不可提交");
+        }
+        var document = governance.create(command);
+        tasks.update(actor.organizationId(), actor.userId(), id, "QUEUED", 100, null, null,
+                        document.id(), document.currentVersionId(), "已提交解析，离开页面不会取消任务")
+                .orElseThrow(() -> new ApiException(ApiErrorCode.RESOURCE_CONFLICT, "上传记录状态已变化"));
+    }
+
+    private static List<UUID> checkedIds(List<UUID> ids) {
+        if (ids == null || ids.isEmpty() || ids.size() > 100 || ids.stream().anyMatch(java.util.Objects::isNull)) {
+            throw new ApiException(ApiErrorCode.BAD_REQUEST, "每次请选择 1 到 100 条上传记录");
+        }
+        return ids.stream().distinct().toList();
     }
 
     @Transactional
@@ -98,6 +156,7 @@ public class KnowledgeUploadTaskService {
     }
 
     public record CreateCommand(String fileName, long size, JsonNode uploadContext) { }
+    public record UploadTaskHistory(PageResponse<UploadTaskView> page, UploadTaskCounts counts) { }
     public record UpdateCommand(String status, int progress, UUID sourceFileId, JsonNode uploadContext,
                                 UUID documentId, UUID documentVersionId, String message) { }
     public record UploadTaskView(UUID id, UUID actorId, String fileName, long size, String status, int progress,

@@ -56,7 +56,8 @@ final class AgentExperimentProjection {
         }
         int maxLimit = scopedContent ? RANGE_LIMIT : 40;
         int offset = query.path("offset").asInt(0), limit = query.path("limit").asInt(scopedContent ? RANGE_LIMIT : 8);
-        if (!(SECTIONS.contains(section) || "summary".equals(section)) || offset < 0 || offset > 100000 || limit < 1 || limit > maxLimit)
+        if (!(SECTIONS.contains(section) || "summary".equals(section) || "outline".equals(section))
+                || offset < 0 || offset > 100000 || limit < 1 || limit > maxLimit)
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "实验分页：section、offset 或 limit 无效");
         var model = version.editModel();
         var definition = model.path("templateInstance").path("definition");
@@ -69,6 +70,7 @@ final class AgentExperimentProjection {
         // Search resolves identities. Detailed fields, metrics and sample
         // columns belong to the explicit versioned read, not every search hit.
         if ("summary".equals(section)) return result.put("sample_count", model.path("sampleGroups").size());
+        if ("outline".equals(section)) return outline(result, version, offset, limit);
         if ("content".equals(section)) {
             if (hasSelection(query))
                 throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "保存正文不接受样品或字段筛选，请按 offset/limit 分页");
@@ -270,12 +272,43 @@ final class AgentExperimentProjection {
             .replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
     }
 
-    private JsonNode savedDocument(ExperimentModels.Version version) {
+    private ObjectNode outline(ObjectNode result, ExperimentModels.Version version, int offset, int limit) {
+        var model = version.editModel();
+        var snapshot = savedSnapshot(version);
+        var sheets = snapshot.path("sheets");
+        var ordered = new LinkedHashMap<String, JsonNode>();
+        if (sheets.isObject()) {
+            for (var key : snapshot.path("sheetOrder"))
+                if (sheets.has(key.asText())) ordered.put(key.asText(), sheets.path(key.asText()));
+            sheets.properties().stream().sorted(Map.Entry.comparingByKey())
+                .forEach(entry -> ordered.putIfAbsent(entry.getKey(), entry.getValue()));
+        } else {
+            for (var sheet : sheets) ordered.put(Integer.toString(ordered.size()), sheet);
+        }
+        var visible = ordered.values().stream().filter(sheet -> !sheet.path("name").asText().startsWith("_JSD")).toList();
+        var page = result.putArray("worksheets");
+        visible.stream().skip(offset).limit(limit).forEach(sheet -> page.add(sheet.path("name").asText()));
+        result.put("offset", offset).put("total", visible.size()).put("returned", page.size())
+            .put("sample_count", model.path("sampleGroups").size());
+        if (page.size() > 0 && offset + page.size() < visible.size()) result.put("next_offset", offset + page.size());
+        var sections = result.putArray("available_sections");
+        for (var name : SECTIONS.stream().sorted().toList()) {
+            if ("overview".equals(name) || ("content".equals(name) && (!visible.isEmpty() || snapshot.has("body")))
+                    || model.path("samples".equals(name) ? "sampleGroups" : name).size() > 0) sections.add(name);
+        }
+        return result;
+    }
+
+    private JsonNode savedSnapshot(ExperimentModels.Version version) {
         var snapshot = version.editModel().path("documentSnapshot");
         // Legacy Word records display the version's retained document when no edit snapshot exists.
         if (!snapshot.isObject() && version.templateSnapshot() != null && version.templateSnapshot().has("body"))
             snapshot = version.templateSnapshot();
-        return com.jsd.aird.shared.business.BusinessViews.document(snapshot);
+        return snapshot;
+    }
+
+    private JsonNode savedDocument(ExperimentModels.Version version) {
+        return com.jsd.aird.shared.business.BusinessViews.document(savedSnapshot(version));
     }
 
     /** Overview counts and page cursors must describe the same rows, not sample cells. */
@@ -408,6 +441,9 @@ final class AgentExperimentProjection {
         String section = page.path("section").asText();
         if ("summary".equals(section)) return output.append("这是目录摘要，正文尚未读取。结构化样品数：")
             .append(page.path("sample_count").asInt()).append("。样品数不包括背景中的方案、配方或历史引用；请读取同一版本概览后再判断资料缺口。").toString();
+        if ("outline".equals(section)) return output.append("实验目录。资料分区：").append(page.path("available_sections"))
+            .append("。结构化样品数：").append(page.path("sample_count")).append("。工作表（共 ")
+            .append(page.path("total")).append(" 张）：").append(page.path("worksheets")).append("。").toString();
         if ("content".equals(section)) {
             if (page.has("cell_range") || "MATCHED_CELLS".equals(page.path("content_scope").asText())) {
                 if (page.has("cell_range")) {

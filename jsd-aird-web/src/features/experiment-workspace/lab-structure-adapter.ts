@@ -11,7 +11,23 @@ import type {
   ExperimentImportConfiguration,
   ExperimentDomain,
 } from '@/features/template-workspace/types';
-import { labSheet, labFieldPosition, labAddress, labLastColumn } from './lab-template';
+import { labSheet, labFieldPosition, labAddress, labLastColumn, type LabSheet } from './lab-template';
+
+function sampleLabelAddress(sheet: LabSheet, row: number, firstSampleColumn: number, label: string) {
+  const expected = label.trim();
+  const match = Object.entries(sheet.cellData?.[row] ?? {}).find(([column, cell]) => {
+    if (Number(column) >= firstSampleColumn || !expected) return false;
+    const richText = cell.p as { body?: { dataStream?: string } } | undefined;
+    const text = cell.v ?? richText?.body?.dataStream;
+    return typeof text === 'string' && text.trim() === expected;
+  });
+  const column = match ? Number(match[0]) : 1;
+  const merge = sheet.mergeData?.find((range) =>
+    range.startRow <= row && row <= range.endRow
+    && range.startColumn <= column && column <= range.endColumn,
+  );
+  return merge ? labAddress(merge.startRow, merge.startColumn) : labAddress(row, column);
+}
 
 /** Compatibility boundary for the previously published packages; editor knows only generic geometry. */
 export function labWorkbookInstance(
@@ -29,6 +45,10 @@ export function labWorkbookInstance(
   const total = labFieldPosition(sheet, 'formula.total');
   const lastRow = Math.max(...Object.keys(sheet.cellData ?? {}).map(Number));
   if (!firstIdentity || !total) return undefined;
+  const first = def.firstSampleColumn;
+  const material = def.formulaMaterialColumn ?? 1;
+  const materialCode = def.formulaMaterialCodeColumn ?? material;
+  const formulaStart = def.formulaStartRow ?? firstIdentity.row + 1;
   const parent: TemplateBinding = {
     bindingId: 'comparison',
     componentId: 'comparison',
@@ -45,7 +65,7 @@ export function labWorkbookInstance(
       sheetId: sheet.id,
       sheetName: sheet.name,
       range: `B7:${labAddress(lastRow, last)}`,
-      dataRange: `C7:${labAddress(lastRow, last)}`,
+      dataRange: `${labAddress(6, first)}:${labAddress(lastRow, last)}`,
       structureType: 'COLUMN_TABLE',
       componentId: 'comparison',
     },
@@ -78,7 +98,7 @@ export function labWorkbookInstance(
     if (!at) continue;
     const sample = field.scope === 'SAMPLE';
     const range = sample
-      ? `C${at.row + 1}:${labAddress(at.row, last)}`
+      ? `${labAddress(at.row, first)}:${labAddress(at.row, last)}`
       : labAddress(at.row, at.column);
     const locator = {
       sheetId: sheet.id,
@@ -86,7 +106,9 @@ export function labWorkbookInstance(
       componentId: sample ? 'comparison' : 'common',
       address: range,
       valueRange: range,
-      labelRange: labAddress(at.row, sample ? 1 : Math.max(0, at.column - 1)),
+      labelRange: sample
+        ? sampleLabelAddress(sheet, at.row, first, field.label)
+        : labAddress(at.row, Math.max(0, at.column - 1)),
       valueMode: sample ? 'ARRAY_ROW' : 'SCALAR',
       valueSource: field.valueSource,
       unit: field.unit,
@@ -161,10 +183,11 @@ export function labWorkbookInstance(
         parentBindingId: 'comparison',
         recordAxis: 'COLUMN',
         itemAxis: 'ROW',
-        labelRange: `B${firstIdentity.row + 2}:B${total.row}`,
-        valueRange: `C${firstIdentity.row + 2}:${labAddress(total.row - 1, last)}`,
-        totalRange: `C${total.row + 1}:${labAddress(total.row, last)}`,
+        labelRange: `${labAddress(formulaStart, materialCode)}:${labAddress(total.row - 1, materialCode)}`,
+        valueRange: `${labAddress(formulaStart, first)}:${labAddress(total.row - 1, last)}`,
+        totalRange: `${labAddress(total.row, first)}:${labAddress(total.row, last)}`,
         labelSemantic: 'MATERIAL_CODE',
+        ...(def.formulaMaterialCodeColumn !== undefined ? { labelField: { name: '物料编号' } } : {}),
         valueSemantic: 'ACTUAL_QTY',
       },
     ],
@@ -175,6 +198,6 @@ export function labWorkbookInstance(
       sheet.columnData?.[String(record.index - 1)]?.custom?.lab?.sampleKey ?? generateUUID();
   for (const item of instance.items)
     item.id =
-      sheet.cellData?.[String(item.index - 1)]?.['1']?.custom?.lab?.lineId ?? generateUUID();
+      sheet.cellData?.[String(item.index - 1)]?.[String(material)]?.custom?.lab?.lineId ?? generateUUID();
   return instance;
 }

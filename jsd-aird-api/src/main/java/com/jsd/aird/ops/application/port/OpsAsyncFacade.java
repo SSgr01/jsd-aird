@@ -57,6 +57,10 @@ public interface OpsAsyncFacade {
         return Optional.empty();
     }
 
+    default int countSucceededJobs(UUID organizationId, String jobType, String idempotencyKeyPrefix) {
+        return 0;
+    }
+
     default QueueCapacityView queueCapacity(UUID organizationId) {
         return new QueueCapacityView(0, 20, 0, 100, 20, 2);
     }

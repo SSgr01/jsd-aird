@@ -92,8 +92,13 @@ public class JdbcDataRepository implements DataRepository {
         if (actorId != null) payload.put("actorId", actorId.toString());
         jdbc.update("""
                 INSERT INTO ops.async_job (id, organization_id, job_type, status, payload_jsonb, priority, idempotency_key)
-                VALUES (?, ?, 'DATA_IMPORT_PARSE', 'READY', ?, 50, ?)
-                """, asyncJobId, organizationId, pgJson(payload), "data-import-parse:" + importJobId + ":" + asyncJobId);
+                SELECT ?, organization_id,
+                       CASE WHEN source_owner='EXPERIMENT' AND source_format='XLS'
+                            THEN 'DATA_EXPERIMENT_CONVERT_XLS' ELSE 'DATA_IMPORT_PARSE' END,
+                       'READY', ?, 50, ?
+                FROM data.import_job WHERE organization_id=? AND id=?
+                """, asyncJobId, pgJson(payload), "data-import-parse:" + importJobId + ":" + asyncJobId,
+                organizationId, importJobId);
         updateJobStatus(organizationId, importJobId, "QUEUED", 0, "QUEUED", null);
     }
 
@@ -105,7 +110,7 @@ public class JdbcDataRepository implements DataRepository {
                        category_id,
                        parser_version, error_message, created_at, updated_at,
                        import_contract_version, contract_hash, compatibility_status,
-                       import_purpose, target_experiment_category_id
+                       import_purpose, target_experiment_category_id, '[]' AS missing_image_sheets
                 FROM data.import_job WHERE organization_id = ? AND id = ? AND hidden_at IS NULL
                 """, this::mapJob, organizationId, importJobId).stream().findFirst();
     }
@@ -154,7 +159,15 @@ public class JdbcDataRepository implements DataRepository {
                        category_id,
                        parser_version, error_message, created_at, updated_at,
                        import_contract_version, contract_hash, compatibility_status,
-                       import_purpose, target_experiment_category_id
+                       import_purpose, target_experiment_category_id,
+                       (SELECT jsonb_agg(issue->'sheet') FROM jsonb_array_elements(
+                            COALESCE(compatibility_report_jsonb->'missingWorkbookImages', '[]')) issue
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM ops.experiment_workbook_image image
+                            WHERE image.organization_id = import_job.organization_id
+                              AND image.source_file_id = import_job.source_file_id
+                              AND image.image_name = issue->>'imageName'
+                        ))::text AS missing_image_sheets
                 FROM data.import_job
                 WHERE
                 """ + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?", this::mapJob, rows.toArray());
@@ -204,7 +217,8 @@ public class JdbcDataRepository implements DataRepository {
             case "ALL", "ORG" -> { }
             case "SELF", "CREATOR" -> { conditions.add("created_by = ?"); parameters.add(dataScope.actorId()); }
             case "DEPARTMENT" -> {
-                conditions.add("department_id = (SELECT department_id FROM iam.app_user WHERE id = ? AND organization_id = source_entries.organization_id)");
+                conditions.add(com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                        "department_id", "source_entries.organization_id", "?"));
                 parameters.add(dataScope.actorId());
             }
             case "SELECTED" -> {
@@ -308,7 +322,7 @@ public class JdbcDataRepository implements DataRepository {
                        category_id,
                        parser_version, error_message, created_at, updated_at,
                        import_contract_version, contract_hash, compatibility_status,
-                       import_purpose, target_experiment_category_id
+                       import_purpose, target_experiment_category_id, '[]' AS missing_image_sheets
                 FROM data.import_job WHERE organization_id = ? AND id = ? AND hidden_at IS NULL FOR UPDATE
                 """, this::mapJob, organizationId, importJobId).stream().findFirst();
     }
@@ -377,7 +391,7 @@ public class JdbcDataRepository implements DataRepository {
                        category_id,
                        parser_version, error_message, created_at, updated_at,
                        import_contract_version, contract_hash, compatibility_status,
-                       import_purpose, target_experiment_category_id
+                       import_purpose, target_experiment_category_id, '[]' AS missing_image_sheets
                 FROM data.import_job
                 WHERE organization_id = ? AND source_sha256 = ? AND template_version_id = ?
                   AND status = 'COMPLETED'
@@ -1026,6 +1040,8 @@ public class JdbcDataRepository implements DataRepository {
     }
 
     private Job mapJob(ResultSet rs, int rowNum) throws java.sql.SQLException {
+        var missingImages = new ArrayList<String>();
+        parse(rs.getString("missing_image_sheets")).forEach(item -> missingImages.add(item.asText()));
         return new Job(rs.getObject("id", UUID.class), rs.getObject("source_file_id", UUID.class),
                 rs.getString("source_sha256"), rs.getString("source_file_name"), rs.getString("source_format"),
                 rs.getObject("template_version_id", UUID.class),
@@ -1034,7 +1050,7 @@ public class JdbcDataRepository implements DataRepository {
                 rs.getString("error_message"), rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant(),
                 (Integer) rs.getObject("import_contract_version"), rs.getString("contract_hash"),
                 rs.getString("compatibility_status"), rs.getString("import_purpose"),
-                rs.getObject("target_experiment_category_id", UUID.class));
+                rs.getObject("target_experiment_category_id", UUID.class), List.copyOf(missingImages));
     }
 
     private List<Integer> ints(JsonNode node) {

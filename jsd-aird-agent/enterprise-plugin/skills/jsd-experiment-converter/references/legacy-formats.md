@@ -1,6 +1,6 @@
 # 旧格式：只在遇到 .xls / .doc 时读取
 
-服务器文件夹模式由 `folder_conversion(action=source)` 在后台完成严格规范化并提供 XLSX/DOCX 工作副本；源与副本指纹分别保留，详见 [server-folder.md](server-folder.md)。此模式不要执行下文的本地 LibreOffice Kit 流程，也不在沙箱重新转换。
+服务器文件夹模式由 `folder_conversion(action=source)` 在后台提供 XLSX/DOCX 工作副本。XLS 保真差异记录为告警，DOC 须通过严格校验。源与副本指纹分别保留，详见 [server-folder.md](server-folder.md)。此模式不要执行下文的本地 LibreOffice Kit 流程，也不在沙箱重新转换。
 
 以下转换器说明适用于本地模式；其他系统模式只在实际工具明确支持时使用对应适配。不要把全部旧格式的预转换设为所有 xlsx 的前置关卡。
 
@@ -32,4 +32,4 @@ xls 优先对比原件（xlrd）与副本（openpyxl）的表名、坐标、原�
 
 docx 检查全部表（含嵌套）、段落、组编号及配方结构；可与原件另一路可用文本提取交叉核对。UV高硬度样本应识别2张表（外层+嵌套）、6组、8种材料。XZ文档没有已验证映射，不能套用UV样本。
 
-`execute_plan.py` 已支持 `.docx` 原件（含嵌套表），按原件 SHA256 绑定计划，`source_sheet` 用 `table-N`，地址按真实表格网格推导（跨列/纵向合并会改变列号），详见 execution.md。本地 `.xls`/`.doc` 仍需先转换副本并核对，未完成适配前保持 blocked；服务器文件夹任务使用后台已经严格核验的副本。任何模式都不能把未执行或失败说成完成。
+`execute_plan.py` 已支持 `.docx` 原件（含嵌套表），按原件 SHA256 绑定计划，`source_sheet` 用 `table-N`，地址按真实表格网格推导（跨列/纵向合并会改变列号），详见 execution.md。本地 `.xls`/`.doc` 仍需先转换副本并核对，未完成适配前保持 blocked。服务器文件夹任务使用后台生成的可读副本。任何模式都不能把未执行或失败说成完成。

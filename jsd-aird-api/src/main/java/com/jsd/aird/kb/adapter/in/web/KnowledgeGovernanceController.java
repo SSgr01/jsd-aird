@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.jsd.aird.kb.application.KnowledgeGovernanceService;
+import com.jsd.aird.kb.application.KnowledgeUploadTaskService;
 import com.jsd.aird.kb.application.KnowledgeGovernanceService.DocumentRevision;
 import com.jsd.aird.core.api.ProjectResourceFacade.ProjectRelationTarget;
 import com.jsd.aird.kb.application.port.KnowledgeGovernanceRepository;
@@ -29,9 +30,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class KnowledgeGovernanceController {
 
     private final KnowledgeGovernanceService service;
+    private final KnowledgeUploadTaskService uploadTasks;
 
-    public KnowledgeGovernanceController(KnowledgeGovernanceService service) {
+    public KnowledgeGovernanceController(KnowledgeGovernanceService service, KnowledgeUploadTaskService uploadTasks) {
         this.service = service;
+        this.uploadTasks = uploadTasks;
     }
 
     @PostMapping("/uploads/preflight")
@@ -41,9 +44,19 @@ public class KnowledgeGovernanceController {
 
     @PostMapping(value = "/documents", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ApiResponse<?> create(@Valid @RequestBody CreateRequest request) {
-        return success(service.create(new KnowledgeGovernanceService.CreateCommand(request.fileId(), request.title(),
+        return success(service.create(createCommand(request)));
+    }
+
+    @PostMapping("/upload-tasks/{id}/submit")
+    public ApiResponse<Void> submit(@PathVariable UUID id, @Valid @RequestBody CreateRequest request) {
+        uploadTasks.submit(id, createCommand(request));
+        return success(null);
+    }
+
+    private KnowledgeGovernanceService.CreateCommand createCommand(CreateRequest request) {
+        return new KnowledgeGovernanceService.CreateCommand(request.fileId(), request.title(),
                 request.libraryScope(), request.categoryId(), request.tags(), request.resolution(),
-                request.targetDocumentId(), request.sourceInfo(), targets(request.projectRelations()))));
+                request.targetDocumentId(), request.sourceInfo(), targets(request.projectRelations()));
     }
 
     private List<ProjectRelationTarget> targets(List<ProjectRelationRequest> values) {

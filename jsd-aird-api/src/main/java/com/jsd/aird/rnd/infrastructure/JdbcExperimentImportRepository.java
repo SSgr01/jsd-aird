@@ -3,6 +3,7 @@ package com.jsd.aird.rnd.infrastructure;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jsd.aird.iam.api.RecordDataScope;
 import com.jsd.aird.rnd.application.port.ExperimentImportRepository;
 import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
@@ -10,6 +11,7 @@ import org.postgresql.util.PGobject;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.UUID;
 import java.util.List;
 import java.util.Optional;
@@ -87,7 +89,18 @@ public class JdbcExperimentImportRepository implements ExperimentImportRepositor
 
     @Override
     public Optional<Job> find(UUID organizationId, UUID id) {
-        return list(organizationId).stream().filter(job -> job.id().equals(id)).findFirst();
+        return queryJobs(" AND j.id = ?", List.of(organizationId, id)).stream().findFirst();
+    }
+
+    @Override
+    public Optional<UUID> findLatestIdByExperiment(UUID organizationId, UUID experimentId, RecordDataScope scope) {
+        var args = new ArrayList<Object>(List.of(organizationId, experimentId));
+        var scopeSql = scope.sqlCondition("j", args);
+        return jdbc.queryForList("""
+                SELECT j.id FROM rnd.experiment_import_job j
+                WHERE j.organization_id = ? AND j.experiment_id = ? AND j.status <> 'CANCELLED'
+                """ + scopeSql + " ORDER BY j.created_at DESC, j.id DESC LIMIT 1", UUID.class, args.toArray())
+                .stream().findFirst();
     }
 
     @Override
@@ -190,27 +203,34 @@ public class JdbcExperimentImportRepository implements ExperimentImportRepositor
 
     @Override
     public List<Job> list(UUID organizationId) {
-        return list(organizationId, com.jsd.aird.iam.api.RecordDataScope.all());
+        return list(organizationId, RecordDataScope.all());
     }
 
     @Override
-    public List<Job> list(UUID organizationId, com.jsd.aird.iam.api.RecordDataScope scope) {
-        var args = new java.util.ArrayList<Object>();
-        args.add(organizationId);
+    public List<Job> list(UUID organizationId, RecordDataScope scope) {
+        var args = new ArrayList<Object>(List.of(organizationId));
         var scopeSql = scope.sqlCondition("j", args);
+        return queryJobs(scopeSql + " ORDER BY j.created_at DESC, j.id DESC", args);
+    }
+
+    private List<Job> queryJobs(String conditions, List<Object> args) {
         return jdbc.query("""
                 SELECT j.id, j.source_file_id, j.source_file_name, j.source_sha256, j.source_format, j.status,
                        j.experiment_id, j.error_message, j.category_name, j.project_id,
                        p.name project_name, j.stage_id, s.name stage_name,
-                       j.task_id, t.name task_name, j.visibility, j.created_at
+                       j.task_id, t.name task_name, j.visibility, j.created_at,
+                       ARRAY(SELECT item->>'sheet' FROM jsonb_array_elements(
+                           COALESCE(j.parse_result_jsonb #> '{custom,missingWorkbookImages}', '[]'::jsonb)) item
+                           WHERE NOT EXISTS (
+                               SELECT 1 FROM ops.experiment_workbook_image i WHERE i.organization_id=j.organization_id
+                                 AND i.source_file_id=j.source_file_id AND i.image_name=item->>'imageName'))
+                           AS missing_image_sheets
                 FROM rnd.experiment_import_job j
                 LEFT JOIN mdm.project p ON p.id=j.project_id
                 LEFT JOIN mdm.project_stage s ON s.id=j.stage_id
                 LEFT JOIN mdm.project_task t ON t.id=j.task_id
                 WHERE j.organization_id=? AND j.status <> 'CANCELLED'
-                """ + scopeSql + "\n" + """
-                ORDER BY j.created_at DESC
-                """, (result, row) -> new Job(
+                """ + conditions, (result, row) -> new Job(
                 result.getObject("id", UUID.class),
                 result.getObject("source_file_id", UUID.class),
                 result.getString("source_file_name"),
@@ -227,7 +247,8 @@ public class JdbcExperimentImportRepository implements ExperimentImportRepositor
                 result.getObject("task_id", UUID.class),
                 result.getString("task_name"),
                 result.getString("visibility"),
-                result.getTimestamp("created_at").toInstant(), 0, null), args.toArray());
+                result.getTimestamp("created_at").toInstant(), 0, null,
+                List.of((String[]) result.getArray("missing_image_sheets").getArray())), args.toArray());
     }
 
     @Override

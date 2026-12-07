@@ -23,6 +23,7 @@ from aird_agent.evidence.quotes import resolve_quote as resolve_quote
 from aird_agent.evidence.quotes import review_quotes
 
 REVIEW_CONTEXT_POLICY = "complete-cited-block-review-boundaries-v10"
+REPORT_COVERAGE_POLICY = "report-body-coverage-v1"
 
 
 def uses_source_review(run):
@@ -83,6 +84,7 @@ def report_digest(title, text, matrix):
     return digest({
         "title": title, "text": text, "matrix": matrix, "quality_check_version": 3,
         "source_context_policy": REVIEW_CONTEXT_POLICY,
+        "report_coverage_policy": REPORT_COVERAGE_POLICY,
     })
 
 
@@ -731,6 +733,11 @@ class ReportAuditor:
             "标题、连接文字、明确的验证建议或本次证据缺口可判NON_FACTUAL；其中夹带的事实仍须核对。支持推断的前提和推导，不要求原文逐字给出相同建议。"
             "source_quotes是原文，unit中的quotes指定其可用引用。SUPPORTED只能引用该unit提供的s编号；没有quotes时quote_ids为空。"
             "核对所有研究问题是否已回答或诚实说明本次证据缺口。纠正用户前提可以是COVERED；缺少会改变结论的对象或条件则是MISSING。"
+            "覆盖检查的交付物是当前待核查的报告正文。对user_request等覆盖项，从整条请求识别用户要求写入报告的内容，"
+            "保留研究问题、分析结果、证据、限制及明确要求写入报告的章节。"
+            "执行预审、提交核查、测试拦截、保存及在对话中回传工具结果、状态和回执属于工作流程。"
+            "报告正文缺少这些流程的执行记录，尤其尚未产生的核查或保存回执，不能据此判MISSING。"
+            "例如，要求修订实验结论、保存报告并回传保存回执时，只按修订后的实验结论和报告内容要求判覆盖。"
             "EXPLICIT_GAP表示本次证据不足，不等于文献全文没有报道。request仅用于理解任务，不是事实证据。"
             "review_scope=UNIT_FACTS时只核查units、questions为空；QUESTION_COVERAGE时使用完整report_context核查questions、units为空。"
             "输出严格JSON，不遗漏、重复或增加required_unit_ids、required_question_ids中的ID，理由简短且不添加新事实："

@@ -11,7 +11,21 @@ import org.apache.poi.ss.usermodel.Workbook;
 public record EmbeddedOfficeImage(byte[] bytes, String extension, String contentType, int pictureType,
                                   int width, int height) {
     public static EmbeddedOfficeImage read(JsonNode drawing, JsonNode resources) {
+        return read(drawing, resources, null);
+    }
+
+    public static EmbeddedOfficeImage read(JsonNode drawing, JsonNode resources, WorkbookImageStore storage) {
         var source = drawing.path("source").asText("");
+        if (storage != null && source.startsWith(WorkbookImageStore.URL_PREFIX)) {
+            var reference = source.substring(WorkbookImageStore.URL_PREFIX.length()).split("/", -1);
+            if (reference.length != 2) throw new IllegalArgumentException("实验图片引用无效");
+            try (var image = storage.open(java.util.UUID.fromString(reference[0]), reference[1])) {
+                var bytes = com.jsd.aird.shared.resource.BoundedStreams.readBytes(image.stream(), 128L * 1024 * 1024);
+                return decode(bytes);
+            } catch (Exception exception) {
+                throw new IllegalArgumentException("图片无法导出：" + exception.getMessage(), exception);
+            }
+        }
         if (!source.startsWith("data:")) {
             for (var resource : resources) {
                 if (resource.path("id").asText().equals(source)
@@ -29,6 +43,13 @@ public record EmbeddedOfficeImage(byte[] bytes, String extension, String content
             if (source.length() - comma - 1 > 7_000_000) throw new IllegalArgumentException("图片超过 5 MB");
             var bytes = Base64.getDecoder().decode(source.substring(comma + 1));
             if (bytes.length > 5 * 1024 * 1024) throw new IllegalArgumentException("图片超过 5 MB");
+            return decode(bytes);
+        } catch (Exception exception) {
+            throw new IllegalArgumentException("图片无法导出：" + exception.getMessage(), exception);
+        }
+    }
+
+    private static EmbeddedOfficeImage decode(byte[] bytes) throws java.io.IOException {
             try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
                 var readers = ImageIO.getImageReaders(input);
                 if (!readers.hasNext()) throw new IllegalArgumentException("图片内容损坏");
@@ -52,9 +73,6 @@ public record EmbeddedOfficeImage(byte[] bytes, String extension, String content
                     return new EmbeddedOfficeImage(bytes, "png", "image/png", Workbook.PICTURE_TYPE_PNG, width, height);
                 } finally { reader.dispose(); }
             }
-        } catch (Exception exception) {
-            throw new IllegalArgumentException("图片无法导出：" + exception.getMessage(), exception);
-        }
     }
 
     public static double dimension(JsonNode value, double fallback) {

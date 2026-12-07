@@ -30,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import com.jsd.aird.shared.security.Actor;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -81,17 +82,25 @@ public class ExperimentService {
     public PageResponse<Summary> search(ExperimentRepository.Search query) {
         var actor = ActorContext.required();
         var normalized = normalize(query);
-        if (authorization != null) {
-            var scope = authorization.resolveScope(new PermissionCheck(actor.organizationId(), actor.userId(),
-                    "eln.view.view", "EXPERIMENT", null, "READ"));
-            if (!scope.allowed()) throw new ApiException(ApiErrorCode.PERMISSION_DENIED, "当前用户没有实验查看权限");
-            normalized = normalized.withScope(new ExperimentRepository.DataScopeFilter(
-                    scope.scopeType(), actor.userId(), scope.targetIds()));
-        }
+        if (authorization != null) normalized = normalized.withScope(experimentReadScope(actor));
         var items = repository.search(actor.organizationId(), normalized);
         var total = repository.count(actor.organizationId(), normalized);
         return new PageResponse<>(items, normalized.page(), normalized.size(), total,
                 (total + normalized.size() - 1) / normalized.size());
+    }
+
+    public List<String> searchOwnerNames(String keyword) {
+        var actor = ActorContext.required();
+        return repository.searchOwnerNames(actor.organizationId(), keyword == null ? "" : keyword.strip(),
+                experimentReadScope(actor));
+    }
+
+    private ExperimentRepository.DataScopeFilter experimentReadScope(Actor actor) {
+        if (authorization == null) return new ExperimentRepository.DataScopeFilter("ALL", actor.userId(), java.util.Set.of());
+        var scope = authorization.resolveScope(new PermissionCheck(actor.organizationId(), actor.userId(),
+                "eln.view.view", "EXPERIMENT", null, "READ"));
+        if (!scope.allowed()) throw new ApiException(ApiErrorCode.PERMISSION_DENIED, "当前用户没有实验查看权限");
+        return new ExperimentRepository.DataScopeFilter(scope.scopeType(), actor.userId(), scope.targetIds());
     }
 
     public Detail detail(UUID id) {
@@ -102,6 +111,17 @@ public class ExperimentService {
                     .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "实验不存在")));
             return timing.phase("normalize", () -> normalize(loaded));
         }
+    }
+
+    public ObjectNode analysisReference(UUID id, long revision) {
+        var actor = ActorContext.required();
+        requireView(id);
+        var detail = repository.detail(actor.organizationId(), id)
+                .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "实验不存在"));
+        if (detail.summary().revision() != revision)
+            throw new ApiException(ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT, "实验已更新，请刷新列表后重新选择");
+        return json.createObjectNode().put("kind", "EXPERIMENT").put("resource_id", id.toString())
+                .put("version_id", detail.currentVersionId().toString()).put("version_hash", canonicalizer.hash(detail.editModel()));
     }
 
     public List<ExperimentRepository.SourceReference> sourceReferences(UUID id) {
@@ -873,7 +893,7 @@ public class ExperimentService {
                 query.dateTo(),
                 page,
                 size
-        );
+        ).withUncategorized(query.uncategorized());
     }
 
     private String status(String value) {

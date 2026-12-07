@@ -102,6 +102,7 @@ export function primaryDomainForRequest(url: string): string | undefined {
   if (/\/experiments|\/experiment-categories/.test(url)) return 'experiments';
   if (/\/tasks/.test(url)) return 'tasks';
   if (/\/projects|\/project-stages|\/stages/.test(url)) return 'projects';
+  if (/\/knowledge\/upload-tasks\/(?:states|heartbeat)(?:\?|$)/.test(url)) return 'knowledge-upload-history';
   if (/\/knowledge|\/kb\//.test(url)) return 'knowledge';
   if (/\/data\//.test(url)) return 'data';
   if (/\/inventory\//.test(url)) return 'inventory';
@@ -110,6 +111,7 @@ export function primaryDomainForRequest(url: string): string | undefined {
 
 export function domainsForRequest(url: string): string[] {
   if (/\/auth\//.test(url)) return [];
+  if (/\/knowledge\/upload-tasks\/heartbeat(?:\?|$)/.test(url)) return [];
   // Confirmation changes the experiment's review marker only. It cannot change
   // project membership or the source import's parsing/publication status.
   if (/\/api\/v1\/experiments\/[^/]+\/confirm-data(?:\?|$)/.test(url)) return ['experiments'];

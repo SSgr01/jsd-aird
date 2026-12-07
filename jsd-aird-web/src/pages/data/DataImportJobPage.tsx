@@ -644,6 +644,7 @@ export function DataImportJobPage({
   return (
     <DataWorkbenchShell
       maximizable={workspaceMode === 'EXPERIMENT'}
+      editorFullscreen={workspaceMode === 'EXPERIMENT'}
       breadcrumb={workspaceMode === 'EXPERIMENT' ? '实验中心 / 导入确认' : '数据中心 / 导入确认'}
       title={preview.job.sourceFileName}
       leading={<Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate(workspaceMode === 'EXPERIMENT' ? '/experiments/upload' : (canCreate ? '/data/upload' : '/data/view'))}>{workspaceMode === 'EXPERIMENT' ? '返回实验上传' : (canCreate ? '返回上传' : '返回数据查看')}</Button>}

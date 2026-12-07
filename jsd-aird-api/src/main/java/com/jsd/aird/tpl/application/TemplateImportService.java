@@ -383,6 +383,14 @@ public class TemplateImportService {
         return repository.list(actor.organizationId(), uploadScope());
     }
 
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public com.jsd.aird.shared.api.PageResponse<TemplateImportRepository.ImportJobView> page(
+            String status, String keyword, int page, int size) {
+        var actor = ActorContext.required();
+        return repository.page(actor.organizationId(), uploadScope(), status, keyword,
+                Math.max(1, page), Math.max(1, Math.min(size, 100)));
+    }
+
     public List<TemplateImportRepository.ImportTarget> listTargets() {
         var actor = ActorContext.required();
         return repository.listTargets(actor.organizationId(), uploadScope());

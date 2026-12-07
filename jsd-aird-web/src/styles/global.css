@@ -2331,6 +2331,22 @@ a:active,
   background: var(--app-surface-subtle);
 }
 
+.experiment-canvas-ocr {
+  position: absolute;
+  z-index: 30;
+  width: max-content;
+  max-width: min(420px, calc(100% - 24px));
+  max-height: min(9em, 30%);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--app-border);
+  background: var(--workspace-panel, #fff);
+  color: var(--app-text);
+  font-size: 13px;
+}
+
 .univer-editor-surface {
   position: absolute;
   inset: 0;
@@ -6923,17 +6939,15 @@ a:active,
   box-sizing: border-box;
 }
 .file-preview-pdf-page {
-  position: relative;
   width: max-content;
   max-width: 100%;
   margin: 0 auto;
-  background: #fff;
-  box-shadow: 0 2px 10px rgb(0 0 0 / 16%);
 }
 .file-preview-pdf-canvas-frame {
-  position: relative;
   width: max-content;
   max-width: 100%;
+  background: #fff;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 16%);
 }
 .file-preview-pdf-page canvas {
   display: block;
@@ -6941,14 +6955,13 @@ a:active,
   height: auto !important;
 }
 .file-preview-pdf-page figcaption {
-  position: absolute;
-  right: 8px;
-  bottom: 7px;
-  padding: 2px 6px;
-  border-radius: 3px;
-  background: rgb(0 0 0 / 65%);
-  color: #fff;
-  font-size: 12px;
+  margin-top: 6px;
+  padding-inline-end: 2px;
+  color: var(--app-text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 .file-preview-pdf-state {
   display: grid;
@@ -7283,5 +7296,11 @@ a:active,
 @media (max-width: 720px) {
   .app-content.app-content-knowledge-workbench {
     padding: 68px 16px 16px;
+  }
+}
+
+@media (max-width: 767px) {
+  .app-content.app-content-knowledge-workbench:has(> .knowledge-document-view) {
+    padding: 12px 16px 16px;
   }
 }

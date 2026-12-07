@@ -82,8 +82,10 @@ class ExpertCatalogServiceTest {
         assertEquals(current, service.resolve("technical-assistant", false));
         var skills = new java.util.HashSet<String>();
         current.path("skills").forEach(skill -> skills.add(skill.asText()));
-        assertEquals(java.util.Set.of("literature-review", "technical-comparison", "formulation-analysis",
-                "experiment-comparison", "jsd-experiment-reading", "research-design"), skills);
+        assertEquals(java.util.Set.of("literature-review", "scientific-writing", "peer-review",
+                "technical-comparison", "formulation-analysis",
+                "experiment-comparison", "jsd-experiment-reading", "research-design", "scientific-visualization",
+                "statistical-analysis", "analytical-method-validation", "molecular-calculation"), skills);
         for (var expert : service.list().path("experts"))
             assertNotEquals("technical-assistant", expert.path("id").asText());
         current.put("name", "caller mutation");

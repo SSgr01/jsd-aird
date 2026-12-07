@@ -9,16 +9,19 @@ import type { UploadWorkspace } from '@/components/upload-workspace';
 import { ExperimentUploadPage } from './ExperimentUploadPage';
 
 const api = vi.hoisted(() => ({
-  categories: vi.fn(), imports: vi.fn(), stage: vi.fn(), templates: vi.fn(),
-  jobs: vi.fn(), conversions: vi.fn(), create: vi.fn(), syncStatus: vi.fn(),
+  categories: vi.fn(), history: vi.fn(), stage: vi.fn(), templates: vi.fn(),
+  create: vi.fn(), syncStatus: vi.fn(),
   importFile: vi.fn(), createConversion: vi.fn(), startConversions: vi.fn(),
 }));
 vi.mock('@/services/experiments/experiment-api', () => ({
-  listCategories: api.categories, listExperimentImports: api.imports, stageExperimentFile: api.stage,
+  listCategories: api.categories, listExperimentUploadHistory: api.history, stageExperimentFile: api.stage,
   importExperimentFile: api.importFile,
+  EXCEL_UPLOAD_LIMIT: 512 * 1024 * 1024,
+  EXPERIMENT_UPLOAD_LIMIT: 200 * 1024 * 1024,
+  isExperimentExcel: (name: string) => /\.xlsx?$/i.test(name),
 }));
 vi.mock('@/services/data/data-api', () => ({ dataApi: {
-  listTemplates: api.templates, listExperimentJobs: api.jobs, conversions: api.conversions,
+  listTemplates: api.templates,
   createExperimentJob: api.create, experimentSyncStatus: api.syncStatus,
   createConversion: api.createConversion, startConversions: api.startConversions,
 } }));
@@ -35,7 +38,9 @@ vi.mock('@/components/upload-workspace', () => ({
   UploadWorkspace: (props: ComponentProps<typeof UploadWorkspace>) => <div>
     {props.classification}
     <span>导入记录数：{props.rightCount}</span>
-    {props.records?.map(record => <div key={record.id}><span>{record.status?.label}</span>{record.detail}{record.actions}</div>)}
+    {props.records?.map(record => <div key={record.id}><span>{record.name}</span><span>{record.status?.label}</span>{record.detail}{record.actions}</div>)}
+    <button onClick={() => props.onPageChange?.(2, 8)}>第二页</button>
+    <input aria-label="搜索文件名" value={props.searchValue} onChange={event => props.onSearchChange?.(event.target.value)} />
     <button onClick={() => props.onFilesChange([{
       uid: 'file', name: '实验.xlsx', originFileObj: Object.assign(new File(['data'], '实验.xlsx'), {
         uid: 'file', lastModifiedDate: new Date(),
@@ -52,9 +57,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.categories.mockResolvedValue([{ id: 'category', name: '实验分类' }]);
   api.templates.mockResolvedValue([{ versionId: 'template', format: 'XLSX', experimentImportReady: true }]);
-  api.imports.mockResolvedValue([]);
-  api.jobs.mockResolvedValue({ items: [], totalPages: 1 });
-  api.conversions.mockResolvedValue([]);
+  api.history.mockResolvedValue({ items: [], page: 1, total: 0 });
   api.stage.mockResolvedValue({ fileId: 'staged', originalName: '实验.xlsx', sha256: 'source-hash' });
   api.create.mockResolvedValue({ id: 'job' });
   api.importFile.mockResolvedValue({ id: 'job' });
@@ -128,33 +131,41 @@ it('reports initialization errors and releases the upload button for retry', asy
   await waitFor(() => expect(api.create).toHaveBeenCalledOnce());
 });
 
-it('keeps other import histories visible when one source fails', async () => {
-  api.conversions.mockRejectedValue(new Error('转换记录暂不可用'));
-  api.imports.mockResolvedValue([{ id: 'own-import', sourceFileName: '本人实验.xlsx', status: 'PARSING', createdAt: new Date().toISOString() }]);
+it('requests a single page even with 824 records and searches across the full history', async () => {
+  const createdAt = new Date().toISOString();
+  api.history.mockImplementation(async ({ page, keyword }) => {
+    const sourceFileName = keyword ? '归档命中.xlsx' : `第${page}页.xlsx`;
+    return { items: [{ kind: 'FREEFORM', id: sourceFileName, sourceFileName, status: 'COMPLETED', createdAt }],
+      page, total: keyword ? 1 : 824 };
+  });
   render(<App><MemoryRouter><ExperimentUploadPage /></MemoryRouter></App>);
-  expect(await screen.findByText('导入记录数：1')).toBeInTheDocument();
-  expect(await screen.findByText('部分导入记录加载失败，请刷新重试')).toBeInTheDocument();
+  expect(await screen.findByText('导入记录数：824')).toBeInTheDocument();
+  expect(api.history).toHaveBeenCalledExactlyOnceWith({ page: 1, size: 8, status: 'ALL', keyword: '' }, expect.any(AbortSignal));
+  fireEvent.click(screen.getByRole('button', { name: '第二页' }));
+  expect(await screen.findByText('第2页.xlsx')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('textbox', { name: '搜索文件名' }), { target: { value: '归档命中' } });
+  expect(await screen.findByText('归档命中.xlsx')).toBeInTheDocument();
+  expect(api.history).toHaveBeenLastCalledWith({ page: 1, size: 8, status: 'ALL', keyword: '归档命中' }, expect.any(AbortSignal));
+  expect(api.history).toHaveBeenCalledTimes(3);
 });
 
 it('keeps completed imports visible while their assembly plan is still preparing', async () => {
-  api.jobs.mockResolvedValue({ items: [{ id: 'preparing', sourceFileName: 'UA-3160B.xlsx', status: 'COMPLETED', importPurpose: 'EXPERIMENT_DRAFT', createdAt: new Date().toISOString() }], totalPages: 1 });
+  api.history.mockResolvedValue({ items: [{ kind: 'TEMPLATE', id: 'preparing', sourceFileName: 'UA-3160B.xlsx', status: 'COMPLETED', createdAt: new Date().toISOString() }], page: 1, total: 1 });
   render(<App><MemoryRouter><ExperimentUploadPage /></MemoryRouter></App>);
-  await waitFor(() => expect(api.syncStatus).toHaveBeenCalledWith('preparing'));
+  await waitFor(() => expect(api.syncStatus).toHaveBeenCalledWith('preparing', 'summary'));
   expect(await screen.findByText('导入记录数：1')).toBeInTheDocument();
+  expect(screen.queryByText(/实验草稿生成中|尚未生成实验草稿|正在读取实验状态/)).not.toBeInTheDocument();
 });
 
-it('omits experiment lifecycle details from completed import history', async () => {
+it('shows completed imports without image or experiment lifecycle notices', async () => {
   const createdAt = new Date().toISOString();
   const experiment = { experimentId: 'experiment', experimentNo: 'EXP-1', status: 'COMPLETED' };
   const completedJob = { status: 'COMPLETED', importPurpose: 'EXPERIMENT_DRAFT', createdAt };
-  api.imports.mockResolvedValue([
-    { id: 'free', sourceFileName: '无模板.xlsx', status: 'COMPLETED', createdAt, experimentId: experiment.experimentId, experiment },
-  ]);
-  api.jobs.mockResolvedValue({ items: [
-    { ...completedJob, id: 'template', sourceFileName: '模板.xlsx' },
-    { ...completedJob, id: 'converted', sourceFileName: '转换.xlsx' },
-  ], totalPages: 1 });
-  api.conversions.mockResolvedValue([{ id: 'conversion', importJobId: 'converted', sourceName: '原始.xlsx', createdAt }]);
+  api.history.mockResolvedValue({ items: [
+    { kind: 'FREEFORM', id: 'free', sourceFileName: '无模板.xlsx', status: 'COMPLETED', createdAt, experimentId: experiment.experimentId, experiment, missingImageSheets: ['表面测试'] },
+    { ...completedJob, kind: 'TEMPLATE', id: 'template', sourceFileName: '模板.xlsx', missingImageSheets: ['耐候测试'] },
+    { kind: 'CONVERSION', id: 'conversion', importJobId: 'converted', sourceFileName: '原始.xlsx', createdAt, linkedStatus: 'COMPLETED' },
+  ], page: 1, total: 3 });
   api.syncStatus.mockResolvedValue({
     plan: null, links: [{ experimentId: experiment.experimentId, status: 'SYNCED' }], experiments: [experiment],
   });
@@ -164,22 +175,24 @@ it('omits experiment lifecycle details from completed import history', async () 
   expect(await screen.findByText('导入已核对')).toBeInTheDocument();
   expect(screen.getAllByText('导入完成')).toHaveLength(2);
   await waitFor(() => {
-    expect(api.syncStatus).toHaveBeenCalledExactlyOnceWith('template');
+    expect(api.syncStatus).toHaveBeenCalledExactlyOnceWith('template', 'summary');
     expect(screen.queryByText('正在读取实验状态')).not.toBeInTheDocument();
   });
   expect(screen.queryByText('实验：已发布')).not.toBeInTheDocument();
   expect(screen.queryByText('实验状态暂不可用')).not.toBeInTheDocument();
+  expect(screen.queryByText(/部分图片缺失|缺失 1 张|表面测试|耐候测试/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '浏览工作簿' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: /打开实验$/ })).toBeInTheDocument();
 });
 
 it('separates pending, accepted, running and failed launches', async () => {
   const createdAt = new Date().toISOString();
-  api.conversions.mockResolvedValue([
-    { id: 'pending', sourceName: '待提交.xlsx', status: 'QUEUED', createdAt },
-    { id: 'accepted', sourceName: '已受理.xlsx', status: 'ACCEPTED', createdAt },
-    { id: 'running', sourceName: '运行中.xlsx', status: 'RUNNING', createdAt },
-    { id: 'failed', sourceName: '启动失败.xlsx', status: 'START_FAILED', createdAt, errorMessage: '绑定实验转换专家失败：权限不足' },
-  ]);
+  api.history.mockResolvedValue({ items: [
+    { kind: 'CONVERSION', id: 'pending', sourceFileName: '待提交.xlsx', status: 'QUEUED', createdAt },
+    { kind: 'CONVERSION', id: 'accepted', sourceFileName: '已受理.xlsx', status: 'ACCEPTED', createdAt },
+    { kind: 'CONVERSION', id: 'running', sourceFileName: '运行中.xlsx', status: 'RUNNING', createdAt },
+    { kind: 'CONVERSION', id: 'failed', sourceFileName: '启动失败.xlsx', status: 'START_FAILED', createdAt, errorMessage: '绑定实验转换专家失败：权限不足' },
+  ], page: 1, total: 4 });
   render(<App><MemoryRouter><ExperimentUploadPage /></MemoryRouter></App>);
   for (const label of ['未提交', '专家已受理', '运行中', '启动失败']) {
     expect(await screen.findByText(label)).toBeInTheDocument();

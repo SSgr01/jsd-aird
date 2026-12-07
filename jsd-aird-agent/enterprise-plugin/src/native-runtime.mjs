@@ -256,5 +256,35 @@ export function installNativeRuntime(ctx, {business,runs,profileOf,searchAvailab
     return {path:output,sha256:sha256(bytes),bytes:bytes.length,
       notice:'原值表格已生成并逐值核对；调用present登记后才可提供下载。'};
   };
-  return {register,exportRecords};
+  const deliverReport = async (exec, report) => {
+    const unavailable = {status:'unavailable', message:'报告已保存，下载附件暂未交付。'};
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(report.id)
+        || typeof report.title !== 'string' || typeof report.text !== 'string')
+      return unavailable;
+    const path = '研发报告-' + report.id + '.md';
+    const callId = exec.callId + '/report-download';
+    try {
+      const delivery = {...exec, callId};
+      const payload = bodyFor(delivery);
+      await business('gate', {...payload, kind:'tool', native_name:'present'}, exec.signal);
+      const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal);
+      const target = await ctx.fs.resolve(path, {cwd, signal:exec.signal});
+      const bytes = Buffer.from('# ' + report.title + '\n\n' + report.text);
+      await ctx.fs.publish(String(target.targetKey), bytes);
+      await register(delivery, path);
+      exec.signal?.throwIfAborted();
+      const session = exec.agent.session;
+      if (!session.snapshotEvents().some(event => event.type === 'deliverables/presented' && event.data.callId === callId)) {
+        session.append('deliverables/presented', {
+          turn:ctx.agents.turnBoundaryOf(session).lastTurn, callId,
+          files:[{path:ctx.fs.processPath(target), description:report.title}],
+        });
+      }
+      return {status:'delivered', path, format:'markdown'};
+    } catch {
+      exec.signal?.throwIfAborted();
+      return unavailable;
+    }
+  };
+  return {register,exportRecords,deliverReport};
 }

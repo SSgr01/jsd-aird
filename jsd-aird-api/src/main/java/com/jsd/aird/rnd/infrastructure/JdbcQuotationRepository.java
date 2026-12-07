@@ -96,15 +96,29 @@ public class JdbcQuotationRepository implements QuotationRepository {
 
     @Override
     public PageResult<Summary> search(UUID organizationId, UUID userId, String role, Search search) {
+        return search(organizationId, userId, role, search, null);
+    }
+
+    @Override
+    public PageResult<Summary> search(UUID organizationId, UUID userId, String role, Search search,
+                                       com.jsd.aird.iam.api.RecordDataScope scope) {
         var page = Math.max(1, search.page());
         var size = Math.max(1, Math.min(200, search.size()));
-        var where = new StringBuilder(" WHERE q.organization_id = ? AND q.deleted = false" + VISIBILITY);
+        var department = scope != null && "DEPARTMENT".equals(scope.type());
+        var where = new StringBuilder(" WHERE q.organization_id = ? AND q.deleted = false" +
+                (department ? departmentVisibility() : VISIBILITY));
         var args = new ArrayList<Object>();
         args.add(organizationId);
-        args.add(userId);
-        args.add(role);
-        args.add(role);
-        args.add(userId);
+        if (department) {
+            args.add(userId);
+            args.add(userId);
+        } else {
+            args.add(userId);
+            args.add(role);
+            args.add(role);
+            args.add(userId);
+            if (scope != null) where.append(scope.sqlCondition("q", args));
+        }
         var keyword = search.keyword() == null ? null : search.keyword().trim();
         if (keyword != null && !keyword.isEmpty()) {
             var like = "%" + keyword + "%";
@@ -165,6 +179,25 @@ public class JdbcQuotationRepository implements QuotationRepository {
 
     @Override
     public Optional<Detail> detail(UUID organizationId, UUID userId, String role, UUID quotationId) {
+        return detail(organizationId, userId, role, quotationId, null);
+    }
+
+    @Override
+    public Optional<Detail> detail(UUID organizationId, UUID userId, String role, UUID quotationId,
+                                   com.jsd.aird.iam.api.RecordDataScope scope) {
+        var department = scope != null && "DEPARTMENT".equals(scope.type());
+        var visibilityArgs = new ArrayList<Object>();
+        visibilityArgs.add(organizationId);
+        visibilityArgs.add(quotationId);
+        visibilityArgs.add(userId);
+        if (department) {
+            visibilityArgs.add(userId);
+        } else {
+            visibilityArgs.add(role);
+            visibilityArgs.add(role);
+            visibilityArgs.add(userId);
+        }
+        var scopeSql = department || scope == null ? "" : scope.sqlCondition("q", visibilityArgs);
         var headers = jdbc.query("""
                 SELECT q.id, q.quotation_no, q.customer_name, q.related_company, q.contact_name,
                        q.contact_title, q.phone, q.fax, q.email, q.address_line1, q.address_line2,
@@ -181,13 +214,13 @@ public class JdbcQuotationRepository implements QuotationRepository {
                         WHERE i.organization_id = q.organization_id AND i.quotation_id = q.id) AS last_quote_date
                 FROM rnd.quotation_record q
                 WHERE q.organization_id = ? AND q.id = ? AND q.deleted = false
-                """ + VISIBILITY, (result, row) -> new Object[]{
+                """ + (department ? departmentVisibility() : VISIBILITY) + scopeSql, (result, row) -> new Object[]{
                 summary(result), result.getString("contact_title"), result.getString("fax"),
                 result.getString("email"), result.getString("address_line1"),
                 result.getString("address_line2"), result.getString("website"),
                 result.getString("note"), result.getString("source_format"),
                 result.getString("workbook_snapshot"), result.getInt("version_no")
-        }, organizationId, quotationId, userId, role, role, userId).stream().findFirst();
+        }, visibilityArgs.toArray()).stream().findFirst();
         if (headers.isEmpty()) return Optional.empty();
         var header = headers.get();
         var contacts = jdbc.query("""
@@ -237,6 +270,11 @@ public class JdbcQuotationRepository implements QuotationRepository {
                 (String) header[3], (String) header[4], (String) header[5], (String) header[6],
                 (String) header[7], (String) header[8], contacts, detailedItems,
                 parseJson((String) header[9]), (int) header[10]));
+    }
+
+    private static String departmentVisibility() {
+        return " AND (q.created_by=? OR " + com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                "q.department_id", "q.organization_id", "?") + ")";
     }
 
     @Override

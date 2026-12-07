@@ -105,6 +105,85 @@ class ImportProgressTest(unittest.TestCase):
         self.assertIn("100.0%", result)
         self.assertIn("存储暂停", result)
 
+    def test_resume_skips_scan_and_finished_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary).resolve()
+            manifest = source / "manifest.jsonl"
+            finished = source / "finished.pdf"
+            remaining = source / "remaining.txt"
+            finished.write_bytes(b"published")
+            remaining.write_bytes(b"unsupported")
+            inventory_id, _ = module.import_inventory(source, manifest, False)
+            module.append_manifest(manifest, {
+                "relativePath": "finished.pdf", "sha256": module.sha256_file(finished),
+                "bodyImportStatus": "COMPLETED", "importStatus": "PARTIAL",
+                "documentId": "document", "versionId": "version", "inventoryId": inventory_id,
+                "directoryImport": {"source": str(source), "baseUrl": "http://127.0.0.1:8080",
+                                    "username": "admin", "scope": "INTERNAL",
+                                    "categoryMode": "first-directory", "categoryId": None},
+            })
+            (source / "new.pdf").write_bytes(b"after inventory")
+            with patch.object(module.sys, "argv", ["import", str(source), "--manifest", str(manifest),
+                                                   "--base-url", "http://127.0.0.1:8080", "--username", "admin"]), \
+                    patch.dict(module.os.environ, {"JSD_AIRD_PASSWORD": "test"}), \
+                    patch.object(module.shutil, "which", return_value="curl"), \
+                    patch.object(module, "ApiClient"), \
+                    patch.object(module, "upload_capabilities", return_value={
+                        "maxFileBytes": 1000, "supportedExtensions": [".pdf"], "queue": {}}), \
+                    patch.object(module, "collect_files", side_effect=AssertionError("re-scanned directory")), \
+                    patch.object(module, "sha256_file", wraps=module.sha256_file) as digest, \
+                    patch.object(module, "emit") as output:
+                self.assertEqual(1, module.main())
+            digest.assert_called_once_with(remaining)
+            self.assertTrue(any("已处理 1/2" in call.args[0] for call in output.call_args_list))
+
+    def test_rescan_refreshes_inventory_without_importing_state_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary).resolve()
+            manifest = source / "manifest.jsonl"
+            original = source / "original.pdf"
+            original.touch()
+            original_id, _ = module.import_inventory(source, manifest, False)
+            manifest.touch()
+            original.unlink()
+            added = source / "added.pdf"
+            added.touch()
+            self.assertEqual((original_id, [original]), module.import_inventory(source, manifest, False))
+            refreshed_id, files = module.import_inventory(source, manifest, True)
+            self.assertNotEqual(original_id, refreshed_id)
+            self.assertEqual([added], files)
+
+    def test_adopts_legacy_results_without_rechecking_documents(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary).resolve()
+            manifest = source / "manifest.jsonl"
+            for name, status in (("published.pdf", "COMPLETED"), ("failed.pdf", "FAILED")):
+                path = source / name
+                path.write_bytes(name.encode())
+                module.append_manifest(manifest, {
+                    "relativePath": name, "sha256": module.sha256_file(path),
+                    "documentId": name, "versionId": "version", "targetScope": "EXTERNAL",
+                    "targetCategoryId": "category", "importStatus": status,
+                    "bodyImportStatus": status, "reviewRevisionStatus": status,
+                })
+            with patch.object(module.sys, "argv", ["import", str(source), "--manifest", str(manifest),
+                                                   "--username", "11", "--scope", "EXTERNAL"]), \
+                    patch.dict(module.os.environ, {"JSD_AIRD_PASSWORD": "test"}), \
+                    patch.object(module.shutil, "which", return_value="curl"), \
+                    patch.object(module, "ApiClient") as client, \
+                    patch.object(module, "CategoryResolver") as categories, \
+                    patch.object(module, "upload_capabilities", return_value={
+                        "maxFileBytes": 1000, "supportedExtensions": [".pdf"], "queue": {}}), \
+                    patch.object(module, "emit") as output:
+                categories.return_value.resolve.return_value = {"id": "category", "name": "source"}
+                self.assertEqual(1, module.main())
+                client.return_value.fork.return_value.json.assert_not_called()
+                client.return_value.fork.return_value.stage_file.assert_not_called()
+                with patch.object(module, "sha256_file", side_effect=AssertionError("rehashed saved file")):
+                    self.assertEqual(1, module.main())
+                self.assertTrue(any("已恢复正文完成 1，失败 1，待继续 0" in call.args[0]
+                                    for call in output.call_args_list))
+
 
 class StorageRecoveryTest(unittest.TestCase):
     def test_other_upload_waits_until_real_probe_succeeds(self):

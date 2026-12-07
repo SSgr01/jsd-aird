@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ExperimentTemplateDataPanel } from '@/pages/experiments/ExperimentTemplateDataPanel';
+import { projectionFieldViews } from '@/features/template-workspace/list-projection';
+import { labWorkbookInstance } from './lab-structure-adapter';
 import { labSheet, type LabDefinition } from './lab-template';
 import { experimentTemplateWorkbook } from './template-workbench';
 
@@ -69,6 +71,93 @@ function snapshot(count = 8) {
   };
 }
 describe('existing data workbench contract for experiment templates', () => {
+  it('shows V2 QUV values at their workbook coordinates', () => {
+    const source = snapshot(1);
+    const sheet = labSheet(source)!;
+    const code = 'quv.10.deltaE';
+    sheet.custom!.labTemplate = {
+      ...definition,
+      version: 2,
+      fields: {
+        ...definition.fields,
+        [code]: { ...definition.fields.adhesion!, fieldCode: code, label: 'QUV10次后：ΔE' },
+      },
+    };
+    sheet.cellData!['96'] = {
+      '1': { custom: { lab: { role: 'LABEL', fieldCode: code } } },
+      '2': { v: 1.8 },
+    };
+    expect(experimentTemplateWorkbook(source, true).fields).toContainEqual(expect.objectContaining({
+      fieldCode: code, fieldName: 'QUV10次后：ΔE', address: 'C97', effectiveValue: 1.8,
+    }));
+  });
+
+  it('locates the V2 synthesis material number and amount in distinct columns', () => {
+    const source = snapshot(1);
+    const sheet = labSheet(source)!;
+    sheet.custom!.labTemplate = {
+      ...definition,
+      version: 2,
+      templateCode: 'EXP_SYNTHESIS_UNIFIED',
+      kind: 'SYNTHESIS',
+      firstSampleColumn: 3,
+      initialLastSampleColumn: 8,
+      formulaStartRow: 10,
+      formulaMaterialColumn: 2,
+      formulaMaterialCodeColumn: 1,
+    };
+    sheet.columnData = {};
+    sheet.cellData = {
+      '8': { '1': { custom: { lab: { role: 'LABEL', fieldCode: 'sample.experimentNo' } } } },
+      '23': { '1': { custom: { lab: { role: 'LABEL', fieldCode: 'formula.total' } } } },
+    };
+    const instance = labWorkbookInstance(source)!;
+    const fields = projectionFieldViews(instance.execution!.listProjections, instance.model, instance.mapping);
+    expect(fields.map(({ field, binding }) => [field.name, binding.locator.valueRange])).toEqual([
+      ['物料编号', 'B11:B23'], ['用量', 'D11:I23'],
+    ]);
+  });
+
+  it('uses the displayed labels for A and B column fields in old synthesis snapshots', () => {
+    const source = snapshot(1);
+    const sheet = labSheet(source)!;
+    const entries = [
+      { code: 'plan.content', label: '实验内容', row: 7, labelColumn: 0, address: 'A8' },
+      { code: 'sample.experimentNo', label: '实验编号', row: 8, labelColumn: 0, address: 'A9' },
+      { code: 'formula.total', label: '质量合计（g）', row: 23, labelColumn: 1, address: 'B24' },
+      { code: 'best.choice', label: '最优方案', row: 51, labelColumn: 0, address: 'A52' },
+    ];
+    sheet.custom!.labTemplate = {
+      ...definition,
+      version: 2,
+      templateCode: 'EXP_SYNTHESIS_UNIFIED',
+      kind: 'SYNTHESIS',
+      firstSampleColumn: 3,
+      initialLastSampleColumn: 8,
+      fields: Object.fromEntries(entries.map(({ code, label }) => [
+        code, { ...definition.fields.adhesion!, fieldCode: code, label },
+      ])),
+    };
+    sheet.cellData = Object.fromEntries(entries.map(({ code, label, row, labelColumn }) => [
+      row, {
+        '1': { custom: { lab: { role: 'LABEL', fieldCode: code } } },
+        [labelColumn]: {
+          ...(labelColumn === 1 ? { custom: { lab: { role: 'LABEL', fieldCode: code } } } : {}),
+          p: { body: { dataStream: label + '\r\n' } },
+        },
+      },
+    ]));
+    sheet.mergeData = [{ startRow: 8, endRow: 8, startColumn: 0, endColumn: 2 }];
+
+    const bindings = labWorkbookInstance(source)!.mapping;
+    for (const { code, row, address } of entries) {
+      expect(bindings.find((binding) => binding.fieldCode === code)?.locator).toMatchObject({
+        labelRange: address,
+        valueRange: `D${row + 1}:I${row + 1}`,
+      });
+    }
+  });
+
   it('keeps confirmation blocked for unmatched instance issues', () => {
     render(
       <ExperimentTemplateDataPanel

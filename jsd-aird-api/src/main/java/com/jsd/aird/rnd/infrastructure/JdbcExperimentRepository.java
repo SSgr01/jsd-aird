@@ -2,6 +2,7 @@ package com.jsd.aird.rnd.infrastructure;
 
 import com.fasterxml.jackson.databind.*;
 import com.jsd.aird.rnd.api.ExperimentEvents;
+import com.jsd.aird.rnd.api.AgentExperimentFacade.Reference;
 import com.jsd.aird.rnd.application.port.ExperimentRepository;
 import com.jsd.aird.rnd.domain.ExperimentModels.*;
 import com.jsd.aird.rnd.domain.ExperimentStatus;
@@ -34,6 +35,7 @@ public class JdbcExperimentRepository implements ExperimentRepository {
         var where=new StringBuilder(" WHERE e.organization_id=? AND e.deleted=false"); var args=new ArrayList<Object>(); args.add(org);
         if (text(q.keyword())) { where.append(" AND (lower(e.title) LIKE ? OR lower(e.experiment_no) LIKE ?)"); var k="%"+q.keyword().toLowerCase()+"%"; args.add(k);args.add(k); }
         if(text(q.status())){where.append(" AND e.status=?");args.add(q.status());} if(text(q.sourceType())){where.append(" AND e.source_type=?");args.add(q.sourceType());}
+        if(q.uncategorized()) where.append(" AND e.category_id IS NULL");
         if(q.projectId()!=null){where.append(" AND e.project_id=?");args.add(q.projectId());} if(q.stageId()!=null){where.append(" AND e.stage_id=?");args.add(q.stageId());} if(q.taskId()!=null){where.append(" AND e.task_id=?");args.add(q.taskId());} if(q.categoryId()!=null){where.append(" AND e.category_id=?");args.add(q.categoryId());}
         if(text(q.ownerName())){where.append(" AND lower(e.owner_name)=lower(?)");args.add(q.ownerName().trim());} if(q.dateFrom()!=null){where.append(" AND e.experiment_date>=?");args.add(q.dateFrom());} if(q.dateTo()!=null){where.append(" AND e.experiment_date<=?");args.add(q.dateTo());}
         if(text(q.format())){where.append(" AND ").append(DOCUMENT_FORMAT).append("=?");args.add(q.format());}
@@ -41,10 +43,45 @@ public class JdbcExperimentRepository implements ExperimentRepository {
         args.add(q.size()); args.add(Math.max(0,q.page()-1)*q.size());
         return jdbc.query(SUMMARY_BASE+where+" ORDER BY e.updated_at DESC LIMIT ? OFFSET ?", this::summary, args.toArray());
     }
+    @Override
+    public List<Reference> searchReferencesByNumber(
+            UUID org, String prefix, int limit, DataScopeFilter scope) {
+        var where = new StringBuilder("""
+                FROM rnd.experiment e
+                WHERE e.organization_id=? AND e.deleted=false AND e.current_version_id IS NOT NULL
+                  AND starts_with(lower(e.experiment_no), lower(?))
+                """);
+        var args = new ArrayList<Object>(List.of(org, prefix));
+        appendScope(where, args, scope, org);
+        args.add(prefix);
+        args.add(limit);
+        return jdbc.query("SELECT e.id, e.current_version_id, e.experiment_no, e.title " + where
+                + " ORDER BY (lower(e.experiment_no)=lower(?)) DESC, e.updated_at DESC, e.id LIMIT ?",
+            (rs, row) -> new Reference(
+                rs.getObject("id", UUID.class), rs.getObject("current_version_id", UUID.class),
+                rs.getString("experiment_no"), rs.getString("title")), args.toArray());
+    }
+
+    @Override
+    public List<String> searchOwnerNames(UUID org, String keyword, DataScopeFilter scope) {
+        var sql = new StringBuilder("""
+                SELECT DISTINCT e.owner_name FROM rnd.experiment e
+                JOIN rnd.experiment_version v ON v.id=e.current_version_id
+                WHERE e.organization_id=? AND e.deleted=false AND btrim(e.owner_name)<>''
+                  AND strpos(lower(e.owner_name), lower(?)) > 0
+                """);
+        var args = new ArrayList<Object>();
+        args.add(org);
+        args.add(keyword);
+        appendScope(sql, args, scope, org);
+        return jdbc.queryForList(sql.append(" ORDER BY e.owner_name LIMIT 50").toString(), String.class, args.toArray());
+    }
+
     @Override public long count(UUID org, Search q) {
         var where=new StringBuilder(" WHERE e.organization_id=? AND e.deleted=false");var args=new ArrayList<Object>();args.add(org);
         if(text(q.keyword())){where.append(" AND (lower(e.title) LIKE ? OR lower(e.experiment_no) LIKE ?)");var k="%"+q.keyword().toLowerCase()+"%";args.add(k);args.add(k);}
         if(text(q.status())){where.append(" AND e.status=?");args.add(q.status());}if(text(q.sourceType())){where.append(" AND e.source_type=?");args.add(q.sourceType());}
+        if(q.uncategorized()) where.append(" AND e.category_id IS NULL");
         if(q.projectId()!=null){where.append(" AND e.project_id=?");args.add(q.projectId());}if(q.stageId()!=null){where.append(" AND e.stage_id=?");args.add(q.stageId());}if(q.taskId()!=null){where.append(" AND e.task_id=?");args.add(q.taskId());}if(q.categoryId()!=null){where.append(" AND e.category_id=?");args.add(q.categoryId());}
         if(text(q.ownerName())){where.append(" AND lower(e.owner_name)=lower(?)");args.add(q.ownerName().trim());}if(q.dateFrom()!=null){where.append(" AND e.experiment_date>=?");args.add(q.dateFrom());}if(q.dateTo()!=null){where.append(" AND e.experiment_date<=?");args.add(q.dateTo());}
         if(text(q.format())){where.append(" AND ").append(DOCUMENT_FORMAT).append("=?");args.add(q.format());}
@@ -288,8 +325,9 @@ public class JdbcExperimentRepository implements ExperimentRepository {
                 args.add(scope.actorId());
             }
             case "DEPARTMENT" -> {
-                where.append(" AND e.department_id IS NOT NULL AND e.department_id=(SELECT u.department_id FROM iam.app_user u WHERE u.id=? AND u.organization_id=?)");
-                args.add(scope.actorId()); args.add(org);
+                where.append(" AND ").append(com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                        "e.department_id", "e.organization_id", "?"));
+                args.add(scope.actorId());
             }
             case "ASSIGNED" -> {
                 where.append(" AND e.owner_id=?");
@@ -331,8 +369,9 @@ public class JdbcExperimentRepository implements ExperimentRepository {
             case "ALL", "ORG" -> { }
             case "SELF", "CREATOR" -> { where.append(" AND e.created_by=?"); args.add(scope.actorId()); }
             case "DEPARTMENT" -> {
-                where.append(" AND e.department_id IS NOT NULL AND e.department_id=(SELECT u.department_id FROM iam.app_user u WHERE u.id=? AND u.organization_id=?)");
-                args.add(scope.actorId()); args.add(organizationId);
+                where.append(" AND ").append(com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                        "e.department_id", "e.organization_id", "?"));
+                args.add(scope.actorId());
             }
             case "SELECTED" -> appendSelectedOrCreated(where, args, scope);
             default -> where.append(" AND 1=0");

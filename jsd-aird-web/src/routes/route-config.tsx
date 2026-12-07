@@ -29,7 +29,6 @@ const ShipmentRecordsPage = routePage(async () => ({ default: (await import('@/p
 const ShipmentDetailsPage = routePage(async () => ({ default: (await import('@/pages/inventory/InventoryPages')).ShipmentDetailsPage }));
 const InventoryControlPage = routePage(async () => ({ default: (await import('@/pages/inventory/InventoryControlPage')).InventoryControlPage }));
 const KnowledgeDocumentPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeDocumentPage')).KnowledgeDocumentPage }));
-const KnowledgeUploadTaskDetailPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeUploadTaskDetailPage')).KnowledgeUploadTaskDetailPage }));
 const KnowledgeLibraryPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeLibraryPage')).KnowledgeLibraryPage }));
 const KnowledgeReviewPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeReviewPage')).KnowledgeReviewPage }));
 const KnowledgeSearchPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeSearchPage')).KnowledgeSearchPage }));
@@ -90,7 +89,6 @@ const applicationRoutes: RouteObject[] = [
       },
       { path: 'dashboard', element: <DashboardPage /> },
       { path: 'knowledge/library', element: <PageAnyPermissionGate permissions={['knowledge.upload.view', 'knowledge.upload.create', 'knowledge.upload.download', 'knowledge.upload.retry', 'knowledge.upload.delete', 'knowledge.view']}><KnowledgeLibraryPage /></PageAnyPermissionGate> },
-      { path: 'knowledge/upload-tasks/:id', element: <PageAnyPermissionGate permissions={['knowledge.upload.view', 'knowledge.upload.create', 'knowledge.upload.download', 'knowledge.upload.retry', 'knowledge.upload.delete', 'knowledge.view']}><KnowledgeUploadTaskDetailPage /></PageAnyPermissionGate> },
       { path: 'knowledge/view', element: <KnowledgeViewPage /> },
       { path: 'knowledge/search', element: <KnowledgeSearchPage /> },
       { path: 'knowledge/review/:documentId/:versionId', element: <PagePermissionGate permission="knowledge.view.update"><KnowledgeReviewPage /></PagePermissionGate> },
@@ -222,7 +220,6 @@ registerRoutePreload('/render/import/:importJobId', TemplateImportRenderPage.pre
 registerRoutePreload('/', BasicLayout.preload);
 registerRoutePreload('/dashboard', DashboardPage.preload);
 registerRoutePreload('/knowledge/library', KnowledgeLibraryPage.preload);
-registerRoutePreload('/knowledge/upload-tasks/:id', KnowledgeUploadTaskDetailPage.preload);
 registerRoutePreload('/knowledge/view', KnowledgeViewPage.preload);
 registerRoutePreload('/knowledge/search', KnowledgeSearchPage.preload);
 registerRoutePreload('/knowledge/review/:documentId/:versionId', KnowledgeReviewPage.preload);

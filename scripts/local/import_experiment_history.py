@@ -44,11 +44,11 @@ class ImportFailure(Exception):
 class ApiFailure(ImportFailure):
     def __init__(self, method, path, status, payload):
         self.status = status
-        code = payload.get("code") or "HTTP_ERROR"
+        self.code = payload.get("code") or "HTTP_ERROR"
         trace = payload.get("traceId")
         message = payload.get("message") if path != "/api/v1/auth/login" else "登录未通过"
         super().__init__(
-            f"{method} {path.split('?')[0]} HTTP {status} {code}"
+            f"{method} {path.split('?')[0]} HTTP {status} {self.code}"
             + (f" {message}" if message else "")
             + (f"（traceId={trace}）" if trace else "")
         )
@@ -345,6 +345,7 @@ def run_account(api, db, account, args):
     owner = (profile.get("displayName") or "").strip() or profile["username"]
     account_key = (api.url, profile["organizationId"], profile["userId"])
     successes = 0
+    duplicates = 0
     for offset in range(0, len(account.files), args.batch_size):
         queued = []
         for path, day in account.files[offset:offset + args.batch_size]:
@@ -358,9 +359,14 @@ def run_account(api, db, account, args):
                 else:
                     queued.append((path, key, file_id, job_id))
             except (ImportFailure, OSError, KeyError, TypeError) as error:
+                if (not args.allow_duplicate_sources and isinstance(error, ApiFailure)
+                        and error.status == 409 and error.code == "DUPLICATE_EXPERIMENT_SOURCE"):
+                    print(f"[重复跳过] {account.username} / {path.relative_to(account.directory)}", flush=True)
+                    duplicates += 1
+                    continue
                 log_error(account, path, error)
                 if isinstance(error, ApiFailure) and error.status == 401:
-                    return successes
+                    return successes, duplicates
         for path, key, file_id, job_id in queued:
             try:
                 experiment_id = wait_for_experiment(api, file_id, job_id, args)
@@ -371,8 +377,8 @@ def run_account(api, db, account, args):
             except (ImportFailure, OSError, KeyError, TypeError) as error:
                 log_error(account, path, error)
                 if isinstance(error, ApiFailure) and error.status == 401:
-                    return successes
-    return successes
+                    return successes, duplicates
+    return successes, duplicates
 
 
 def log_error(account, path, error):
@@ -416,16 +422,20 @@ def main(argv=None):
         state_path = (args.state or config.with_suffix(".experiment-history.sqlite3")).resolve()
         print(f"续跑记录 {state_path}", flush=True)
         successes = 0
+        duplicates = 0
         with closing(open_state(state_path)) as db:
             for account in accounts:
                 if not account.files:
                     continue
                 try:
-                    successes += run_account(ExperimentApi(base_url), db, account, args)
+                    published, skipped = run_account(ExperimentApi(base_url), db, account, args)
+                    successes += published
+                    duplicates += skipped
                 except (ImportFailure, OSError, KeyError, TypeError) as error:
                     print(f"[账号未完成] {account.username}：{error}", file=sys.stderr, flush=True)
-        print(f"已发布 {successes}/{total} 份，未完成 {total - successes} 份", flush=True)
-        return 0 if successes == total else 1
+        unfinished = total - successes - duplicates
+        print(f"已发布 {successes}/{total} 份，重复跳过 {duplicates} 份，未完成 {unfinished} 份", flush=True)
+        return 1 if unfinished else 0
     except (ImportFailure, OSError, sqlite3.Error, ValueError) as error:
         print(f"批量导入停止：{error}", file=sys.stderr)
         return 1

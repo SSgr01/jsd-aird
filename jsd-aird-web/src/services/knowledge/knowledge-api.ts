@@ -4,8 +4,25 @@ import { appEnv } from '@/app/config/env';
 
 export type KnowledgeStatus = 'QUEUED' | 'PROCESSING' | 'READY' | 'FAILED' | 'REJECTED' | 'PENDING_PROVIDER';
 export type KnowledgeUploadTaskStatus = 'STAGING' | 'CHECKING' | 'SUBMITTING' | 'QUEUED' | 'COMPLETED' | 'DUPLICATE' | 'FAILED';
+export type KnowledgeUploadTaskFilter = 'ALL' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
 export interface KnowledgeUploadContext { libraryScope: string; categoryId?: string; tags?: string[]; sourceDescription?: string; visibility?: string; projectRelations?: Array<{ projectId: string; stageId?: string; taskId?: string }> }
 export interface KnowledgeUploadTask { id: string; actorId?: string; fileName: string; size: number; status: KnowledgeUploadTaskStatus; progress: number; sourceFileId?: string; uploadContext?: KnowledgeUploadContext; documentId?: string; documentVersionId?: string; message?: string; createdAt: string; updatedAt: string }
+type KnowledgeUploadTaskState = Pick<KnowledgeUploadTask, 'id' | 'status' | 'progress' | 'sourceFileId' | 'documentId' | 'documentVersionId' | 'message' | 'updatedAt'>;
+interface GovernedUploadInput {
+  fileId: string;
+  title?: string;
+  libraryScope: string;
+  categoryId: string;
+  tags?: string[];
+  resolution?: 'NEW_DOCUMENT' | 'NEW_VERSION';
+  targetDocumentId?: string;
+  sourceInfo?: Record<string, unknown>;
+  projectRelations?: Array<{ projectId: string; stageId?: string; taskId?: string }>;
+}
+interface KnowledgeUploadTaskHistory {
+  page: PageResponse<KnowledgeUploadTask>;
+  counts: { all: number; processing: number; completed: number; failed: number };
+}
 export type AiStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'REVOKED';
 export type ReviewRevisionStatus = 'DRAFT' | 'BUILDING' | 'PUBLISHED' | 'FAILED' | 'SUPERSEDED';
 export type StructuredDocument = { type: 'doc'; schemaVersion?: number; content?: StructuredNode[] };
@@ -65,7 +82,20 @@ function loadContentBlob(path: string): Promise<Blob> {
 
 export const knowledgeApi = {
   async list(params: { keyword?: string; status?: string; scope?: string; categoryId?: string; lifecycleStatus?: string; reviewStatus?: string; projectId?: string; page?: number; size?: number } = {}, signal?: AbortSignal) { const response = await httpClient.get<ApiResponse<PageResponse<KnowledgeDocument>>>('/api/v1/knowledge/documents', { params, signal }); return response.data.data; },
-  async uploadTasks(limit = 100) { const response = await httpClient.get<ApiResponse<KnowledgeUploadTask[]>>('/api/v1/knowledge/upload-tasks', { params: { limit } }); return response.data.data; },
+  async uploadTasks(params: { page: number; size: number; filter: KnowledgeUploadTaskFilter }, signal?: AbortSignal) {
+    const response = await httpClient.get<ApiResponse<KnowledgeUploadTaskHistory>>('/api/v1/knowledge/upload-tasks', { params, signal });
+    return response.data.data;
+  },
+  async uploadTaskStates(ids: string[], signal?: AbortSignal) {
+    const response = await httpClient.get<ApiResponse<KnowledgeUploadTaskState[]>>('/api/v1/knowledge/upload-tasks/states', { params: { ids: ids.join(',') }, signal });
+    return response.data.data;
+  },
+  async heartbeatUploadTasks(ids: string[], signal?: AbortSignal) {
+    await httpClient.post('/api/v1/knowledge/upload-tasks/heartbeat', { ids }, { signal });
+  },
+  async submitUploadTask(id: string, input: GovernedUploadInput) {
+    await httpClient.post(`/api/v1/knowledge/upload-tasks/${id}/submit`, input);
+  },
   async uploadCapabilities() { const response = await httpClient.get<ApiResponse<KnowledgeUploadCapabilities>>('/api/v1/knowledge/upload-capabilities'); return response.data.data; },
   async createUploadTask(input: { fileName: string; size: number; uploadContext?: KnowledgeUploadContext }) { const response = await httpClient.post<ApiResponse<KnowledgeUploadTask>>('/api/v1/knowledge/upload-tasks', input); return response.data.data; },
   async updateUploadTask(id: string, input: { status: Exclude<KnowledgeUploadTaskStatus, 'COMPLETED'>; progress: number; sourceFileId?: string; uploadContext?: KnowledgeUploadContext; documentId?: string; documentVersionId?: string; message?: string }) { const response = await httpClient.put<ApiResponse<KnowledgeUploadTask>>(`/api/v1/knowledge/upload-tasks/${id}`, input); return response.data.data; },
@@ -98,7 +128,7 @@ export const knowledgeApi = {
   async contentBlob(documentId: string, versionId?: string) { const path = versionId ? `/api/v1/knowledge/documents/${documentId}/versions/${versionId}/content` : `/api/v1/knowledge/documents/${documentId}/content`; return loadContentBlob(path); },
   async grant(id: string, action: 'APPROVE' | 'REJECT' | 'REVOKE', revision: string, reason?: string) { const response = await httpClient.post<ApiResponse<KnowledgeDocument>>(`/api/v1/knowledge/documents/${id}/ai-grant`, { action, reason, revision }); return response.data.data; },
   async preflight(fileId: string, categoryId: string) { const response = await httpClient.post<ApiResponse<UploadPreflight>>('/api/v1/knowledge/uploads/preflight', { fileId, categoryId }); return response.data.data; },
-  async createGoverned(input: { fileId: string; title?: string; libraryScope: string; categoryId: string; tags?: string[]; resolution?: 'NEW_DOCUMENT' | 'NEW_VERSION'; targetDocumentId?: string; sourceInfo?: Record<string, unknown>; projectRelations?: Array<{ projectId: string; stageId?: string; taskId?: string }> }) { const response = await httpClient.post<ApiResponse<KnowledgeDocument>>('/api/v1/knowledge/documents', input); return response.data.data; },
+  async createGoverned(input: GovernedUploadInput) { const response = await httpClient.post<ApiResponse<KnowledgeDocument>>('/api/v1/knowledge/documents', input); return response.data.data; },
   async reviewQueue(status?: string) { const response = await httpClient.get<ApiResponse<ReviewQueueItem[]>>('/api/v1/knowledge/review-queue', { params: status ? { status } : undefined }); return response.data.data; },
   async review(documentId: string, versionId: string) { const response = await httpClient.get<ApiResponse<KnowledgeReview>>(`/api/v1/knowledge/documents/${documentId}/versions/${versionId}/review`, { timeout: LARGE_DOCUMENT_TIMEOUT_MS }); return response.data.data; },
   async saveReview(review: KnowledgeReview, issueActions?: IssueAction[]) { const response = await httpClient.put<ApiResponse<KnowledgeReview>>(`/api/v1/knowledge/documents/${review.documentId}/versions/${review.versionId}/review`, reviewPayload(review, issueActions), { timeout: LARGE_DOCUMENT_TIMEOUT_MS }); return response.data.data; },

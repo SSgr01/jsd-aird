@@ -22,10 +22,19 @@ import java.util.*;
 public class ExperimentController {
     private final ExperimentService service; private final ExperimentExportService exportService;
     public ExperimentController(ExperimentService service, ExperimentExportService exportService){this.service=service;this.exportService=exportService;}
-    @GetMapping("/experiments") public ApiResponse<?> search(@RequestParam(required=false)String keyword,@RequestParam(required=false)String status,@RequestParam(required=false)String sourceType,@RequestParam(required=false)UUID projectId,@RequestParam(required=false)UUID stageId,@RequestParam(required=false)UUID taskId,@RequestParam(required=false)UUID categoryId,@RequestParam(required=false)String ownerName,@RequestParam(required=false)LocalDate dateFrom,@RequestParam(required=false)LocalDate dateTo,@RequestParam(required=false)String format,@RequestParam(defaultValue="1")int page,@RequestParam(defaultValue="10")int size){return ok(service.search(new ExperimentRepository.Search(keyword,status,sourceType,projectId,stageId,taskId,categoryId,ownerName,dateFrom,dateTo,format,page,Math.min(100,Math.max(1,size)))));}
+    @GetMapping("/experiments") public ApiResponse<?> search(@RequestParam(required=false)String keyword,@RequestParam(required=false)String status,@RequestParam(required=false)String sourceType,@RequestParam(required=false)UUID projectId,@RequestParam(required=false)UUID stageId,@RequestParam(required=false)UUID taskId,@RequestParam(required=false)UUID categoryId,@RequestParam(required=false)String ownerName,@RequestParam(required=false)LocalDate dateFrom,@RequestParam(required=false)LocalDate dateTo,@RequestParam(required=false)String format,@RequestParam(defaultValue="1")int page,@RequestParam(defaultValue="10")int size,@RequestParam(defaultValue="false")boolean uncategorized){return ok(service.search(new ExperimentRepository.Search(keyword,status,sourceType,projectId,stageId,taskId,categoryId,ownerName,dateFrom,dateTo,format,page,Math.min(100,Math.max(1,size))).withUncategorized(uncategorized)));}
     @PostMapping("/experiments") public ApiResponse<?> create(@Valid @RequestBody CreateRequest r){return ok(service.create(new ExperimentService.CreateCommand(r.experimentNo,r.title,r.categoryId,r.categoryName,r.sourceType,r.projectId,r.stageId,r.taskId,r.ownerName,r.experimentDate,r.sourceFileId,r.templateVersionId,r.templateSnapshotHash,r.templateSnapshot,r.editModel)));}
     @PostMapping("/experiments/{id}/copy") public ApiResponse<?> copy(@PathVariable UUID id){return ok(service.copy(id));}
+    @GetMapping("/experiments/owner-names")
+    public ApiResponse<?> ownerNames(@RequestParam(required = false) String keyword) {
+        return ok(service.searchOwnerNames(keyword));
+    }
+
     @GetMapping("/experiments/{id}") public ApiResponse<?> detail(@PathVariable UUID id){return ok(service.detail(id));}
+    @GetMapping("/experiments/{id}/analysis-reference")
+    public ApiResponse<?> analysisReference(@PathVariable UUID id, @RequestParam long revision) {
+        return ok(service.analysisReference(id, revision));
+    }
     @GetMapping("/experiments/{id}/edit-model") public ApiResponse<?> edit(@PathVariable UUID id){return ok(service.detail(id));}
     @GetMapping("/experiments/{id}/data-review") public ApiResponse<?> dataReview(@PathVariable UUID id){return ok(service.templateDataReview(id));}
     @PostMapping("/experiments/{id}/confirm-data") public ApiResponse<?> confirmData(@PathVariable UUID id,@Valid @RequestBody ActionRequest r){return ok(service.confirmTemplateData(id,r.revision));}

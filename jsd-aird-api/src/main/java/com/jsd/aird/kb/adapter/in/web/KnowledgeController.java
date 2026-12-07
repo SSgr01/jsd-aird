@@ -7,6 +7,8 @@ import java.util.UUID;
 
 import com.jsd.aird.kb.application.KnowledgeService;
 import com.jsd.aird.kb.application.KnowledgeUploadTaskService;
+import com.jsd.aird.kb.application.port.KnowledgeUploadTaskRepository.UploadTaskFilter;
+import com.jsd.aird.kb.application.port.KnowledgeUploadTaskRepository.UploadTaskState;
 import com.jsd.aird.kb.api.FileSafetyScanner;
 import com.jsd.aird.platform.web.HttpContentDisposition;
 import com.jsd.aird.kb.application.KnowledgeGovernanceService;
@@ -105,10 +107,28 @@ public class KnowledgeController {
                 request.fileName(), request.size(), request.uploadContext())));
     }
 
-    @GetMapping("/upload-tasks")
+    @GetMapping(value = "/upload-tasks", params = "!page")
     public ApiResponse<List<KnowledgeUploadTaskService.UploadTaskView>> uploadTasks(
             @RequestParam(defaultValue = "100") int limit) {
         return success(uploadTasks.list(limit));
+    }
+
+    @GetMapping(value = "/upload-tasks", params = "page")
+    public ApiResponse<KnowledgeUploadTaskService.UploadTaskHistory> uploadTaskHistory(
+            @RequestParam int page, @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "ALL") UploadTaskFilter filter) {
+        return success(uploadTasks.page(filter, page, size));
+    }
+
+    @GetMapping("/upload-tasks/states")
+    public ApiResponse<List<UploadTaskState>> uploadTaskStates(@RequestParam List<UUID> ids) {
+        return success(uploadTasks.states(ids));
+    }
+
+    @PostMapping("/upload-tasks/heartbeat")
+    public ApiResponse<Void> heartbeatUploadTasks(@Valid @RequestBody UploadTaskHeartbeatRequest request) {
+        uploadTasks.heartbeat(request.ids());
+        return success(null);
     }
 
     @PutMapping("/upload-tasks/{id}")
@@ -236,14 +256,23 @@ public class KnowledgeController {
     public void versionContent(
             @PathVariable UUID documentId,
             @PathVariable UUID versionId,
+            @RequestParam(defaultValue = "false") boolean readingCopy,
             HttpServletResponse response
     ) throws IOException {
         var file = service.openVersionContent(documentId, versionId);
         response.setContentType(file.contentType());
-        response.setContentLengthLong(file.size());
         response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
                 HttpContentDisposition.inline(file.originalName()));
         try (file) {
+            if (readingCopy && org.springframework.http.MediaType.APPLICATION_PDF_VALUE.equals(file.contentType())
+                    && file.originalName().matches("(?i)PMC[0-9]+.*") && file.size() <= 16L * 1024 * 1024) {
+                byte[] original = file.stream().readAllBytes();
+                byte[] reading = com.jsd.aird.kb.infrastructure.OpenAccessReadingPdf.readingCopy(original);
+                response.setContentLengthLong(reading.length);
+                response.getOutputStream().write(reading);
+                return;
+            }
+            response.setContentLengthLong(file.size());
             file.stream().transferTo(response.getOutputStream());
         } catch (Exception exception) {
             throw new IOException("知识文件版本读取失败", exception);
@@ -300,6 +329,7 @@ public class KnowledgeController {
     public record UploadTaskCreateRequest(@NotBlank @Size(max = 500) String fileName,
                                          @jakarta.validation.constraints.PositiveOrZero long size,
                                          com.fasterxml.jackson.databind.JsonNode uploadContext) { }
+    public record UploadTaskHeartbeatRequest(@NotNull @Size(min = 1, max = 100) List<@NotNull UUID> ids) { }
     public record UploadTaskUpdateRequest(
             @NotBlank @jakarta.validation.constraints.Pattern(regexp = "STAGING|CHECKING|SUBMITTING|QUEUED|DUPLICATE|FAILED") String status,
             @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(100) int progress,

@@ -76,7 +76,6 @@ public final class UnifiedLabTemplateCatalog {
             global(fields,sheet,"notes.text",latest?52:51,1,"备注","DYNAMIC_VALUE",false);
             global(fields,sheet,"conclusion.main",latest?53:52,1,"小结","MAIN_CONCLUSION",false);
         }
-        if (latest) addStructuredFields(sheet, def, test);
         def.set("adhesionGrades",json.valueToTree(LabValues.ADHESION));def.set("hardnessGrades",json.valueToTree(LabValues.HARDNESS));
         sheet.withObject("/custom").set(LabWorkbook.DEFINITION,def);
         var prepared=LabWorkbook.prepare(json,snapshot,snapshot,code);
@@ -125,10 +124,11 @@ public final class UnifiedLabTemplateCatalog {
         var config=schema.putObject("x-jsd-experiment-import").put("templateUsage","EXPERIMENT_DATA").put("recordMode","SINGLE_FILE");
         config.putArray("identities").addObject().put("identityType","EXPERIMENT_NO").put("sourceKind","BINDING").put("componentId","comparison").put("bindingId","sample.experimentNo");
         int start=def.path("formulaStartRow").asInt(),end=def.path("formulaEndRow").asInt();
-        config.putArray("listProjections").addObject().put("listProjectionId","formula-materials").put("domain","FORMULA").put("componentId","comparison").put("parentBindingId","comparison").put("recordAxis","COLUMN").put("itemAxis","ROW").put("labelRange",LabWorkbook.address(start,material)+":"+LabWorkbook.address(end,material)).put("valueRange",LabWorkbook.address(start,first)+":"+LabWorkbook.address(end,lastColumn)).put("labelSemantic","MATERIAL_CODE").put("valueSemantic","ACTUAL_QTY");
+        int materialCode = def.path("formulaMaterialCodeColumn").asInt(material);
+        config.putArray("listProjections").addObject().put("listProjectionId","formula-materials").put("domain","FORMULA").put("componentId","comparison").put("parentBindingId","comparison").put("recordAxis","COLUMN").put("itemAxis","ROW").put("labelRange",LabWorkbook.address(start,materialCode)+":"+LabWorkbook.address(end,materialCode)).put("valueRange",LabWorkbook.address(start,first)+":"+LabWorkbook.address(end,lastColumn)).put("labelSemantic","MATERIAL_CODE").put("valueSemantic","ACTUAL_QTY");
         var projection=(ObjectNode)config.path("listProjections").get(0);
         projection.put("displayName",test?"实验配方":"配方").put("unit","g");
-        projection.putObject("labelField").put("name",material==1?"物料编码":"物料名称");
+        projection.putObject("labelField").put("name",def.has("formulaMaterialCodeColumn")?"物料编号":"物料编码");
         projection.putObject("valueField").put("name","用量");
         var layout=(ObjectNode)physicalLayout.deepCopy();layout.set("initialSnapshot",prepared);
         var canon=new JsonCanonicalizer(json);var contract=new TemplateImportContractCompiler(json,canon).compile(layout,schema,mapping);
@@ -157,67 +157,6 @@ public final class UnifiedLabTemplateCatalog {
         payload.set("snapshot",source.deepCopy());payload.set("schema",schema);payload.set("mapping",mapping);payload.set("layout",layout);payload.set("contract",contract.contract());
         return new Package(code,payload,canon.hash(source),canon.hash(payload));
     }
-    private void addStructuredFields(ObjectNode sheet, ObjectNode def, boolean test) {
-        var fields = (ObjectNode) def.path("fields");
-        var additions = test ? List.of(
-                new StructuredField("bake.method", "固含铺样方法", "conditions", "PROCESS"),
-                new StructuredField("condition.substrateThickness", "基材厚度（μm）", "conditions", "PROCESS"),
-                new StructuredField("condition.wetFilmThickness", "湿膜厚度（μm）", "conditions", "PROCESS"),
-                new StructuredField("coating.theoreticalSolids", "涂料理论固含（%）", "conditions", "PROCESS"),
-                new StructuredField("mechanical.curvature.after12h", "室温放置12小时后翘曲高度（mm）", "film", "TEST"),
-                new StructuredField("adhesion.pc.after3Days", "室温放置3天后附着力：PC", "film", "TEST"),
-                new StructuredField("adhesion.pet.after3Days", "室温放置3天后附着力：PET", "film", "TEST")
-        ) : List.of(
-                new StructuredField("design.theoreticalSolids", "树脂理论固含（%）", "design", "PROCESS"),
-                new StructuredField("process.reactionOilTemperature", "反应油温（℃）", "process", "PROCESS"),
-                new StructuredField("process.reactionMaterialTemperature", "反应料温（℃）", "process", "PROCESS"),
-                new StructuredField("process.additionOilTemperature", "滴加油温（℃）", "process", "PROCESS"),
-                new StructuredField("process.additionMaterialTemperature", "滴加料温（℃）", "process", "PROCESS"),
-                new StructuredField("process.addition.time", "滴加时长（s/min/h）", "process", "PROCESS"),
-                new StructuredField("process.holdTemperature", "保温温度（℃）", "process", "PROCESS"),
-                new StructuredField("process.hold.time", "保温时长（s/min/h）", "process", "PROCESS"),
-                new StructuredField("process.atmosphere", "反应气氛", "process", "PROCESS"),
-                new StructuredField("process.vacuumPressure", "真空绝压（kPa）", "process", "PROCESS"),
-                new StructuredField("process.vacuum.time", "抽真空时长（s/min/h）", "process", "PROCESS")
-        );
-        int heading = def.path("lastRow").asInt() + 2;
-        int firstColumn = def.path("firstSampleColumn").asInt();
-        int last = heading + additions.size();
-        var headingLabel = test ? "结构化测试补充" : "结构化工艺补充";
-        region((ArrayNode) def.path("regions"), "structuredDetails", headingLabel, heading, last);
-        copyStyle(sheet, test ? 20 : 35, 0, heading, 0);
-        LabWorkbook.cell(sheet, heading, 0).put("v", headingLabel);
-        for (int i = 0; i < additions.size(); i++) {
-            var item = additions.get(i);
-            int row = heading + i + 1;
-            int styleRow = item.label().contains("（%）") ? (test ? 23 : 25) : (test ? 13 : 36);
-            copyStyle(sheet, styleRow, 1, row, 1);
-            for (int c = firstColumn; c < firstColumn + 6; c++) copyStyle(sheet, styleRow, c, row, c);
-            LabWorkbook.cell(sheet, row, 1).put("v", item.label());
-            var field = sample(fields, sheet, item.code(), row, item.group(), item.domain(),
-                    "TEST".equals(item.domain()) ? "VALUE" : "APPLICATION_CONDITION");
-            if (item.code().equals("process.vacuumPressure")) {
-                field.put("unit", "kPa").put("resultKind", "MIXED");
-            } else if (item.code().equals("mechanical.curvature.after12h")) {
-                field.put("unit", "mm").put("resultKind", "MIXED")
-                        .put("parser", "CURVATURE").put("baseMetric", "mechanical.curvature");
-                field.putObject("testCondition").put("holdTimeHours", 12).put("environment", "室温");
-            } else if (item.code().startsWith("adhesion.")) {
-                field.put("baseMetric", item.code().replace(".after3Days", ""));
-                field.putObject("testCondition").put("holdTimeHours", 72).put("environment", "室温");
-            }
-        }
-        def.put("lastRow", last);
-        sheet.put("rowCount", Math.max(sheet.path("rowCount").asInt(), last + 1));
-    }
-
-    private static void copyStyle(ObjectNode sheet, int sourceRow, int sourceColumn, int row, int column) {
-        var style = LabWorkbook.cell(sheet, sourceRow, sourceColumn).path("s");
-        if (!style.isMissingNode()) LabWorkbook.cell(sheet, row, column).set("s", style.deepCopy());
-    }
-
-    private record StructuredField(String code, String label, String group, String domain) {}
-
     private void region(ArrayNode regions,String id,String label,int first,int last){regions.addObject().put("id",id).put("label",label).put("startRow",first).put("endRow",last);}
     private ObjectNode global(ObjectNode fields,ObjectNode sheet,String code,int row,int column,String label,String semantic,boolean required){
         var domain=semantic.equals("MAIN_CONCLUSION")?"CONCLUSION":semantic.equals("DYNAMIC_VALUE")?"OTHER":"BASIC";

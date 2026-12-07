@@ -115,15 +115,33 @@ public class FileObjectService implements FileStorageFacade {
 
     private StagedFile stageFor(UUID organizationId, UUID actorId, String originalName, String contentType,
                                 String kind, InputStream source, boolean derived) {
+        return stageFor(organizationId, actorId, originalName, contentType, kind, source, derived,
+                UUID.randomUUID(), uploadLimit(kind), null);
+    }
+
+    StagedFile stageExperimentUpload(UUID id, UUID organizationId, UUID actorId, String originalName,
+                                    String contentType, InputStream source, long expectedSize,
+                                    java.util.function.Function<FileObjectRepository.NewFileObject, StagedFile> commit) {
+        return stageFor(organizationId, actorId, originalName, contentType, "EXPERIMENT_SOURCE", source,
+                false, id, Math.min(capacity.fileBytes(), expectedSize), insert -> {
+                    if (insert.size() != expectedSize)
+                        throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "合并后的文件大小不匹配");
+                    return commit.apply(insert);
+                });
+    }
+
+    private StagedFile stageFor(UUID organizationId, UUID actorId, String originalName, String contentType,
+                                String kind, InputStream source, boolean derived, UUID id, long maxBytes,
+                                java.util.function.Function<FileObjectRepository.NewFileObject, StagedFile> commit) {
         Path temporary = null;
         String uploadedKey=null;
         if(temporarySpace==null)temporarySpace=new com.jsd.aird.shared.resource.TemporarySpace(capacity.temporaryBytes(),Path.of(System.getProperty("java.io.tmpdir"),"jsd-aird-bounded"));
-        var reservation=temporarySpace.reserve(uploadLimit(kind));
+        var reservation=temporarySpace.reserve(maxBytes);
         try {
             temporary = temporarySpace.create();
             var digest = MessageDigest.getInstance("SHA-256");
             try (source;var output=Files.newOutputStream(temporary)) {
-                com.jsd.aird.shared.resource.BoundedStreams.copy(source,output,uploadLimit(kind),digest);
+                com.jsd.aird.shared.resource.BoundedStreams.copy(source,output,maxBytes,digest);
             }
             var size = Files.size(temporary);
             var sha256 = hex(digest.digest());
@@ -133,7 +151,7 @@ public class FileObjectService implements FileStorageFacade {
             if ("PROJECT_DOCUMENT".equalsIgnoreCase(kind) && size > MAX_DOCUMENT_UPLOAD_BYTES) {
                 throw new ApiException(ApiErrorCode.BAD_REQUEST, "项目文档超过 200MB 限制");
             }
-            if ("EXPERIMENT_SOURCE".equalsIgnoreCase(kind) && size > MAX_DOCUMENT_UPLOAD_BYTES) {
+            if ("EXPERIMENT_SOURCE".equalsIgnoreCase(kind) && commit == null && size > MAX_DOCUMENT_UPLOAD_BYTES) {
                 throw new ApiException(ApiErrorCode.BAD_REQUEST, "实验文档超过 200MB 限制");
             }
             if ("QUOTATION_SOURCE".equalsIgnoreCase(kind) && size > MAX_DOCUMENT_UPLOAD_BYTES) {
@@ -145,9 +163,9 @@ public class FileObjectService implements FileStorageFacade {
             if (!derived) validateSecurity(temporary, originalName, kind);
             var effectiveContentType = FileContentTypeResolver.resolve(temporary, originalName, contentType);
 
-            var id = UUID.randomUUID();
             var safeName = sanitizeFileName(originalName);
-            var objectKey = organizationId + "/" + (derived ? "derived" : "staged") + "/" + id + "/" + objectFileName(safeName, id);
+            var objectDirectory = commit == null ? id : UUID.randomUUID();
+            var objectKey = organizationId + "/" + (derived ? "derived" : "staged") + "/" + objectDirectory + "/" + objectFileName(safeName, id);
             uploadedKey=objectKey;
             try (var uploadStream = Files.newInputStream(temporary)) {
                 objectStorage.put(objectKey, uploadStream, size, effectiveContentType);
@@ -163,6 +181,14 @@ public class FileObjectService implements FileStorageFacade {
                     sha256,
                     actorId
             );
+            if (commit != null) {
+                var committed = commit.apply(insert);
+                if (committed != null) {
+                    uploadedKey = null;
+                    return committed;
+                }
+                return null;
+            }
             if(stagingTransaction==null)repository.insert(insert);
             else stagingTransaction.executeWithoutResult(status->repository.insert(insert));
             uploadedKey=null;
@@ -175,6 +201,10 @@ public class FileObjectService implements FileStorageFacade {
                 temporarySpace.deleteAndRelease(temporary,reservation);
             }else reservation.close();
         }
+    }
+
+    void insertExperimentUpload(FileObjectRepository.NewFileObject file) {
+        repository.insert(file);
     }
 
     public DownloadedFile download(UUID fileId) {

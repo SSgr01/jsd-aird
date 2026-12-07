@@ -19,7 +19,7 @@ public record RecordDataScope(String type, UUID actorId, Set<UUID> targetIds) {
             case "SELF", "CREATOR" -> { args.add(actorId); yield " AND " + alias + ".created_by = ?"; }
             case "DEPARTMENT" -> {
                 args.add(actorId);
-                yield " AND " + alias + ".department_id = (SELECT department_id FROM iam.app_user WHERE id = ? AND organization_id = " + alias + ".organization_id)";
+                yield " AND " + DepartmentScopeSql.includes(alias + ".department_id", alias + ".organization_id", "?");
             }
             case "SELECTED" -> {
                 if (targetIds.isEmpty()) yield " AND false";

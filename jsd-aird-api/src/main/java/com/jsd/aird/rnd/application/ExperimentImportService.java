@@ -3,6 +3,8 @@ import com.jsd.aird.shared.office.ExperimentImagePdfConverter;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jsd.aird.iam.api.PermissionCheck;
+import com.jsd.aird.iam.api.RecordDataScope;
 import com.jsd.aird.ops.application.port.FileStorageFacade;
 import com.jsd.aird.ops.application.port.OpsAsyncFacade;
 import com.jsd.aird.kb.api.DocumentParser;
@@ -37,6 +39,8 @@ import java.util.UUID;
 
 @Service
 public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentSourceParser {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.jsd.aird.shared.office.WorkbookImageStore workbookImages;
     private org.springframework.transaction.support.TransactionTemplate commitTransaction;
     @org.springframework.beans.factory.annotation.Autowired
     void configureTransactions(org.springframework.transaction.PlatformTransactionManager manager){commitTransaction=new org.springframework.transaction.support.TransactionTemplate(manager);}
@@ -185,19 +189,42 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
         return processQueuedInternal(jobId, command, actor, asyncIdempotencyKey);
     }
 
+    public void convertQueuedXls(UUID jobId, Command command, Actor actor, String asyncIdempotencyKey) {
+        if (!imports.isParsing(actor.organizationId(), jobId)) return;
+        updateProgress(actor.organizationId(), asyncIdempotencyKey, 20, "CONVERTING_WORKBOOK");
+        try (var source = files.open(actor.organizationId(), command.fileId())) {
+            fileNormalizer.readNormalizedXls(actor.organizationId(), command.fileName(), source.stream(),
+                    source.sha256(), converted -> null);
+        } catch (ApiException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new ApiException(ApiErrorCode.FILE_NOT_READY, "XLS 原件读取失败");
+        }
+    }
+
     private Summary processQueuedInternal(UUID jobId, Command command, Actor actor, String asyncIdempotencyKey) {
         updateProgress(actor.organizationId(), asyncIdempotencyKey, 5, "PREPARING");
         try {
             updateProgress(actor.organizationId(), asyncIdempotencyKey, 15, "LOADING_FILE");
-            try (var stored = files.open(actor.organizationId(), command.fileId())) {
-                updateProgress(actor.organizationId(), asyncIdempotencyKey, 25, "READING_STRUCTURE");
-                var bytes = com.jsd.aird.shared.resource.BoundedStreams.readBytes(stored.stream(),200L*1024*1024);
-                var parseBytes = normalizedOfficeBytes(command.fileName(), stored.contentType(), command.format(), bytes,
-                        command.contentOnly());
+            try (var stored = files.open(actor.organizationId(), command.fileId());
+                 var workbookProgress = com.jsd.aird.shared.office.ExperimentWorkbookProgress.reportTo(
+                         stage -> updateProgress(actor.organizationId(), asyncIdempotencyKey, stage.percent(), stage.name()))) {
                 var parser = parserFor(command.format());
-                var parsed = parser == null
-                        ? parseSource(command, parseBytes, actor)
-                        : parser.parse(new ByteArrayInputStream(parseBytes));
+                byte[] parseBytes = null;
+                OfficeStructureParser.ParseResult parsed;
+                if (parser != null && command.contentOnly() && command.format() == TemplateFormat.XLS) {
+                    parsed = fileNormalizer.readNormalizedXls(actor.organizationId(), command.fileName(), stored.stream(),
+                            stored.sha256(), converted -> parser.parseExperimentWorkbook(converted, actor.organizationId(), command.fileId()));
+                } else if (parser != null && command.contentOnly() && command.format() == TemplateFormat.XLSX) {
+                    parsed = parser.parseExperimentWorkbook(stored.stream(), actor.organizationId(), command.fileId());
+                } else {
+                    updateProgress(actor.organizationId(), asyncIdempotencyKey, 25, "READING_STRUCTURE");
+                    var bytes = com.jsd.aird.shared.resource.BoundedStreams.readBytes(stored.stream(), 200L * 1024 * 1024);
+                    parseBytes = normalizedOfficeBytes(command.fileName(), stored.contentType(), command.format(), bytes,
+                            command.contentOnly());
+                    parsed = parser == null ? parseSource(command, parseBytes, actor)
+                            : parser.parse(new ByteArrayInputStream(parseBytes));
+                }
                 if (parsed == null || parsed.initialEditorSnapshot() == null
                         || !parsed.initialEditorSnapshot().isObject()) {
                     throw new ApiException(ApiErrorCode.VALIDATION_ERROR,
@@ -276,6 +303,16 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
                 // provider and materialized as an Excel workbook for review.
                 editModel.put("documentFormat", isWorkbookFormat(command.format()) ? "excel" : "word");
                 editModel.set("documentSnapshot", editorSnapshot);
+                if (Set.of(TemplateFormat.DOCX, TemplateFormat.XLS, TemplateFormat.XLSX)
+                        .contains(command.format())) {
+                    var workbook = isWorkbookFormat(command.format());
+                    var embeddedOcr = new ExperimentEmbeddedImageOcr(objectMapper, mineruParser, workbookImages);
+                    var imageOcr = embeddedOcr.read(parsed.initialEditorSnapshot(), actor, command.fileId(), workbook);
+                    if (editorSnapshot instanceof ObjectNode snapshot) {
+                        embeddedOcr.writeToDraft(snapshot, imageOcr, workbook);
+                    }
+                    if (!imageOcr.isEmpty()) editModel.set("embeddedImageOcr", imageOcr);
+                }
                 var recognizedFields = objectMapper.createArrayNode();
                 var recognizedRegions = objectMapper.createArrayNode();
                 if (recognitionBatch != null) {
@@ -472,7 +509,9 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
         putUuid(payload, "taskId", command.taskId());
         payload.put("experimentDate", (command.experimentDate() == null ? LocalDate.now() : command.experimentDate()).toString());
         payload.put("visibility", command.visibility());
-        asyncJobs.enqueue(actor.organizationId(), "EXPERIMENT_IMPORT_PARSE", payload, idempotencyKey, 50);
+        var jobType = command.contentOnly() && command.format() == TemplateFormat.XLS
+                ? ExperimentImportJobHandler.CONVERT_XLS : ExperimentImportJobHandler.PARSE;
+        asyncJobs.enqueue(actor.organizationId(), jobType, payload, idempotencyKey, 50);
     }
 
     private Command normalize(Command command) {
@@ -499,8 +538,9 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
 
     private byte[] normalizedOfficeBytes(String fileName, String contentType, TemplateFormat format, byte[] bytes,
                                          boolean contentOnly) {
-        if (format == TemplateFormat.XLS)
+        if (format == TemplateFormat.XLS) {
             return fileNormalizer.normalizeOfficeFile(fileName, "application/vnd.ms-excel", bytes).content();
+        }
         if (format != TemplateFormat.DOCX || fileName == null
                 || !fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".doc")) return bytes;
         var mime = contentType == null || contentType.isBlank() ? "application/msword" : contentType;
@@ -514,14 +554,7 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
 
     public List<ExperimentImportRepository.Job> list() {
         var actor = ActorContext.required();
-        var scope = com.jsd.aird.iam.api.RecordDataScope.all();
-        if (authorization != null) {
-            var resolved = authorization.resolveScope(new com.jsd.aird.iam.api.PermissionCheck(
-                    actor.organizationId(), actor.userId(), "eln.upload.view", "EXPERIMENT_IMPORT", null, "READ"));
-            if (!resolved.allowed()) throw new ApiException(ApiErrorCode.PERMISSION_DENIED, "当前用户没有实验上传查看权限");
-            scope = new com.jsd.aird.iam.api.RecordDataScope(resolved.scopeType(), actor.userId(), resolved.targetIds());
-        }
-        var result = imports.list(actor.organizationId(), scope).stream()
+        var result = imports.list(actor.organizationId(), uploadViewScope(actor)).stream()
                 .map(job -> enrichProgress(actor.organizationId(), job))
                 .toList();
         if (experimentAccess == null) return result;
@@ -529,6 +562,24 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
                 .filter(java.util.Objects::nonNull).toList());
         return result.stream().map(job -> job.experimentId() == null || visible.contains(job.experimentId())
                 ? job : job.withoutExperimentLink()).toList();
+    }
+
+    public UUID findJobIdForExperiment(UUID experimentId) {
+        var actor = ActorContext.required();
+        var scope = uploadViewScope(actor);
+        if (experimentAccess != null && experimentAccess.readableIds(List.of(experimentId)).contains(experimentId)) {
+            var jobId = imports.findLatestIdByExperiment(actor.organizationId(), experimentId, scope);
+            if (jobId.isPresent()) return jobId.get();
+        }
+        throw new ApiException(ApiErrorCode.NOT_FOUND, "当前实验没有可重新识别的上传任务");
+    }
+
+    private RecordDataScope uploadViewScope(Actor actor) {
+        if (authorization == null) return RecordDataScope.all();
+        var resolved = authorization.resolveScope(new PermissionCheck(
+                actor.organizationId(), actor.userId(), "eln.upload.view", "EXPERIMENT_IMPORT", null, "READ"));
+        if (!resolved.allowed()) throw new ApiException(ApiErrorCode.PERMISSION_DENIED, "当前用户没有实验上传查看权限");
+        return new RecordDataScope(resolved.scopeType(), actor.userId(), resolved.targetIds());
     }
 
     private com.jsd.aird.rnd.api.ExperimentAccessFacade experimentAccess;
@@ -588,7 +639,7 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
                 job.id(), job.sourceFileId(), job.sourceFileName(), job.sourceSha256(), job.sourceFormat(),
                 status, job.experimentId(), errorMessage, job.categoryName(), job.projectId(),
                 job.projectName(), job.stageId(), job.stageName(), job.taskId(), job.taskName(), job.visibility(),
-                job.createdAt(), progress, currentStage);
+                job.createdAt(), progress, currentStage, job.missingImageSheets());
     }
 
     @Transactional
@@ -694,6 +745,14 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
     }
 
     OfficeStructureParser.ParseResult parseSource(Command command, byte[] bytes, Actor actor) {
+        var result = parseSourceContent(command, bytes, actor);
+        if (command.format() == TemplateFormat.IMAGE && result.initialEditorSnapshot() instanceof ObjectNode snapshot) {
+            addOriginalImage(snapshot, command.fileId(), bytes);
+        }
+        return result;
+    }
+
+    private OfficeStructureParser.ParseResult parseSourceContent(Command command, byte[] bytes, Actor actor) {
         if (command.contentOnly() && command.format() == TemplateFormat.PDF) {
             return parseContentOnlyPdf(command, bytes, actor);
         }
@@ -873,6 +932,64 @@ public class ExperimentImportService implements com.jsd.aird.rnd.api.ExperimentS
 
     private OrderedDocumentProjector.Projection projectImageBlocks(List<DocumentParser.TextBlock> blocks) {
         return imageTableJoiner.join(blocks, documentProjector.project(blocks));
+    }
+
+    private void addOriginalImage(ObjectNode snapshot, UUID fileId, byte[] bytes) {
+        if (fileId == null || !(snapshot.path("sheets").path("sheet-ocr-result") instanceof ObjectNode sheet)) return;
+        try (var stream = javax.imageio.ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            if (stream == null) return;
+            var readers = javax.imageio.ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) return;
+            var reader = readers.next();
+            int width;
+            int height;
+            try {
+                reader.setInput(stream);
+                width = reader.getWidth(0);
+                height = reader.getHeight(0);
+            } finally {
+                reader.dispose();
+            }
+            if (width <= 0 || height <= 0) return;
+            double scale = Math.min(1d, Math.min(380d / width, 360d / height));
+            double imageWidth = Math.max(1d, width * scale);
+            double imageHeight = Math.max(1d, height * scale);
+            int columnWidth = sheet.path("defaultColumnWidth").asInt();
+            int rowHeight = sheet.path("defaultRowHeight").asInt();
+            int column = Math.max(sheet.path("detectedColumnCount").asInt(), sheet.path("columnData").size()) + 1;
+            double left = 0;
+            for (int index = 0; index < column; index++) {
+                left += sheet.path("columnData").path(Integer.toString(index)).path("w").asInt(columnWidth);
+            }
+            int endColumn = column + (int) (imageWidth / columnWidth);
+            sheet.put("columnCount", Math.max(sheet.path("columnCount").asInt(), endColumn + 1));
+            var drawings = objectMapper.createObjectNode();
+            var sheetId = sheet.path("id").asText();
+            var drawingId = "ocr-original-image";
+            var group = drawings.putObject(sheetId);
+            group.putArray("order").add(drawingId);
+            var drawing = group.putObject("data").putObject(drawingId)
+                    .put("drawingId", drawingId).put("unitId", snapshot.path("id").asText()).put("subUnitId", sheetId)
+                    .put("drawingType", 0).put("imageSourceType", "URL").put("anchorType", "0")
+                    .put("source", "/api/v1/files/" + fileId + "/preview");
+            drawing.putObject("transform").put("left", left).put("top", 0)
+                    .put("width", imageWidth).put("height", imageHeight);
+            var anchor = drawing.putObject("sheetTransform");
+            anchor.putObject("from").put("row", 0).put("column", column).put("rowOffset", 0).put("columnOffset", 0);
+            double remaining = imageHeight;
+            int row = 0;
+            int heightOfRow = rowHeight;
+            while (remaining >= (heightOfRow = Math.max(1,
+                    sheet.path("rowData").path(Integer.toString(row)).path("h").asInt(rowHeight)))) {
+                remaining -= heightOfRow;
+                row++;
+            }
+            anchor.putObject("to").put("row", row).put("column", endColumn)
+                    .put("rowOffset", remaining).put("columnOffset", imageWidth % columnWidth);
+            snapshot.putArray("resources").addObject().put("name", "SHEET_DRAWING_PLUGIN").put("data", drawings.toString());
+        } catch (java.io.IOException ignored) {
+            // OCR cells remain available when the image dimensions cannot be read.
+        }
     }
 
     private ObjectNode ocrWorkbookSnapshot(String fileName, OrderedDocumentProjector.Projection projection) {

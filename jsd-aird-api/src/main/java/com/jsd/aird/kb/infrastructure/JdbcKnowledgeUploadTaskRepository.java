@@ -2,10 +2,11 @@ package com.jsd.aird.kb.infrastructure;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.Comparator;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,6 +16,10 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRepository {
+    private static final String INTERRUPTIBLE = """
+            hidden_at IS NULL AND document_version_id IS NULL
+            AND status IN ('STAGING', 'CHECKING', 'SUBMITTING')
+            """;
 
     private static final String SELECT_TASKS = """
             SELECT t.id, t.actor_id, t.file_name, t.size_bytes,
@@ -41,12 +46,7 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
              WHERE t.organization_id = ? AND t.hidden_at IS NULL
             """;
 
-    private static final String LIST_TASKS = SELECT_TASKS + """
-             ORDER BY t.created_at DESC, t.id DESC
-             LIMIT ?
-            """;
-
-    private static final String LIST_UNTRACKED_VERSIONS = """
+    private static final String SELECT_UNTRACKED_VERSIONS = """
             SELECT v.id, NULL::uuid AS actor_id, v.original_name AS file_name, v.size_bytes,
                    CASE WHEN v.status = 'READY' THEN 'COMPLETED'
                         WHEN v.status IN ('FAILED', 'REJECTED', 'PENDING_PROVIDER') THEN 'FAILED'
@@ -63,8 +63,36 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
                AND NOT EXISTS (SELECT 1 FROM kb.upload_task t
                                 WHERE t.organization_id = d.organization_id
                                   AND t.document_version_id = v.id)
-             ORDER BY v.created_at DESC, v.id DESC
-             LIMIT ?
+            """;
+
+    private static final String HISTORY = "(" + SELECT_TASKS + " UNION ALL " + SELECT_UNTRACKED_VERSIONS + ") history";
+
+    private static final String FILTERED_HISTORY = """
+            SELECT history.*,
+                   CASE
+                       WHEN display_status IN ('STAGING', 'CHECKING', 'SUBMITTING', 'QUEUED') THEN 'PROCESSING'
+                       WHEN display_status IN ('FAILED', 'DUPLICATE') THEN 'FAILED'
+                       ELSE display_status
+                   END AS status_group
+              FROM
+            """ + HISTORY;
+
+    private static final String PAGE_HISTORY = "WITH task_history AS NOT MATERIALIZED (" + FILTERED_HISTORY + ") " + """
+            SELECT counts.*, page.*
+              FROM (
+                SELECT count(*) AS total,
+                       count(*) FILTER (WHERE status_group = 'PROCESSING') AS processing,
+                       count(*) FILTER (WHERE status_group = 'COMPLETED') AS completed,
+                       count(*) FILTER (WHERE status_group = 'FAILED') AS failed
+                  FROM task_history
+              ) counts
+              LEFT JOIN (
+                SELECT * FROM task_history
+                 WHERE ? = 'ALL' OR status_group = ?
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT ? OFFSET ?
+              ) page ON true
+             ORDER BY page.created_at DESC, page.id DESC
             """;
 
     private final JdbcTemplate jdbc;
@@ -88,19 +116,77 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
 
     @Override
     public List<UploadTaskRow> list(UUID organizationId, int limit) {
-        jdbc.update("""
-                UPDATE kb.upload_task
-                   SET status = 'FAILED', progress = 100,
-                       message = '上传流程中断，请重新上传', updated_at = now()
-                 WHERE organization_id = ?
-                   AND hidden_at IS NULL
-                   AND status IN ('STAGING', 'CHECKING', 'SUBMITTING')
-                   AND updated_at < now() - interval '30 minutes'
-                """, organizationId);
-        var rows = new java.util.ArrayList<>(jdbc.query(LIST_TASKS, this::map, organizationId, limit));
-        rows.addAll(jdbc.query(LIST_UNTRACKED_VERSIONS, this::map, organizationId, limit));
-        return rows.stream().sorted(Comparator.comparing(UploadTaskRow::createdAt).reversed()
-                .thenComparing(UploadTaskRow::id, Comparator.reverseOrder())).limit(limit).toList();
+        return jdbc.query("SELECT * FROM " + HISTORY + " ORDER BY created_at DESC, id DESC LIMIT ?",
+                this::map, organizationId, organizationId, limit);
+    }
+
+    @Override
+    public UploadTaskPage page(UUID organizationId, UploadTaskFilter filter, int page, int size) {
+        return jdbc.query(PAGE_HISTORY, rs -> {
+            rs.next();
+            var counts = new UploadTaskCounts(rs.getLong("total"), rs.getLong("processing"),
+                    rs.getLong("completed"), rs.getLong("failed"));
+            var items = new ArrayList<UploadTaskRow>();
+            do {
+                if (rs.getObject("id") != null) items.add(map(rs, items.size()));
+            } while (rs.next());
+            return new UploadTaskPage(items, counts);
+        }, organizationId, organizationId, filter.name(), filter.name(), size, (page - 1L) * size);
+    }
+
+    @Override
+    public List<UploadTaskState> states(UUID organizationId, List<UUID> ids) {
+        var placeholders = String.join(", ", Collections.nCopies(ids.size(), "?"));
+        var args = new ArrayList<Object>();
+        args.add(organizationId);
+        args.addAll(ids);
+        args.add(organizationId);
+        args.addAll(ids);
+        var selected = "(" + SELECT_TASKS + " AND t.id IN (" + placeholders + ") UNION ALL "
+                + SELECT_UNTRACKED_VERSIONS + " AND v.id IN (" + placeholders + ")) selected";
+        return jdbc.query("""
+                SELECT id, display_status, display_progress, source_file_id, document_id, document_version_id,
+                       display_message, updated_at FROM
+                """ + selected, (rs, row) -> new UploadTaskState(rs.getObject("id", UUID.class),
+                rs.getString("display_status"), rs.getInt("display_progress"), rs.getObject("source_file_id", UUID.class),
+                rs.getObject("document_id", UUID.class), rs.getObject("document_version_id", UUID.class),
+                rs.getString("display_message"), rs.getTimestamp("updated_at").toInstant()), args.toArray());
+    }
+
+    @Override
+    public void heartbeat(UUID organizationId, UUID actorId, List<UUID> ids) {
+        var args = new ArrayList<Object>(List.of(organizationId, actorId));
+        args.addAll(ids);
+        var placeholders = String.join(", ", Collections.nCopies(ids.size(), "?"));
+        jdbc.update("UPDATE kb.upload_task SET updated_at = GREATEST(updated_at, now()) WHERE organization_id = ? AND actor_id = ? AND "
+                + INTERRUPTIBLE + " AND id IN (" + placeholders + ")", args.toArray());
+    }
+
+    @Override
+    public int expireInterrupted(int limit) {
+        return jdbc.update("""
+                WITH expired AS (
+                    SELECT id FROM kb.upload_task WHERE
+                """ + INTERRUPTIBLE + """
+                      AND updated_at < now() - interval '30 minutes'
+                    ORDER BY updated_at, id LIMIT ? FOR UPDATE SKIP LOCKED
+                )
+                UPDATE kb.upload_task t
+                   SET status = 'FAILED', progress = 100, updated_at = now(),
+                       message = CASE WHEN source_file_id IS NULL THEN '上传流程中断，请重新上传'
+                                      ELSE '上传流程中断，可重试提交' END
+                  FROM expired WHERE t.id = expired.id
+                """, limit);
+    }
+
+    @Override
+    public Optional<UploadTaskRow> lockForSubmission(UUID organizationId, UUID actorId, UUID id, UUID fileId) {
+        var locked = jdbc.queryForList("""
+                SELECT id FROM kb.upload_task
+                 WHERE organization_id = ? AND actor_id = ? AND id = ? AND source_file_id = ?
+                   AND hidden_at IS NULL FOR UPDATE
+                """, UUID.class, organizationId, actorId, id, fileId);
+        return locked.isEmpty() ? Optional.empty() : find(organizationId, actorId, id);
     }
 
     @Override
@@ -116,8 +202,9 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
                        document_version_id = coalesce(?, document_version_id),
                        message = coalesce(?, message), updated_at = now()
                  WHERE id = ? AND organization_id = ? AND actor_id = ? AND hidden_at IS NULL
+                   AND (document_version_id IS NULL OR ? <> 'FAILED')
                 """, status, progress, sourceFileId, uploadContext == null ? null : uploadContext.toString(),
-                documentId, documentVersionId, message, id, organizationId, actorId);
+                documentId, documentVersionId, message, id, organizationId, actorId, status);
         return updated == 0 ? Optional.empty() : find(organizationId, actorId, id);
     }
 

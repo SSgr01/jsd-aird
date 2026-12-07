@@ -1,14 +1,44 @@
 import {relative, resolve, isAbsolute, sep, basename} from 'node:path';
+import {realpathSync} from 'node:fs';
 
 // The same directory namespace used by the native tools in the Linux sandbox.
 export const workspacePath = '/workspaces';
 const pathFields = new Set(['path','cwd','home','root','parent','directory','displayPath','absolutePath','workingDirectory','defaultDirectory']);
 
+function relativeInside(root, path) {
+  const part = relative(root, path);
+  if (part !== '..' && !part.startsWith('..'+sep) && !isAbsolute(part)) return part;
+}
+
+function realPath(path) {
+  try { return realpathSync.native(path); } catch { return undefined; }
+}
+
+function pathMapper(root) {
+  const base = resolve(root);
+  const mapped = new Map();
+  let canonical;
+  return value => {
+    if (typeof value !== 'string' || !isAbsolute(value)) return value;
+    if (mapped.has(value)) return mapped.get(value);
+    const target = resolve(value);
+    let part = relativeInside(base, target);
+    if (part === undefined) {
+      canonical ??= realPath(base) ?? base;
+      part = relativeInside(canonical, target);
+      if (part === undefined) {
+        const actual = realPath(target);
+        if (actual !== undefined) part = relativeInside(canonical, actual);
+      }
+    }
+    const result = part === undefined ? value : workspacePath + (part ? '/'+part.split(sep).join('/') : '');
+    mapped.set(value, result);
+    return result;
+  };
+}
+
 export function browserPath(root, value) {
-  if (typeof value !== 'string' || !isAbsolute(value)) return value;
-  const part = relative(resolve(root), resolve(value));
-  if (part === '..' || part.startsWith('..'+sep) || isAbsolute(part)) return value;
-  return workspacePath + (part ? '/'+part.split(sep).join('/') : '');
+  return pathMapper(root)(value);
 }
 export function hostDirectory(root, value) {
   if (value === workspacePath) return resolve(root);
@@ -19,18 +49,22 @@ export function hostDirectory(root, value) {
 
 /** Change native directory metadata, never message text, URLs or file bytes. */
 export function browserMetadata(value, root) {
-  if (Array.isArray(value)) return value.map(item => browserMetadata(item, root));
-  if (!value || typeof value !== 'object') return value;
-  const result = Object.fromEntries(Object.entries(value).map(([key, item]) => [key,
-    key === 'home' && typeof item === 'string' && isAbsolute(item) ? workspacePath
-    : pathFields.has(key) && typeof item === 'string' ? browserPath(root, item) : browserMetadata(item, root)]));
-  if (value.path && browserPath(root, value.path) === workspacePath) {
-    if ('name' in result) result.name = '/workspaces';
-    if (result.workspaceId && (!result.title || result.title === basename(value.path))) result.title = '/workspaces';
+  const mapPath = pathMapper(root);
+  function project(value) {
+    if (Array.isArray(value)) return value.map(project);
+    if (!value || typeof value !== 'object') return value;
+    const result = Object.fromEntries(Object.entries(value).map(([key, item]) => [key,
+      key === 'home' && typeof item === 'string' && isAbsolute(item) ? workspacePath
+      : pathFields.has(key) && typeof item === 'string' ? mapPath(item) : project(item)]));
+    if (result.path === workspacePath) {
+      if ('name' in result) result.name = workspacePath;
+      if (result.workspaceId && (!result.title || result.title === basename(value.path))) result.title = workspacePath;
+    }
+    if (result.workspaceId && result.path === workspacePath+'/default'
+        && (!result.title || result.title === 'default')) result.title = '默认工作区';
+    return result;
   }
-  if (value.workspaceId && value.path && browserPath(root, value.path) === workspacePath+'/default'
-      && (!result.title || result.title === 'default')) result.title = workspacePath+'/default';
-  return result;
+  return project(value);
 }
 
 export async function browserJsonResponse(reply, headers, root) {

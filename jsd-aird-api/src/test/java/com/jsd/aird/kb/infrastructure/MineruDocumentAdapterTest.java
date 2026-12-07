@@ -15,10 +15,31 @@ import java.util.zip.ZipOutputStream;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jsd.aird.kb.application.StructuredDocumentCodec;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class MineruDocumentAdapterTest {
 
     private final ObjectMapper mapper = new ObjectMapper();
+
+    @Test
+    void preservesTablePreviewImageOnceAcrossRecognizedRows(@TempDir Path temp) throws Exception {
+        var imagePath = "images/table.jpg";
+        var imageId = UUID.randomUUID();
+        var content = """
+                [{"type":"table","img_path":"images/table.jpg",
+                  "table_body":"<table><tr><td>Sample</td><td>Result</td></tr><tr><td>A-001</td><td>Pass</td></tr></table>",
+                  "bbox":[10,20,210,180],"page_idx":0}]
+                """;
+        var archive = Files.write(temp.resolve("result.zip"), zip("content_list.json", content, "layout.json", "{}"));
+        var parsed = new MineruDocumentAdapter(mapper).parsePrecise(archive, "test.pdf", null, Map.of(imagePath, imageId));
+
+        assertThat(parsed.blocks()).hasSize(2);
+        assertThat(parsed.blocks().getFirst().attributes())
+                .containsEntry("assetFileId", imageId.toString())
+                .containsEntry("resultEntryPath", imagePath);
+        assertThat(parsed.blocks().getLast().attributes()).doesNotContainKeys("assetFileId", "resultEntryPath");
+        assertThat(parsed.blocks().getLast().content()).contains("A-001", "Pass");
+    }
 
     @Test
     void convertsMineruHeadingsTablesAndNormalizedCoordinates() {

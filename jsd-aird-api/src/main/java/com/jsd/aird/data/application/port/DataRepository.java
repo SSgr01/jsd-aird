@@ -181,8 +181,17 @@ public interface DataRepository {
                UUID templateVersionId, UUID categoryId, String status, int progress,
                String currentStage, String parserVersion, String errorMessage, Instant createdAt, Instant updatedAt,
                Integer importContractVersion, String contractHash, String compatibilityStatus,
-               String importPurpose, UUID targetExperimentCategoryId) {
+               String importPurpose, UUID targetExperimentCategoryId, List<String> missingImageSheets) {
         public String getRevision() { return com.jsd.aird.shared.json.RevisionToken.of(id, updatedAt, categoryId, status); }
+        public Job(UUID id, UUID sourceFileId, String sourceSha256, String sourceFileName, String sourceFormat,
+                   UUID templateVersionId, UUID categoryId, String status, int progress,
+                   String currentStage, String parserVersion, String errorMessage, Instant createdAt, Instant updatedAt,
+                   Integer importContractVersion, String contractHash, String compatibilityStatus,
+                   String importPurpose, UUID targetExperimentCategoryId) {
+            this(id, sourceFileId, sourceSha256, sourceFileName, sourceFormat, templateVersionId, categoryId,
+                    status, progress, currentStage, parserVersion, errorMessage, createdAt, updatedAt,
+                    importContractVersion, contractHash, compatibilityStatus, importPurpose, targetExperimentCategoryId, List.of());
+        }
         public Job(UUID id, UUID sourceFileId, String sourceSha256, String sourceFileName, String sourceFormat,
                    UUID templateVersionId, UUID categoryId, String status, int progress,
                    String currentStage, String parserVersion, String errorMessage, Instant createdAt, Instant updatedAt,

@@ -16,10 +16,12 @@ import {
   Upload,
 } from 'antd';
 import type { UploadFile, UploadProps } from 'antd';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { UploadWorkspace, type UploadWorkspaceRecord } from '@/components/upload-workspace';
+import { useUploadHistory } from '@/components/upload-workspace/use-upload-history';
+import { usePolling } from '@/hooks/use-polling';
 import { usePermission } from '@/components/auth/usePermission';
 import {
   templateApi,
@@ -32,7 +34,6 @@ import { HttpError } from '@/services/http/errors';
 
 import { buildDisplaySuggestions, recognitionCounts } from './recognition-display';
 import { sourceFormatOf } from './normalize-template-file';
-import { isUserUploadHistoryFile } from './upload-history';
 import { triggerNativeDownload } from '@/services/files';
 
 // Show all files in the picker so unsupported formats are not silently hidden;
@@ -46,8 +47,7 @@ export function TemplateUploadPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [files, setFiles] = useState<UploadFile[]>([]);
-  const [jobs, setJobs] = useState<TemplateImportJob[]>([]);
-  const [jobsLoading, setJobsLoading] = useState(true);
+  const history = useUploadHistory('template-upload-history', templateApi.pageImports);
   const [uploading, setUploading] = useState(false);
   const [viewingJob, setViewingJob] = useState<TemplateImportJob>();
   const [viewSuggestions, setViewSuggestions] = useState<RecognitionSuggestion[]>([]);
@@ -58,9 +58,6 @@ export function TemplateUploadPage() {
   const [retryingJobId, setRetryingJobId] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [categories, setCategories] = useState<TemplateCategory[]>([]);
-  const [jobFilter, setJobFilter] = useState('ALL');
-  const [jobKeyword, setJobKeyword] = useState('');
-  const [recordPage, setRecordPage] = useState({ current: 1, pageSize: 8 });
   const [uploadCategory, setUploadCategory] = useState<string>();
   const [form] = Form.useForm<CreateTemplateInput>();
 
@@ -92,28 +89,11 @@ export function TemplateUploadPage() {
     return false;
   };
 
-  const load = useCallback(async ({ silent = false, includeCategories = true }: { silent?: boolean; includeCategories?: boolean } = {}) => {
-    if (!silent) setJobsLoading(true);
-    try {
-      const imports = await templateApi.listImports();
-      setJobs(imports);
-    } catch (error) {
-      if (!silent) void message.error(error instanceof Error ? error.message : '识别记录加载失败');
-    } finally {
-      if (!silent) setJobsLoading(false);
-    }
-    if (includeCategories && (canUpload || canCreateTemplate)) {
-      try {
-        setCategories(await templateApi.listCategories());
-      } catch (error) {
-        void message.error(error instanceof Error ? error.message : '模板分类加载失败');
-      }
-    }
-  }, [canCreateTemplate, canUpload, message]);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!canUpload && !canCreateTemplate) return;
+    void templateApi.listCategories().then(setCategories)
+      .catch((error) => void message.error(error instanceof Error ? error.message : '模板分类加载失败'));
+  }, [canCreateTemplate, canUpload, message]);
 
   useEffect(() => {
     const categoryId = searchParams.get('categoryId');
@@ -122,25 +102,10 @@ export function TemplateUploadPage() {
     if (category) setUploadCategory(category.name);
   }, [categories, searchParams, uploadCategory]);
 
-  useEffect(() => {
-    setRecordPage((value) => ({ ...value, current: 1 }));
-  }, [jobFilter, jobKeyword]);
-
-  const uploadHistoryJobs = useMemo(
-    () => jobs.filter((job) => isUserUploadHistoryFile(job.sourceFileName)),
-    [jobs],
-  );
-
-  const running = useMemo(
-    () => uploadHistoryJobs.some((job) => !['PARSED', 'FAILED', 'CANCELLED'].includes(job.status)),
-    [uploadHistoryJobs],
-  );
-
-  useEffect(() => {
-    if (!running) return;
-    const timer = window.setInterval(() => void load({ silent: true, includeCategories: false }), 2000);
-    return () => window.clearInterval(timer);
-  }, [load, running]);
+  const running = history.items.some((job) => !['PARSED', 'FAILED', 'CANCELLED'].includes(job.status));
+  usePolling(async () => {
+    if (document.visibilityState === 'visible') await history.refresh();
+  }, running, 2000);
 
   const startUpload = async () => {
     if (!canUpload) {
@@ -203,7 +168,7 @@ export function TemplateUploadPage() {
         }
       }
       setFiles([]);
-      await load();
+      await history.refreshAfterWrite();
       if (failed) void message.warning(`${sourceFiles.length - failed} 个文件已接收，${failed} 个文件上传失败`);
       else void message.success(`已接收 ${sourceFiles.length} 个文件，系统正在自动识别`);
     } catch (error) {
@@ -213,13 +178,7 @@ export function TemplateUploadPage() {
     }
   };
 
-  const filteredJobs = useMemo(() => uploadHistoryJobs.filter((job) => {
-    const filterMatch = jobFilter === 'ALL' || (jobFilter === 'PROCESSING' ? !['PARSED', 'FAILED', 'CANCELLED'].includes(job.status) : job.status === jobFilter);
-    const keywordMatch = !jobKeyword || job.sourceFileName.toLowerCase().includes(jobKeyword.toLowerCase());
-    return filterMatch && keywordMatch;
-  }), [jobFilter, jobKeyword, uploadHistoryJobs]);
-
-  const allUploadRecords: UploadWorkspaceRecord[] = filteredJobs.map((job) => {
+  const uploadRecords: UploadWorkspaceRecord[] = history.items.map((job) => {
     const status = job.status === 'FAILED'
       ? { label: '识别失败', color: 'error' }
       : job.status === 'PARSED'
@@ -255,12 +214,6 @@ export function TemplateUploadPage() {
       actions: canCreateTemplate && <Button type="link" disabled={job.status !== 'PARSED'} onClick={() => openCreate(job)}>创建模板</Button>,
     };
   });
-  const uploadRecords = allUploadRecords.slice((recordPage.current - 1) * recordPage.pageSize, recordPage.current * recordPage.pageSize);
-
-  useEffect(() => {
-    const maxPage = Math.max(1, Math.ceil(allUploadRecords.length / recordPage.pageSize));
-    if (recordPage.current > maxPage) setRecordPage((value) => ({ ...value, current: maxPage }));
-  }, [allUploadRecords.length, recordPage.current, recordPage.pageSize]);
 
   const openRecognition = async (job: TemplateImportJob) => {
     setViewingJob(job);
@@ -297,7 +250,7 @@ export function TemplateUploadPage() {
     setDeletingJobId(job.id);
     try {
       await templateApi.deleteImport(job.id);
-      await load();
+      await history.refreshAfterWrite();
       void message.success('上传历史已隐藏；模板和原文件保留');
     } catch (error) {
       void message.error(error instanceof Error ? error.message : '识别记录删除失败');
@@ -338,7 +291,7 @@ export function TemplateUploadPage() {
       } else {
         await templateApi.retryImport(job.id, 'ORIGINAL_FILE');
       }
-      await load();
+      await history.refreshAfterWrite();
       void message.success(
         job.generatedTemplateVersionId && job.workspaceHash
           ? '已按当前已保存草稿重新识别，历史运行会继续保留'
@@ -383,16 +336,16 @@ export function TemplateUploadPage() {
         onSubmit={() => void startUpload()}
         submitting={uploading}
         rightTitle="已上传文件"
-        rightCount={filteredJobs.length}
+        rightCount={history.pagination.total}
         rightFilters={[{ key: 'ALL', label: '全部' }, { key: 'PROCESSING', label: '识别中' }, { key: 'PARSED', label: '已识别' }, { key: 'FAILED', label: '失败' }]}
-        activeFilter={jobFilter}
-        onFilterChange={(value) => { setJobFilter(value); setRecordPage((current) => ({ ...current, current: 1 })); }}
-        searchValue={jobKeyword}
-        onSearchChange={(value) => { setJobKeyword(value); setRecordPage((current) => ({ ...current, current: 1 })); }}
+        activeFilter={history.status}
+        onFilterChange={history.setStatus}
+        searchValue={history.search}
+        onSearchChange={history.setSearch}
         records={uploadRecords}
-        recordsLoading={jobsLoading && jobs.length === 0}
-        pagination={{ ...recordPage, total: allUploadRecords.length }}
-        onPageChange={(current, pageSize) => setRecordPage({ current, pageSize })}
+        recordsLoading={history.loading}
+        pagination={history.pagination}
+        onPageChange={history.setPage}
       />
 
       <FormModal form={form}

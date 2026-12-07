@@ -207,7 +207,14 @@ public class PostgresWorker {
         var heartbeat = scheduleHeartbeat(job);
         try {
             var result = executeWithTimeout(job,slot,workerSlot,submitted);
-            if (!workRepository.completeClaimedJob(job, result)) {
+            var next = jobHandlers.stream()
+                    .filter(handler -> handler instanceof com.jsd.aird.ops.application.port.StagedAsyncJobHandler
+                            && handler.supports(job.jobType()))
+                    .map(handler -> ((com.jsd.aird.ops.application.port.StagedAsyncJobHandler) handler).nextJobType(job.jobType()))
+                    .filter(java.util.Objects::nonNull).findFirst().orElse(null);
+            boolean completed = next == null ? workRepository.completeClaimedJob(job, result)
+                    : workRepository.advanceClaimedJob(job, next);
+            if (!completed) {
                 log.warn("Async job {} completion ignored because its lease is stale", job.id());
             }
         } catch (JobCancelledException exception) {
@@ -320,9 +327,12 @@ public class PostgresWorker {
                         .orElseThrow(() -> new IllegalArgumentException(
                                 "Unsupported job type: " + job.jobType()
                         ));
-                result = handler.handle(job.payload(), new AsyncJobHandler.ExecutionContext(
+                var context = new AsyncJobHandler.ExecutionContext(
                         job.id(), job.organizationId(), job.attemptCount(), job.leaseToken(),
-                        job.leaseGeneration(), () -> workRepository.isCancelled(job.id())));
+                        job.leaseGeneration(), () -> workRepository.isCancelled(job.id()));
+                result = handler instanceof com.jsd.aird.ops.application.port.StagedAsyncJobHandler staged
+                        ? staged.handleStage(job.jobType(), job.payload(), context)
+                        : handler.handle(job.payload(), context);
             }
         }
         return result;

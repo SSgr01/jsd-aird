@@ -86,8 +86,9 @@ public class AgentToolsController {
         byte[] bytes = Base64.getDecoder().decode(args.path("base64").asText());
         if (bytes.length > 8 * 1024 * 1024) throw new ApiException(ApiErrorCode.BAD_REQUEST);
         var normalized = officeNormalization.normalizeOfficeFile(name, "application/octet-stream", bytes);
-        if (!"NORMALIZED".equals(normalized.status()))
-            throw new ApiException(ApiErrorCode.BAD_REQUEST, "旧版Office转换未通过严格校验");
+        boolean xlsWithWarning = "XLS".equals(normalized.originalFormat()) && "DEGRADED".equals(normalized.status());
+        if (!"NORMALIZED".equals(normalized.status()) && !xlsWithWarning)
+            throw new ApiException(ApiErrorCode.BAD_REQUEST, "旧版 Office 转换未生成可用的工作副本");
         return Map.of("name", normalized.normalizedName(), "base64", Base64.getEncoder().encodeToString(normalized.content()),
             "status", normalized.status(), "message", normalized.message(), "original_format", normalized.originalFormat(), "working_format", normalized.normalizedFormat());
     }

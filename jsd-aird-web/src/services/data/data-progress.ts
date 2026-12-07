@@ -28,6 +28,10 @@ export function dataParseStageLabel(job: Pick<DataJob, 'status' | 'currentStage'
 function switchStage(stage?: string) {
   switch (stage) {
     case 'READING_SOURCE': return '正在读取文件';
+    case 'CONVERTING_WORKBOOK': return '正在转换 Excel';
+    case 'WAITING_WORKBOOK_PARSE': return '转换完成，等待解析';
+    case 'READING_STRUCTURE': return '正在解析工作表';
+    case 'PROCESSING_WORKBOOK_IMAGES': return '正在处理图片';
     case 'ANALYZING_STRUCTURE': return '正在分析结构';
     case 'EXTRACTING_DATA': return '正在提取数据';
     case 'SAVING_PARSED_DATA': return '正在保存解析结果';

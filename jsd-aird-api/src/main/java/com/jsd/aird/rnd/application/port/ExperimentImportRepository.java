@@ -1,6 +1,7 @@
 package com.jsd.aird.rnd.application.port;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.jsd.aird.iam.api.RecordDataScope;
 import java.util.UUID;
 import java.time.Instant;
 import java.util.List;
@@ -20,6 +21,7 @@ public interface ExperimentImportRepository {
     void complete(UUID id, UUID experimentId, JsonNode parseResult);
     void fail(UUID id, String errorMessage);
     Optional<Job> find(UUID organizationId, UUID id);
+    Optional<UUID> findLatestIdByExperiment(UUID organizationId, UUID experimentId, RecordDataScope scope);
     Optional<Job> findCompletedBySourceHash(UUID organizationId, String sourceSha256);
     int markRetrying(UUID organizationId, UUID id);
     /** Marks an in-flight parse as cancelled so a worker cannot publish its result. */
@@ -40,10 +42,21 @@ public interface ExperimentImportRepository {
     record Job(UUID id, UUID sourceFileId, String sourceFileName, String sourceSha256, String sourceFormat,
                String status, UUID experimentId, String errorMessage, String categoryName,
                UUID projectId, String projectName, UUID stageId, String stageName, UUID taskId,
-               String taskName, String visibility, Instant createdAt, int progress, String currentStage) {
+               String taskName, String visibility, Instant createdAt, int progress, String currentStage,
+               List<String> missingImageSheets) {
+        public Job(UUID id, UUID sourceFileId, String sourceFileName, String sourceSha256, String sourceFormat,
+                   String status, UUID experimentId, String errorMessage, String categoryName, UUID projectId,
+                   String projectName, UUID stageId, String stageName, UUID taskId, String taskName,
+                   String visibility, Instant createdAt, int progress, String currentStage) {
+            this(id, sourceFileId, sourceFileName, sourceSha256, sourceFormat, status, experimentId, errorMessage,
+                    categoryName, projectId, projectName, stageId, stageName, taskId, taskName, visibility,
+                    createdAt, progress, currentStage, List.of());
+        }
+
         public Job withoutExperimentLink() {
             return new Job(id, sourceFileId, sourceFileName, sourceSha256, sourceFormat, status, null, errorMessage,
-                    categoryName, projectId, projectName, stageId, stageName, taskId, taskName, visibility, createdAt, progress, currentStage);
+                    categoryName, projectId, projectName, stageId, stageName, taskId, taskName, visibility,
+                    createdAt, progress, currentStage, missingImageSheets);
         }
         public List<String> getAllowedActions() {
             return AllowedActions.experimentImport(status, experimentId != null);

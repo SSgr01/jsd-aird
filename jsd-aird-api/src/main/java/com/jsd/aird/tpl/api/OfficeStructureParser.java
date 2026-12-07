@@ -11,6 +11,10 @@ public interface OfficeStructureParser {
 
     ParseResult parse(InputStream input);
 
+    default ParseResult parseExperimentWorkbook(InputStream input, java.util.UUID organization, java.util.UUID original) {
+        return parse(input);
+    }
+
     record ParseIssue(String severity, String code, String message, JsonNode location) {
     }
 

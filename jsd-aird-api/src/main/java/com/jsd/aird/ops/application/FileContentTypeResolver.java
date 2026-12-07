@@ -15,7 +15,10 @@ public final class FileContentTypeResolver {
     public static String resolve(Path file, String originalName, String requestedType) throws IOException {
         var name = originalName == null ? "" : originalName.toLowerCase(Locale.ROOT);
         var requested = normalize(requestedType);
-        var header = Files.readAllBytes(file);
+        byte[] header;
+        try (var input = Files.newInputStream(file)) {
+            header = input.readNBytes(8);
+        }
         if (startsWith(header, "%PDF-".getBytes())) return "application/pdf";
         if (startsWith(header, new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})) return "image/png";
         if (startsWith(header, new byte[]{(byte) 0xff, (byte) 0xd8, (byte) 0xff})) return "image/jpeg";

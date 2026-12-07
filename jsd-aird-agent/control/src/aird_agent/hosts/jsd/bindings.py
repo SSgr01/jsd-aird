@@ -615,9 +615,10 @@ class JsdBindings(RuntimeBindings):
         }
 
     async def runtime_topic(self, principal, run, topic):
+        records = [model_candidate(item) for item in topic.get("context_candidates", [])]
         value = {
             **{key: topic.get(key) for key in ("id", "title", "goal", "documents", "scope_mode")},
-            "referenced_records": [model_candidate(item) for item in topic.get("context_candidates", [])],
+            "referenced_records": records,
             "evidence_catalog": [
                 {**model_candidate(c), "text": c["text"][:160]}
                 for c in list(run.get("evidence", {}).values())[-20:]
@@ -626,6 +627,12 @@ class JsdBindings(RuntimeBindings):
             "sandbox_enabled": self.settings.sandbox_enabled,
             "previous_request": run.get("continuation_request") or run.get("original_request"),
         }
+        if any(item.get("ref", {}).get("type") == "EXPERIMENT" for item in records):
+            value["experiment_reading"] = (
+                "用户已选定实验。直接用 referenced_records 中的 ref。问题给出样品、批号或指标时，"
+                "先用 business_read(section=content, focus_terms=[问题中的具体词])，省略 sheet 和 cell_range。"
+                "已知坐标时同时传 sheet 和 cell_range，最多 600 个单元格。"
+            )
         value["document_metadata"] = metadata_preview(run.get("document_metadata", []), 5000)
         if selected_sources(run):
             reading = {"candidates": [], "instruction": "已授权原文节点，仅代表下面实际提供的范围，不代表读完全文。"}

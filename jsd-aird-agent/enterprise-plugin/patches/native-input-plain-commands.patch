@@ -1,0 +1,54 @@
+diff --git a/packages/client/ui-input-trigger/src/client/controller.ts b/packages/client/ui-input-trigger/src/client/controller.ts
+index d2f1b444c1..bda64d2c8f 100644
+--- a/packages/client/ui-input-trigger/src/client/controller.ts
++++ b/packages/client/ui-input-trigger/src/client/controller.ts
+@@ -389,7 +389,7 @@ export class InputTriggerController {
+       if (signal.aborted) {
+         throw signal.reason instanceof Error ? signal.reason : new Error('slash adjudication aborted')
+       }
+-      if (src.matchEnter === undefined || !line.startsWith(src.trigger)) continue
++      if (src.matchEnter === undefined || (!src.matchPlainEnter && !line.startsWith(src.trigger))) continue
+       const outcome = await src.matchEnter(projection, line, signal, envelope)
+       if (outcome !== undefined) return outcome
+     }
+diff --git a/packages/client/ui-input-trigger/src/types.ts b/packages/client/ui-input-trigger/src/types.ts
+index cd3f6bc54c..2e365639c0 100644
+--- a/packages/client/ui-input-trigger/src/types.ts
++++ b/packages/client/ui-input-trigger/src/types.ts
+@@ -198,6 +198,8 @@ export interface InputTriggerSource {
+     signal: AbortSignal,
+     envelope: SubmitEnvelope,
+   ): Promise<PickOutcome>
++  /** Opt in to checking ordinary text submissions for a command. */
++  readonly matchPlainEnter?: boolean
+   /**
+    * Restore-time claim resolution for a persisted command chip. Answers the
+    * claim `matchSpace` would make for `token` (e.g. '/goal') after awaiting
+diff --git a/packages/client/ui-input-trigger/tests/service.client.spec.ts b/packages/client/ui-input-trigger/tests/service.client.spec.ts
+index 15afb07c68..c3ad32839c 100644
+--- a/packages/client/ui-input-trigger/tests/service.client.spec.ts
++++ b/packages/client/ui-input-trigger/tests/service.client.spec.ts
+@@ -1211,6 +1211,23 @@ describe('adjudicate', () => {
+     expect(atHook).not.toHaveBeenCalled()
+   })
+ 
++  it('offers plain text only to opted-in sources and preserves the default sink', async () => {
++    const other = vi.fn(() => Promise.resolve('handled' as const))
++    const claim = claimOf('/translate ')
++    const { controller } = controllerBench([
++      enterSource('/', 'other', other),
++      {
++        ...enterSource('/', 'translate', async (_session, line) =>
++          line === '把刚才那篇论文翻成中文' ? { claim } : undefined),
++        matchPlainEnter: true,
++      },
++    ])
++    const signal = new AbortController().signal
++    await expect(controller.adjudicate('把刚才那篇论文翻成中文', signal, { attachments: 0 })).resolves.toEqual({ claim })
++    await expect(controller.adjudicate('概括论文', signal, { attachments: 0 })).resolves.toBeUndefined()
++    expect(other).not.toHaveBeenCalled()
++  })
++
+   it('forwards the caller envelope to every polled matchEnter unchanged', async () => {
+     const envelopes: unknown[] = []
+     const { controller } = controllerBench([

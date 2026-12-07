@@ -160,7 +160,6 @@ export const uploadWorkspaceViewPermissions: Record<string, string> = {
 /** Permission that grants read-only entry to an upload workspace. */
 export function uploadWorkspaceViewPermission(pathname: string): string | undefined {
   const path = pathname.split('?')[0]?.replace(/\/$/, '') || '/';
-  if (path.startsWith('/knowledge/upload-tasks/')) return 'knowledge.view';
   return uploadWorkspaceViewPermissions[path];
 }
 
@@ -173,7 +172,7 @@ export function requiredPermissionForPath(pathname: string): string | undefined 
   if (path === '/assistant/formula-prediction') return 'ai.formula.predict';
   if (path === '/assistant/experiment-optimization') return 'ai.experiment.optimize';
   if (path === '/assistant' || path.startsWith('/assistant/') || path === '/knowledge/search') return 'ai.use';
-  if (path === '/knowledge/library' || path.startsWith('/knowledge/upload-tasks/')) return 'knowledge.upload';
+  if (path === '/knowledge/library') return 'knowledge.upload';
   if (path === '/data/upload') return 'data.view';
   if (path === '/quality/upload') return 'quality.upload.create';
   if (path === '/quality/view' || path.startsWith('/quality/records/')) return 'quality.view';
@@ -226,6 +225,7 @@ export function requiredMenuForPath(pathname: string): string | undefined {
   if (path.startsWith('/experiments')) return 'eln.view';
   if (path.startsWith('/knowledge/search')) return 'ai.search';
   if (path === '/assistant/model-center') return 'ai.model';
+  if (path === '/assistant/performance-prediction') return 'ai.performance';
   if (path === '/assistant/formula-prediction') return 'ai.formula';
   if (path === '/assistant/experiment-optimization') return 'ai.optimization';
   if (path.startsWith('/assistant')) return 'ai.qa';
@@ -234,7 +234,7 @@ export function requiredMenuForPath(pathname: string): string | undefined {
   if (path === '/research-test/standard-upload') return 'research-test.standard.upload';
   if (path.startsWith('/research-test/standards')) return 'research-test.standard';
   if (path.startsWith('/knowledge/review')) return 'knowledge.review';
-  if (path.startsWith('/knowledge/library') || path.startsWith('/knowledge/upload-tasks/')) return 'knowledge.upload';
+  if (path.startsWith('/knowledge/library')) return 'knowledge.upload';
   if (path.startsWith('/knowledge')) return 'knowledge.view';
   if (path.startsWith('/templates/upload')) return 'template.upload';
   if (path.startsWith('/templates') || path.startsWith('/render/import')) return 'template.view';

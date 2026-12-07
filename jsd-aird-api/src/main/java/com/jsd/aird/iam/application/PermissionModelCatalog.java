@@ -68,6 +68,7 @@ public final class PermissionModelCatalog {
             m("ai", "AI研发助手", null, "/assistant"),
             m("ai.search", "文件检索", "ai", "/knowledge/search"),
             m("ai.qa", "AI问答", "ai", "/assistant"),
+            m("ai.performance", "性能预测", "ai", "/assistant/performance-prediction"),
             m("ai.formula", "AI配方预测", "ai", "/assistant"),
             m("ai.analysis", "AI研发分析", "ai", "/assistant"),
             m("ai.optimization", "AI实验优化", "ai", "/assistant/experiment-optimization"),

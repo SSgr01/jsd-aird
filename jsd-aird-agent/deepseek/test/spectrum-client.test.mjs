@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {SlotCore} from '../../../vendor/deepseek-harness/packages/client/ui-slots/src/index.ts';
 import {createRequire} from 'node:module';
 import {createHash, webcrypto} from 'node:crypto';
-import {registerSpectrumUI, registerSpectrumAttachments, spectrumAttachmentPresentation, spectrumDraftSelection, replaceSpectrumReferences, SpectrumResourceBody} from '../../enterprise-plugin/src/spectrum-client.mjs';
+import {spectrumPickerSource, registerSpectrumAttachments, spectrumAttachmentPresentation, spectrumDraftSelection, replaceSpectrumReferences, SpectrumResourceBody} from '../../enterprise-plugin/src/spectrum-client.mjs';
+import {registerBusinessPicker} from '../../enterprise-plugin/src/business-picker.mjs';
 
 test('image SHA-256 matches native hashing with and without SubtleCrypto', async () => {
   for (const length of [0,1,3,55,56,63,64,65,127,128,1024,1024*1024]) {
@@ -80,11 +81,14 @@ test('spectrum extension coexists with the native header and expert overlay', ()
   const nativeHeader = () => null, expertOverlay = () => null;
   slots.register({name:'conversation.header.leading'}, nativeHeader);
   slots.register({name:'shell.overlay', id:'experts'}, expertOverlay);
-  const scope = {slots:{
+  const scope = {effect:callback => callback(), commandUi:{register:() => () => {}},
+    inputTriggers:{registerSource:() => () => {}}, slots:{
     inject:(_name, callback) => callback(),
     register:(...args) => { const release = slots.register(...args); dispose.push(release); return release; },
   }};
-  registerSpectrumUI(scope, {React:{}, api:() => {throw new Error('Mounting must not submit a request');}});
+  registerBusinessPicker(scope, {React:{}, createSources:show => [
+    spectrumPickerSource(scope, {React:{}, show, api:() => {throw new Error('Mounting must not submit a request');}}),
+  ]});
   assert.equal(slots.entriesOfSlot('conversation.header.leading')[0].component, nativeHeader);
   assert.equal(slots.entriesOfSlot('shell.overlay').length, 2);
   assert.equal(slots.entriesOfSlot('conversation.input.left').length, 1);
@@ -93,7 +97,7 @@ test('spectrum extension coexists with the native header and expert overlay', ()
   assert.equal(slots.entriesOfSlot('conversation.input.left').length, 0);
 });
 
-test('picker reopens with the draft selection, updates images without duplicates, and can clear just the spectra', {timeout:60000}, async () => {
+test('picker expands partial draft spectra to whole charts on confirmation, reuses images, and can clear just the spectra', {timeout:60000}, async () => {
   const require = createRequire(new URL('../../../jsd-aird-web/package.json',import.meta.url));
   const {JSDOM} = require('jsdom'), dom = new JSDOM('<html><body></body></html>',{url:'http://192.168.1.119:82/agent/'});
   const saved = new Map();
@@ -115,8 +119,10 @@ test('picker reopens with the draft selection, updates images without duplicates
       setDraft(value){document = value;publish({draftRev:state.draftRev+1,occurrences:value.references});},
       addAttachments(ids){publish({attachmentIds:[...state.attachmentIds,...ids]});return true;},
       removeAttachment(id){publish({attachmentIds:state.attachmentIds.filter(value => value !== id)});return true;}};
-    let Selector;
+    let Selector, command, mention;
     const binding = {}, scope = {slots:{inject:(_name,fn) => fn(),register(options,component){if(options.name === 'conversation.input.left')Selector=component;}},
+      effect:fn => fn(), commandUi:{register(value){command = value;}},
+      inputTriggers:{registerSource(value){mention = value;}},
       sessions:{binding:() => binding,retain:() => ({ready:Promise.resolve(binding),release(){}})},
       conversation:{input:{shellFor:() => shell},resolveDraftAttachments:ids => ids.map(id => files.get(id)).filter(Boolean),
         createDrafts(_session,images){return images.map(file => {const value={id:'new-'+(++created),file};files.set(value.id,value);return value;});},
@@ -125,50 +131,75 @@ test('picker reopens with the draft selection, updates images without duplicates
     assert.equal(globalThis.crypto.subtle, undefined);
     const hash = createHash('sha256').update(bytes).digest('hex');
     let corrupt = true;
+    const requests = [];
     globalThis.fetch = async path => {
+      requests.push(path);
       if (path === '/image') return new Response(bytes,{headers:{'content-type':'image/png','X-Content-SHA256':corrupt ? '0'.repeat(64) : hash}});
       const value = path.includes('categories') ? [] : path.includes('charts/') ? chart : {items:[chart],total:1};
       return Response.json({success:true,data:value});
     };
-    registerSpectrumUI(scope,{React,Modal:({children,title}) => React.createElement('section',{'aria-label':title},children),
-      useExpert:() => ({expert:{id:'spectrum-assistant'}}), marker:(_label,value) => '[图谱:'+value.pages.join(',')+']',
-      api:async(_action,{ref:selection}) => ({ref:selection,title:chart.title,candidates:selection.pages.map(page => ({source:{anchor:{page_no:page,read_path:'/image'}}}))})});
-    const view = render(React.createElement(Selector,{sessionId:'test',useInput:selector => selector(React.useSyncExternalStore(fn => {listeners.add(fn);return () => listeners.delete(fn);},() => state))}));
-    const open = async () => {fireEvent.click(view.getByRole('button',{name:'添加图谱并选择页面'}));await waitFor(() => assert.equal(view.getByLabelText('第 2 页').checked,true));};
+    registerBusinessPicker(scope,{React,Modal:({children,title}) => React.createElement('section',{'aria-label':title},children),
+      useExpert:() => ({expert:{id:'spectrum-assistant'}}), createSources:show => [
+        {id:'experiment',label:'实验',Picker:() => React.createElement('div', null, '实验列表'),selectionFromDraft:() => []},
+        spectrumPickerSource(scope, {React, show, marker:(_label,value) => '[图谱:'+value.pages.join(',')+']',
+          api:async(_action,{ref:selection}) => ({ref:selection,title:chart.title,candidates:selection.pages.map(page => ({source:{anchor:{page_no:page,read_path:'/image'}}}))})}),
+      ]});
+    const view = render(React.createElement(Selector,{sessionId:'test'}));
+    const launch = () => React.act(() => command.ui.run({sessionId:'test'}));
+    const chartCheckbox = () => view.getByRole('checkbox',{name:/样品图谱/});
+    const open = async () => {
+      launch();
+      await waitFor(() => assert.equal(chartCheckbox().checked,true), {timeout:5000});
+    };
+    assert.equal(command.label(), '添加业务资料');
+    assert.equal(command.available({sessionId:'test'}), true);
     await open();
-    fireEvent.click(view.getByRole('button',{name:'确认选择'}));
-    await waitFor(() => assert.equal(Boolean(view.queryByLabelText('选择图谱与页面')),false));
+    fireEvent.keyDown(view.getByRole('tab',{name:'图谱'}),{key:'ArrowLeft'});
+    assert.ok(view.getByText('实验列表'));
+    fireEvent.keyDown(view.getByRole('tab',{name:'实验'}),{key:'ArrowRight'});
+    assert.equal(chartCheckbox().checked,true);
+    assert.equal(view.queryByRole('region',{name:'已选图谱'}),null);
+    assert.equal(view.queryByLabelText('第 2 页'),null);
+    assert.ok(view.getByText('1 张图谱 · 4 / 20 页'));
+    fireEvent.click(view.getByRole('button',{name:'取消'}));
+    assert.equal(Boolean(view.queryByLabelText('添加业务资料')),false);
+    assert.deepEqual(spectrumDraftSelection(document).selection[0].pages,[2]);
     assert.deepEqual(state.attachmentIds,['page-two','personal-file']); assert.equal(created,0);
-    await open();
-    fireEvent.click(view.getByLabelText('第 2 页')); fireEvent.click(view.getByLabelText('第 4 页'));
-    fireEvent.click(view.getByRole('button',{name:'确认选择'}));
+    const signal = new AbortController().signal;
+    const candidates = await mention.candidates({sessionId:'test'}, {query:' UA-338 ', signal});
+    assert.equal(mention.trigger,'@');
+    assert.ok(requests.at(-1).includes('keyword=UA-338&status=READY'));
+    assert.equal(candidates[0].name,chart.title);
+    assert.deepEqual(await mention.candidates({sessionId:'test'}, {query:'UA-338', quoted:true, signal}), []);
+    React.act(() => assert.deepEqual(mention.onPick({candidate:candidates[0], session:{sessionId:'test'}}), {text:''}));
+    await waitFor(() => assert.equal(chartCheckbox().checked,true), {timeout:5000});
+    assert.equal(view.getByRole('searchbox',{name:'搜索图谱'}).value,chart.title);
+    fireEvent.click(view.getByRole('button',{name:'确认图谱'}));
     await waitFor(() => assert.ok(view.getByRole('alert').textContent.includes('图谱图片校验失败')));
     assert.equal(created,0); assert.deepEqual(state.attachmentIds,['page-two','personal-file']);
     corrupt = false;
-    fireEvent.click(view.getByRole('button',{name:'确认选择'}));
-    await waitFor(() => assert.equal(Boolean(view.queryByLabelText('选择图谱与页面')),false));
-    assert.equal(created,1); assert.deepEqual(state.attachmentIds,['personal-file','new-1']);
-    assert.deepEqual(spectrumDraftSelection(document).selection[0].pages,[4]);
-    assert.ok(document.text.includes('请比较') && document.text.includes('说明依据')); assert.ok(!files.has('page-two'));
-    fireEvent.click(view.getByRole('button',{name:'添加图谱并选择页面'}));
-    await waitFor(() => assert.equal(view.getByLabelText('第 4 页').checked,true));
-    fireEvent.click(view.getByRole('button',{name:'移除 样品图谱'}));
-    fireEvent.click(view.getByRole('button',{name:'确认选择'}));
-    await waitFor(() => assert.equal(Boolean(view.queryByLabelText('选择图谱与页面')),false));
+    fireEvent.click(view.getByRole('button',{name:'确认图谱'}));
+    await waitFor(() => assert.equal(Boolean(view.queryByLabelText('添加业务资料')),false));
+    assert.equal(created,3); assert.deepEqual(state.attachmentIds,['page-two','personal-file','new-1','new-2','new-3']);
+    assert.deepEqual(spectrumDraftSelection(document).selection[0].pages,[1,2,3,4]);
+    assert.ok(document.text.includes('请比较') && document.text.includes('说明依据'));
+    await open();
+    fireEvent.click(view.getByRole('button',{name:'确认图谱'}));
+    await waitFor(() => assert.equal(Boolean(view.queryByLabelText('添加业务资料')),false));
+    assert.equal(created,3);
+    await open();
+    fireEvent.click(chartCheckbox());
+    fireEvent.click(view.getByRole('button',{name:'确认图谱'}));
+    await waitFor(() => assert.equal(Boolean(view.queryByLabelText('添加业务资料')),false));
     assert.deepEqual(state.attachmentIds,['personal-file']); assert.equal(document.references.length,0);
     assert.ok(document.text.includes('说明依据')); assert.equal(files.size,1);
-    chart.pageCount = 6;
-    fireEvent.click(view.getByRole('button',{name:'添加图谱并选择页面'}));
-    await waitFor(() => assert.ok(view.getByText('样品图谱')));
-    fireEvent.click(view.getByRole('checkbox',{name:/样品图谱/}));
-    for (let page=1;page<=6;page++) assert.equal(view.getByLabelText('第 '+page+' 页').checked,true);
-    fireEvent.click(view.getByLabelText('第 3 页'));
-    fireEvent.click(view.getByRole('button',{name:'确认选择'}));
-    await waitFor(() => assert.equal(Boolean(view.queryByLabelText('选择图谱与页面')),false));
-    assert.deepEqual(spectrumDraftSelection(document).selection[0].pages,[1,2,4,5,6]);
-    await open();
-    assert.equal(view.getByLabelText('第 3 页').checked,false);
-    assert.equal(view.getByLabelText('第 6 页').checked,true);
+    chart.pageCount = 20;
+    launch();
+    await waitFor(() => assert.equal(chartCheckbox().disabled,false), {timeout:5000});
+    fireEvent.click(chartCheckbox());
+    assert.equal(chartCheckbox().checked,false);
+    assert.ok(view.getByText('此图谱超出剩余页数。'));
+    assert.equal(view.getByRole('button',{name:'确认图谱'}).disabled,true);
   } finally {
     cleanup?.(); globalThis.fetch = originalFetch; dom.window.close();
     for (const [key,descriptor] of saved) {if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];}

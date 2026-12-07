@@ -1,6 +1,7 @@
 package com.jsd.aird.rnd.application.port;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.jsd.aird.rnd.api.AgentExperimentFacade.Reference;
 import com.jsd.aird.rnd.domain.ExperimentModels.*;
 import com.jsd.aird.rnd.domain.ExperimentStatus;
 import java.time.LocalDate;
@@ -16,11 +17,11 @@ public interface ExperimentRepository extends com.jsd.aird.tpl.api.ExperimentTem
 
     record Search(String keyword, String status, String sourceType, UUID projectId, UUID stageId, UUID taskId,
                   UUID categoryId, String ownerName, LocalDate dateFrom, LocalDate dateTo, String format, int page, int size,
-                  DataScopeFilter scope) {
+                  DataScopeFilter scope, boolean uncategorized) {
         public Search(String keyword, String status, String sourceType, UUID projectId, UUID stageId, UUID taskId,
                       UUID categoryId, String ownerName, LocalDate dateFrom, LocalDate dateTo, String format, int page, int size) {
             this(keyword, status, sourceType, projectId, stageId, taskId, categoryId, ownerName, dateFrom, dateTo,
-                    format, page, size, DataScopeFilter.all());
+                    format, page, size, DataScopeFilter.all(), false);
         }
         public Search(String keyword, String status, String sourceType, UUID projectId, UUID stageId, UUID taskId,
                       UUID categoryId, String ownerName, LocalDate dateFrom, LocalDate dateTo, int page, int size) {
@@ -28,7 +29,11 @@ public interface ExperimentRepository extends com.jsd.aird.tpl.api.ExperimentTem
         }
         public Search withScope(DataScopeFilter value) {
             return new Search(keyword, status, sourceType, projectId, stageId, taskId, categoryId, ownerName,
-                    dateFrom, dateTo, format, page, size, value);
+                    dateFrom, dateTo, format, page, size, value, uncategorized);
+        }
+        public Search withUncategorized(boolean value) {
+            return new Search(keyword, status, sourceType, projectId, stageId, taskId, categoryId, ownerName,
+                    dateFrom, dateTo, format, page, size, scope, value);
         }
     }
     default com.jsd.aird.rnd.domain.ExperimentModels.Summary createPrepared(Create command, String templateJson, String modelJson) {
@@ -69,9 +74,11 @@ public interface ExperimentRepository extends com.jsd.aird.tpl.api.ExperimentTem
                            JsonNode recognitionSnapshot, String contentHash,
                            boolean sourceUpdated, Instant createdAt) {}
     List<Summary> search(UUID organizationId, Search search);
+    List<Reference> searchReferencesByNumber(UUID organizationId, String prefix, int limit, DataScopeFilter scope);
     List<UUID> readableIds(UUID organizationId, Collection<UUID> ids, DataScopeFilter scope);
     default Optional<JsonNode> initialReviewedImport(UUID organizationId, UUID experimentId) { return Optional.empty(); }
     long count(UUID organizationId, Search search);
+    java.util.List<String> searchOwnerNames(UUID organizationId, String keyword, DataScopeFilter scope);
     Optional<Detail> detail(UUID organizationId, UUID id);
     /** Loads an active experiment while serializing against a concurrent delete/edit. */
     Optional<Detail> detailForUpdate(UUID organizationId, UUID id);

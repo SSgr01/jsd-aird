@@ -1,5 +1,7 @@
 package com.jsd.aird.tpl.infrastructure;
 
+import com.jsd.aird.iam.api.RecordDataScope;
+import com.jsd.aird.shared.api.PageResponse;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,6 +29,27 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class JdbcTemplateImportRepository implements TemplateImportRepository {
+    private static final String SOURCE_NAME =
+            "COALESCE(original_source.original_name, inferred_source.original_name, fo.original_name)";
+    private static final String IMPORT_SOURCE_JOINS = """
+            FROM tpl.template_import_job tij
+            JOIN ops.async_job aj ON aj.id = tij.async_job_id
+            JOIN ops.file_object fo ON fo.id = tij.source_file_id
+            LEFT JOIN ops.file_object original_source
+                   ON original_source.id = tij.original_source_file_id
+                  AND lower(original_source.original_name) !~ '-univer-snapshot\\.json$'
+            LEFT JOIN LATERAL (
+                SELECT candidate.original_name
+                FROM tpl.template_import_job previous_job
+                JOIN ops.file_object candidate
+                  ON candidate.id = COALESCE(previous_job.original_source_file_id, previous_job.source_file_id)
+                WHERE previous_job.organization_id = tij.organization_id
+                  AND previous_job.generated_template_version_id = tij.generated_template_version_id
+                  AND lower(candidate.original_name) ~ '\\.(xlsx|xls|csv|docx|doc)$'
+                ORDER BY previous_job.created_at ASC, previous_job.id ASC
+                LIMIT 1
+            ) inferred_source ON true
+            """;
 
     private static final Logger log = LoggerFactory.getLogger(JdbcTemplateImportRepository.class);
 
@@ -225,6 +248,45 @@ public class JdbcTemplateImportRepository implements TemplateImportRepository {
     }
 
     @Override
+    public PageResponse<ImportJobView> page(UUID organizationId, RecordDataScope scope, String status, String keyword,
+                                            int page, int size) {
+        var args = new ArrayList<Object>();
+        args.add(organizationId);
+        var where = """
+                WHERE tij.organization_id = ? AND tij.hidden_at IS NULL
+                  AND tij.operation_source <> 'EXPERIMENT_UPLOAD'
+                  AND btrim(
+                """ + SOURCE_NAME + ") !~* '(xlsx|xls|csv|docx|doc)-univer-snapshot\\.json$'"
+                + scope.sqlCondition("tij", args);
+        where += switch (status) {
+            case "ALL" -> "";
+            case "PROCESSING" -> " AND aj.status NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED')";
+            case "PARSED" -> " AND aj.status = 'SUCCEEDED'";
+            default -> {
+                args.add(status);
+                yield " AND aj.status = ?";
+            }
+        };
+        if (!keyword.isBlank()) {
+            where += " AND strpos(lower(" + SOURCE_NAME + "), lower(?)) > 0";
+            args.add(keyword.trim());
+        }
+        long total = jdbcTemplate.queryForObject("SELECT count(*) " + IMPORT_SOURCE_JOINS + where,
+                Long.class, args.toArray());
+        long offset = (page - 1L) * size;
+        if (offset >= total) return new PageResponse<>(List.of(), page, size, total, Math.ceilDiv(total, size));
+        args.add(size);
+        args.add(offset);
+        var ids = jdbcTemplate.queryForList("SELECT tij.id " + IMPORT_SOURCE_JOINS + where
+                + " ORDER BY tij.created_at DESC, tij.id DESC LIMIT ? OFFSET ?", UUID.class, args.toArray());
+        if (ids.isEmpty()) return new PageResponse<>(List.of(), page, size, total, Math.ceilDiv(total, size));
+        var placeholders = String.join(", ", java.util.Collections.nCopies(ids.size(), "?"));
+        var items = queryJobs(false, "WHERE tij.id IN (" + placeholders + ") ORDER BY tij.created_at DESC, tij.id DESC",
+                ids.toArray());
+        return new PageResponse<>(items, page, size, total, Math.ceilDiv(total, size));
+    }
+
+    @Override
     public List<ImportTarget> listTargets(UUID organizationId, com.jsd.aird.iam.api.RecordDataScope scope) {
         var args = new java.util.ArrayList<Object>();
         args.add(organizationId);
@@ -278,8 +340,8 @@ public class JdbcTemplateImportRepository implements TemplateImportRepository {
         return jdbcTemplate.query("""
                         SELECT tij.id, tij.source_file_id,
                                coalesce(tij.original_source_file_id, tij.source_file_id) AS original_source_file_id,
-                               COALESCE(original_source.original_name, inferred_source.original_name,
-                                        fo.original_name) AS source_file_name,
+                               """ + SOURCE_NAME + """
+                                AS source_file_name,
                                tij.format,
                                CASE
                                    WHEN aj.status = 'SUCCEEDED' THEN 'PARSED'
@@ -382,24 +444,7 @@ public class JdbcTemplateImportRepository implements TemplateImportRepository {
                                 WHERE rs.import_job_id = tij.id
                                   AND rs.recognition_run_id = latest_run.id
                                   AND rs.decision = 'PENDING') AS pending_suggestion_count
-                        FROM tpl.template_import_job tij
-                        JOIN ops.async_job aj ON aj.id = tij.async_job_id
-                        JOIN ops.file_object fo ON fo.id = tij.source_file_id
-                        LEFT JOIN ops.file_object original_source
-                               ON original_source.id = tij.original_source_file_id
-                              AND lower(original_source.original_name) !~ '-univer-snapshot\\.json$'
-                        LEFT JOIN LATERAL (
-                            SELECT candidate.original_name
-                            FROM tpl.template_import_job previous_job
-                            JOIN ops.file_object candidate
-                              ON candidate.id = COALESCE(previous_job.original_source_file_id,
-                                                         previous_job.source_file_id)
-                            WHERE previous_job.organization_id = tij.organization_id
-                              AND previous_job.generated_template_version_id = tij.generated_template_version_id
-                              AND lower(candidate.original_name) ~ '\\.(xlsx|xls|csv|docx|doc)$'
-                            ORDER BY previous_job.created_at ASC, previous_job.id ASC
-                            LIMIT 1
-                        ) inferred_source ON true
+                        """ + IMPORT_SOURCE_JOINS + """
                         LEFT JOIN tpl.template_version tv ON tv.id = tij.generated_template_version_id
                         LEFT JOIN tpl.template_category tc ON tc.id = tij.category_id
                         LEFT JOIN LATERAL (

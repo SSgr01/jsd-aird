@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { assemblyActivity, loadAllPages } from './experiment-import-history-utils';
+import { assemblyActivity } from './experiment-import-history-utils';
 import type { ExperimentSyncStatus } from '@/services/data/data-api';
 
 describe('assemblyActivity', () => {
@@ -19,28 +19,5 @@ describe('assemblyActivity', () => {
     expect(assemblyActivity(status)).toBe('running');
     expect(assemblyActivity({ ...status, links: [] })).toBe('idle');
     expect(assemblyActivity()).toBe('loading');
-  });
-});
-
-describe('loadAllPages', () => {
-  it('loads every API page instead of truncating history at the first 100 tasks', async () => {
-    const allItems = Array.from({ length: 237 }, (_, index) => ({ id: index + 1 }));
-    const loadPage = vi.fn(async (page: number, size: number) => {
-      const items = allItems.slice((page - 1) * size, page * size);
-      return {
-        items,
-        page,
-        size,
-        total: allItems.length,
-        totalPages: Math.ceil(allItems.length / size),
-      };
-    });
-
-    const result = await loadAllPages(loadPage);
-
-    expect(result).toHaveLength(237);
-    expect(result[0]?.id).toBe(1);
-    expect(result.at(-1)?.id).toBe(237);
-    expect(loadPage.mock.calls.map(([page]) => page)).toEqual([1, 2, 3]);
   });
 });

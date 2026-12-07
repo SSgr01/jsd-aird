@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeOriginalLinks,shortSourceTitle,projectSourceBlocks,describeSourceLink,originalAddress,workspaceFileDestination} from '../../enterprise-plugin/src/source-links.mjs';
+import {normalizeOriginalLinks,shortSourceTitle,projectSourceBlocks,describeSourceLink,originalAddress,legacyCitationId,workspaceFileDestination} from '../../enterprise-plugin/src/source-links.mjs';
+
+test('legacy workbench citations recover known handle formats without treating website URLs as internal',()=>{
+ const id='e6fef16d3e56edc954f9ccb2c', origin='http://127.0.0.1:5184';
+ assert.equal(legacyCitationId('/agent/?e='+id,origin),id);
+ assert.equal(legacyCitationId(origin+'/agent/?e='+id.slice(1),'http://127.0.0.1:18267'),id);
+ assert.equal(legacyCitationId('https://foreign.test/agent/?e='+id,origin),null);
+ assert.equal(legacyCitationId('/agent/?e='+id+'&e='+id,origin),null);
+ assert.equal(legacyCitationId('/agent/?e=unknown',origin),null);
+});
 
 test('maps session file URIs to the workspace preview with filenames and line locations intact',()=>{
  for(const suffix of ['多文件演示.xlsx','多文件演示.docx','多文件演示.pdf','result%20(1)%23.pdf#L2-L4']) {

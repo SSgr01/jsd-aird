@@ -32,7 +32,7 @@ import { conversionLauncher, conversionContext, conversionId, conversionError, r
 import { installSessionLifecycle } from './session-lifecycle.mjs';
 import { installTaskDirectories, ensureTaskDirectory } from './task-directories.mjs';
 import { installExperts } from './experts.mjs';
-import { ensureDefaultWorkspace } from './default-workspace.mjs';
+import { ensureDefaultWorkspace, reconcileDefaultWorkspace } from './default-workspace.mjs';
 import { installAdmission, inputSignature, previewTurnInput } from './admission.mjs';
 import { createUserMessage, createAssistantMessage, BlockAssembler } from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 
@@ -165,7 +165,12 @@ export async function apply(ctx) {
     catch (error) { if (error.code !== 'ENTERPRISE_GATE_404') throw error; }
   }
   installTaskDirectories(ctx);
-  const prepareWorkspace = () => bootStage('workspace_ms', () => ensureDefaultWorkspace(ctx.workspaceRegistry,executionRoot));
+  const prepareWorkspace = () => bootStage('workspace_ms', async () => {
+    const workspace = await ensureDefaultWorkspace(ctx.workspaceRegistry,executionRoot);
+    await reconcileDefaultWorkspace(ctx.workspaceRegistry,ctx.sessionQuery,workspace).catch(error => {
+      ctx.logger.warn(`Default workspace reconciliation pending: ${String(error)}`);
+    });
+  });
   const readCatalog = () => bootStage('catalog_ms', () => business('catalog', { profile:'agent' }));
   await prepareWorkspace();
   const expertActions = installExperts(ctx,{business,executionRoot});
@@ -301,6 +306,8 @@ export async function apply(ctx) {
           result = await materializeBusinessDataset(ctx, execution, result);
         if (spec.name === 'business_export_records' && !result.error)
           result = {...result, workbook:await native.exportRecords(execution,result.dataset,result.business_export?.name)};
+        if (spec.name === 'report_save' && !result.error && result.id && !bound.automation)
+          result = {...result, report_download:await native.deliverReport(execution, result)};
         if (spec.name === 'experiment_conversion') result = await prepareConversionResources(ctx, execution, result);
         if (result.activate_tools) bound.active_tools = [...new Set([...(bound.active_tools || []),
           ...result.activate_tools.filter(name => bound.tools.some(tool => tool.name === name))])];
@@ -726,7 +733,7 @@ export async function apply(ctx) {
     const denied = ctx.connection.requestRejection({ method: req.method, headers: req.headers });
     if (denied) { res.writeHead(denied); res.end(); return; }
     const action = new URL(req.url, 'http://local').pathname.slice('/business/'.length);
-    if (!['context','resource','inbox','run-state','run-diagnostics','run-cancel','run-retry','memory','briefing-open','experts','conversion-start'].includes(action)) {res.writeHead(404);res.end();return;}
+    if (!['context','resource','citation-original','inbox','run-state','run-diagnostics','run-cancel','run-retry','memory','briefing-open','experts','conversion-start'].includes(action)) {res.writeHead(404);res.end();return;}
     try {
       const body = await readBody(req);
       let value;

@@ -181,6 +181,18 @@ public class JdbcDataScopeResolver implements DataScopeResolver {
     }
 
     private ResolvedDataScope department(String resourceType, PermissionCheck check) {
+        if ("QUOTATION".equals(resourceType)) {
+            var quotation = exists("SELECT EXISTS (SELECT 1 FROM rnd.quotation_record q WHERE q.organization_id=? AND q.id=? AND q.deleted=false AND (q.created_by=? OR "
+                            + com.jsd.aird.iam.api.DepartmentScopeSql.includes("q.department_id", "q.organization_id", "?") + "))",
+                    new Object[]{check.organizationId(), check.resourceId(), check.userId(), check.userId()},
+                    "DEPARTMENT", "NOT_IN_DEPARTMENT");
+            if (quotation.allowed()) return quotation;
+            return exists("SELECT EXISTS (SELECT 1 FROM rnd.quotation_import_job j JOIN iam.app_user creator ON creator.id=j.created_by AND creator.organization_id=j.organization_id JOIN iam.app_user viewer ON viewer.id=? AND viewer.organization_id=j.organization_id WHERE j.organization_id=? AND j.id=? AND (j.created_by=? OR "
+                            + com.jsd.aird.iam.api.DepartmentScopeSql.includesDepartment(
+                                    "creator.department_id", "j.organization_id", "viewer.department_id") + "))",
+                    new Object[]{check.userId(), check.organizationId(), check.resourceId(), check.userId()},
+                    "DEPARTMENT", "NOT_IN_DEPARTMENT");
+        }
         var table = scopedTable(resourceType);
         if (table == null)
             return ResolvedDataScope.deny("DEPARTMENT", "RESOURCE_SCOPE_UNSUPPORTED");
@@ -191,8 +203,10 @@ public class JdbcDataScopeResolver implements DataScopeResolver {
                       JOIN iam.app_user viewer ON viewer.id=? AND viewer.organization_id=p.organization_id
                       WHERE p.id=? AND p.organization_id=? AND p.deleted=false
                         AND (p.created_by=? OR (creator.department_id IS NOT NULL
-                          AND creator.department_id=viewer.department_id)))
-                    """, new Object[]{check.userId(), check.resourceId(), check.organizationId(), check.userId()},
+                          AND %s)))
+                    """.formatted(com.jsd.aird.iam.api.DepartmentScopeSql.includesDepartment(
+                            "creator.department_id", "p.organization_id", "viewer.department_id")),
+                    new Object[]{check.userId(), check.resourceId(), check.organizationId(), check.userId()},
                     "DEPARTMENT", "NOT_IN_DEPARTMENT");
         }
         if ("QUALITY".equals(resourceType)) {
@@ -201,16 +215,24 @@ public class JdbcDataScopeResolver implements DataScopeResolver {
                       JOIN iam.app_user viewer ON viewer.id=? AND viewer.organization_id=p.organization_id
                       WHERE p.id=? AND p.organization_id=? AND p.deleted=false
                         AND (p.created_by=? OR (p.department_id IS NOT NULL
-                          AND p.department_id=viewer.department_id)))
-                    """, new Object[]{check.userId(), check.resourceId(), check.organizationId(), check.userId()},
+                          AND %s)))
+                    """.formatted(com.jsd.aird.iam.api.DepartmentScopeSql.includesDepartment(
+                            "p.department_id", "p.organization_id", "viewer.department_id")),
+                    new Object[]{check.userId(), check.resourceId(), check.organizationId(), check.userId()},
                     "DEPARTMENT", "NOT_IN_DEPARTMENT");
         }
         return exists("""
                 SELECT EXISTS (SELECT 1 FROM %s p
                   JOIN iam.app_user u ON u.id = ? AND u.organization_id = p.organization_id
-                  WHERE p.id = ? AND p.organization_id = ? %s
-                    AND p.department_id IS NOT NULL AND p.department_id = u.department_id)
-                """.formatted(table, deletedCondition(resourceType)), new Object[]{check.userId(), check.resourceId(), check.organizationId()},
+                  WHERE %s AND p.organization_id = ? %s
+                    AND %s
+                """.formatted(table, "SPECTRUM_UPLOAD".equals(resourceType)
+                                ? "(p.id = ? OR p.request_id = ?)" : "p.id = ?", deletedCondition(resourceType),
+                        com.jsd.aird.iam.api.DepartmentScopeSql.includesDepartment(
+                                "p.department_id", "p.organization_id", "u.department_id")),
+                "SPECTRUM_UPLOAD".equals(resourceType)
+                        ? new Object[]{check.userId(), check.resourceId(), check.resourceId(), check.organizationId()}
+                        : new Object[]{check.userId(), check.resourceId(), check.organizationId()},
                 "DEPARTMENT", "NOT_IN_DEPARTMENT");
     }
 
@@ -225,6 +247,7 @@ public class JdbcDataScopeResolver implements DataScopeResolver {
             case "TEMPLATE" -> "tpl.template";
             case "TEMPLATE_IMPORT" -> "tpl.template_import_job";
             case "KNOWLEDGE" -> "kb.document";
+            case "KNOWLEDGE_UPLOAD" -> "kb.upload_task";
             case "DATA" -> "data.import_job";
             case "QUALITY" -> "quality.data_record";
             case "QUALITY_UPLOAD" -> "quality.upload_file";

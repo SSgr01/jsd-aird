@@ -102,6 +102,35 @@ test('business refusal and unknown write outcomes retain meaning without interna
   assert.doesNotMatch(unknown.error,/TOOL_RESULT_UNKNOWN/);
 });
 
+test('report prerequisites reach the model with a recovery step and safe card text', () => {
+  for (const [error, guidance] of [
+    ['REPORT_REQUIRES_EVIDENCE_MATRIX_AND_CITATIONS: first record source quotes with matrix_record', /证据矩阵.*evidence_read.*matrix_record/],
+    ['REPORT_REQUIRES_EVIDENCE_MATRIX_AND_CITATIONS: no [E:evidence_id] citations found in the report', /正文缺少引文.*矩阵已登记/],
+    ['REPORT_CITES_UNADOPTED_EVIDENCE: e123; server-only detail', /尚未登记.*matrix_record/],
+    ['Report references unknown evidence IDs', /固定版本.*替换无效引用/],
+    ['REPORT_MATRIX_CHANGED_DURING_REVIEW', /矩阵发生变化.*重新核查/],
+    ['REPORT_REVIEW_UNAVAILABLE: no passing check was recorded', /核查服务.*保留草稿/],
+    ['REPORT_REVIEW_REQUIRED: run report_check', /通过核查后再保存/],
+  ]) {
+    const raw = {error, retryable:false};
+    const result = JSON.parse(renderModelResult(raw)[0].text);
+    assert.match(result.error, guidance);
+    assert.equal(result.retryable, false);
+    assert.equal(presentation('report_check', raw).summary, result.error);
+    assert.doesNotMatch(result.error, /server-only|REPORT_/);
+  }
+});
+
+test('a content rejection keeps the original finding and the next action for revision', () => {
+  const review = {
+    passed:false,
+    findings:[{unit_id:'u1',text:'贴合后 30 秒开始正式测定。',verdict:'CONTRADICTED',reason:'这段时间来自定性演示。'}],
+    questions:[{question_id:'timing',verdict:'MISSING',reason:'缺少装夹步骤。'}],
+    next_action:'按问题清单修改后重新核查。',
+  };
+  assert.deepEqual(JSON.parse(renderModelResult(review)[0].text), review);
+});
+
 test('search hits deliver each canonical body once and retain sample, condition and reading handles', () => {
   const value=modelResult({retrieval_status:'PARTIAL',retrieval_notice:'向量检索未完成',hits:[{
     evidence_id:'e1',source:{title:'Paper',document_id:'doc',publication_id:'fixed',anchor:{page:7}},

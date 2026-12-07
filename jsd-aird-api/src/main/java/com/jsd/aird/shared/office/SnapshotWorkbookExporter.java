@@ -34,12 +34,26 @@ public final class SnapshotWorkbookExporter {
     public static final String MANIFEST_SHEET = "_JSD_EXPORT_META";
 
     private final ObjectMapper objectMapper;
+    private WorkbookImageStore workbookImages;
 
     public SnapshotWorkbookExporter(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWorkbookImages(WorkbookImageStore workbookImages) {
+        this.workbookImages = workbookImages;
+    }
+
     public Result export(JsonNode snapshot, JsonNode mapping, JsonNode data, Manifest manifest) {
+        return export(snapshot, mapping, data, manifest, true);
+    }
+
+    public Result exportForImport(JsonNode snapshot) {
+        return export(snapshot, null, null, null, false);
+    }
+
+    private Result export(JsonNode snapshot, JsonNode mapping, JsonNode data, Manifest manifest, boolean includeImages) {
         var warnings = new ArrayList<Warning>();
         try (var workbook = new XSSFWorkbook(); var output = new ByteArrayOutputStream()) {
             var styles = new HashMap<String, XSSFCellStyle>();
@@ -61,8 +75,10 @@ public final class SnapshotWorkbookExporter {
             if (mapping != null && mapping.isArray()) {
                 applyValues(snapshot, workbook, names, mapping, data == null ? objectMapper.createObjectNode() : data, warnings);
             }
-            copyImages(snapshot, workbook, names);
-            copyCellImages(snapshot, workbook, names);
+            if (includeImages) {
+                copyImages(snapshot, workbook, names);
+                copyCellImages(snapshot, workbook, names);
+            }
             if(com.jsd.aird.shared.lab.LabWorkbook.supported(snapshot))writeLabMetadata(workbook,snapshot);
             else if(com.jsd.aird.shared.excel.WorkbookStructure.instance(snapshot).isObject()) {
                 var encoded=objectMapper.writeValueAsString(com.jsd.aird.shared.excel.WorkbookStructure.metadata(objectMapper,snapshot));
@@ -102,7 +118,15 @@ public final class SnapshotWorkbookExporter {
                 drawingData.fields().forEachRemaining(item -> ordered.putIfAbsent(item.getKey(), item.getValue()));
                 for (var drawing : ordered.values()) {
                     if (drawing.path("drawingType").asInt(0) != 0) continue;
-                    var image = EmbeddedOfficeImage.read(drawing, snapshot.path("resources"));
+                    EmbeddedOfficeImage image;
+                    try {
+                        image = EmbeddedOfficeImage.read(drawing, snapshot.path("resources"), workbookImages);
+                    } catch (IllegalArgumentException error) {
+                        if (!drawing.path("imageMissing").asBoolean()) throw error;
+                        var placeholder = ((com.fasterxml.jackson.databind.node.ObjectNode) drawing).deepCopy();
+                        placeholder.put("source", WorkbookImageStore.PLACEHOLDER_URL);
+                        image = EmbeddedOfficeImage.read(placeholder, snapshot.path("resources"));
+                    }
                     var anchor = imageAnchor(sheet, drawing, image);
                     var picture = sheet.createDrawingPatriarch().createPicture(anchor,
                             workbook.addPicture(image.bytes(), image.pictureType()));
@@ -159,11 +183,8 @@ public final class SnapshotWorkbookExporter {
             left = cellLeft(sheet, from.path("column").asInt()) + from.path("columnOffset").asDouble();
             top = cellTop(sheet, from.path("row").asInt()) + from.path("rowOffset").asDouble();
         }
-        var start = pixelPosition(sheet, left, top);
-        var end = to.isObject() && "1".equals(drawing.path("anchorType").asText("0"))
-                ? pixelPosition(sheet, cellLeft(sheet, to.path("column").asInt()) + to.path("columnOffset").asDouble(),
-                    cellTop(sheet, to.path("row").asInt()) + to.path("rowOffset").asDouble())
-                : pixelPosition(sheet, left + width, top + height);
+        var start = from.isObject() ? marker(from) : pixelPosition(sheet, left, top);
+        var end = to.isObject() ? marker(to) : pixelPosition(sheet, left + width, top + height);
         var anchor = new org.apache.poi.xssf.usermodel.XSSFClientAnchor(start[2], start[3], end[2], end[3],
                 start[0], start[1], end[0], end[1]);
         anchor.setAnchorType(switch (drawing.path("anchorType").asText("0")) {
@@ -172,6 +193,12 @@ public final class SnapshotWorkbookExporter {
             default -> org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_DONT_RESIZE;
         });
         return anchor;
+    }
+
+    private int[] marker(JsonNode coordinate) {
+        return new int[]{coordinate.path("column").asInt(), coordinate.path("row").asInt(),
+                (int) Math.round(coordinate.path("columnOffset").asDouble() * 9525),
+                (int) Math.round(coordinate.path("rowOffset").asDouble() * 9525)};
     }
 
     private double cellLeft(XSSFSheet sheet, int column) {

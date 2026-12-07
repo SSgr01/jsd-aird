@@ -1,8 +1,9 @@
 import { httpClient, LARGE_PAYLOAD_TIMEOUT } from '@/services/http/client';
 import { sharedRead } from '@/services/http/inflight-reads';
-import type { ApiResponse } from '@/types/api';
+import type { ApiResponse, PageResponse } from '@/types/api';
 import type { ImportBinding, TemplateFieldDefinition } from '@/services/data/data-api';
 import type { WorkbookTemplateInstance } from '@/features/template-workspace/workbook-instance';
+import { sha256Hex } from '../../../../jsd-aird-agent/enterprise-plugin/src/browser-crypto.mjs';
 
 export type ExperimentStatus =
   'DRAFT' | 'PENDING' | 'IN_PROGRESS' | 'PENDING_REVIEW' | 'APPROVED' | 'RETURNED' | 'COMPLETED' | 'VOIDED';
@@ -90,6 +91,7 @@ export interface TestResult extends ExperimentItem {
   substrate?: string;
 }
 export interface ExperimentModel extends Record<string, unknown> {
+  embeddedImageOcr?: Array<{ drawingId?: string; sheetName?: string; status: string; text?: string; message?: string }>;
   schemaVersion?: number;
   title?: string;
   sourceFileId?: string;
@@ -214,6 +216,13 @@ export async function listExperiments(params: Record<string, unknown>, signal?: 
     }),
   );
 }
+export async function searchExperimentOwnerNames(keyword: string, signal?: AbortSignal) {
+  return data(await httpClient.get<ApiResponse<string[]>>('/api/v1/experiments/owner-names', {
+    params: { keyword },
+    signal,
+  }));
+}
+
 /** Project-detail experiment list. The project id is part of the resource path. */
 export async function listProjectExperiments(
   projectId: string,
@@ -421,6 +430,7 @@ export interface ExperimentImportAccepted {
   status: string;
 }
 export interface ExperimentImportJob {
+  missingImageSheets?: string[];
   id: string;
   sourceFileId: string;
   sourceFileName: string;
@@ -441,13 +451,85 @@ export interface ExperimentImportJob {
   progress: number;
   currentStage?: string;
 }
-export async function stageExperimentFile(file: File) {
+
+type HistoryBase = Pick<ExperimentImportJob, 'id' | 'sourceFileName' | 'createdAt' | 'status' | 'errorMessage' | 'progress' | 'currentStage'>;
+
+export type ExperimentUploadHistoryItem = HistoryBase & (
+  | { kind: 'FREEFORM'; sourceFormat: string; experimentId?: string }
+  | { kind: 'TEMPLATE'; revision: string }
+  | { kind: 'CONVERSION'; batchId: string; importJobId?: string; linkedStatus?: string; linkedError?: string }
+);
+
+export async function listExperimentUploadHistory(
+  params: { page: number; size: number; status: string; keyword: string }, signal?: AbortSignal,
+) {
+  return data(await httpClient.get<ApiResponse<PageResponse<ExperimentUploadHistoryItem>>>(
+    '/api/v1/experiment-imports/history', { params, signal },
+  ));
+}
+export const EXPERIMENT_UPLOAD_LIMIT = 200 * 1024 * 1024;
+export const EXCEL_UPLOAD_LIMIT = 512 * 1024 * 1024;
+const EXCEL_PART_BYTES = 8 * 1024 * 1024;
+const experimentUploadSessions = '/api/v1/files/staged/experiment-uploads';
+
+export const isExperimentExcel = (name: string) => /\.xlsx?$/i.test(name);
+
+interface ExperimentUploadSession {
+  id: string;
+  received: number[];
+  completed?: StagedFile;
+}
+
+async function stageLargeExperimentExcel(file: File, onProgress?: (percent: number) => void) {
+  const count = Math.ceil(file.size / EXCEL_PART_BYTES);
+  const part = (index: number) => file.slice((index - 1) * EXCEL_PART_BYTES, index * EXCEL_PART_BYTES);
+  const partHashes: string[] = [];
+  for (let index = 1; index <= count; index++) {
+    partHashes.push(await sha256Hex(await part(index).arrayBuffer()));
+  }
+  const session = data(await httpClient.post<ApiResponse<ExperimentUploadSession>>(experimentUploadSessions, {
+    name: file.name, size: file.size, partHashes,
+  }));
+  if (session.completed) { onProgress?.(100); return session.completed; }
+  const received = new Set(session.received);
+  const pending = partHashes.map((_, index) => index + 1).filter((index) => !received.has(index));
+  let uploaded = session.received.reduce((sum, index) => sum + part(index).size, 0);
+  onProgress?.(Math.min(99, Math.floor(uploaded / file.size * 100)));
+  for (let offset = 0; offset < pending.length; offset += 4) {
+    const batch = await Promise.allSettled(pending.slice(offset, offset + 4).map(async (index) => {
+      const blob = part(index);
+      const body = new FormData();
+      body.append('file', blob, 'part.bin');
+      await httpClient.put(`${experimentUploadSessions}/${session.id}/parts/${index}`, body, {
+        timeout: LARGE_PAYLOAD_TIMEOUT,
+      });
+      uploaded += blob.size;
+      onProgress?.(Math.min(99, Math.floor(uploaded / file.size * 100)));
+    }));
+    const failed = batch.find((result) => result.status === 'rejected');
+    if (failed?.status === 'rejected') throw failed.reason;
+  }
+  const staged = data(await httpClient.post<ApiResponse<StagedFile>>(
+    `${experimentUploadSessions}/${session.id}/complete`, {}, { timeout: 600_000 },
+  ));
+  onProgress?.(100);
+  return staged;
+}
+
+export async function stageExperimentFile(file: File, onProgress?: (percent: number) => void) {
+  if (file.size > EXPERIMENT_UPLOAD_LIMIT && isExperimentExcel(file.name)) {
+    if (file.size > EXCEL_UPLOAD_LIMIT) throw new Error('实验 Excel 原件最大 512 MiB');
+    return stageLargeExperimentExcel(file, onProgress);
+  }
   const body = new FormData();
   body.append('file', file);
   return data(
     await httpClient.post<ApiResponse<StagedFile>>(
       '/api/v1/files/staged?kind=EXPERIMENT_SOURCE',
       body,
+      { onUploadProgress: ({ loaded, total }) => {
+        if (total) onProgress?.(Math.min(99, Math.floor(loaded / total * 100)));
+      } },
     ),
   );
 }
@@ -482,6 +564,13 @@ export async function listExperimentImports() {
     await httpClient.get<ApiResponse<ExperimentImportJob[]>>('/api/v1/experiment-imports'),
   );
 }
+export async function getExperimentImportLink(experimentId: string) {
+  return data(
+    await httpClient.get<ApiResponse<{ jobId: string }>>('/api/v1/experiment-imports/by-experiment', {
+      params: { experimentId },
+    }),
+  );
+}
 export async function getExperimentImport(id: string) {
   return data(
     await httpClient.get<ApiResponse<ExperimentImportJob>>(`/api/v1/experiment-imports/${id}`),
@@ -493,6 +582,23 @@ export async function retryExperimentImport(id: string) {
       `/api/v1/experiment-imports/${id}/retry`,
     ),
   );
+}
+
+export interface ExperimentWorkbookImageStatus {
+  missingSheets: string[];
+  retryable: boolean;
+}
+
+export async function experimentWorkbookImageStatus(id: string) {
+  return data(await httpClient.get<ApiResponse<ExperimentWorkbookImageStatus>>(
+    `/api/v1/experiments/${id}/workbook-images`,
+  ));
+}
+
+export async function retryExperimentWorkbookImages(id: string) {
+  return data(await httpClient.post<ApiResponse<ExperimentWorkbookImageStatus>>(
+    `/api/v1/experiments/${id}/workbook-images/retry`, {}, { timeout: 300_000 },
+  ));
 }
 export async function deleteExperimentImport(id: string) {
   await httpClient.delete(`/api/v1/experiment-imports/${id}`);

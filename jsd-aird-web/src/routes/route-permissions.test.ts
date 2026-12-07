@@ -123,7 +123,6 @@ describe('page operation access', () => {
     ['/quality/upload', 'quality.view'],
     ['/spectrum/upload', 'spectrum.view'],
     ['/knowledge/library', 'knowledge.view'],
-    ['/knowledge/upload-tasks/task-1', 'knowledge.view'],
   ])('opens the read-only %s workspace with its module view grant', (path, viewPermission) => {
     expect(canViewPathWithMenus(path, [viewPermission])).toBe(true);
     expect(canViewPathWithMenus(path, [viewPermission], [])).toBe(false);
@@ -154,5 +153,11 @@ describe('resolved menu boundaries', () => {
     expect(canViewPathWithMenus('/assistant/model-center', ['ai.model.read'], ['ai.model'])).toBe(true);
     expect(canViewPathWithMenus('/assistant/model-center', ['ai.use'], ['ai.qa'])).toBe(false);
     expect(canViewPathWithMenus('/assistant', ['ai.model.read'], ['ai.model'])).toBe(false);
+  });
+  it('resolves performance prediction independently of AI Q&A', () => {
+    expect(canViewPathWithMenus('/assistant/performance-prediction', ['ai.performance.predict'], ['ai.performance'])).toBe(true);
+    expect(canViewPathWithMenus('/assistant/performance-prediction', ['ai.performance.predict'], ['ai.qa'])).toBe(false);
+    expect(canViewPathWithMenus('/assistant', ['ai.performance.predict'], ['ai.performance'])).toBe(false);
+    expect(filterMenuRoute({ path: '/assistant/performance-prediction', name: '性能预测' }, ['ai.performance.predict'], ['ai.performance'])).not.toBeNull();
   });
 });

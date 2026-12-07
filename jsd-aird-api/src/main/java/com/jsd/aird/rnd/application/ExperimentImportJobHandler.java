@@ -2,7 +2,7 @@ package com.jsd.aird.rnd.application;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jsd.aird.ops.application.port.AsyncJobHandler;
+import com.jsd.aird.ops.application.port.StagedAsyncJobHandler;
 import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.security.Actor;
@@ -15,7 +15,9 @@ import java.util.UUID;
 
 /** Background parser for experiment uploads; HTTP requests only enqueue this job. */
 @Component
-public class ExperimentImportJobHandler implements AsyncJobHandler {
+public class ExperimentImportJobHandler implements StagedAsyncJobHandler {
+    static final String CONVERT_XLS = "EXPERIMENT_IMPORT_CONVERT_XLS";
+    static final String PARSE = "EXPERIMENT_IMPORT_PARSE";
     private final ExperimentImportService service;
     private final ObjectMapper objectMapper;
 
@@ -26,7 +28,15 @@ public class ExperimentImportJobHandler implements AsyncJobHandler {
 
     @Override
     public boolean supports(String jobType) {
-        return "EXPERIMENT_IMPORT_PARSE".equals(jobType);
+        return PARSE.equals(jobType) || CONVERT_XLS.equals(jobType);
+    }
+
+    @Override public String nextJobType(String jobType) { return CONVERT_XLS.equals(jobType) ? PARSE : null; }
+
+    @Override
+    public JsonNode handleStage(String jobType, JsonNode payload, ExecutionContext context) {
+        return com.jsd.aird.ops.application.port.AsyncExecutionScope.run(context,
+                () -> handle(payload, CONVERT_XLS.equals(jobType)));
     }
 
     @Override
@@ -34,6 +44,10 @@ public class ExperimentImportJobHandler implements AsyncJobHandler {
 
     @Override
     public JsonNode handle(JsonNode payload) {
+        return handle(payload, false);
+    }
+
+    private JsonNode handle(JsonNode payload, boolean convert) {
         var actor = new Actor(
                 uuid(payload, "organizationId"),
                 uuid(payload, "actorId"),
@@ -55,6 +69,11 @@ public class ExperimentImportJobHandler implements AsyncJobHandler {
         );
         ActorContext.set(actor);
         try {
+            if (convert) {
+                service.convertQueuedXls(uuid(payload, "jobId"), command, actor,
+                        payload.path("asyncIdempotencyKey").asText(null));
+                return objectMapper.createObjectNode().put("converted", true);
+            }
             var summary = service.processQueued(
                     uuid(payload, "jobId"), command, actor,
                     payload.path("asyncIdempotencyKey").asText(null));

@@ -26,7 +26,8 @@ public class ProjectWorkSqlProvider {
         } else switch (query.scopeType() == null ? "ALL" : query.scopeType()) {
             case "ALL", "ORG" -> { }
             case "SELF", "CREATOR" -> sql.WHERE("p.created_by = #{query.scopeUserId}");
-            case "DEPARTMENT" -> sql.WHERE("p.department_id IS NOT NULL AND p.department_id = (SELECT u.department_id FROM iam.app_user u WHERE u.id = #{query.scopeUserId} AND u.organization_id = #{query.organizationId})");
+            case "DEPARTMENT" -> sql.WHERE(com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                    "p.department_id", "p.organization_id", "#{query.scopeUserId}"));
             case "SELECTED", "PROJECT" -> {
                 if (query.scopeTargetIds().isEmpty()) sql.WHERE("1 = 0");
                 else sql.WHERE("(p.created_by = #{query.scopeUserId} OR p.id IN (" + java.util.stream.IntStream.range(0, query.scopeTargetIds().size())

@@ -12,6 +12,7 @@ from uuid import uuid4
 import httpx
 from fastapi import HTTPException
 
+from aird_agent.capabilities.literature import review_ledger
 from aird_agent.capabilities.literature.acquisition import acquired_source
 from aird_agent.capabilities.literature.quality import (
     REVIEW_CONTEXT_POLICY,
@@ -55,6 +56,8 @@ class LiteratureTools:
             self.settings.storage_root / "workspaces", str(principal.organization_id), run["id"]
         )
         workspace.prepare()
+        if name == "literature_review":
+            return await self.handle_literature_review(principal, run, args)
         if name == "evidence_image_read":
             candidate = run.get("evidence", {}).get(args["evidence_id"])
             if candidate is None:
@@ -475,6 +478,8 @@ class LiteratureTools:
             if uses_source_review(run):
                 matrix = run.get("research_matrix", {})
                 review = run.get("report_checks", {}).get(report_digest(args["title"], args["text"], matrix))
+                if not matrix and not run.get("research_requirements") and run.get("previous_report_run_id"):
+                    matrix, review = await self.reuse_checked_report(principal, run, args)
                 if not review or not review.get("passed"):
                     raise HTTPException(
                         422, "REPORT_REVIEW_REQUIRED: the checker is unavailable for this run; preserve the draft and finish PARTIAL"
@@ -538,6 +543,8 @@ class LiteratureTools:
                         principal, run["id"], "approval.required", current["pending_approval"], conn
                     )
                 return {"approval_required": True, "approval_id": approval_key, "query": args.get("query", args.get("work_id", ""))}
+            if name == "literature_search" and len(run.get("literature_review", {}).get("searches", {})) >= review_ledger.MAX_SEARCH_PAGES:
+                raise HTTPException(409, "LITERATURE_REVIEW_SEARCH_BUDGET_EXCEEDED")
             result = await self.java(
                 principal, name,
                 {**args, "conversation_id": run["conversation_id"], "run_id": run["id"]}
@@ -546,8 +553,66 @@ class LiteratureTools:
             )
             if name == "literature_acquire":
                 return await acquired_source(self.runtime, principal, run, result, args["work_id"])
+            collects = name == "literature_search" or name == "bibliography_lookup" and args.get("verify_doi")
+            if collects and run.get("literature_review"):
+                async with self.store.transaction(principal, run["id"]) as conn:
+                    current = await self.active(principal, run["id"], run["epoch"], conn)
+                    ledger = current["literature_review"]
+                    if name == "literature_search":
+                        ids = review_ledger.record_search(ledger, args, result, call_id)
+                        result = {**result, "results": [{**row, "record_id": record_id}
+                                  for row, record_id in zip(result.get("results", []), ids, strict=True)]}
+                    else:
+                        review_ledger.verification(ledger, args, result)
+                    await self.store.update(principal, "run", current, conn)
             return result
         raise HTTPException(400, "Unknown tool")
+
+    async def handle_literature_review(self, principal, run, args):
+        action = args["action"]
+        async with self.store.transaction(principal, run["id"]) as conn:
+            current = await self.active(principal, run["id"], run["epoch"], conn)
+            ledger = current.get("literature_review")
+            if action == "start":
+                requested = review_ledger.start(args)
+                if ledger is None:
+                    current["literature_review"] = ledger = requested
+                    await self.store.update(principal, "run", current, conn)
+                elif ledger["plan"] != requested["plan"]:
+                    raise HTTPException(409, "LITERATURE_REVIEW_PLAN_ALREADY_STARTED")
+            if ledger is None:
+                raise HTTPException(422, "LITERATURE_REVIEW_PLAN_REQUIRED")
+            if action == "screen":
+                if not args.get("decisions"):
+                    raise HTTPException(422, "LITERATURE_REVIEW_DECISIONS_REQUIRED")
+                review_ledger.screen(ledger, args["decisions"], current.get("evidence", {}))
+                await self.store.update(principal, "run", current, conn)
+            result = review_ledger.review_view(ledger, offset=args.get("offset", 0))
+            if action == "export":
+                return {"summary": result["summary"], "dataset": review_ledger.export(ledger)}
+            return result
+
+    async def reuse_checked_report(self, principal, run, args):
+        previous = await self.store.get(principal, "run", run["previous_report_run_id"])
+        if previous["conversation_id"] != run["conversation_id"] or previous["status"] != "SUCCEEDED":
+            return {}, None
+        matrix = previous.get("research_matrix", {})
+        key = report_digest(args["title"], args["text"], matrix)
+        review = previous.get("report_checks", {}).get(key)
+        if not review or not review.get("passed") or review.get("quality_check_version") != 3:
+            return {}, None
+        # The new run only has evidence that survived current authorization and scope.
+        # Validate every saved quote against that ledger before carrying the check forward.
+        async with self.store.transaction(principal, run["id"]) as conn:
+            current = await self.active(principal, run["id"], run["epoch"], conn)
+            if current.get("research_matrix"):
+                raise HTTPException(422, "REPORT_MATRIX_CHANGED_DURING_REVIEW")
+            prepared = prepare_review({**current, "research_matrix": matrix}, args["title"], args["text"])
+            if prepared["blocking_findings"]:
+                return {}, None
+            current.update(research_matrix=matrix, report_checks={key: review})
+            await self.store.update(principal, "run", current, conn)
+        return matrix, review
 
     async def check_report(self, principal, run, prepared):
         async def generate(system, messages):

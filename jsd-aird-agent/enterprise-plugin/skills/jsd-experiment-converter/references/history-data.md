@@ -4,7 +4,7 @@
 
 ## 来源与执行
 
-使用当前已有openpyxl。读取XLSX/DOCX工作副本；XLS/DOC先通过项目的`TemplateFileNormalizationService`严格规范化，禁止用预览降级或只改扩展名。记录原件和工作副本各自的SHA256。规范化只解决文件格式，语义映射仍需模型逐份理解。
+使用当前已有的 openpyxl。读取 XLSX/DOCX 工作副本。XLS/DOC 先通过项目的 `TemplateFileNormalizationService` 转换。XLS 保真差异记为告警，DOC 须通过严格校验。记录原件和工作副本各自的 SHA256。规范化只解决文件格式，语义映射仍需模型逐份理解。
 
 历史提取不要求空白标准模板；ROOT只需包含本次原件/工作副本和独立输出目录。不要让输出覆盖原始资料。仅当需要生成标准Excel时才准备`标准模板/`并使用原来的模板工作区约定。
 

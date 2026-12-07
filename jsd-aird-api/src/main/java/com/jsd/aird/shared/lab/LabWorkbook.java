@@ -20,7 +20,10 @@ public final class LabWorkbook {
         for(var sheet:snapshot.path("sheets"))if(sheet.path("custom").path(DEFINITION).isObject())return sheet.path("custom").path(DEFINITION);
         return com.fasterxml.jackson.databind.node.MissingNode.getInstance();
     }
-    public static boolean supported(JsonNode snapshot) {return definition(snapshot).path("version").asInt()==1;}
+    public static boolean supported(JsonNode snapshot) {
+        int version = definition(snapshot).path("version").asInt();
+        return version == 1 || version == 2;
+    }
     public static void applyStructure(ObjectMapper json,JsonNode snapshot) {
         if(!LabWorkbookSheets.multiple(snapshot)) {LabStructureAdapter.apply(json,snapshot);return;}
         for(var sheet:LabWorkbookSheets.businessSheets(snapshot)) {

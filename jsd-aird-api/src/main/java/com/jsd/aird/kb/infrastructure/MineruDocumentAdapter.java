@@ -301,6 +301,8 @@ final class MineruDocumentAdapter {
 
     private int appendTable(List<DocumentParser.TextBlock> blocks, JsonNode item, Integer pageNo, Page page,
                             List<Double> bbox, int tableIndex, Map<String, UUID> assetFileIds) {
+        var tableImagePath = normalizeEntryPath(assetPath(item));
+        var tableImageId = assetFileIds.get(tableImagePath);
         var images = new LinkedHashMap<String, Map<String, Object>>();
         String html = firstText(item, "table_body", "html");
         var matcher = java.util.regex.Pattern.compile("(?is)<img\\b[^>]*?\\bsrc\\s*=\\s*['\"]([^'\"]+)['\"][^>]*>").matcher(html);
@@ -324,6 +326,10 @@ final class MineruDocumentAdapter {
                 attrs.put("tableGroup", "mineru-table-" + tableIndex);
                 attrs.put("logicalRowNo", 0);
                 attrs.put("locatorAccuracy", "APPROXIMATE");
+                if (tableImageId != null) {
+                    attrs.put("resultEntryPath", tableImagePath);
+                    attrs.put("assetFileId", tableImageId.toString());
+                }
                 blocks.add(new DocumentParser.TextBlock(pageNo, "mineru-table-row", plain,
                         null, null, null, bbox, null, null, confidence(item), attrs));
                 return tableIndex + 1;
@@ -348,6 +354,10 @@ final class MineruDocumentAdapter {
                     if (!cellImages.isEmpty()) cell.put("images", cellImages);
                 }
                 var attrs = attributes(pageNo, page, bbox);
+                if (rowIndex == 0 && tableImageId != null) {
+                    attrs.put("resultEntryPath", tableImagePath);
+                    attrs.put("assetFileId", tableImageId.toString());
+                }
                 attrs.put("tableGroup", group);
                 attrs.put("tableRowIndex", rowIndex);
                 attrs.put("logicalRowNo", rowIndex++);
@@ -600,6 +610,23 @@ final class MineruDocumentAdapter {
         var result = 0;
         while (result < value.length() && value.charAt(result) == '#') result++;
         return result;
+    }
+
+    JsonNode ocrMiddleJson(Path zipPath) throws IOException {
+        try (var archive = inspect(zipPath)) {
+            var entries = archive.entries().stream().filter(entry -> {
+                var name = lower(entry.getName());
+                return name.endsWith("_middle.json") || name.endsWith("/middle.json")
+                        || name.equals("middle.json") || name.endsWith("middle_json.json");
+            }).toList();
+            if (entries.size() == 1) return readJson(archive.zip(), entries.getFirst());
+            if (!entries.isEmpty()) return null;
+            var layouts = archive.entries().stream().filter(entry -> {
+                var name = lower(entry.getName());
+                return name.equals("layout.json") || name.endsWith("/layout.json");
+            }).toList();
+            return layouts.size() == 1 ? readJson(archive.zip(), layouts.getFirst()) : null;
+        }
     }
 
     private JsonNode readJson(ZipFile zip, ZipEntry entry) throws IOException {

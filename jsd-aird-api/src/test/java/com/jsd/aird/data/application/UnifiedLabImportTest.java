@@ -3,6 +3,7 @@ package com.jsd.aird.data.application;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jsd.aird.ops.application.port.FileObjectRepository;
 import com.jsd.aird.ops.application.port.ObjectStorage;
+import com.jsd.aird.ops.application.port.TemplateOfficeNormalizationFacade;
 import com.jsd.aird.shared.lab.LabWorkbook;
 import com.jsd.aird.shared.office.SnapshotWorkbookExporter;
 import com.jsd.aird.tpl.application.StandardFieldService;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.Mockito.*;
 
 class UnifiedLabImportTest {
@@ -115,6 +117,56 @@ class UnifiedLabImportTest {
         var reopened=LabWorkbook.extract(json,LabWorkbook.prepare(json,prepared,pack.path("snapshot"),"experiment"),model,"experiment");
         assertThat(reopened.path("formulaItems")).isEqualTo(model.path("formulaItems"));
         assertThat(LabWorkbook.present(json,prepared).snapshot().path("sheets")).hasSize(2);
+    }
+
+    @Test void normalizesLegacyXlsBeforePreparingUnifiedTemplate() throws Exception {
+        var json = new ObjectMapper();
+        var xlsx = new XlsxStructureParser(json);
+        var exporter = new SnapshotWorkbookExporter(json);
+        var pack = new UnifiedLabTemplateCatalog(json).compile(UnifiedLabTemplateCatalog.TEST,
+                xlsx.parseInstance(getClass().getResourceAsStream("/templates/unified/test.xlsx"))).payload();
+        var source = pack.path("snapshot").deepCopy();
+        LabWorkbook.cell(LabWorkbook.sheet(source), 0, 1).put("v", "Legacy XLS experiment");
+        var convertedBytes = exporter.export(source, json.createArrayNode(), json.createObjectNode(), null).content();
+        var org = UUID.randomUUID();
+        var version = UUID.randomUUID();
+        var fileId = UUID.randomUUID();
+        var repository = mock(TemplateRepository.class);
+        var workspace = mock(TemplateRepository.TemplateWorkspace.class);
+        when(repository.findWorkspace(org, version)).thenReturn(Optional.of(workspace));
+        when(workspace.schema()).thenReturn(pack.path("schema"));
+        when(workspace.inlineSnapshot()).thenReturn(pack.path("snapshot"));
+        when(workspace.templateCode()).thenReturn(UnifiedLabTemplateCatalog.TEST);
+        var files = mock(FileObjectRepository.class);
+        var storage = mock(ObjectStorage.class);
+        var normalization = mock(TemplateOfficeNormalizationFacade.class, CALLS_REAL_METHODS);
+        var originalName = "source.XLS";
+        var originalMime = "application/vnd.ms-excel";
+        var originalBytes = new byte[]{1, 2, 3};
+        when(files.find(org, fileId)).thenReturn(Optional.of(new FileObjectRepository.FileObject(
+                fileId, org, "original", originalName, originalMime, originalBytes.length, "original-hash", "ACTIVE")));
+        when(storage.get("original")).thenReturn(new ObjectStorage.StoredObject(
+                new ByteArrayInputStream(originalBytes), originalBytes.length, originalMime));
+        when(normalization.normalizeOfficeFile(eq(originalName), eq(originalMime), aryEq(originalBytes)))
+                .thenReturn(new TemplateOfficeNormalizationFacade.NormalizedOfficeFile(originalName, "source.xlsx",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "XLS", "XLSX",
+                        convertedBytes, "DEGRADED", "XLS conversion warning"));
+        var facade = new TemplateDataImportFacadeImpl(repository, files, storage, new GenericTabularStructureParser(),
+                mock(StandardFieldService.class), exporter, json, xlsx, normalization);
+
+        var execution = facade.prepareImport(org, version, fileId);
+
+        verify(normalization).normalizeOfficeFile(eq(originalName), eq(originalMime), aryEq(originalBytes));
+        verify(files).find(org, fileId);
+        verify(storage).get("original");
+        verifyNoMoreInteractions(files, storage);
+        assertThat(execution.parsed().sheets()).hasSize(1);
+        assertThat(execution.parsed().sheets().getFirst().rows()).anySatisfy(row ->
+                assertThat(row).contains("Legacy XLS experiment"));
+        assertThat(execution.definition().fields().stream().anyMatch(field -> "basic.title".equals(field.fieldCode())))
+                .as("the experiment title field is available").isTrue();
+        assertThat(execution.bindings().stream().anyMatch(binding -> "basic.title".equals(binding.fieldCode())))
+                .as("the experiment title field has an import binding").isTrue();
     }
     @Test void reviewResolvesTheSameContractWithoutExportingAndReparsingTheWorkbook() throws Exception {
         var json = new ObjectMapper(); var xlsx = new XlsxStructureParser(json);

@@ -8,6 +8,33 @@ import { brandIcon, brandScript, brandStaticResponse, productName, staticBrandin
 
 const response = body => Object.assign(Readable.from([Buffer.from(body)]),{statusCode:200});
 
+test('workbench HTML installs missing browser APIs before the first startup script', async () => {
+  const html = '<head><script>globalThis.started = typeof Promise.withResolvers === "function" && typeof AbortSignal.any === "function";</script></head>';
+  const bytes = await brandStaticResponse('/index.html', response(html), {'content-type':'text/html'});
+  const script = [...bytes.toString().matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]).join('\n');
+  const value = await runInNewContext(`
+    Promise.withResolvers = undefined;
+    const AbortSignal = {prototype: NativeAbortSignal.prototype};
+    ${script}
+    (async () => {
+      const deferred = Promise.withResolvers();
+      deferred.resolve(42);
+      const a = new AbortController(), b = new AbortController();
+      const signal = AbortSignal.any([a.signal, b.signal]);
+      b.abort('first');
+      a.abort('second');
+      return [started, await deferred.promise, signal.reason, AbortSignal.any([a.signal, b.signal]).reason];
+    })()
+  `, {NativeAbortSignal:AbortSignal, AbortController});
+  assert.deepEqual(Array.from(value), [true, 42, 'first', 'second']);
+  const any = AbortSignal.any;
+  assert.equal(runInNewContext(`
+    const native = Promise.withResolvers;
+    ${script}
+    Promise.withResolvers === native && AbortSignal.any === originalAny;
+  `, {AbortSignal, originalAny:any}), true);
+});
+
 test('native locale adaptation preserves executable code, model names and protocol identifiers', () => {
   const input = `const copy = {
     "brand.localBuild": "DSH 本地构建",

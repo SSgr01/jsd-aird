@@ -47,12 +47,18 @@ public class KnowledgePdfTranslationBatchService {
                 return new Submission(null, new Confirmation(pageCount, cachedPages));
             }
         }
+        var sourceColumn = document == null ? "upload_id" : "document_id, version_id";
+        var sourceValues = document == null ? "?" : "?, ?";
+        var args = new java.util.ArrayList<Object>(java.util.List.of(UUID.randomUUID(), source.organization(), source.user()));
+        if (document != null) args.add(document);
+        args.addAll(java.util.List.of(version, translations.revision(), source.sourceLanguage(), source.targetLanguage(),
+                first, last, first));
         var batch = jdbc.queryForObject("""
                 INSERT INTO kb.pdf_translation_batch AS batch
-                    (id, organization_id, user_id, document_id, version_id, revision,
+                    (id, organization_id, user_id, %s, revision,
                      source_language, target_language, first_page, last_page, next_page)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (organization_id, user_id, document_id, version_id, revision,
+                VALUES (?, ?, ?, %s, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (organization_id, user_id, %s, revision,
                              source_language, target_language, first_page, last_page)
                 DO UPDATE SET submitted_at = now(),
                     next_page = CASE WHEN batch.next_page > batch.last_page AND batch.failed_pages > 0
@@ -62,8 +68,7 @@ public class KnowledgePdfTranslationBatchService {
                     failed_pages = CASE WHEN batch.next_page > batch.last_page THEN 0 ELSE batch.failed_pages END,
                     next_check_at = least(batch.next_check_at, now())
                 RETURNING *
-                """, (rs, row) -> read(rs).view(), UUID.randomUUID(), source.organization(), source.user(),
-                document, version, translations.revision(), source.sourceLanguage(), source.targetLanguage(), first, last, first);
+                """.formatted(sourceColumn, sourceValues, sourceColumn), (rs, row) -> read(rs).view(), args.toArray());
         return new Submission(batch, null);
     }
 
@@ -77,6 +82,19 @@ public class KnowledgePdfTranslationBatchService {
                 ORDER BY submitted_at DESC, id DESC LIMIT 1
                 """, (rs, row) -> read(rs).view(), source.organization(), source.user(), document, version,
                 translations.revision(), source.sourceLanguage(), source.targetLanguage()).stream().findFirst().orElse(null);
+    }
+
+    public View find(UUID document, UUID version, Languages languages, UUID batchId) {
+        var source = source(document, version, languages);
+        translations.requireTranslatable(source);
+        return jdbc.query("""
+                SELECT * FROM kb.pdf_translation_batch
+                WHERE id = ? AND organization_id = ? AND user_id = ?
+                  AND document_id IS NOT DISTINCT FROM CAST(? AS uuid) AND coalesce(version_id, upload_id) = ?
+                  AND revision = ? AND source_language = ? AND target_language = ?
+                """, (rs, row) -> read(rs).view(), batchId, source.organization(), source.user(), document, version,
+                translations.revision(), source.sourceLanguage(), source.targetLanguage()).stream().findFirst()
+                .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "翻译任务不存在"));
     }
 
     public boolean advanceNext() {
@@ -102,6 +120,7 @@ public class KnowledgePdfTranslationBatchService {
             }
         } catch (ApiException error) {
             if (error.errorCode() != ApiErrorCode.NOT_FOUND && error.errorCode() != ApiErrorCode.OPERATION_FORBIDDEN
+                    && error.errorCode() != ApiErrorCode.PERMISSION_DENIED
                     && error.errorCode() != ApiErrorCode.AI_PROVIDER_UNAVAILABLE) throw error;
             page = new KnowledgePdfTranslationService.View("UNAVAILABLE", null);
         }
@@ -131,9 +150,10 @@ public class KnowledgePdfTranslationBatchService {
 
     private static Batch read(ResultSet rs) throws SQLException {
         long nextPage = rs.getLong("next_page");
+        var document = rs.getObject("document_id", UUID.class);
         return new Batch(rs.getObject("id", UUID.class), new Source(rs.getObject("organization_id", UUID.class),
-                rs.getObject("user_id", UUID.class), rs.getObject("document_id", UUID.class),
-                rs.getObject("version_id", UUID.class), (int) Math.min(Integer.MAX_VALUE, nextPage),
+                rs.getObject("user_id", UUID.class), document,
+                rs.getObject(document == null ? "upload_id" : "version_id", UUID.class), (int) Math.min(Integer.MAX_VALUE, nextPage),
                 rs.getString("source_language"), rs.getString("target_language")),
                 rs.getInt("first_page"), rs.getInt("last_page"), nextPage, rs.getBoolean("waiting_for_page"),
                 rs.getInt("translated_pages"), rs.getInt("failed_pages"));

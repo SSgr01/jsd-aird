@@ -1,0 +1,74 @@
+.translation-multi {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.translation-multi-toolbar, .translation-multi-file, .translation-multi-languages,
+.translation-multi-fields, .translation-multi-footer, .translation-multi-row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.translation-multi-toolbar { justify-content: space-between; }
+.translation-multi-footer { justify-content: flex-end; }
+.translation-multi-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(42vh, 350px);
+  overflow: auto;
+  border-block: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+.translation-multi-row { padding: 9px 2px; overflow-wrap: anywhere; }
+.translation-multi-row + .translation-multi-row {
+  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+.translation-multi-name { flex: 1 1 150px; }
+.translation-multi-status { color: color-mix(in srgb, currentColor 76%, transparent); }
+.translation-multi-error, .translation-multi-status[data-error='true'] { color: #b64c40; }
+.translation-multi-field { display: grid; gap: 3px; }
+.translation-multi input[type='number'] { width: 78px; }
+.translation-multi select, .translation-multi input[type='number'] {
+  max-width: 12rem;
+  min-height: 30px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 5px;
+  background: Canvas;
+  color: CanvasText;
+  font: inherit;
+  padding: 2px 6px;
+}
+.translation-multi-options { margin: 5px 0 0 25px; }
+.translation-multi-options > summary { cursor: pointer; width: fit-content; }
+.translation-multi-fields { align-items: end; margin-top: 5px; }
+.translation-multi-row-actions { margin-top: 5px; }
+.translation-multi a, .translation-multi-link {
+  color: var(--ant-color-primary, LinkText);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+}
+.translation-multi-primary {
+  min-height: 32px;
+  padding: 2px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ant-color-primary, #1662bd);
+  color: white;
+  cursor: pointer;
+  font: inherit;
+}
+.translation-multi-primary:disabled { opacity: .5; cursor: default; }
+.translation-multi-run { width: min(360px, 100%); margin-bottom: 12px; }
+.jsd-chat-translation-panel {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  border-radius: 7px;
+}

@@ -68,6 +68,11 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             return;
         }
         var filePath = request.getRequestURI();
+        if (filePath.matches("/api/v1/translations/(uploads|check|jobs|original|content|comparison|archive)")) {
+            // The translation endpoints authorize each source, including every archive entry.
+            chain.doFilter(request, response);
+            return;
+        }
         if ("GET".equals(request.getMethod()) && filePath.matches(
                 "/api/v1/files/workbook-images/[0-9a-fA-F-]{36}/[a-f0-9]{64}\\.(png|jpg|jpeg|gif|bmp)")) {
             // WorkbookImageStorage checks the source record and organization before returning the image.

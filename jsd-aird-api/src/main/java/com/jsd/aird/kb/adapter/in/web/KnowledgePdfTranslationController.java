@@ -110,7 +110,7 @@ public class KnowledgePdfTranslationController {
         return batch;
     }
 
-    private void writeComparison(UUID documentId, UUID versionId, int first, int last, Languages languages,
+    void writeComparison(UUID documentId, UUID versionId, int first, int last, Languages languages,
             HttpServletResponse response) throws Exception {
         try (var firstTranslation = translations.open(documentId, versionId, first, languages);
                 var source = knowledge.openVersionContent(documentId, versionId);

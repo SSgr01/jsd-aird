@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 const upstream = fileURLToPath(new URL('../../vendor/deepseek-harness/', import.meta.url));
 const run = (args, patch) => execFileSync('git', [...args, '-'], {cwd: upstream, input: patch, stdio: 'pipe'});
-for (const name of ['chemistry-markdown.patch', 'native-markdown-link-chips.patch', 'native-input-plain-commands.patch']) {
+for (const name of ['chemistry-markdown.patch', 'native-markdown-link-chips.patch', 'native-input-plain-commands.patch', 'native-translation-draft-files.patch']) {
   const patch = readFileSync(new URL(`./patches/${name}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   try { run(['apply', '--reverse', '--check', '--ignore-space-change', '-C1'], patch); }
   catch {

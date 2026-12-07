@@ -1,0 +1,66 @@
+diff --git a/packages/client/ui-conversation/src/client/contract/input.ts b/packages/client/ui-conversation/src/client/contract/input.ts
+index 6f6b0f1436..892c265352 100644
+--- a/packages/client/ui-conversation/src/client/contract/input.ts
++++ b/packages/client/ui-conversation/src/client/contract/input.ts
+@@ -43,6 +43,8 @@ export interface CommandClaim {
+   readonly token: string
+   readonly hint?: string
+   readonly attachments?: boolean
++  /** Browser-local commands can consume the selected files without serializing Host receipts. */
++  submitFiles?(args: string, files: readonly File[]): Promise<SubmitOutcome>
+   /**
+    * Submit the claimed command.
+    * @param args - command text after the claimed token.
+diff --git a/packages/client/ui-conversation/src/client/input/facade.ts b/packages/client/ui-conversation/src/client/input/facade.ts
+index cb8472f746..4d89cf47cd 100644
+--- a/packages/client/ui-conversation/src/client/input/facade.ts
++++ b/packages/client/ui-conversation/src/client/input/facade.ts
+@@ -78,6 +78,7 @@ export interface SessionInputDeps {
+   commandAttachments: {
+     /** Resolve ordered draft ids to wire payloads without sending them; rejects when an id no longer resolves. */
+     serialize(ids: readonly DraftAttachmentId[]): Promise<readonly SubmitAttachment[]>
++    files?(ids: readonly DraftAttachmentId[]): readonly File[]
+     /** Free consumed draft attachments after a successful command submit. */
+     release(ids: readonly DraftAttachmentId[]): void
+     /** Localized composer notice for a claimed command that does not accept attachments. */
+@@ -812,6 +813,12 @@ export class SessionInputShell implements SessionInput {
+     const attachmentIds = claim.attachments === true ? attempt.attachmentIds : []
+     Promise.resolve()
+       .then(async () => {
++        if (claim.submitFiles !== undefined) {
++          const files = this.deps.commandAttachments.files?.(attachmentIds) ?? []
++          if (files.length !== attachmentIds.length) throw new Error('Draft files are no longer available')
++          if (this.dead(attempt)) return undefined
++          return claim.submitFiles(args, files)
++        }
+         const attachments = attachmentIds.length > 0 ? await this.deps.commandAttachments.serialize(attachmentIds) : []
+         // Serialization may outlive the attempt (large files, session
+         // teardown); a dead attempt must not reach the Host executor.
+diff --git a/packages/client/ui-conversation/src/client/input/hub.ts b/packages/client/ui-conversation/src/client/input/hub.ts
+index f6e9ce4183..1e06be97da 100644
+--- a/packages/client/ui-conversation/src/client/input/hub.ts
++++ b/packages/client/ui-conversation/src/client/input/hub.ts
+@@ -22,6 +22,7 @@ import type {
+ } from '../contract/input.ts'
+ import type { ComposerKeyboard } from '../contract/draft-editor.ts'
+ import type { ComposerBlocks } from '../contract/composer-blocks.ts'
++import type { ComposerAttachment } from '../contract/slots.ts'
+ import type { InputSubmitMode } from '../contract/composer-submission.ts'
+ import type { PopupDismissFace } from './facade.ts'
+ import { SessionInputShell } from './facade.ts'
+@@ -51,6 +52,7 @@ interface ConversationAttachmentFace {
+     accept?: () => void,
+   ): Promise<SubmitOutcome>
+   serializeDraftAttachments(attachmentIds: readonly DraftAttachmentId[]): Promise<DraftAttachmentSerializationResult>
++  resolveDraftAttachments(attachmentIds: readonly DraftAttachmentId[]): readonly ComposerAttachment[]
+   releaseDraftAttachment(id: DraftAttachmentId): void
+ }
+ 
+@@ -135,6 +137,7 @@ export class InputHub implements SessionInputResolver {
+       },
+       steerQueue: () => { void this.steerQueue(session, shell) },
+       commandAttachments: {
++        files: (ids) => this.conversation().resolveDraftAttachments(ids).map(attachment => attachment.file),
+         serialize: async (ids) => {
+           const result = await this.conversation().serializeDraftAttachments(ids)
+           return result.attachments

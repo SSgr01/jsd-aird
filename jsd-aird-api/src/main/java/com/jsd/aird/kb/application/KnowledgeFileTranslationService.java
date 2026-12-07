@@ -50,6 +50,12 @@ public class KnowledgeFileTranslationService implements AsyncJobHandler {
     private final KnowledgeDocumentFormats documents;
     private final KnowledgeMediaTranslation media;
     private final String revision;
+    private TranslationUploads uploads;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void configureUploads(TranslationUploads uploads) {
+        this.uploads = uploads;
+    }
 
     public KnowledgeFileTranslationService(KnowledgeRepository knowledge, KnowledgeGovernanceRepository governance,
             AuthorizationService authorization, FileStorageFacade files, ObjectStorage storage, OpsAsyncFacade jobs,
@@ -87,9 +93,10 @@ public class KnowledgeFileTranslationService implements AsyncJobHandler {
         if (!model.enabled()) throw new ApiException(ApiErrorCode.AI_PROVIDER_UNAVAILABLE, "文件翻译服务尚未配置");
         var key = prefix + latest.map(job -> job.id().toString()).orElse("initial");
         var payload = mapper.createObjectNode().put("organization", source.organization().toString())
-                .put("user", source.user().toString()).put("document", document.toString()).put("version", version.toString())
+                .put("user", source.user().toString()).put("version", version.toString())
                 .put("sourceLanguage", languages.sourceLanguage()).put("targetLanguage", languages.targetLanguage())
-                .put("publication", input.publication().id().toString()).put("key", key);
+                .put("publication", input.publicationId().toString()).put("key", key);
+        if (document != null) payload.put("document", document.toString());
         jobs.enqueue(source.organization(), JOB, payload, key, 20, 3);
         return jobs.findJob(source.organization(), key).map(KnowledgeFileTranslationService::view).orElse(new View("READY", 0));
     }
@@ -137,12 +144,13 @@ public class KnowledgeFileTranslationService implements AsyncJobHandler {
     }
 
     @Override public JsonNode handle(JsonNode payload, ExecutionContext execution) {
-        var source = new Source(id(payload, "organization"), id(payload, "user"), id(payload, "document"), id(payload, "version"),
+        var source = new Source(id(payload, "organization"), id(payload, "user"),
+                payload.hasNonNull("document") ? id(payload, "document") : null, id(payload, "version"),
                 new Languages(payload.path("sourceLanguage").asText(), payload.path("targetLanguage").asText()));
         if (!source.organization().equals(execution.organizationId())) throw new IllegalArgumentException("Organization mismatch");
         var input = input(source);
         var key = payload.path("key").asText();
-        if (!key.startsWith(prefix(source, input)) || !input.publication().id().equals(id(payload, "publication"))) {
+        if (!key.startsWith(prefix(source, input)) || !input.publicationId().equals(id(payload, "publication"))) {
             throw new ApiException(ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT, "文件发布版本已变更");
         }
         if (!model.enabled()) throw new ApiException(ApiErrorCode.AI_PROVIDER_UNAVAILABLE, "文件翻译服务尚未配置");
@@ -181,7 +189,7 @@ public class KnowledgeFileTranslationService implements AsyncJobHandler {
             }
             long size = Files.size(output);
             if (size <= 0 || size > MAX_FILE) throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE);
-            if (!input(source).publication().id().equals(input.publication().id())) {
+            if (!input(source).publicationId().equals(input.publicationId())) {
                 throw new ApiException(ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT, "文件发布版本已变更");
             }
             jobs.checkExecution(execution, false);
@@ -202,6 +210,16 @@ public class KnowledgeFileTranslationService implements AsyncJobHandler {
     }
 
     private Input input(Source source) {
+        if (source.document() == null) {
+            var version = uploads.version(source.organization(), source.user(), source.version());
+            var format = Format.from(version.originalName());
+            if (format == null) throw new ApiException(ApiErrorCode.BAD_REQUEST, "此文件格式暂不支持翻译");
+            if ("audio".equals(format.kind())) {
+                throw new ApiException(ApiErrorCode.BAD_REQUEST, "音频需要先在知识库生成转写");
+            }
+            if (version.size() > MAX_FILE) throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE);
+            return new Input(version, version.id(), format);
+        }
         var document = knowledge.findDocument(source.organization(), source.document())
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND));
         authorization.require(new PermissionCheck(source.organization(), source.user(), "knowledge.view",
@@ -219,12 +237,15 @@ public class KnowledgeFileTranslationService implements AsyncJobHandler {
                 .findFirst().orElseThrow(() -> new ApiException(ApiErrorCode.OPERATION_FORBIDDEN, "此文件版本尚未发布并授权"));
         if (format == null) throw new ApiException(ApiErrorCode.BAD_REQUEST, "此文件格式暂不支持翻译");
         if (version.size() > MAX_FILE) throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE);
-        return new Input(version, publication, format);
+        var input = new Input(version, publication.id(), format);
+        if ("audio".equals(format.kind())) audioParagraphs(sourceNodes(source, input));
+        return input;
     }
 
     private String prefix(Source source, Input input) {
-        var key = String.join(":", revision, source.version().toString(), input.publication().id().toString(),
+        var key = String.join(":", revision, source.version().toString(), input.publicationId().toString(),
                 source.languages().sourceLanguage(), source.languages().targetLanguage());
+        if (source.document() == null) key += ":private:" + source.user();
         if ("audio".equals(input.format().kind())) key += ":transcript-text";
         try {
             return "kb-file-translation:" + HexFormat.of().formatHex(
@@ -235,7 +256,8 @@ public class KnowledgeFileTranslationService implements AsyncJobHandler {
     }
 
     private List<SourceNodeView> sourceNodes(Source source, Input input) {
-        return governance.publishedContent(source.organization(), source.document(), input.publication().id())
+        if (source.document() == null) return List.of();
+        return governance.publishedContent(source.organization(), source.document(), input.publicationId())
                 .map(KnowledgeGovernanceRepository.PublishedContentView::sourceNodes).orElse(List.of());
     }
 
@@ -261,7 +283,7 @@ public class KnowledgeFileTranslationService implements AsyncJobHandler {
     public record View(String status, int progress) {}
     public record Download(ObjectStorage.StoredObject object, String fileName) {}
     private record Source(UUID organization, UUID user, UUID document, UUID version, Languages languages) {}
-    private record Input(KnowledgeRepository.VersionRow version, KnowledgeGovernanceRepository.PublicationRow publication, Format format) {}
+    private record Input(KnowledgeRepository.VersionRow version, UUID publicationId, Format format) {}
 
     private record Format(String extension, String output, String contentType, String kind) {
         boolean media() { return !"document".equals(kind); }

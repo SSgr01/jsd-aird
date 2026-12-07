@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { themeTokens } from './src/theme.mjs';
 import './prepare-chemistry-renderer.mjs';
 
-const [client, css, sourceLinks, memoryUI, briefingEntry, expertsUI, spectrumUI, experimentUI, businessPicker, workbenchTasks, browserCrypto, onboardingUI] = await Promise.all([
+const [client, css, sourceLinks, memoryUI, briefingEntry, expertsUI, spectrumUI, experimentUI, businessPicker, workbenchTasks, browserCrypto, onboardingUI, multiTranslation, translationStyles] = await Promise.all([
   readFile(new URL('./src/client.js', import.meta.url), 'utf8'),
   readFile(new URL('./src/theme.css', import.meta.url), 'utf8'),
   readFile(new URL('./src/source-links.mjs', import.meta.url), 'utf8'),
@@ -15,12 +15,16 @@ const [client, css, sourceLinks, memoryUI, briefingEntry, expertsUI, spectrumUI,
   readFile(new URL('./src/workbench-tasks.mjs', import.meta.url), 'utf8'),
   readFile(new URL('./src/browser-crypto.mjs', import.meta.url), 'utf8'),
   readFile(new URL('./src/onboarding-client.mjs', import.meta.url), 'utf8'),
+  readFile(new URL('../../jsd-aird-web/src/pages/knowledge/multi-file-translation.mjs', import.meta.url), 'utf8'),
+  readFile(new URL('../../jsd-aird-web/src/pages/knowledge/multi-file-translation.css', import.meta.url), 'utf8'),
 ]).then(sources=>sources.map(source=>source.replace(/\r\n/g,'\n')));
 const marker = '/* @enterprise-theme */ null';
 if (client.split(marker).length !== 2) throw new Error('Expected one enterprise theme insertion point');
 await mkdir(new URL('./lib/', import.meta.url), {recursive:true});
 await writeFile(new URL('./lib/client.js', import.meta.url),
-  client.replace(marker, () => JSON.stringify({tokens:themeTokens, css}))
+  client.replace(marker, () => JSON.stringify({tokens:themeTokens, css:css + '\n' + translationStyles}))
+    .replace('/* @multi-file-translation */ null', () =>
+      '(()=>{'+multiTranslation.replaceAll('export function ', 'function ')+';return {MultiFileTranslation:createMultiFileTranslation(React),createTranslationSession};})()')
     .replace('/* @onboarding-ui */ null', () => '(()=>{'+onboardingUI.replace('export function ','function ')+';return {registerEnterpriseOnboarding};})()')
     .replace('/* @source-links */ null', () => '(()=>{'+sourceLinks.replaceAll('export function ', 'function ')+';return {normalizeOriginalLinks,sourceLinkLabel,shortSourceTitle,projectSourceBlocks,originalAddress,legacyCitationId,describeSourceLink,workspaceFileDestination};})()')
     .replace('/* @browser-crypto */ null', () => '(()=>{'+browserCrypto.replaceAll('export function ','function ')+';return {sha256Hex,generateBrowserUUID};})()')

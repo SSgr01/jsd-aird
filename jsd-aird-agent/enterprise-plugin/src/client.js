@@ -12,6 +12,7 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
   const spectrumUI = /* @spectrum-ui */ null;
   const experimentUI = /* @experiment-ui */ null;
   const businessPicker = /* @business-picker */ null;
+  const translationUI = /* @multi-file-translation */ null;
   const base = '/agent/';
   async function api(action, body, signal) {
     const response = await fetch(base + 'business/' + action, { method: 'POST',
@@ -904,24 +905,28 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
   }
   function registerTranslationCommands(scope) {
     const eventName = 'jsd-translation-task';
-    const keyFor = id => 'jsd-translation-task:'+id;
-    const read = id => sessionStorage.getItem(keyFor(id));
-    const publish = (id, task) => {
-      sessionStorage.setItem(keyFor(id), JSON.stringify(task));
+    const tasksBySession = new Map();
+    const emptyTasks = [];
+    function tasksFor(sessionId) {
+      return tasksBySession.get(sessionId) ?? emptyTasks;
+    }
+    function publish(sessionId, tasks) {
+      if (tasks.length) tasksBySession.set(sessionId, tasks);
+      else tasksBySession.delete(sessionId);
       window.dispatchEvent(new Event(eventName));
-    };
-    async function choicesFor(sessionId, signal) {
+    }
+    async function choicesFor(sessionId) {
       const conversation = document.querySelector('[data-conversation-session="'+CSS.escape(sessionId)+'"]');
       const links = Array.from(conversation?.querySelectorAll('.jsd-cited-answer a[data-jsd-citation="paper"]') || []).reverse();
       const choices = await Promise.all(links.map(async link => {
         let address = originalUrl(link.href), label = link.title || link.textContent.trim();
         const id = sourceLinks.legacyCitationId(link.href, location.origin);
         if (!address && id) {
-          const value = await api('citation-original', {evidence_id:id}, signal).catch(()=>null);
+          const value = await api('citation-original', {evidence_id:id}).catch(()=>null);
           address = originalUrl(value?.url);
           label = value?.label || label;
         }
-        return address && knowledgePdfPath(address.pathname) ? {path:address.pathname,label,href:link.href} : null;
+        return address && knowledgePdfPath(address.pathname) ? {path:address.pathname,label} : null;
       }));
       return [...new Map(choices.filter(Boolean).reverse().map(choice=>[choice.path,choice])).values()].reverse();
     }
@@ -933,106 +938,57 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       const language = names.find(([,item])=>targetText.includes(item.name))?.[0] ??
         (/繁体/.test(targetText) ? 'zh-TW' : /日语/.test(targetText) ? 'ja' : /韩语/.test(targetText) ? 'ko' : 'zh-CN');
       const page = line.match(/第\s*(\d+)\s*(?:[-–—至到]\s*(?:第\s*)?(\d+)\s*)?页/);
-      return {languages:{sourceLanguage:language==='en' ? 'zh-CN' : 'en',targetLanguage:language},
-        range:page ? {firstPage:Number(page[1]),lastPage:Number(page[2] || page[1])} : null};
+      return {initialSourceLanguage:language==='en' ? 'zh-CN' : 'en',initialTargetLanguage:language,
+        initialRange:page ? {firstPage:Number(page[1]),lastPage:Number(page[2] || page[1])} : undefined};
     }
-    async function start(sessionId, line, signal) {
-      const choices = await choicesFor(sessionId, signal);
-      if (signal?.aborted) return {kind:'error'};
-      if (!choices.length) return {kind:'error',text:'当前对话没有可翻译的论文引用。'};
-      publish(sessionId,{...parse(line),choices,selected:choices.length===1 ? choices[0] : null,
-        pending:choices.length===1});
+    async function start(sessionId, line, draftFiles) {
+      const choices = await choicesFor(sessionId);
+      const sources = [
+        ...draftFiles.map(file => ({name:file.name,pdf:/\.pdf$/i.test(file.name),file})),
+        ...choices.map(choice => {
+          const [,documentId,versionId] = choice.path.match(/\/documents\/([^/]+)\/versions\/([^/]+)/);
+          return {name:choice.label,pdf:true,documentId,versionId,selected:!draftFiles.length && choices.length === 1};
+        }),
+      ];
+      if (!sources.length) return {kind:'error',text:'当前对话没有可翻译的论文引用或附件。'};
+      const task = {id:browserCrypto.generateBrowserUUID(),sources,settings:parse(line),state:translationUI.createTranslationSession()};
+      publish(sessionId,[...tasksFor(sessionId),task]);
       return {kind:'success'};
     }
     const claim = (sessionId, line) => ({
-      name:'翻译',token:'/翻译 ',hint:'翻译对话中的论文',
-      submit:(args)=>start(sessionId,line ?? '/翻译 '+args),
+      name:'翻译',token:'/翻译 ',hint:'翻译引用或附件',attachments:true,
+      submit:args=>start(sessionId,line ?? '/翻译 '+args,[]),
+      submitFiles:(args,files)=>start(sessionId,line ?? '/翻译 '+args,files),
     });
     scope.effect(()=>scope.inputTriggers.registerSource({
       trigger:'/',name:'论文翻译',matchPlainEnter:true,
       async candidates(_session,{query}) {
-        return '翻译'.startsWith(query) ? [{name:'翻译',label:'翻译',value:'翻译',description:'翻译对话中的论文'}] : [];
+        return '翻译'.startsWith(query) ? [{name:'翻译',label:'翻译',value:'翻译',description:'翻译引用或附件'}] : [];
       },
       onPick({session}) {return {claim:claim(session.sessionId)};},
       async matchClaim({sessionId},token) {return token==='/翻译' ? claim(sessionId) : undefined;},
-      async matchEnter({sessionId},line,signal,envelope) {
-        if (!parse(line)) return;
-        if (envelope.attachments) throw new Error('请先移除附件，再翻译对话中的论文。');
-        return {claim:{...claim(sessionId,line),submit:()=>start(sessionId,line,signal)}};
+      async matchEnter({sessionId},line) {
+        if (parse(line)) return {claim:claim(sessionId,line)};
       },
     }));
-    function TranslationTask({sessionId}) {
-      const raw = React.useSyncExternalStore(callback=>{
+    function TranslationTasks({sessionId}) {
+      const tasks = React.useSyncExternalStore(callback=>{
         window.addEventListener(eventName,callback);
         return ()=>window.removeEventListener(eventName,callback);
-      },()=>read(sessionId));
-      const task = raw ? JSON.parse(raw) : null;
-      const [receiptHost,setReceiptHost] = useState(null);
-      useEffect(()=>{
-        if (!task) {setReceiptHost(null); return;}
-        const conversation = document.querySelector('[data-conversation-session="'+CSS.escape(sessionId)+'"]');
-        if (!conversation) return;
-        const controller = new AbortController();
-        const legacyPaths = new Map();
-        function locate() {
-          const links = Array.from(conversation.querySelectorAll('.jsd-cited-answer a[data-jsd-citation="paper"]'));
-          const choice = task.selected;
-          const link = choice ? links.findLast(item=>item.href===choice.href ||
-            originalUrl(item.href)?.pathname===choice.path || legacyPaths.get(item.href)===choice.path) : links.at(-1);
-          setReceiptHost(link?.closest('.jsd-cited-answer')?.querySelector('[data-jsd-translation-receipt]') ?? null);
-          if (link || !choice) return;
-          for (const item of links) {
-            const href = item.href;
-            const evidenceId = sourceLinks.legacyCitationId(href,location.origin);
-            if (!evidenceId || legacyPaths.has(href)) continue;
-            legacyPaths.set(href,null);
-            void api('citation-original',{evidence_id:evidenceId},controller.signal).then(value=>{
-              legacyPaths.set(href,originalUrl(value.url)?.pathname);
-              if (!controller.signal.aborted) locate();
-            }).catch(()=>{});
-          }
-        }
-        const observer = new MutationObserver(locate);
-        observer.observe(conversation,{childList:true,subtree:true});
-        locate();
-        return ()=>{observer.disconnect(); controller.abort();};
-      },[raw,sessionId]);
-      const receipt = node => receiptHost?.isConnected ? require('react-dom').createPortal(node,receiptHost) : node;
-      const endpoint = task?.selected && translationEndpoint(
-        task.selected.path.replace(/\/content$/, '/pdf-translation/batch'),task.languages);
-      const {batch,batchSubmitting,batchError,confirmation,submitBatch,dismissConfirmation} =
-        usePdfTranslationBatch(endpoint,true);
-      useEffect(()=>{
-        if (!task?.pending || !endpoint) return;
-        publish(sessionId,{...task,pending:false});
-        void submitBatch(endpoint,task.range);
-      },[raw,endpoint]);
-      if (!task) return null;
-      if (!task.selected) return receipt(h('div',{className:'jsd-chat-translation'},'选择论文',
-        task.choices.map(choice=>button(choice.label,()=>publish(sessionId,{...task,selected:choice,pending:true}),
-          {key:choice.path,title:choice.label}))));
-      const status = batchError || (batchSubmitting || task.pending ? '提交中' : confirmation ? '待确认' :
-        batch?.failedPages ? batch.failedPages+' 页失败' : !batch ? '读取进度…' : null);
-      function open() {
-        const address = new URL(task.selected.path,location.origin);
-        address.hash = new URLSearchParams({page:batch.firstPage,sourceLanguage:task.languages.sourceLanguage,
-          targetLanguage:task.languages.targetLanguage,translation:'1'}).toString();
-        scope.sidebarRight.openResource('dsh-resource://enterprise-original/'+encode(address.href));
-      }
-      return receipt(h('div',{className:'jsd-chat-translation',title:task.selected.label},
-        batch?.processing && h(TranslationPageProgress,{batch}),
-        status && h('span',{role:'status'},status),
-        batch && !batch.processing && !batch.failedPages && button('打开译文',open),
-        batch && !batch.processing && batch.failedPages>0 && button('重试失败页',()=>void submitBatch(endpoint,
-          {firstPage:batch.firstPage,lastPage:batch.lastPage}),{'aria-label':'重试失败页'}),
-        batchError && !batch && button('重试',()=>void submitBatch(endpoint,task.range)),
-        confirmation && h(PdfTranslationConfirmation,{confirmation,dismiss:dismissConfirmation,
-          confirm:()=>void submitBatch(endpoint,task.range,true)})));
+      },()=>tasksFor(sessionId));
+      const [hidden,setHidden] = useState([]);
+      if (!tasks.length) return null;
+      return h('section',{'aria-label':'翻译文件'},
+        hidden.some(id=>tasks.some(task=>task.id===id)) &&
+          button('翻译进度',()=>setHidden([])),
+        tasks.map(task=>h('div',{key:task.id,className:'jsd-chat-translation-panel',hidden:hidden.includes(task.id)},
+          h(translationUI.MultiFileTranslation,{sources:task.sources,retainedSession:task.state,...task.settings,
+            onClose:()=>setHidden(previous=>[...previous,task.id])}))));
     }
     scope.slots.inject('conversation.input.dock',()=>scope.slots.register({
       name:'conversation.input.dock',id:'enterprise-pdf-translation',
       inject:sessionId=>({sessionId}),
-    },TranslationTask));
+    },TranslationTasks));
   }
   function registerInputs(scope) {
     registerTranslationCommands(scope);

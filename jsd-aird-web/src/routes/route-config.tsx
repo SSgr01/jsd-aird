@@ -33,6 +33,7 @@ const KnowledgeLibraryPage = routePage(async () => ({ default: (await import('@/
 const KnowledgeReviewPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeReviewPage')).KnowledgeReviewPage }));
 const KnowledgeSearchPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeSearchPage')).KnowledgeSearchPage }));
 const KnowledgeViewPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeViewPage')).KnowledgeViewPage }));
+const TranslationResultPage = routePage(async () => ({ default: (await import('@/pages/knowledge/TranslationResultPage')).TranslationResultPage }));
 const QuotationUploadPage = routePage(async () => ({ default: (await import('@/pages/quotations/QuotationUploadPage')).QuotationUploadPage }));
 const QuotationListPage = routePage(async () => ({ default: (await import('@/pages/quotations/QuotationListPage')).QuotationListPage }));
 const QuotationWorkspacePage = routePage(async () => ({ default: (await import('@/pages/quotations/QuotationWorkspacePage')).QuotationWorkspacePage }));
@@ -93,6 +94,7 @@ const applicationRoutes: RouteObject[] = [
       { path: 'knowledge/search', element: <KnowledgeSearchPage /> },
       { path: 'knowledge/review/:documentId/:versionId', element: <PagePermissionGate permission="knowledge.view.update"><KnowledgeReviewPage /></PagePermissionGate> },
       { path: 'knowledge/documents/:id', element: <KnowledgeDocumentPage /> },
+      { path: 'knowledge/translation-result', element: <TranslationResultPage /> },
       { path: 'assistant', element: <AssistantPage /> },
       { path: 'assistant/reports/:id', element: <PagePermissionGate permission="ai.use"><EnterpriseResultPage /></PagePermissionGate> },
       { path: 'assistant/research', element: <PagePermissionGate permission="ai.use"><Navigate to="/assistant?mode=research" replace /></PagePermissionGate> },

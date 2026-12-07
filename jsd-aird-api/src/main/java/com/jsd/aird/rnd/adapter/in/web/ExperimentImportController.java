@@ -73,6 +73,11 @@ public class ExperimentImportController {
         return ok(service.get(id));
     }
 
+    @GetMapping("/by-experiment")
+    public ApiResponse<ImportLink> byExperiment(@RequestParam UUID experimentId) {
+        return ok(new ImportLink(service.findJobIdForExperiment(experimentId)));
+    }
+
     @GetMapping("/{id}/source")
     public void source(@PathVariable UUID id, HttpServletResponse response) throws IOException {
         ImportSourceDownload.write(files, service.get(id).sourceFileId(), response);
@@ -97,6 +102,8 @@ public class ExperimentImportController {
     private static <T> ApiResponse<T> ok(T value) {
         return ResponseFactory.success(value, RequestIdHolder.currentOrUnknown());
     }
+
+    public record ImportLink(UUID jobId) {}
 
     public record ImportRequest(@NotNull UUID fileId, @NotBlank String fileName,
                                 @NotBlank String sha256, @NotNull TemplateFormat format,

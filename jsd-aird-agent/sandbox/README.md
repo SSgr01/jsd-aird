@@ -1,6 +1,6 @@
 # 文件生成与隔离执行环境
 
-镜像预装 Node 24.11.1、官方 `@deepseek-ai/libreoffice-kit@0.1.5`、NumPy、Pandas、SciPy、python-docx、openpyxl、ReportLab、pypdf，以及 LibreOffice Writer/Calc、Poppler 和中文字体。运行时保持无网络、非 root、只读根文件系统和原有资源配额，不能临时安装依赖。
+镜像预装 Node 24.11.1、官方 `@deepseek-ai/libreoffice-kit@0.1.5`、NumPy、Pandas、SciPy、python-docx、openpyxl、ReportLab、pypdf、Matplotlib 和 RDKit，以及 LibreOffice Writer/Calc、Poppler 和中文字体。运行时保持无网络、非 root、只读根文件系统和原有资源配额，不能临时安装依赖。
 
 ```powershell
 docker build -t jsd-aird-analysis:1 jsd-aird-agent/sandbox
@@ -13,6 +13,8 @@ docker build --build-arg SANDBOX_PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn
 ```
 
 此参数只用于构建，不改变容器运行时的网络边界。
+
+三项科研技能通过原生 `bash` 调用镜像内的 `/opt/jsd/research/cli.py`，用 `present` 交付任务目录中的结果。技能说明提供每项命令和 JSON 输入格式。升级时应一并发布专家目录、企业技能和沙箱镜像。
 
 Agent 通过 dsh 原生 `skill` 按需读取固定上游的 Office 技能，并使用原生文件、bash、预览和 present。企业适配只映射沙箱中的官方运行路径：
 

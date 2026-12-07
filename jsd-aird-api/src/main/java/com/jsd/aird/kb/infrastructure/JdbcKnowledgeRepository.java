@@ -13,6 +13,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class JdbcKnowledgeRepository implements KnowledgeRepository {
 
+    private static final String CURRENT_DOCUMENT_VERSIONS = """
+            FROM kb.document d
+            JOIN kb.document_version v ON v.document_id = d.id AND v.version_no = d.current_version_no
+            """;
+    private static final String DOCUMENT_ORDER = "ORDER BY d.updated_at DESC, d.id";
+
     private final JdbcTemplate jdbc;
     @org.springframework.beans.factory.annotation.Value("${app.ai.embedding.ef-search:100}")
     private int efSearch=100;
@@ -67,7 +73,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
 
     @Override
     public Optional<DocumentRow> findDocument(UUID organizationId, UUID documentId) {
-        return jdbc.query(documentQuery("WHERE d.organization_id = ? AND d.id = ?"), this::mapDocument,
+        return jdbc.query(documentQuery(CURRENT_DOCUMENT_VERSIONS, "WHERE d.organization_id = ? AND d.id = ?"), this::mapDocument,
                 organizationId, documentId).stream().findFirst();
     }
 
@@ -102,7 +108,11 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                 blankToNull(lifecycleStatus), blankToNull(lifecycleStatus),
                 blankToNull(reviewStatus), blankToNull(reviewStatus)));
         var dataScopeClause = dataScope.sqlCondition("d", args);
-        var sql = documentQuery("""
+        // Limit the matching document/version pairs before joining display metadata.
+        var sql = """
+                WITH document_page AS MATERIALIZED (
+                    SELECT d.id AS document_id, v.id AS version_id
+                """ + CURRENT_DOCUMENT_VERSIONS + """
                 WHERE d.organization_id = ?
                   AND (CAST(? AS text) IS NULL OR d.title ILIKE '%' || ? || '%' OR v.original_name ILIKE '%' || ? || '%'
                     OR EXISTS (SELECT 1 FROM kb.document_bibliography b WHERE b.organization_id=d.organization_id
@@ -112,13 +122,18 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                   AND (CAST(? AS uuid) IS NULL OR d.category_id = ?)
                   AND (CAST(? AS text) IS NULL OR d.lifecycle_status = ?)
                   AND (CAST(? AS text) IS NULL OR v.review_status = ?)
-                """ + dataScopeClause + "\n" + projectClause + """
-                ORDER BY d.updated_at DESC
-                LIMIT ? OFFSET ?
-                """);
+                """ + dataScopeClause + "\n" + projectClause + DOCUMENT_ORDER + """
+
+                    LIMIT ? OFFSET ?
+                )
+                """ + documentQuery("""
+                FROM document_page page
+                JOIN kb.document d ON d.id = page.document_id
+                JOIN kb.document_version v ON v.id = page.version_id
+                """, DOCUMENT_ORDER);
         if (allowedDocumentIds != null) args.addAll(allowedDocumentIds);
         args.add(size);
-        args.add(Math.max(0, page - 1) * size);
+        args.add(Math.max(0L, (long) page - 1) * size);
         return jdbc.query(sql, this::mapDocument, args.toArray());
     }
 
@@ -153,8 +168,8 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
         var dataScopeClause = dataScope.sqlCondition("d", args);
         if (allowedDocumentIds != null) args.addAll(allowedDocumentIds);
         return jdbc.queryForObject("""
-                SELECT count(*) FROM kb.document d
-                JOIN kb.document_version v ON v.document_id = d.id AND v.version_no = d.current_version_no
+                SELECT count(*)
+                """ + CURRENT_DOCUMENT_VERSIONS + """
                 WHERE d.organization_id = ?
                   AND (CAST(? AS text) IS NULL OR d.title ILIKE '%' || ? || '%' OR v.original_name ILIKE '%' || ? || '%'
                     OR EXISTS (SELECT 1 FROM kb.document_bibliography b WHERE b.organization_id=d.organization_id
@@ -1286,7 +1301,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
             rs.getString("original_name"),rs.getString("content"),rs.getString("child_content"));
     }
 
-    private String documentQuery(String where) {
+    private String documentQuery(String from, String suffix) {
         return """
                 SELECT d.id, d.organization_id, d.title, d.status, d.scan_status,
                        coalesce(g.status, 'PENDING') AS ai_status, d.current_version_no, v.id AS current_version_id,
@@ -1296,19 +1311,18 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                        v.review_status, latest_rr.status AS review_revision_status,
                        v.review_revision, d.current_publication_id,
                        p.publication_no AS current_publication_no
-                FROM kb.document d
-                JOIN kb.document_version v ON v.document_id = d.id AND v.version_no = d.current_version_no
+                """ + from + """
                 LEFT JOIN kb.document_category c ON c.id = d.category_id
                 LEFT JOIN kb.publication p ON p.id = d.current_publication_id AND p.status = 'CURRENT'
                 LEFT JOIN kb.document_ai_grant g ON g.document_id = d.id
                 LEFT JOIN LATERAL (
                     SELECT rr.status
                     FROM kb.document_review_revision rr
-                    WHERE rr.document_version_id = v.id
+                    WHERE rr.organization_id = d.organization_id AND rr.document_version_id = v.id
                     ORDER BY rr.revision_no DESC
                     LIMIT 1
                 ) latest_rr ON true
-                """ + where;
+                """ + suffix;
     }
 
     private DocumentRow mapDocument(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {

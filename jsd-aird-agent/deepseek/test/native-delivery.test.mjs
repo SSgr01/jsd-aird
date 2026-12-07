@@ -62,6 +62,42 @@ test('invalid delivery collections fail before any registration or sandbox opera
   assert.equal(calls.length,0);assert.equal(wasPresented(),false);
 });
 
+test('saved reports automatically present the authoritative Markdown in the conversation', async t => {
+  const {native,calls,events,fs} = await harness(t,{initialError:null});
+  const report = {id:'6a1ace78-3954-47c8-bcd2-55fa93fb9f2f', title:'水凝胶恢复后拉伸时间核查',
+    text:'按原文条件，装夹后再过 2 min 进行正式测定。[E:example]'};
+  const session = {snapshotEvents:()=>events, append:(type,data)=>events.push({type,data})};
+  const exec = {callId:'report-save-1',agent:{id:'session',session},signal:new AbortController().signal};
+  const first = await native.deliverReport(exec,report);
+  assert.equal(first.status,'delivered');
+  assert.equal(first.format,'markdown');
+  assert.match(first.path,/\.md$/);
+  const registered = calls.find(call=>call.body.name==='artifact_save').body;
+  assert.equal(Buffer.from(registered.arguments.base64,'base64').toString('utf8'),
+    '# '+report.title+'\n\n'+report.text);
+  const target = await fs.resolve(first.path);
+  assert.deepEqual(events,[{type:'deliverables/presented',data:{
+    turn:1,callId:'report-save-1/report-download',
+    files:[{path:fs.processPath(target),description:report.title}],
+  }}]);
+  await native.deliverReport(exec,report);
+  assert.equal(events.length,1);
+  assert.ok(calls.filter(call=>call.body.name==='artifact_save')
+    .every(call=>call.body.call_id===registered.call_id));
+});
+
+test('a saved report remains saved when its automatic file registration fails', async t => {
+  const {native,events} = await harness(t,{initialError:'ARTIFACT_SAVE_FORBIDDEN'});
+  const session = {snapshotEvents:()=>events, append:(type,data)=>events.push({type,data})};
+  const exec = {callId:'report-save-2',agent:{id:'session',session},signal:new AbortController().signal};
+  const result = await native.deliverReport(exec,{
+    id:'6a1ace78-3954-47c8-bcd2-55fa93fb9f2f',title:'Checked report',text:'Saved text.',
+  });
+  assert.equal(result.status,'unavailable');
+  assert.match(result.message,/报告已保存/);
+  assert.equal(events.length,0);
+});
+
 test('record export uses the broker and returns no workbook on a failed source conversion',async t=>{
   const {native,calls,fs}=await harness(t,{checkpointExitCode:1,checkpointStderr:'source incomplete'});
   const execution={callId:'export-1',agent:{id:'session'},signal:new AbortController().signal};

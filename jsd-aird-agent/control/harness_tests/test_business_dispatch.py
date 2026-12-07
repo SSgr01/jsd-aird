@@ -2028,3 +2028,59 @@ async def test_native_continuation_keeps_reauthorized_evidence_without_inheritin
     host.denied=True
     with pytest.raises(HTTPException):
         await service.create_run(principal,request,'revoked-continuation',dispatch=False)
+
+
+@pytest.mark.parametrize("change", [None, "body", "scope"])
+async def test_native_save_followup_reuses_only_the_exact_authorized_check(setup, principal, store, change):
+    service, host, run, _ = setup
+    candidate, _ = await save_matrix(service, host, principal, run)
+    draft = {"title": "Modulus report", "text": f"Modulus: 12 kPa. [E:{candidate['evidence_id']}]"}
+
+    class Reviewer:
+        async def review(self, prepared, **kwargs):
+            return {"passed": True, "report_hash": prepared["report_hash"],
+                    "matrix_revision": prepared["matrix_revision"], "quality_check_version": 3}
+
+    service.literature.report_auditor = Reviewer()
+    review = await invoke(service, principal, run, "report_check", draft)
+    assert review["passed"]
+    async with store.transaction(principal, run["id"]) as conn:
+        previous = await store.get(principal, "run", run["id"], conn)
+        previous.update(status="SUCCEEDED", dsh_session_id="native-report-followup")
+        await store.update(principal, "run", previous, conn)
+        conversation = await store.get(principal, "conversation", run["conversation_id"], conn)
+        conversation.update(profile="agent", engine_version="dsh-v1", last_run=run["id"],
+                            dsh_session_id="native-report-followup",
+                            messages=[{"role": "user", "run_id": run["id"], "text": "Check the draft"}])
+        await store.update(principal, "conversation", conversation, conn)
+    await service.admission.release(principal, run["id"])
+    request = "Save the checked report"
+    if change == "scope":
+        from aird_agent.server.contracts import RetrievalScope, RunRequest
+
+        followup = await service.create_run(principal, RunRequest(
+            profile="agent", request=request, conversation_id=run["conversation_id"],
+            retrieval_scope=RetrievalScope(knowledge_documents=[{
+                "document_id": str(uuid4()), "publication_id": str(uuid4()),
+            }]),
+        ), "narrowed-report-save", dispatch=False)
+        assert candidate["evidence_id"] not in followup["evidence"]
+    await service.register_step(principal, {
+        "session_id": "native-report-followup", "profile": "agent", "turn": 2, "request": request,
+    })
+    conversation = await store.get(principal, "conversation", run["conversation_id"])
+    followup = await store.get(principal, "run", conversation["active_run"])
+    assert followup["previous_report_run_id"] == run["id"]
+    assert not followup.get("research_matrix")
+    args = {**draft, "text": draft["text"].replace("12", "13")} if change == "body" else draft
+    result = await invoke(service, principal, followup, "report_save", args)
+    if change:
+        expected = "REPORT_REVIEW_REQUIRED" if change == "body" else "Report references unknown evidence IDs"
+        assert result["error"].startswith(expected)
+        assert not any(action == "report_save" for action, _, _ in host.calls)
+    else:
+        assert result["quality_review"]["report_hash"] == review["report_hash"]
+        persisted = await store.get(principal, "run", followup["id"])
+        assert persisted["research_matrix"] == previous["research_matrix"]
+        assert persisted["report_checks"][review["report_hash"]]["passed"]
+        assert persisted["model_calls"] == 0

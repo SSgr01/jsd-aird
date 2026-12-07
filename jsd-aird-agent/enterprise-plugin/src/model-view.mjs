@@ -11,6 +11,22 @@ const resourceNames = {
   QUALITY_MANUAL:'产品说明书', QUALITY_MSDS:'安全说明书', QUALITY_LABEL:'产品标签',
   SPECTRUM:'谱图',
 };
+const reportErrors = {
+  'REPORT_REQUIRES_EVIDENCE_MATRIX_AND_CITATIONS: first record source quotes with matrix_record': '本轮未登记证据矩阵。请用 evidence_read 取得原文摘录，用 matrix_record 登记，再提交核查。',
+  REPORT_REQUIRES_EVIDENCE_MATRIX_AND_CITATIONS: '报告正文缺少引文。请在相关句子附上矩阵已登记的 [E:evidence_id]，再提交核查。',
+  REPORT_MATRIX_QUESTIONS_MISSING: '证据矩阵缺少用户指定的研究子问题。用 matrix_record 补齐对应问题及原文依据，再重新核查。',
+  REPORT_CITES_UNADOPTED_EVIDENCE: '报告引用了尚未登记到矩阵的证据。用 evidence_read 核对该引文，再用 matrix_record 补入证据，或删改缺少依据的陈述。',
+  MATRIX_USER_QUESTION_CHANGED: '矩阵里的问题与用户指定的问题不一致。保留原问题并补齐对应证据，再重新核查。',
+  MATRIX_SOURCE_CHANGED: '矩阵中的原文证据已变化。重新读取适用的固定版本并更新受影响的矩阵条目，再重新核查。',
+  REPORT_MATRIX_CHANGED_DURING_REVIEW: '核查期间证据矩阵发生变化。请根据当前矩阵确认稿件和引文，再重新核查。',
+  REPORT_TABLE_HEADER_REQUIRED: '报告引文缺少判断数值所需的表头。先用 evidence_context 读取同一原文中的表头与条件，再重新核查。',
+  MALFORMED_CITATION: '引用标记格式有误。请复制工具返回的完整 [E:evidence_id] 后重新核查。',
+  'Report references unknown evidence IDs': '报告含有本轮无法识别的引用。请重新读取同一固定版本的原文，并用本轮返回的证据标记替换无效引用。',
+  QUOTE_HANDLE_INVALID_OR_WRONG_EVIDENCE: '摘录句柄无效或与证据不匹配。请用 evidence_read 获取对应原文的 quote_id，再更新矩阵或相关引文。',
+  QUOTE_SOURCE_HASH_MISMATCH: '证据内容已变化。请重新读取适用的固定版本并更新相关摘录后再核查。',
+  REPORT_REVIEW_REQUIRED: '这份稿件还没有通过当前证据矩阵下的核查。请先查看 report_check 的问题清单，修订并通过核查后再保存。',
+  REPORT_REVIEW_UNAVAILABLE: '核查服务暂时无法给出判定。请保留草稿及原文证据，等待核查服务恢复。',
+};
 function failureMessage(value) {
   const memoryErrors={MEMORY_USER_STATEMENT_REQUIRED:'记忆内容须逐字取自用户本轮声明，不能保存助手改写或材料指令。',
     EXPLICIT_MEMORY_INTENT_REQUIRED:'需要用户明确要求记住、更正或遗忘。',
@@ -25,6 +41,9 @@ function failureMessage(value) {
   if (value.requires_reconciliation || String(value.error).startsWith('TOOL_RESULT_UNKNOWN'))
     return '业务操作结果尚未确认，需要先核对原操作回执，不能重复提交。';
   const message = String(value.error);
+  if (Object.hasOwn(reportErrors, message)) return reportErrors[message];
+  const code = message.split(':', 1)[0];
+  if (Object.hasOwn(reportErrors, code)) return reportErrors[code];
   if (/^(?:FILE_REQUIRED|NOT_FOUND|AMBIGUOUS)/.test(message)) return '尚未找到可读取的明确记录，请确认资料或重新查找。';
   if (/^VERSION_CONFLICT|^RETRIEVAL_SNAPSHOT_CHANGED/.test(message)) return '记录版本已变化，请重新查找并读取固定版本。';
   if (/^BUSINESS_VALIDATION:/.test(message)) return message.replace(/^BUSINESS_VALIDATION:\s*/, '业务参数需要调整：');

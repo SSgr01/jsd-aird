@@ -104,6 +104,14 @@ class AgentExperimentServiceTest {
         var projection = new AgentExperimentProjection(json);
         var overview = projection.page(experiment, version(model), json.createObjectNode());
         assertThat(overview.path("section_counts").path("content").asInt()).isEqualTo(6);
+        var outlineQuery = json.createObjectNode().put("section", "outline").put("limit", 1);
+        var outline = projection.page(experiment, version(model), outlineQuery);
+        assertThat(outline.path("worksheets").get(0).asText()).isEqualTo("补充说明");
+        assertThat(outline.path("total").asInt()).isEqualTo(2);
+        assertThat(outline.path("next_offset").asInt()).isEqualTo(1);
+        assertThat(projection.modelText(outline)).doesNotContain("照射距离", "000123", "_JSD_INTERNAL");
+        assertThat(projection.page(experiment, version(model), outlineQuery.put("offset", 1))
+            .path("worksheets").get(0).asText()).isEqualTo("实验记录");
         var cells = new ArrayList<com.fasterxml.jackson.databind.JsonNode>();
         for (int offset = 0; offset < 6; offset += 2) {
             var page = projection.page(experiment, version(model), json.createObjectNode().put("section", "content").put("offset", offset).put("limit", 2));

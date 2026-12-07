@@ -6,7 +6,7 @@ import {
 } from '@ant-design/icons';
 import { App, Button, Collapse, Form, Input, Modal, Select, Space, Typography } from 'antd';
 import type { UploadFile } from 'antd';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import {
@@ -15,6 +15,7 @@ import {
 } from '@/components/file-preview';
 import { usePermission } from '@/components/auth/usePermission';
 import { UploadWorkspace, type UploadWorkspaceRecord } from '@/components/upload-workspace';
+import { useUploadHistory } from '@/components/upload-workspace/use-upload-history';
 import { ProjectRelationPicker } from '@/components/project-relations/ProjectRelationPicker';
 import { downloadFile, fetchFileBlob, stageFile } from '@/services/files';
 import { spectrumApi, type SpectrumCategory, type SpectrumChart, type SpectrumUploadAttempt } from '@/services/spectrum';
@@ -52,15 +53,11 @@ export function SpectrumUploadPage() {
   const [metadata, setMetadata] = useState<Record<string, unknown>>({});
   const [referenceTargets, setReferenceTargets] = useState<ProjectRelationTarget[]>([]);
   const [experiments, setExperiments] = useState<ExperimentSummary[]>([]);
-  const [keyword, setKeyword] = useState('');
-  const [status, setStatus] = useState('ALL');
-  const [page, setPage] = useState({ current: 1, pageSize: 8, total: 0 });
-  const [loading, setLoading] = useState(false);
+  const history = useUploadHistory('spectrum-upload-history', spectrumApi.pageUploadAttempts);
   const [uploading, setUploading] = useState(false);
   const uploadingRef = useRef(false);
   const [stopPendingUploads, setStopPendingUploads] = useState(false);
   const stopUploadRef = useRef(false);
-  const [attempts, setAttempts] = useState<SpectrumUploadAttempt[]>([]);
   const [retryingRequestId, setRetryingRequestId] = useState<string>();
   const [deletingRequestId, setDeletingRequestId] = useState<string>();
   const [previewFile, setPreviewFile] = useState<FilePreviewDescriptor>();
@@ -69,17 +66,6 @@ export function SpectrumUploadPage() {
     () => categories.find((item) => item.id === categoryId),
     [categories, categoryId],
   );
-
-  const loadAttempts = useCallback(async () => {
-    setLoading(true);
-    try {
-      setAttempts(await spectrumApi.uploadAttempts(200));
-    } catch (error) {
-      void message.error(error instanceof Error ? error.message : '上传记录加载失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [message]);
 
   useEffect(() => {
     void spectrumApi
@@ -95,9 +81,6 @@ export function SpectrumUploadPage() {
       .then((result) => setExperiments(result.items))
       .catch(() => setExperiments([]));
   }, []);
-  useEffect(() => {
-    void loadAttempts();
-  }, [loadAttempts]);
 
   const updateMetadata = (key: string, value: string) =>
     setMetadata((current) => ({ ...current, [key]: value }));
@@ -213,7 +196,7 @@ export function SpectrumUploadPage() {
       setFileList([]);
       setFileConditions({});
       if (succeeded) setBatchReset(value => value + 1);
-      await Promise.all([loadAttempts(), spectrumApi.categories().then(setCategories)]);
+      await Promise.all([history.refreshAfterWrite(), spectrumApi.categories().then(setCategories)]);
       if (referenceFailures.length) {
         void message.error(`${referenceFailures.length} 个图谱已上传，但未加入项目参考资料：${referenceFailures[0]}`);
       }
@@ -294,10 +277,10 @@ export function SpectrumUploadPage() {
           `${chart.categoryName}${chart.sampleName ? ` · ${chart.sampleName}` : ''}`);
       }
       void message.success(duplicateOverride ? '已作为新图谱重新保存' : '图谱重试成功');
-      await loadAttempts();
+      await history.refreshAfterWrite();
     } catch (error) {
       void message.error(error instanceof Error ? error.message : '图谱重试失败');
-      await loadAttempts();
+      await history.refreshAfterWrite();
     } finally {
       setRetryingRequestId(undefined);
     }
@@ -329,7 +312,7 @@ export function SpectrumUploadPage() {
         setDeletingRequestId(attempt.requestId);
         try {
           await spectrumApi.hideUploadAttempt(attempt.requestId);
-          await loadAttempts();
+          await history.refreshAfterWrite();
           void message.success('上传记录已删除');
         } catch (error) {
           void message.error(error instanceof Error ? error.message : '删除上传记录失败');
@@ -340,13 +323,7 @@ export function SpectrumUploadPage() {
     });
   };
 
-  const filteredAttempts = useMemo(() => attempts.filter((attempt) => {
-    if (status !== 'ALL' && attempt.status !== status) return false;
-    if (keyword && !attempt.originalName.toLocaleLowerCase().includes(keyword.toLocaleLowerCase())) return false;
-    return true;
-  }), [attempts, keyword, status]);
-  const visibleAttempts = filteredAttempts.slice((page.current - 1) * page.pageSize, page.current * page.pageSize);
-  const records: UploadWorkspaceRecord[] = visibleAttempts.map((attempt) => {
+  const records: UploadWorkspaceRecord[] = history.items.map((attempt) => {
     const state = attemptStatusLabels[attempt.status];
     const categoryName = categories.find((category) => category.id === attempt.categoryId)?.name || '图谱';
     const context = attempt.uploadContext || {};
@@ -523,7 +500,7 @@ export function SpectrumUploadPage() {
         uploadReadOnly={!canUpload}
         showSubmit={canUpload}
         rightTitle="已上传图谱"
-        rightCount={filteredAttempts.length}
+        rightCount={history.pagination.total}
         rightFilters={[
           { key: 'ALL', label: '全部' },
           { key: 'SUCCEEDED', label: '已保存' },
@@ -531,21 +508,15 @@ export function SpectrumUploadPage() {
           { key: 'DUPLICATE', label: '重复' },
           { key: 'CANCELLED', label: '已取消' },
         ]}
-        activeFilter={status}
-        onFilterChange={(value) => {
-          setStatus(value);
-          setPage((current) => ({ ...current, current: 1 }));
-        }}
-        searchValue={keyword}
-        onSearchChange={(value) => {
-          setKeyword(value);
-          setPage((current) => ({ ...current, current: 1 }));
-        }}
+        activeFilter={history.status}
+        onFilterChange={history.setStatus}
+        searchValue={history.search}
+        onSearchChange={history.setSearch}
         searchPlaceholder="搜索图谱名称"
         records={records}
-        recordsLoading={loading && attempts.length === 0}
-        pagination={{ ...page, total: filteredAttempts.length }}
-        onPageChange={(current, pageSize) => setPage((value) => ({ ...value, current, pageSize }))}
+        recordsLoading={history.loading}
+        pagination={history.pagination}
+        onPageChange={history.setPage}
       />
       <FilePreviewModal
         open={Boolean(previewFile)}

@@ -17,16 +17,33 @@ function registerEnterpriseOnboarding(scope, {React}) {
   }, SkipPreviewNotice));
 }
 ;return {registerEnterpriseOnboarding};})();
-  const enterpriseTheme = {"tokens":{"--dsw-alias-bg-base":{"light":"#fafafa","dark":"#171717"},"--dsw-alias-bg-layer-1":{"light":"#ffffff","dark":"#202020"},"--dsw-alias-bg-layer-2":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-bg-layer-3":{"light":"#ededed","dark":"#333333"},"--dsw-alias-bg-overlay":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-bg-document-preview":{"light":"#ededed","dark":"#141414"},"--dsw-alias-label-document-preview":{"light":"#000000","dark":"#d4d4d4"},"--dsw-alias-border-l1":{"light":"#e5e5e5","dark":"#333333"},"--dsw-alias-border-l2":{"light":"#d4d4d4","dark":"#404040"},"--dsw-alias-border-l2-darkmode-thin":{"light":"#d4d4d4","dark":"#404040"},"--dsw-alias-border-l3":{"light":"#d4d4d4","dark":"#404040"},"--dsw-alias-border-l4":{"light":"#a3a3a3","dark":"#737373"},"--dsw-alias-brand-primary":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-brand-primary-new-colorprimary-new-color":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-onboarding-accent":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-brand-primary-invert":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-button-primary-fill":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-button-primary-hover":{"light":"#303030","dark":"#dedede"},"--dsw-alias-button-info-fill":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-button-info-hover":{"light":"#404040","dark":"#ffffff"},"--dsw-alias-button-ghost-active-border":{"light":"#737373","dark":"#a3a3a3"},"--dsw-alias-interactive-bg-hover":{"light":"rgb(38 38 38 / 6%)","dark":"rgb(255 255 255 / 8%)"},"--dsw-alias-interactive-bg-hover-solid":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-interactive-bg-hover-accent":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-interactive-bg-active":{"light":"#e5e5e5","dark":"#333333"},"--dsw-alias-label-primary":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-label-primary-bluish":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-label-primary-dimmed":{"light":"#525252","dark":"#d4d4d4"},"--dsw-alias-label-dimmed":{"light":"#666666","dark":"#949494"},"--dsw-alias-label-primary-foreground":{"light":"#ffffff","dark":"#171717"},"--dsw-alias-label-primary-inverted":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-label-secondary":{"light":"#525252","dark":"#d4d4d4"},"--dsw-alias-label-tertiary":{"light":"#666666","dark":"#bdbdbd"},"--dsw-alias-label-caption":{"light":"#666666","dark":"#bdbdbd"},"--dsw-alias-label-deep-diving":{"light":"#525252","dark":"#e5e5e5"},"--dsw-alias-label-deep-diving-shimmer":{"light":"#666666","dark":"#d4d4d4"},"--dsw-alias-link":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-menu-icon":{"light":"#525252","dark":"#d4d4d4"},"--dsw-alias-markdown-citation":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-markdown-code-block":{"light":"#f5f5f5","dark":"#202020"},"--dsw-alias-markdown-code-block-banner":{"light":"#ededed","dark":"#262626"},"--dsw-alias-markdown-inline-code":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-markdown-tag":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-scrollbar-bg-l1":{"light":"#c4c4c4","dark":"#525252"},"--dsw-alias-scrollbar-bg-l2":{"light":"#c4c4c4","dark":"#525252"},"--dsw-alias-scrollbar-hover-l1":{"light":"#a3a3a3","dark":"#a3a3a3"},"--dsw-alias-scrollbar-hover-l2":{"light":"#a3a3a3","dark":"#a3a3a3"},"--dsw-alias-state-business-primary":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-state-business-tertiary":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-state-done-primary":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-state-error-primary":{"light":"#b84a55","dark":"#ee969f"},"--dsw-alias-state-error-secondary":{"light":"#d97a84","dark":"#c96d78"},"--dsw-alias-state-success-primary":{"light":"#347552","dark":"#85cda5"},"--dsw-alias-state-success-secondary":{"light":"#559b74","dark":"#65ae87"},"--dsw-alias-state-success-tertiary":{"light":"#eaf4ed","dark":"#233c30"},"--dsw-alias-state-warn-primary":{"light":"#92671f","dark":"#e0b96d"},"--dsw-alias-state-warn-secondary":{"light":"#b58a43","dark":"#bf9955"},"--dsw-alias-state-warn-tertiary":{"light":"#faf2e5","dark":"#403522"},"--dsw-alias-state-warn-label":{"light":"#92671f","dark":"#e0b96d"},"--dsw-specific-bubble":{"light":"#f0f0f0","dark":"#262626"},"--dsw-specific-bubble-highlight":{"light":"#e5e5e5","dark":"#404040"},"--dsw-specific-input-major":{"light":"#ffffff","dark":"#202020"},"--dsw-specific-selector":{"light":"#f5f5f5","dark":"#262626"},"--dsw-specific-sidebar-fill":{"light":"#f7f7f7","dark":"#1c1c1c"},"--dsw-specific-sidebar-nav-item-active":{"light":"#ffffff","dark":"#333333"},"--dsw-specific-sidebar-nav-item-active-accent":{"light":"#ffffff","dark":"#333333"},"--dsw-specific-tip":{"light":"#f5f5f5","dark":"#262626"},"--dsw-menu-surface-fill":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-menu-group-header-fill":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-illustration-background":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-illustration-backing":{"light":"#d4d4d4","dark":"#525252"},"--dsw-alias-illustration-surface":{"light":"#ededed","dark":"#333333"},"--dsw-alias-illustration-detail":{"light":"#bdbdbd","dark":"#737373"},"--dsw-alias-illustration-shadow":{"light":"#e5e5e5","dark":"#202020"},"--dsw-alias-illustration-inset":{"light":"#fafafa","dark":"#404040"}},"css":"/* The native settings shell owns the canvas. One full-width column uses a\n   16px inset for controls and 24px between sections; memory text gets the space. */\n.jsd-memory-settings {\n  container: jsd-memory / inline-size;\n  width: 100%; max-width: 760px;\n  color: var(--dsw-alias-label-primary);\n  font: 14px/1.6 var(--dsw-font-family);\n  padding-bottom: 8px;\n}\n.jsd-memory-header { margin-bottom: 20px; }\n.jsd-memory-header > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; }\n.jsd-memory-settings h2 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.02em; }\n.jsd-memory-header > p { margin: 8px 0 0; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 22px; text-wrap: pretty; }\n.jsd-memory-privacy { color: var(--dsw-alias-label-secondary); font-size: 12px; white-space: nowrap; }\n.jsd-memory-controls { padding-inline: 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-memory-switch { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 72px; padding-block: 14px; box-sizing: border-box; }\n.jsd-memory-controls .jsd-memory-switch + .jsd-memory-switch { border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-memory-switch-copy { min-width: 0; }\n.jsd-memory-switch strong { display: block; font-weight: 500; line-height: 22px; }\n.jsd-memory-switch p { margin: 3px 0 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; text-wrap: pretty; }\n.jsd-memory-toggle::after { content: ''; position: absolute; inset: -12px -4px; }\n.jsd-memory-settings .jsd-memory-button, .jsd-session-memory .jsd-memory-button {\n  display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 6px;\n  min-height: 34px; padding: 5px 12px; box-sizing: border-box;\n  border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px;\n  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);\n  font: 500 13px/22px var(--dsw-font-family); cursor: pointer;\n  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;\n}\n.jsd-memory-settings .jsd-memory-button:hover:not(:disabled), .jsd-session-memory .jsd-memory-button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-memory-settings .jsd-memory-button:active:not(:disabled), .jsd-session-memory .jsd-memory-button:active:not(:disabled) { transform: translateY(1px); }\n.jsd-memory-settings .jsd-memory-primary { background: var(--dsw-alias-button-primary-fill); border-color: transparent; color: var(--dsw-alias-label-primary-foreground); }\n.jsd-memory-settings .jsd-memory-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }\n.jsd-memory-settings .jsd-memory-text-button, .jsd-session-memory .jsd-memory-text-button { background: transparent; border-color: transparent; color: var(--dsw-alias-label-secondary); padding-inline: 8px; }\n.jsd-memory-settings .jsd-memory-text-button:hover:not(:disabled) { color: var(--dsw-alias-label-primary); }\n.jsd-memory-settings .jsd-memory-danger:hover:not(:disabled) { color: var(--dsw-alias-state-error-primary); }\n.jsd-memory-settings .jsd-memory-button:disabled, .jsd-session-memory .jsd-memory-button:disabled { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); cursor: default; }\n.jsd-memory-settings .jsd-memory-text-button:disabled, .jsd-session-memory .jsd-memory-text-button:disabled { background: transparent; }\n.jsd-memory-settings :focus-visible, .jsd-session-memory :focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: 3px; }\n.jsd-memory-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-memory-notice p { margin: 0; }\n.jsd-memory-collection { margin-top: 24px; }\n.jsd-memory-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }\n.jsd-memory-list-heading > div { display: flex; align-items: baseline; gap: 10px; }\n.jsd-memory-settings h3 { margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; }\n.jsd-memory-count { color: var(--dsw-alias-label-secondary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }\n.jsd-memory-list { list-style: none; padding: 0; margin: 0; }\n.jsd-memory-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; padding-block: 18px; border-bottom: 1px solid var(--dsw-alias-border-l1); }\n.jsd-memory-entry:first-child { padding-top: 12px; }\n.jsd-memory-entry[data-editing] { grid-template-columns: minmax(0, 1fr); }\n.jsd-memory-entry-body { min-width: 0; }\n.jsd-memory-entry-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; }\n.jsd-memory-status { display: inline-flex; align-items: center; gap: 5px; }\n.jsd-memory-status-dot { display: inline-block; flex: none; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }\n.jsd-memory-status[data-state='ACTIVE'] .jsd-memory-status-dot, .jsd-memory-status[data-state='SUCCEEDED'] .jsd-memory-status-dot,\n.jsd-memory-receipt[data-state='SUCCEEDED'] .jsd-memory-status-dot { color: var(--dsw-alias-state-success-primary); }\n.jsd-memory-status[data-state='FAILED'], .jsd-memory-receipt[data-state='FAILED'] .jsd-memory-status-dot { color: var(--dsw-alias-state-error-primary); }\n.jsd-memory-status[data-state='PENDING'] .jsd-memory-status-dot, .jsd-memory-status[data-state='UNKNOWN'] .jsd-memory-status-dot { color: var(--dsw-alias-state-warn-primary); }\n.jsd-memory-entry-text { margin: 6px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; line-height: 24px; }\n.jsd-memory-entry-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; }\n.jsd-memory-entry-meta time { font-variant-numeric: tabular-nums; }\n.jsd-memory-settings .jsd-memory-source { min-height: 24px; padding: 0; border-radius: 3px; font-size: 12px; font-weight: 400; }\n.jsd-memory-settings .jsd-memory-source:hover:not(:disabled) { background: transparent; text-decoration: underline; text-underline-offset: 3px; }\n.jsd-memory-entry-actions { display: flex; align-items: center; margin: -5px -8px 0 0; }\n.jsd-memory-feedback { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 12px; padding: 8px 12px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); font-size: 12px; line-height: 22px; }\n.jsd-memory-feedback > span { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }\n.jsd-memory-feedback small { color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-memory-feedback .jsd-memory-button { min-height: 26px; padding-block: 1px; }\n.jsd-memory-error { color: var(--dsw-alias-state-error-primary); }\n.jsd-memory-editor { margin-block: 12px 16px; padding: 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-memory-editor label { display: block; font-size: 13px; font-weight: 500; }\n.jsd-memory-editor textarea { display: block; width: 100%; min-height: 100px; box-sizing: border-box; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: 400 14px/24px var(--dsw-font-family); resize: vertical; }\n.jsd-memory-editor textarea::placeholder { color: var(--dsw-alias-label-secondary); }\n.jsd-memory-editor-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 12px; }\n.jsd-memory-editor-footer > span { color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-memory-editor-footer > div { display: flex; justify-content: flex-end; gap: 4px; margin-left: auto; }\n.jsd-memory-empty { padding: 24px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-memory-empty h4 { margin: 0; font-size: 14px; line-height: 24px; font-weight: 500; }\n.jsd-memory-empty p { margin: 6px 0 0; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 22px; text-wrap: pretty; }\n.jsd-memory-empty .jsd-memory-example { margin-top: 16px; padding: 10px 12px; border-radius: 5px; background: var(--dsw-alias-bg-layer-2); font-size: 12px; }\n.jsd-memory-loading { padding-inline: 16px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; }\n.jsd-memory-loading > div { display: flex; flex-direction: column; gap: 10px; padding-block: 20px; }\n.jsd-memory-loading > div + div { border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-memory-loading span { width: 96px; height: 12px; border-radius: 3px; background: var(--dsw-alias-bg-layer-3); }\n.jsd-memory-loading span + span { width: 70%; height: 10px; }\n.jsd-memory-settings .jsd-memory-more { display: flex; margin: 16px auto 0; }\n.jsd-session-memory { min-width: 0; color: var(--dsw-alias-label-primary); font: 14px/22px var(--dsw-font-family); }\n\n/* WorkBuddy reference: sidebar page, quiet expert cards, role detail and composer menu. */\n.jsd-expert-page { height: 100%; min-width: 0; overflow-y: auto; container-type: inline-size; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); }\n.jsd-expert-page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 32px 20px; padding-left: max(32px, var(--dsh-frame-leading-clearance, 0px)); }\n.jsd-expert-page h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 600; margin: 0; }\n.jsd-expert-page input, .jsd-expert-quick input { border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; padding: 8px 12px; color: inherit; background: var(--dsw-alias-bg-layer-1); font: inherit; min-width: 0; }\n.jsd-expert-page-header input { width: 240px; }\n.jsd-experts { max-width: 1240px; margin: auto; padding: 16px 32px 32px; }\n.jsd-expert-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }\n.jsd-expert-heading h2 { font-size: 16px; margin: 0 0 4px; }\n.jsd-expert-heading p { color: var(--dsw-alias-label-secondary); font-size: 13px; margin: 0; }\n.jsd-expert-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 5px 10px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }\n.jsd-expert-button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-expert-button:disabled { opacity: .55; cursor: default; }\n.jsd-expert-button:focus-visible, .jsd-expert-page input:focus-visible, .jsd-expert-quick input:focus-visible, .jsd-expert-role summary:focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: 2px; }\n.jsd-expert-primary { background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); }\n.jsd-expert-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }\n.jsd-expert-views { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; flex-shrink: 0; }\n.jsd-expert-views .jsd-expert-button[aria-pressed=\"true\"], .jsd-expert-categories .jsd-expert-button[aria-pressed=\"true\"] { background: var(--dsw-alias-interactive-bg-active); }\n.jsd-expert-categories { display: flex; gap: 4px; align-items: center; margin: 24px 0 18px; flex-wrap: wrap; }\n.jsd-expert-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }\n.jsd-expert-card { min-width: 0; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-expert-card-top, .jsd-expert-card-bottom { display: flex; gap: 8px; align-items: center; justify-content: space-between; }\n.jsd-expert-card-title { padding: 0; gap: 10px; min-width: 0; justify-content: flex-start; }\n.jsd-expert-card-title > span:last-child { min-width: 0; }\n.jsd-expert-card-title strong { font-size: 14px; font-weight: 600; display: block; }\n.jsd-expert-card-title small { display: block; font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.jsd-expert-card .jsd-expert-pin { padding: 0; min-width: 28px; font-size: 19px; color: var(--dsw-alias-label-secondary); }\n.jsd-expert-card > p { color: var(--dsw-alias-label-secondary); font-size: 13px; margin: 12px 0 10px; min-height: 21px; }\n.jsd-expert-card-bottom { justify-content: flex-end; border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 8px; margin-top: 12px; }\n.jsd-expert-card-bottom > .jsd-expert-button { border-color: var(--dsw-alias-border-l2); padding-inline: 14px; }\n.jsd-expert-tags { display: flex; flex-wrap: wrap; gap: 5px; }\n.jsd-expert-tags > span { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-interactive-bg-hover); padding: 2px 6px; border-radius: 4px; font-size: 13px; }\n.jsd-expert-avatar { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: 0 0 auto; border-radius: 13px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }\n.jsd-expert-avatar svg { display: block; width: 25px; height: 25px; }\n.jsd-expert-avatar-small { width: 22px; height: 22px; border-radius: 7px; }\n.jsd-expert-avatar-small svg { width: 15px; height: 15px; stroke-width: 1.8; }\n.jsd-expert-dialog { width: min(620px,100%); max-height: 100%; background: var(--dsw-alias-bg-layer-1); }\n.jsd-expert-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }\n.jsd-expert-detail { color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); }\n.jsd-expert-identity { display: flex; gap: 12px; align-items: center; }\n.jsd-expert-identity > div { flex: 1; min-width: 0; }\n.jsd-expert-identity h3 { font-size: 20px; margin: 0; line-height: 30px; }\n.jsd-expert-identity p { font-size: 12px; color: var(--dsw-alias-label-secondary); margin: 2px 0 0; }\n.jsd-expert-detail .jsd-expert-avatar { width: 56px; height: 56px; font-size: 16px; }\n.jsd-expert-summary { margin: 20px 0 12px; }\n.jsd-expert-meta { display: flex; gap: 24px; border-block: 1px solid var(--dsw-alias-border-l1); padding: 14px 0; margin-top: 20px; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-expert-detail h4 { font-size: 14px; margin: 24px 0 6px; }\n.jsd-expert-note { color: var(--dsw-alias-label-secondary); font-size: 12px; margin: 8px 0 12px; }\n.jsd-expert-examples { display: grid; gap: 8px; }\n.jsd-expert-examples .jsd-expert-button { justify-content: space-between; gap: 16px; padding: 12px; background: var(--dsw-alias-interactive-bg-hover); border-radius: 10px; font-size: 13px; line-height: 1.6; }\n.jsd-expert-examples .jsd-expert-button > span:last-child { color: var(--dsw-alias-label-secondary); flex-shrink: 0; }\n.jsd-expert-role { color: var(--dsw-alias-label-secondary); font-size: 13px; margin-top: 24px; }\n.jsd-expert-role summary { cursor: pointer; }\n.jsd-expert-role p { margin-top: 8px; white-space: pre-wrap; }\n.jsd-expert-config dl { display: grid; grid-template-columns: 72px minmax(0,1fr); gap: 14px 16px; margin: 16px 0; font-size: 13px; }\n.jsd-expert-config dt { color: var(--dsw-alias-label-secondary); }\n.jsd-expert-config dd { margin: 0; overflow-wrap: anywhere; }\n.jsd-expert-config dd p { margin: 4px 0 0; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-expert-config ul { margin: 0; padding-left: 16px; }\n.jsd-expert-config li + li { margin-top: 6px; }\n.jsd-expert-empty { padding: 32px 16px; text-align: center; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; }\n.jsd-expert-error { padding: 10px 12px; margin: 8px 0 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; color: var(--dsw-alias-state-error-primary); }\n.jsd-expert-selector { display: flex; align-items: center; min-width: 0; }\n.jsd-expert-selector > span { font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.jsd-expert-selector .jsd-expert-button { white-space: nowrap; font-size: 12px; padding: 4px 6px; }\n.jsd-expert-selector .jsd-expert-clear, .jsd-expert-picker-row .jsd-expert-clear {\n  width: 18px; height: 18px; min-height: 18px; padding: 0; margin: 0;\n  flex: 0 0 18px; gap: 0; border: 0; border-radius: 50%;\n  color: var(--dsw-alias-label-secondary); background: transparent; box-shadow: none; opacity: 0; pointer-events: none;\n  transition: opacity .12s ease;\n}\n.jsd-expert-selector .jsd-expert-clear svg, .jsd-expert-picker-row .jsd-expert-clear svg { width: 12px; height: 12px; flex: none; }\n.jsd-expert-selector[data-selected='true'] { gap: 2px; padding-inline-end: 2px; }\n.jsd-expert-selector > .jsd-expert-clear { position: static; margin-inline-start: -2px; }\nbody[data-jsd-workbench] [data-composer-card] .jsd-expert-selector > .jsd-expert-clear {\n  background: transparent; color: var(--dsw-alias-label-secondary); box-shadow: none;\n}\n.jsd-expert-selector:hover > .jsd-expert-clear,\n.jsd-expert-selector:focus-within > .jsd-expert-clear,\n.jsd-expert-picker-row:hover > .jsd-expert-clear,\n.jsd-expert-picker-row:focus-within > .jsd-expert-clear { opacity: .65; pointer-events: auto; }\n.jsd-expert-selector .jsd-expert-clear:hover:not(:disabled), .jsd-expert-picker-row .jsd-expert-clear:hover:not(:disabled),\n.jsd-expert-clear:focus-visible { opacity: 1; background: transparent; }\n.jsd-expert-picker-row { position: relative; }\n.jsd-expert-picker-row[data-current='true'] > div > button { padding-inline-end: 32px; }\n.jsd-expert-picker-row > .jsd-expert-row-clear { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); }\n@media (pointer: coarse) {\n  .jsd-expert-selector .jsd-expert-clear, .jsd-expert-picker-row .jsd-expert-clear { opacity: .65; pointer-events: auto; }\n}\n.jsd-expert-quick-menu { width: 300px; max-width: calc(100vw - 32px); }\n.jsd-expert-quick { padding: 4px; font: 13px/1.6 var(--dsw-font-family); }\n.jsd-expert-quick input { width: 100%; margin-bottom: 8px; }\n.jsd-expert-quick p { padding-inline: 8px; }\n.jsd-expert-welcome { color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); padding: 12px 0; }\n.jsd-expert-welcome .jsd-expert-identity { margin-bottom: 16px; }\n.jsd-expert-welcome p { color: var(--dsw-alias-label-secondary); font-size: 12px; }\n@container (max-width: 1050px) { .jsd-expert-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }\n@container (max-width: 640px) {\n  .jsd-expert-page-header { padding: 24px 20px 16px; padding-left: max(20px, var(--dsh-frame-leading-clearance, 0px)); flex-wrap: wrap; }\n  .jsd-expert-page-header input { width: 100%; }\n  .jsd-experts { padding: 12px 20px 24px; }\n  .jsd-expert-heading { align-items: flex-start; flex-direction: column; gap: 12px; }\n  .jsd-expert-grid { grid-template-columns: minmax(0,1fr); }\n  .jsd-expert-categories { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }\n  .jsd-expert-categories::-webkit-scrollbar { display: none; }\n  .jsd-expert-categories .jsd-expert-button { flex-shrink: 0; }\n}\n@media (max-width: 640px) {\n  .jsd-expert-button { min-height: 44px; }\n  .jsd-expert-identity { flex-wrap: wrap; }\n  .jsd-expert-detail .jsd-expert-primary { width: 100%; }\n}\n.jsd-session-memory > p { margin: 0; color: var(--dsw-alias-label-secondary); }\n.jsd-session-memory .jsd-memory-switch { min-height: 64px; padding-block: 10px; gap: 16px; }\n.jsd-session-memory .jsd-memory-switch + .jsd-memory-switch { border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-session-memory .jsd-memory-feedback { margin: 8px 0 0; overflow-wrap: anywhere; }\n@container jsd-memory (max-width: 520px) {\n  .jsd-memory-header > div { gap: 12px; }\n  .jsd-memory-settings h2 { font-size: 22px; }\n  .jsd-memory-controls { padding-inline: 14px; }\n  .jsd-memory-switch { gap: 16px; }\n  .jsd-memory-switch-copy { max-width: calc(100% - 52px); }\n  .jsd-memory-entry { grid-template-columns: minmax(0, 1fr); gap: 4px; }\n  .jsd-memory-entry-actions { justify-self: end; margin-top: -6px; }\n  .jsd-memory-empty { padding: 18px; }\n  .jsd-memory-editor { padding: 14px; }\n  .jsd-memory-editor-footer > span { flex-basis: 100%; }\n}\n@media (max-width: 520px) {\n  .jsd-memory-settings .jsd-memory-button, .jsd-session-memory .jsd-memory-button { min-height: 44px; }\n  .jsd-memory-settings .jsd-memory-source { min-height: 44px; }\n  .jsd-memory-notice { align-items: flex-start; }\n}\n@media (prefers-reduced-motion: reduce) {\n  .jsd-memory-settings .jsd-memory-button, .jsd-session-memory .jsd-memory-button { transition: none; }\n  .jsd-memory-settings .jsd-memory-button:active:not(:disabled), .jsd-session-memory .jsd-memory-button:active:not(:disabled) { transform: none; }\n}\n/* Enterprise visual layer. Select native public data attributes and our own\n   slots only; upstream CSS-module names and interaction state stay untouched. */\n/* Keep one primary action while the native submission awaits acknowledgement.\n   The sending button stays in place and becomes Stop when admission completes. */\nbody[data-jsd-workbench] [data-composer-card] button:has(> svg > rect):has(~ button[data-sending]) {\n  display: none;\n}\n/* The server does not expose desktop Explorer or physical transcript moves. */\nbody[data-jsd-workbench] div:has(> [data-dsham-open-explorer=\"true\"]),\nbody[data-jsd-workbench] .dsham_moveSessionWrap {\n  display: none;\n}\nbody[data-jsd-workbench] {\n  --dsh-font-family-text-default: 'Noto Sans SC Variable', 'Microsoft YaHei UI', 'PingFang SC', 'Segoe UI', sans-serif;\n  --dsw-font-family-brand: var(--dsw-font-family);\n  --dsw-radius-panel: 20px;\n  --jsd-focus: #262626;\n  --jsd-action: #171717;\n  --jsd-action-hover: #303030;\n  --jsd-action-active: #0a0a0a;\n  --jsd-on-action: #ffffff;\n  --jsd-composer-shadow: rgb(0 0 0 / 4%);\n  --jsd-workspace-wash: none;\n}\n\nbody[data-jsd-workbench][data-ds-dark-theme] {\n  --jsd-focus: #e5e5e5;\n  --jsd-action: #f5f5f5;\n  --jsd-action-hover: #dedede;\n  --jsd-action-active: #d4d4d4;\n  --jsd-on-action: #171717;\n  --jsd-composer-shadow: rgb(0 0 0 / 18%);\n  --jsd-workspace-wash: none;\n}\n\nbody[data-jsd-workbench] [data-conversation-content] {\n  background-image: var(--jsd-workspace-wash);\n}\n\nbody[data-jsd-workbench] [data-conversation-content]:has([data-chat-flow-kind]) {\n  background-image: none;\n}\n\n/* Strong state marks retain inverse ink. The primary-button foreground must\n   not turn a checked switch thumb or a completed step into unreadable marks. */\nbody[data-jsd-workbench] :is([role='switch'], [role='checkbox']) {\n  --dsw-alias-label-primary-foreground: var(--dsw-alias-label-primary-inverted);\n}\nbody[data-jsd-workbench] span[data-state='done'][aria-hidden='true']:has(> svg) {\n  color: var(--dsw-alias-label-primary-inverted);\n}\n\n/* Native send/stop controls have fixed white glyphs upstream. Match only their\n   public composer/ARIA contract, never generated CSS-module class names. */\nbody[data-jsd-workbench] [data-composer-card] button:not([aria-expanded]):not(.jsd-expert-clear):is([aria-busy], :has(> svg > rect[width='10'][height='10'])),\nbody[data-jsd-workbench] .jsd-continue-action {\n  color: var(--jsd-on-action);\n  background: var(--jsd-action);\n  box-shadow: none;\n}\nbody[data-jsd-workbench] [data-composer-card] button:not([aria-expanded]):not(.jsd-expert-clear):is([aria-busy], :has(> svg > rect[width='10'][height='10'])):hover:not(:disabled),\nbody[data-jsd-workbench] .jsd-continue-action:hover:not(:disabled) {\n  background: var(--jsd-action-hover);\n}\nbody[data-jsd-workbench] [data-composer-card] button:not([aria-expanded]):not(.jsd-expert-clear):is([aria-busy], :has(> svg > rect[width='10'][height='10'])):active:not(:disabled),\nbody[data-jsd-workbench] .jsd-continue-action:active:not(:disabled) {\n  background: var(--jsd-action-active);\n}\n\nbody[data-jsd-workbench] [data-composer-card] {\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);\n  box-shadow: 0 4px 24px var(--jsd-composer-shadow), 0 0 0 1px var(--dsw-alias-border-l2);\n  transition: box-shadow 160ms ease;\n}\n\nbody[data-jsd-workbench] [data-composer-card]:focus-within {\n  box-shadow: 0 4px 24px var(--jsd-composer-shadow), 0 0 0 1px var(--jsd-focus), 0 0 0 4px color-mix(in srgb, var(--jsd-focus) 12%, transparent);\n}\n\n.jsd-brand-mark {\n  display: inline-flex;\n  flex: none;\n  color: var(--dsw-alias-state-business-primary);\n}\n\n.jsd-brand-mark img { display: block; }\n.jsd-welcome-description { display: none; }\n.jsd-business-tool .jsd-tool-header {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  line-height: calc(24px + var(--dsh-content-font-delta, 0px));\n}\n.jsd-business-tool .jsd-tool-header-content { min-width: 0; overflow: hidden; }\n.jsd-tool-summary {\n  display: block;\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.jsd-tool-content {\n  padding: 8px 24px;\n  font: var(--dsh-content-font-size, 14px)/1.75 var(--dsw-font-family);\n  overflow-wrap: anywhere;\n}\n.jsd-tool-content p { margin: 0 0 8px; }\n.jsd-brand-name { font-weight: 600; letter-spacing: -.02em; }\n.jsd-page-title {\n  margin: 0 20px 0 0;\n  padding-inline-start: max(0px, calc(var(--dsh-frame-leading-clearance, 0px) - 20px));\n  font: 600 18px/30px var(--dsw-font-family);\n  color: var(--dsw-alias-label-primary);\n  white-space: nowrap;\n}\n\n.jsd-starters {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n  margin-block: 12px;\n  margin-inline: var(--dsh-composer-side-clearance, 16px);\n}\n.jsd-starters button {\n  display: grid;\n  align-content: start;\n  justify-items: start;\n  gap: 8px;\n  min-width: 0;\n  padding: 20px 18px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 12px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n  transition: border-color 160ms ease, box-shadow 160ms ease;\n}\n.jsd-starters button:hover {\n  border-color: var(--jsd-focus);\n  box-shadow: 0 3px 12px var(--jsd-composer-shadow);\n}\n.jsd-starters button:focus-visible {\n  outline: 2px solid var(--jsd-focus);\n  outline-offset: 3px;\n}\n.jsd-starters button:disabled { opacity: .5; cursor: default; }\n.jsd-starter-art { display: block; width: 36px; height: 36px; margin-bottom: 10px; }\n.jsd-starter-art svg { display: block; width: 100%; height: 100%; }\n.jsd-starters strong { font-size: 14px; line-height: 20px; font-weight: 500; }\n.jsd-starter-description { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; text-wrap: pretty; }\n\n.jsd-nav {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  width: 100%;\n  padding: 10px 4px;\n  border-top: 1px solid var(--dsw-alias-border-l1);\n  box-sizing: border-box;\n}\n\n.jsd-nav a {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-height: 42px;\n  padding: 0 8px;\n  border-radius: var(--dsw-radius-sm);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 14px;\n  line-height: 22px;\n  text-decoration: none;\n  transition: background-color 160ms ease, color 160ms ease;\n}\n\n.jsd-nav a:hover {\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.jsd-nav a:focus-visible,\n.jsd-resource a:focus-visible,\n.jsd-continue-action:focus-visible {\n  outline: 2px solid var(--jsd-focus);\n  outline-offset: 2px;\n}\n\n.jsd-nav[data-wide='false'] { grid-template-columns: 1fr; padding-inline: 0; }\n.jsd-nav[data-wide='false'] a { justify-content: center; padding: 0; }\n.jsd-nav svg { flex: none; width: 16px; height: 16px; }\n\n.jsd-resource {\n  padding: 24px;\n  font: var(--dsh-content-font-size, 14px)/1.8 var(--dsw-font-family);\n  overflow: auto;\n  height: 100%;\n  box-sizing: border-box;\n  color: var(--dsw-alias-label-primary);\n}\n.jsd-resource h2 { margin: 0 0 12px; font-size: 20px; font-weight: 600; }\n.jsd-resource pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }\n.jsd-resource section { margin-block: 20px; }\n.jsd-resource a, .jsd-original-toolbar a { color: var(--dsw-alias-link); }\n.jsd-resource small { color: var(--dsw-alias-label-secondary); }\n.jsd-original { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }\n.jsd-original-toolbar {\n  display: flex;\n  justify-content: space-between;\n  gap: 16px;\n  padding: 12px 16px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-1);\n  font-size: 13px;\n}\n/* Keep the native primary action's layout seat; the empty paused state uses\n   the input extension to place Continue in that same seat. */\nbody[data-jsd-workbench] [data-composer-card]:has(.jsd-continue-action) button[aria-busy]:disabled:not([aria-expanded]):not(.jsd-continue-action) {\n  visibility: hidden;\n}\n.jsd-continue-action {\n  position: absolute;\n  right: 8px;\n  bottom: 8px;\n  z-index: 1;\n  display: grid;\n  place-items: center;\n  width: 34px;\n  height: 34px;\n  padding: 0;\n  border: 0;\n  border-radius: 999px;\n  corner-shape: round;\n  background: var(--jsd-action);\n  color: var(--jsd-on-action);\n  cursor: pointer;\n}\n.jsd-continue-action > svg:not(.jsd-continue-spinner) { transform: scale(1.5); }\n.jsd-continue-action:hover:not(:disabled) { background: var(--jsd-action-hover); }\n.jsd-continue-action:disabled { opacity: .4; cursor: default; }\n.jsd-continue-action[aria-busy='true']:disabled { opacity: 1; cursor: progress; }\n.jsd-continue-spinner { animation: jsd-continue-spin 800ms linear infinite; }\n@keyframes jsd-continue-spin { to { transform: rotate(360deg); } }\n\n/* Group the empty welcome and input in the native composer's slots.\n   Keep the input mounted and keep active conversations under native geometry.\n   Public slot/data attributes are used instead of generated CSS-module names. */\n@media (min-width: 1024px) {\n  body[data-jsd-workbench] { margin: 0; padding: 0; box-sizing: border-box; background: var(--dsw-alias-bg-base); }\n  body[data-jsd-workbench] #root {\n    box-sizing: border-box;\n    height: 100dvh;\n    min-height: 0;\n    overflow: hidden;\n    border: 0;\n    border-radius: 0;\n    box-shadow: none;\n  }\n  body[data-jsd-workbench] #root > div { height: 100%; min-height: 0; }\n  body[data-jsd-workbench] [data-conversation-content] { background-color: var(--dsw-alias-bg-layer-1); }\n  body[data-jsd-workbench] [data-content-phase='hero'] { --dsh-composer-card-max-width: 700px; }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-conversation-scroll] { justify-content: flex-start; }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-composer-seat] { flex: 1; }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-chain-overlay-fallback='conversation.composer'] > div {\n    flex: 1;\n    min-height: 580px;\n    justify-content: center;\n    padding: 20px 0 32px;\n  }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-chain-overlay-fallback='conversation.composer'] > div > div:has([data-slot='conversation.hero.brand.mark']) {\n    height: auto;\n    flex: none;\n    margin: 0;\n  }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-chain-overlay-fallback='conversation.composer'] > div:has(.jsd-starters) > div:has([data-slot='conversation.hero.brand.mark']) { margin-bottom: 16px; }\n  body[data-jsd-workbench] div:has(> span > [data-slot='conversation.hero.brand.mark']) { flex-direction: column; gap: 24px; font-size: 24px; line-height: 34px; font-weight: 600; }\n  body[data-jsd-workbench] .jsd-hero-mark { padding: 12px; border-radius: 24px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 8px 32px var(--jsd-composer-shadow); }\n  body[data-jsd-workbench] .jsd-hero-mark img { width: 48px; height: 48px; }\n  body[data-jsd-workbench] .jsd-starters { flex: none; margin-block: 0 16px; padding-bottom: 0; gap: 12px; }\n  .jsd-starters .jsd-welcome-description { display: block; grid-column: 1 / -1; margin: -4px 0 20px; color: var(--dsw-alias-label-secondary); font-size: 14px; line-height: 24px; text-align: center; }\n  body[data-jsd-workbench] .jsd-starters button { gap: 8px; min-height: 126px; padding: 18px; border-color: var(--dsw-alias-border-l1); border-radius: 14px; box-shadow: 0 3px 14px var(--jsd-composer-shadow); }\n  body[data-jsd-workbench] .jsd-starters button:hover:not(:disabled) { border-color: var(--dsw-alias-border-l4); background: var(--dsw-alias-bg-layer-1); box-shadow: 0 6px 24px var(--jsd-composer-shadow); }\n  .jsd-starters .jsd-starter-art { width: 30px; height: 30px; margin-bottom: 4px; }\n  body[data-jsd-workbench] [data-composer-card] { border-radius: 16px; }\n  body[data-jsd-workbench] [data-slot='sidebar.brand.mark'] .jsd-brand-mark { margin-inline-end: 8px; }\n  body[data-jsd-workbench] .jsd-brand-name { font-size: 14px; }\n  body[data-jsd-workbench] .jsd-page-title { font-size: 14px; font-weight: 500; color: var(--dsw-alias-label-secondary); }\n}\n\n@media (max-width: 767px) {\n  .jsd-starters { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-block: 6px; }\n  .jsd-starters button { grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 1px 12px; padding: 12px 14px; }\n  .jsd-starter-art { grid-row: span 2; width: 30px; height: 30px; margin: 0; }\n  .jsd-page-title { font-size: 16px; margin-right: 8px; }\n  .jsd-resource { padding: 16px; }\n  .jsd-nav a { min-height: 44px; }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  body[data-jsd-workbench] [data-composer-card], .jsd-nav a, .jsd-starters button { transition: none; }\n  .jsd-continue-spinner { animation: none; }\n}\n\n/* Source links stay ordinary native Markdown links and retain keyboard/menu behavior. */\nbody[data-jsd-workbench] a[href*=\"/api/v1/knowledge/documents/\"][href*=\"/content\"],\nbody[data-jsd-workbench] a[href*=\"/api/v1/agents/private-sources/\"][href*=\"/content\"],\n.jsd-source-link {\n  color: inherit;\n  font-size: inherit;\n  text-decoration: underline;\n  text-decoration-color: var(--dsw-alias-border-l2, #d4d4d4);\n  text-underline-offset: .2em;\n  overflow-wrap: anywhere;\n}\nbody[data-jsd-workbench] a[href*=\"/content\"]:hover, .jsd-source-link:hover {\n  text-decoration-color: currentColor;\n}\nbody[data-jsd-workbench] a[href*=\"/content\"]:focus-visible, .jsd-source-link:focus-visible {\n  outline: 2px solid currentColor;\n  outline-offset: 3px;\n  border-radius: 2px;\n}\n\n/* Citation chrome stays inline; the native message owns all layout and media. */\n.jsd-cited-answer { display: contents; }\nbody[data-jsd-workbench] .jsd-cited-answer code[data-dsh-markdown-file-mention] {\n  display: inline;\n  font: inherit;\n  font-size: inherit !important;\n  background: none;\n  border: 0;\n  padding: 0;\n}\nbody[data-jsd-workbench] :is(\n  .jsd-cited-answer a[data-jsd-citation],\n  .jsd-cited-answer button[data-dsh-markdown-file-reference]:not(:has(img)),\n  [data-web=\"search\"] a[data-dsh-markdown-link]:is([href^=\"http:\" i], [href^=\"https:\" i]):not(code *, pre *, :has(img)),\n  a[data-dsh-web-source],\n  a.jsd-source-link,\n  button[data-ref-chip=\"file\"]\n) {\n  display: inline-block;\n  box-sizing: border-box;\n  max-width: min(100%, 28em);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: var(--dsw-alias-label-secondary, inherit);\n  background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12));\n  border: 0;\n  border-radius: 5px;\n  cursor: pointer;\n  font-family: inherit;\n  font-size: .78em;\n  font-weight: 400;\n  line-height: 1.65;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  vertical-align: middle;\n  text-decoration: none;\n  padding: 1px 7px;\n  margin-inline: 2px;\n\n  & > svg { display: none; }\n  &:hover { color: var(--dsw-alias-label-primary, inherit); text-decoration: none; }\n  &:focus-visible {\n    text-decoration: none;\n    outline: 2px solid var(--dsw-alias-label-secondary, currentColor);\n    outline-offset: 2px;\n  }\n}\nbody[data-jsd-workbench] [data-web=\"fetch\"] > a[data-dsh-web-source] {\n  align-self: flex-start;\n}\nbody[data-jsd-workbench] .jsd-briefing-period,\nbody[data-jsd-workbench] .jsd-briefing-entry-error {\n  font-size: 12px;\n  line-height: 1.7;\n  white-space: normal;\n  overflow-wrap: anywhere;\n}\n\n/* Spectrum uses native modal/composer seats and the workbench's existing tokens. */\n.jsd-spectrum-add { padding: 4px 8px; border-radius: 8px; font-size: 13px; line-height: 20px; white-space: nowrap; }\n.jsd-spectrum-add:hover { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-spectrum-dialog { width: min(760px, calc(100vw - 24px)); }\n.jsd-spectrum-picker { display: flex; flex-direction: column; gap: 14px; max-height: min(78vh, 780px); overflow: auto; padding: 4px 2px; }\n.jsd-spectrum-hint, .jsd-spectrum-chart small, .jsd-spectrum-pagination, .jsd-spectrum-footer > span { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.7; }\n.jsd-spectrum-filters { display: flex; gap: 10px; }\n.jsd-spectrum-filters input, .jsd-spectrum-filters select { min-width: 0; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; padding: 8px 10px; font: inherit; color: inherit; background: var(--dsw-alias-bg-layer-1); }\n.jsd-spectrum-filters input { flex: 1; }\n.jsd-spectrum-chart-list { min-height: 100px; max-height: 250px; overflow: auto; border-block: 1px solid var(--dsw-alias-border-l2); }\n.jsd-spectrum-chart { display: flex; align-items: flex-start; gap: 10px; padding: 10px 4px; cursor: pointer; }\n.jsd-spectrum-chart:hover { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-spectrum-chart > input { margin-top: 5px; flex-shrink: 0; }\n.jsd-spectrum-chart > span { min-width: 0; }\n.jsd-spectrum-chart strong, .jsd-spectrum-chart small { display: block; overflow-wrap: anywhere; }\n.jsd-spectrum-chart strong, .jsd-spectrum-selected strong { font-size: 13px; font-weight: 500; }\n.jsd-spectrum-pagination, .jsd-spectrum-selected-title, .jsd-spectrum-footer { display: flex; align-items: center; gap: 12px; }\n.jsd-spectrum-pagination > span:first-child, .jsd-spectrum-selected-title > strong, .jsd-spectrum-footer > span { flex: 1; }\n.jsd-spectrum-pagination button, .jsd-spectrum-selected-title button { padding: 3px 6px; font-size: 12px; border-radius: 5px; }\n.jsd-spectrum-selected { display: grid; gap: 12px; }\n.jsd-spectrum-selected-title > strong { min-width: 0; overflow-wrap: anywhere; }\n.jsd-spectrum-pages { display: flex; flex-wrap: wrap; gap: 8px 14px; max-height: 130px; overflow: auto; margin-top: 8px; }\n.jsd-spectrum-pages label { display: flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }\n.jsd-spectrum-footer { padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l2); }\n.jsd-spectrum-footer button { border-radius: 8px; padding: 8px 14px; font-size: 13px; }\n.jsd-spectrum-error, .jsd-spectrum-entry-error { font-size: 13px; line-height: 1.7; color: var(--dsw-alias-label-primary); }\n.jsd-spectrum-original { display: block; width: 100%; height: auto; object-fit: contain; }\n.jsd-spectrum-facts { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 16px; font-size: 13px; line-height: 1.7; margin-block: 20px; }\n.jsd-spectrum-facts dt { color: var(--dsw-alias-label-secondary); }\n.jsd-spectrum-facts dd { margin: 0; overflow-wrap: anywhere; }\n.jsd-spectrum-source-page { margin: 24px 0; }\n.jsd-spectrum-source-page figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; margin-bottom: 10px; }\n.jsd-spectrum-source-page img { display: block; width: 100%; height: auto; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: white; }\n.jsd-spectrum-picker button:disabled, .jsd-spectrum-add:disabled { opacity: .45; cursor: default; }\n@media (max-width: 600px) {\n  .jsd-spectrum-filters { flex-direction: column; }\n  .jsd-spectrum-picker { max-height: 75vh; }\n  .jsd-spectrum-footer { flex-wrap: wrap; }\n}\n\n.jsd-starter-owner { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }\n.jsd-starter-note { grid-column: 1 / -1; margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; text-align: center; }\n.jsd-starters[data-task-starts] button { grid-template-columns: minmax(0, 1fr); }\n.jsd-expert-summary { cursor: pointer; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n\n\n/* Business lists and expert selection share a compact, flat working surface. */\n.jsd-expert-grid { display: flex; flex-direction: column; gap: 0; border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-expert-card {\n  display: grid;\n  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr) auto;\n  column-gap: 20px;\n  row-gap: 6px;\n  padding: 16px 0;\n  border: 0;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 0;\n  box-shadow: none;\n}\n.jsd-expert-card-top { grid-column: 1; grid-row: 1 / 3; align-self: start; }\n.jsd-expert-card > p { grid-column: 2; margin: 0; min-height: 0; overflow-wrap: anywhere; }\n.jsd-expert-card .jsd-expert-tags { grid-column: 2; }\n.jsd-expert-card .jsd-expert-tags > span { padding: 0; background: transparent; font-size: 12px; }\n.jsd-expert-card .jsd-expert-tags > span + span::before { content: '·'; margin-right: 5px; }\n.jsd-expert-card-bottom { grid-column: 3; grid-row: 1 / 3; margin: 0; padding: 0; border: 0; align-self: center; }\n.jsd-expert-card .jsd-expert-avatar { width: 32px; height: 32px; border-radius: 0; background: transparent; }\n.jsd-expert-page-header input { max-width: 100%; }\n.jsd-expert-error { border: 0; border-left: 2px solid var(--dsw-alias-border-l2); background: transparent; overflow-wrap: anywhere; }\nbody[data-jsd-workbench] .jsd-starters button {\n  min-height: 68px;\n  padding: 12px;\n  border-radius: 6px;\n  border-color: var(--dsw-alias-border-l1);\n  box-shadow: none;\n}\nbody[data-jsd-workbench] .jsd-starters button:hover:not(:disabled) { box-shadow: none; }\nbody[data-jsd-workbench] .jsd-hero-mark { padding: 0; border-radius: 0; box-shadow: none; }\n@container (max-width: 720px) {\n  .jsd-expert-card { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }\n  .jsd-expert-card-top { grid-column: 1 / -1; grid-row: 1; }\n  .jsd-expert-card > p, .jsd-expert-card .jsd-expert-tags { grid-column: 1; }\n  .jsd-expert-card-bottom { grid-column: 2; grid-row: 2 / 4; }\n}\n@media (max-width: 767px) {\n  body[data-jsd-workbench] .jsd-starters button { min-height: 60px; }\n  .jsd-expert-card-bottom > .jsd-expert-button { min-height: 44px; }\n}\n\n/* Keep all expert and general starter cards structurally consistent. */\nbody[data-jsd-workbench] .jsd-starters[data-task-starts] button { align-content: start; gap: 6px; min-height: 100px; }\nbody[data-jsd-workbench] .jsd-starters[data-task-starts] button strong { font-size: 14px; line-height: 20px; }\nbody[data-jsd-workbench] .jsd-starters[data-task-starts] .jsd-starter-description { line-height: 20px; }\n"};
+  const enterpriseTheme = {"tokens":{"--dsw-alias-bg-base":{"light":"#fafafa","dark":"#171717"},"--dsw-alias-bg-layer-1":{"light":"#ffffff","dark":"#202020"},"--dsw-alias-bg-layer-2":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-bg-layer-3":{"light":"#ededed","dark":"#333333"},"--dsw-alias-bg-overlay":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-bg-document-preview":{"light":"#ededed","dark":"#141414"},"--dsw-alias-label-document-preview":{"light":"#000000","dark":"#d4d4d4"},"--dsw-alias-border-l1":{"light":"#e5e5e5","dark":"#333333"},"--dsw-alias-border-l2":{"light":"#d4d4d4","dark":"#404040"},"--dsw-alias-border-l2-darkmode-thin":{"light":"#d4d4d4","dark":"#404040"},"--dsw-alias-border-l3":{"light":"#d4d4d4","dark":"#404040"},"--dsw-alias-border-l4":{"light":"#a3a3a3","dark":"#737373"},"--dsw-alias-brand-primary":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-brand-primary-new-colorprimary-new-color":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-onboarding-accent":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-brand-primary-invert":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-button-primary-fill":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-button-primary-hover":{"light":"#303030","dark":"#dedede"},"--dsw-alias-button-info-fill":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-button-info-hover":{"light":"#404040","dark":"#ffffff"},"--dsw-alias-button-ghost-active-border":{"light":"#737373","dark":"#a3a3a3"},"--dsw-alias-interactive-bg-hover":{"light":"rgb(38 38 38 / 6%)","dark":"rgb(255 255 255 / 8%)"},"--dsw-alias-interactive-bg-hover-solid":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-interactive-bg-hover-accent":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-interactive-bg-active":{"light":"#e5e5e5","dark":"#333333"},"--dsw-alias-label-primary":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-label-primary-bluish":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-label-primary-dimmed":{"light":"#525252","dark":"#d4d4d4"},"--dsw-alias-label-dimmed":{"light":"#666666","dark":"#949494"},"--dsw-alias-label-primary-foreground":{"light":"#ffffff","dark":"#171717"},"--dsw-alias-label-primary-inverted":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-label-secondary":{"light":"#525252","dark":"#d4d4d4"},"--dsw-alias-label-tertiary":{"light":"#666666","dark":"#bdbdbd"},"--dsw-alias-label-caption":{"light":"#666666","dark":"#bdbdbd"},"--dsw-alias-label-deep-diving":{"light":"#525252","dark":"#e5e5e5"},"--dsw-alias-label-deep-diving-shimmer":{"light":"#666666","dark":"#d4d4d4"},"--dsw-alias-link":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-menu-icon":{"light":"#525252","dark":"#d4d4d4"},"--dsw-alias-markdown-citation":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-markdown-code-block":{"light":"#f5f5f5","dark":"#202020"},"--dsw-alias-markdown-code-block-banner":{"light":"#ededed","dark":"#262626"},"--dsw-alias-markdown-inline-code":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-markdown-tag":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-scrollbar-bg-l1":{"light":"#c4c4c4","dark":"#525252"},"--dsw-alias-scrollbar-bg-l2":{"light":"#c4c4c4","dark":"#525252"},"--dsw-alias-scrollbar-hover-l1":{"light":"#a3a3a3","dark":"#a3a3a3"},"--dsw-alias-scrollbar-hover-l2":{"light":"#a3a3a3","dark":"#a3a3a3"},"--dsw-alias-state-business-primary":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-state-business-tertiary":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-state-done-primary":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-state-error-primary":{"light":"#b84a55","dark":"#ee969f"},"--dsw-alias-state-error-secondary":{"light":"#d97a84","dark":"#c96d78"},"--dsw-alias-state-success-primary":{"light":"#347552","dark":"#85cda5"},"--dsw-alias-state-success-secondary":{"light":"#559b74","dark":"#65ae87"},"--dsw-alias-state-success-tertiary":{"light":"#eaf4ed","dark":"#233c30"},"--dsw-alias-state-warn-primary":{"light":"#92671f","dark":"#e0b96d"},"--dsw-alias-state-warn-secondary":{"light":"#b58a43","dark":"#bf9955"},"--dsw-alias-state-warn-tertiary":{"light":"#faf2e5","dark":"#403522"},"--dsw-alias-state-warn-label":{"light":"#92671f","dark":"#e0b96d"},"--dsw-specific-bubble":{"light":"#f0f0f0","dark":"#262626"},"--dsw-specific-bubble-highlight":{"light":"#e5e5e5","dark":"#404040"},"--dsw-specific-input-major":{"light":"#ffffff","dark":"#202020"},"--dsw-specific-selector":{"light":"#f5f5f5","dark":"#262626"},"--dsw-specific-sidebar-fill":{"light":"#f7f7f7","dark":"#1c1c1c"},"--dsw-specific-sidebar-nav-item-active":{"light":"#ffffff","dark":"#333333"},"--dsw-specific-sidebar-nav-item-active-accent":{"light":"#ffffff","dark":"#333333"},"--dsw-specific-tip":{"light":"#f5f5f5","dark":"#262626"},"--dsw-menu-surface-fill":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-menu-group-header-fill":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-illustration-background":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-illustration-backing":{"light":"#d4d4d4","dark":"#525252"},"--dsw-alias-illustration-surface":{"light":"#ededed","dark":"#333333"},"--dsw-alias-illustration-detail":{"light":"#bdbdbd","dark":"#737373"},"--dsw-alias-illustration-shadow":{"light":"#e5e5e5","dark":"#202020"},"--dsw-alias-illustration-inset":{"light":"#fafafa","dark":"#404040"}},"css":"/* The native settings shell owns the canvas. One full-width column uses a\n   16px inset for controls and 24px between sections; memory text gets the space. */\n.jsd-memory-settings {\n  container: jsd-memory / inline-size;\n  width: 100%; max-width: 760px;\n  color: var(--dsw-alias-label-primary);\n  font: 14px/1.6 var(--dsw-font-family);\n  padding-bottom: 8px;\n}\n.jsd-memory-header { margin-bottom: 20px; }\n.jsd-memory-header > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; }\n.jsd-memory-settings h2 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.02em; }\n.jsd-memory-header > p { margin: 8px 0 0; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 22px; text-wrap: pretty; }\n.jsd-memory-privacy { color: var(--dsw-alias-label-secondary); font-size: 12px; white-space: nowrap; }\n.jsd-memory-controls { padding-inline: 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-memory-switch { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 72px; padding-block: 14px; box-sizing: border-box; }\n.jsd-memory-controls .jsd-memory-switch + .jsd-memory-switch { border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-memory-switch-copy { min-width: 0; }\n.jsd-memory-switch strong { display: block; font-weight: 500; line-height: 22px; }\n.jsd-memory-switch p { margin: 3px 0 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; text-wrap: pretty; }\n.jsd-memory-toggle::after { content: ''; position: absolute; inset: -12px -4px; }\n.jsd-memory-settings .jsd-memory-button, .jsd-session-memory .jsd-memory-button {\n  display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 6px;\n  min-height: 34px; padding: 5px 12px; box-sizing: border-box;\n  border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px;\n  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);\n  font: 500 13px/22px var(--dsw-font-family); cursor: pointer;\n  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;\n}\n.jsd-memory-settings .jsd-memory-button:hover:not(:disabled), .jsd-session-memory .jsd-memory-button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-memory-settings .jsd-memory-button:active:not(:disabled), .jsd-session-memory .jsd-memory-button:active:not(:disabled) { transform: translateY(1px); }\n.jsd-memory-settings .jsd-memory-primary { background: var(--dsw-alias-button-primary-fill); border-color: transparent; color: var(--dsw-alias-label-primary-foreground); }\n.jsd-memory-settings .jsd-memory-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }\n.jsd-memory-settings .jsd-memory-text-button, .jsd-session-memory .jsd-memory-text-button { background: transparent; border-color: transparent; color: var(--dsw-alias-label-secondary); padding-inline: 8px; }\n.jsd-memory-settings .jsd-memory-text-button:hover:not(:disabled) { color: var(--dsw-alias-label-primary); }\n.jsd-memory-settings .jsd-memory-danger:hover:not(:disabled) { color: var(--dsw-alias-state-error-primary); }\n.jsd-memory-settings .jsd-memory-button:disabled, .jsd-session-memory .jsd-memory-button:disabled { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); cursor: default; }\n.jsd-memory-settings .jsd-memory-text-button:disabled, .jsd-session-memory .jsd-memory-text-button:disabled { background: transparent; }\n.jsd-memory-settings :focus-visible, .jsd-session-memory :focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: 3px; }\n.jsd-memory-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-memory-notice p { margin: 0; }\n.jsd-memory-collection { margin-top: 24px; }\n.jsd-memory-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }\n.jsd-memory-list-heading > div { display: flex; align-items: baseline; gap: 10px; }\n.jsd-memory-settings h3 { margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; }\n.jsd-memory-count { color: var(--dsw-alias-label-secondary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }\n.jsd-memory-list { list-style: none; padding: 0; margin: 0; }\n.jsd-memory-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; padding-block: 18px; border-bottom: 1px solid var(--dsw-alias-border-l1); }\n.jsd-memory-entry:first-child { padding-top: 12px; }\n.jsd-memory-entry[data-editing] { grid-template-columns: minmax(0, 1fr); }\n.jsd-memory-entry-body { min-width: 0; }\n.jsd-memory-entry-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; }\n.jsd-memory-status { display: inline-flex; align-items: center; gap: 5px; }\n.jsd-memory-status-dot { display: inline-block; flex: none; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }\n.jsd-memory-status[data-state='ACTIVE'] .jsd-memory-status-dot, .jsd-memory-status[data-state='SUCCEEDED'] .jsd-memory-status-dot,\n.jsd-memory-receipt[data-state='SUCCEEDED'] .jsd-memory-status-dot { color: var(--dsw-alias-state-success-primary); }\n.jsd-memory-status[data-state='FAILED'], .jsd-memory-receipt[data-state='FAILED'] .jsd-memory-status-dot { color: var(--dsw-alias-state-error-primary); }\n.jsd-memory-status[data-state='PENDING'] .jsd-memory-status-dot, .jsd-memory-status[data-state='UNKNOWN'] .jsd-memory-status-dot { color: var(--dsw-alias-state-warn-primary); }\n.jsd-memory-entry-text { margin: 6px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; line-height: 24px; }\n.jsd-memory-entry-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; }\n.jsd-memory-entry-meta time { font-variant-numeric: tabular-nums; }\n.jsd-memory-settings .jsd-memory-source { min-height: 24px; padding: 0; border-radius: 3px; font-size: 12px; font-weight: 400; }\n.jsd-memory-settings .jsd-memory-source:hover:not(:disabled) { background: transparent; text-decoration: underline; text-underline-offset: 3px; }\n.jsd-memory-entry-actions { display: flex; align-items: center; margin: -5px -8px 0 0; }\n.jsd-memory-feedback { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 12px; padding: 8px 12px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); font-size: 12px; line-height: 22px; }\n.jsd-memory-feedback > span { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }\n.jsd-memory-feedback small { color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-memory-feedback .jsd-memory-button { min-height: 26px; padding-block: 1px; }\n.jsd-memory-error { color: var(--dsw-alias-state-error-primary); }\n.jsd-memory-editor { margin-block: 12px 16px; padding: 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-memory-editor label { display: block; font-size: 13px; font-weight: 500; }\n.jsd-memory-editor textarea { display: block; width: 100%; min-height: 100px; box-sizing: border-box; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: 400 14px/24px var(--dsw-font-family); resize: vertical; }\n.jsd-memory-editor textarea::placeholder { color: var(--dsw-alias-label-secondary); }\n.jsd-memory-editor-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 12px; }\n.jsd-memory-editor-footer > span { color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-memory-editor-footer > div { display: flex; justify-content: flex-end; gap: 4px; margin-left: auto; }\n.jsd-memory-empty { padding: 24px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-memory-empty h4 { margin: 0; font-size: 14px; line-height: 24px; font-weight: 500; }\n.jsd-memory-empty p { margin: 6px 0 0; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 22px; text-wrap: pretty; }\n.jsd-memory-empty .jsd-memory-example { margin-top: 16px; padding: 10px 12px; border-radius: 5px; background: var(--dsw-alias-bg-layer-2); font-size: 12px; }\n.jsd-memory-loading { padding-inline: 16px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; }\n.jsd-memory-loading > div { display: flex; flex-direction: column; gap: 10px; padding-block: 20px; }\n.jsd-memory-loading > div + div { border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-memory-loading span { width: 96px; height: 12px; border-radius: 3px; background: var(--dsw-alias-bg-layer-3); }\n.jsd-memory-loading span + span { width: 70%; height: 10px; }\n.jsd-memory-settings .jsd-memory-more { display: flex; margin: 16px auto 0; }\n.jsd-session-memory { min-width: 0; color: var(--dsw-alias-label-primary); font: 14px/22px var(--dsw-font-family); }\n\n/* WorkBuddy reference: sidebar page, quiet expert cards, role detail and composer menu. */\n.jsd-expert-page { height: 100%; min-width: 0; overflow-y: auto; container-type: inline-size; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); }\n.jsd-expert-page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 32px 20px; padding-left: max(32px, var(--dsh-frame-leading-clearance, 0px)); }\n.jsd-expert-page h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 600; margin: 0; }\n.jsd-expert-page input, .jsd-expert-quick input { border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; padding: 8px 12px; color: inherit; background: var(--dsw-alias-bg-layer-1); font: inherit; min-width: 0; }\n.jsd-expert-page-header input { width: 240px; }\n.jsd-experts { max-width: 1240px; margin: auto; padding: 16px 32px 32px; }\n.jsd-expert-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }\n.jsd-expert-heading h2 { font-size: 16px; margin: 0 0 4px; }\n.jsd-expert-heading p { color: var(--dsw-alias-label-secondary); font-size: 13px; margin: 0; }\n.jsd-expert-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 5px 10px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }\n.jsd-expert-button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-expert-button:disabled { opacity: .55; cursor: default; }\n.jsd-expert-button:focus-visible, .jsd-expert-page input:focus-visible, .jsd-expert-quick input:focus-visible, .jsd-expert-role summary:focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: 2px; }\n.jsd-expert-primary { background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); }\n.jsd-expert-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }\n.jsd-expert-views { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; flex-shrink: 0; }\n.jsd-expert-views .jsd-expert-button[aria-pressed=\"true\"], .jsd-expert-categories .jsd-expert-button[aria-pressed=\"true\"] { background: var(--dsw-alias-interactive-bg-active); }\n.jsd-expert-categories { display: flex; gap: 4px; align-items: center; margin: 24px 0 18px; flex-wrap: wrap; }\n.jsd-expert-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }\n.jsd-expert-card { min-width: 0; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-expert-card-top, .jsd-expert-card-bottom { display: flex; gap: 8px; align-items: center; justify-content: space-between; }\n.jsd-expert-card-title { padding: 0; gap: 10px; min-width: 0; justify-content: flex-start; }\n.jsd-expert-card-title > span:last-child { min-width: 0; }\n.jsd-expert-card-title strong { font-size: 14px; font-weight: 600; display: block; }\n.jsd-expert-card-title small { display: block; font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.jsd-expert-card .jsd-expert-pin { padding: 0; min-width: 28px; font-size: 19px; color: var(--dsw-alias-label-secondary); }\n.jsd-expert-card > p { color: var(--dsw-alias-label-secondary); font-size: 13px; margin: 12px 0 10px; min-height: 21px; }\n.jsd-expert-card-bottom { justify-content: flex-end; border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 8px; margin-top: 12px; }\n.jsd-expert-card-bottom > .jsd-expert-button { border-color: var(--dsw-alias-border-l2); padding-inline: 14px; }\n.jsd-expert-tags { display: flex; flex-wrap: wrap; gap: 5px; }\n.jsd-expert-tags > span { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-interactive-bg-hover); padding: 2px 6px; border-radius: 4px; font-size: 13px; }\n.jsd-expert-avatar { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: 0 0 auto; border-radius: 13px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }\n.jsd-expert-avatar svg { display: block; width: 25px; height: 25px; }\n.jsd-expert-avatar-small { width: 22px; height: 22px; border-radius: 7px; }\n.jsd-expert-avatar-small svg { width: 15px; height: 15px; stroke-width: 1.8; }\n.jsd-expert-dialog { width: min(620px,100%); max-height: 100%; background: var(--dsw-alias-bg-layer-1); }\n.jsd-expert-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }\n.jsd-expert-detail { color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); }\n.jsd-expert-identity { display: flex; gap: 12px; align-items: center; }\n.jsd-expert-identity > div { flex: 1; min-width: 0; }\n.jsd-expert-identity h3 { font-size: 20px; margin: 0; line-height: 30px; }\n.jsd-expert-identity p { font-size: 12px; color: var(--dsw-alias-label-secondary); margin: 2px 0 0; }\n.jsd-expert-detail .jsd-expert-avatar { width: 56px; height: 56px; font-size: 16px; }\n.jsd-expert-summary { margin: 20px 0 12px; }\n.jsd-expert-meta { display: flex; gap: 24px; border-block: 1px solid var(--dsw-alias-border-l1); padding: 14px 0; margin-top: 20px; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-expert-detail h4 { font-size: 14px; margin: 24px 0 6px; }\n.jsd-expert-note { color: var(--dsw-alias-label-secondary); font-size: 12px; margin: 8px 0 12px; }\n.jsd-expert-examples { display: grid; gap: 8px; }\n.jsd-expert-examples .jsd-expert-button { justify-content: space-between; gap: 16px; padding: 12px; background: var(--dsw-alias-interactive-bg-hover); border-radius: 10px; font-size: 13px; line-height: 1.6; }\n.jsd-expert-examples .jsd-expert-button > span:last-child { color: var(--dsw-alias-label-secondary); flex-shrink: 0; }\n.jsd-expert-role { color: var(--dsw-alias-label-secondary); font-size: 13px; margin-top: 24px; }\n.jsd-expert-role summary { cursor: pointer; }\n.jsd-expert-role p { margin-top: 8px; white-space: pre-wrap; }\n.jsd-expert-config dl { display: grid; grid-template-columns: 72px minmax(0,1fr); gap: 14px 16px; margin: 16px 0; font-size: 13px; }\n.jsd-expert-config dt { color: var(--dsw-alias-label-secondary); }\n.jsd-expert-config dd { margin: 0; overflow-wrap: anywhere; }\n.jsd-expert-config dd p { margin: 4px 0 0; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-expert-config ul { margin: 0; padding-left: 16px; }\n.jsd-expert-config li + li { margin-top: 6px; }\n.jsd-expert-empty { padding: 32px 16px; text-align: center; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; }\n.jsd-expert-error { padding: 10px 12px; margin: 8px 0 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; color: var(--dsw-alias-state-error-primary); }\n.jsd-expert-selector { display: flex; align-items: center; min-width: 0; }\n.jsd-expert-selector > span { font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.jsd-expert-selector .jsd-expert-button { white-space: nowrap; font-size: 12px; padding: 4px 6px; }\n.jsd-expert-selector .jsd-expert-clear, .jsd-expert-picker-row .jsd-expert-clear {\n  width: 18px; height: 18px; min-height: 18px; padding: 0; margin: 0;\n  flex: 0 0 18px; gap: 0; border: 0; border-radius: 50%;\n  color: var(--dsw-alias-label-secondary); background: transparent; box-shadow: none; opacity: 0; pointer-events: none;\n  transition: opacity .12s ease;\n}\n.jsd-expert-selector .jsd-expert-clear svg, .jsd-expert-picker-row .jsd-expert-clear svg { width: 12px; height: 12px; flex: none; }\n.jsd-expert-selector[data-selected='true'] { gap: 2px; padding-inline-end: 2px; }\n.jsd-expert-selector > .jsd-expert-clear { position: static; margin-inline-start: -2px; }\nbody[data-jsd-workbench] [data-composer-card] .jsd-expert-selector > .jsd-expert-clear {\n  background: transparent; color: var(--dsw-alias-label-secondary); box-shadow: none;\n}\n.jsd-expert-selector:hover > .jsd-expert-clear,\n.jsd-expert-selector:focus-within > .jsd-expert-clear,\n.jsd-expert-picker-row:hover > .jsd-expert-clear,\n.jsd-expert-picker-row:focus-within > .jsd-expert-clear { opacity: .65; pointer-events: auto; }\n.jsd-expert-selector .jsd-expert-clear:hover:not(:disabled), .jsd-expert-picker-row .jsd-expert-clear:hover:not(:disabled),\n.jsd-expert-clear:focus-visible { opacity: 1; background: transparent; }\n.jsd-expert-picker-row { position: relative; }\n.jsd-expert-picker-row[data-current='true'] > div > button { padding-inline-end: 32px; }\n.jsd-expert-picker-row > .jsd-expert-row-clear { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); }\n@media (pointer: coarse) {\n  .jsd-expert-selector .jsd-expert-clear, .jsd-expert-picker-row .jsd-expert-clear { opacity: .65; pointer-events: auto; }\n}\n.jsd-expert-quick-menu { width: 300px; max-width: calc(100vw - 32px); }\n.jsd-expert-quick { padding: 4px; font: 13px/1.6 var(--dsw-font-family); }\n.jsd-expert-quick input { width: 100%; margin-bottom: 8px; }\n.jsd-expert-quick p { padding-inline: 8px; }\n.jsd-expert-welcome { color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); padding: 12px 0; }\n.jsd-expert-welcome .jsd-expert-identity { margin-bottom: 16px; }\n.jsd-expert-welcome p { color: var(--dsw-alias-label-secondary); font-size: 12px; }\n@container (max-width: 1050px) { .jsd-expert-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }\n@container (max-width: 640px) {\n  .jsd-expert-page-header { padding: 24px 20px 16px; padding-left: max(20px, var(--dsh-frame-leading-clearance, 0px)); flex-wrap: wrap; }\n  .jsd-expert-page-header input { width: 100%; }\n  .jsd-experts { padding: 12px 20px 24px; }\n  .jsd-expert-heading { align-items: flex-start; flex-direction: column; gap: 12px; }\n  .jsd-expert-grid { grid-template-columns: minmax(0,1fr); }\n  .jsd-expert-categories { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }\n  .jsd-expert-categories::-webkit-scrollbar { display: none; }\n  .jsd-expert-categories .jsd-expert-button { flex-shrink: 0; }\n}\n@media (max-width: 640px) {\n  .jsd-expert-button { min-height: 44px; }\n  .jsd-expert-identity { flex-wrap: wrap; }\n  .jsd-expert-detail .jsd-expert-primary { width: 100%; }\n}\n.jsd-session-memory > p { margin: 0; color: var(--dsw-alias-label-secondary); }\n.jsd-session-memory .jsd-memory-switch { min-height: 64px; padding-block: 10px; gap: 16px; }\n.jsd-session-memory .jsd-memory-switch + .jsd-memory-switch { border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-session-memory .jsd-memory-feedback { margin: 8px 0 0; overflow-wrap: anywhere; }\n@container jsd-memory (max-width: 520px) {\n  .jsd-memory-header > div { gap: 12px; }\n  .jsd-memory-settings h2 { font-size: 22px; }\n  .jsd-memory-controls { padding-inline: 14px; }\n  .jsd-memory-switch { gap: 16px; }\n  .jsd-memory-switch-copy { max-width: calc(100% - 52px); }\n  .jsd-memory-entry { grid-template-columns: minmax(0, 1fr); gap: 4px; }\n  .jsd-memory-entry-actions { justify-self: end; margin-top: -6px; }\n  .jsd-memory-empty { padding: 18px; }\n  .jsd-memory-editor { padding: 14px; }\n  .jsd-memory-editor-footer > span { flex-basis: 100%; }\n}\n@media (max-width: 520px) {\n  .jsd-memory-settings .jsd-memory-button, .jsd-session-memory .jsd-memory-button { min-height: 44px; }\n  .jsd-memory-settings .jsd-memory-source { min-height: 44px; }\n  .jsd-memory-notice { align-items: flex-start; }\n}\n@media (prefers-reduced-motion: reduce) {\n  .jsd-memory-settings .jsd-memory-button, .jsd-session-memory .jsd-memory-button { transition: none; }\n  .jsd-memory-settings .jsd-memory-button:active:not(:disabled), .jsd-session-memory .jsd-memory-button:active:not(:disabled) { transform: none; }\n}\n/* Enterprise visual layer. Select native public data attributes and our own\n   slots only; upstream CSS-module names and interaction state stay untouched. */\n/* Keep one primary action while the native submission awaits acknowledgement.\n   The sending button stays in place and becomes Stop when admission completes. */\nbody[data-jsd-workbench] [data-composer-card] button:has(> svg > rect):has(~ button[data-sending]) {\n  display: none;\n}\n/* The server does not expose desktop Explorer or physical transcript moves. */\nbody[data-jsd-workbench] div:has(> [data-dsham-open-explorer=\"true\"]),\nbody[data-jsd-workbench] .dsham_moveSessionWrap {\n  display: none;\n}\nbody[data-jsd-workbench] {\n  --dsh-font-family-text-default: 'Noto Sans SC Variable', 'Microsoft YaHei UI', 'PingFang SC', 'Segoe UI', sans-serif;\n  --dsw-font-family-brand: var(--dsw-font-family);\n  --dsw-radius-panel: 20px;\n  --jsd-focus: #262626;\n  --jsd-action: #171717;\n  --jsd-action-hover: #303030;\n  --jsd-action-active: #0a0a0a;\n  --jsd-on-action: #ffffff;\n  --jsd-composer-shadow: rgb(0 0 0 / 4%);\n  --jsd-workspace-wash: none;\n}\n\nbody[data-jsd-workbench][data-ds-dark-theme] {\n  --jsd-focus: #e5e5e5;\n  --jsd-action: #f5f5f5;\n  --jsd-action-hover: #dedede;\n  --jsd-action-active: #d4d4d4;\n  --jsd-on-action: #171717;\n  --jsd-composer-shadow: rgb(0 0 0 / 18%);\n  --jsd-workspace-wash: none;\n}\n\nbody[data-jsd-workbench] [data-conversation-content] {\n  background-image: var(--jsd-workspace-wash);\n}\n\nbody[data-jsd-workbench] [data-conversation-content]:has([data-chat-flow-kind]) {\n  background-image: none;\n}\n\n/* Strong state marks retain inverse ink. The primary-button foreground must\n   not turn a checked switch thumb or a completed step into unreadable marks. */\nbody[data-jsd-workbench] :is([role='switch'], [role='checkbox']) {\n  --dsw-alias-label-primary-foreground: var(--dsw-alias-label-primary-inverted);\n}\nbody[data-jsd-workbench] span[data-state='done'][aria-hidden='true']:has(> svg) {\n  color: var(--dsw-alias-label-primary-inverted);\n}\n\n/* Native send/stop controls have fixed white glyphs upstream. Match only their\n   public composer/ARIA contract, never generated CSS-module class names. */\nbody[data-jsd-workbench] [data-composer-card] button:not([aria-expanded]):not(.jsd-expert-clear):is([aria-busy], :has(> svg > rect[width='10'][height='10'])),\nbody[data-jsd-workbench] .jsd-continue-action {\n  color: var(--jsd-on-action);\n  background: var(--jsd-action);\n  box-shadow: none;\n}\nbody[data-jsd-workbench] [data-composer-card] button:not([aria-expanded]):not(.jsd-expert-clear):is([aria-busy], :has(> svg > rect[width='10'][height='10'])):hover:not(:disabled),\nbody[data-jsd-workbench] .jsd-continue-action:hover:not(:disabled) {\n  background: var(--jsd-action-hover);\n}\nbody[data-jsd-workbench] [data-composer-card] button:not([aria-expanded]):not(.jsd-expert-clear):is([aria-busy], :has(> svg > rect[width='10'][height='10'])):active:not(:disabled),\nbody[data-jsd-workbench] .jsd-continue-action:active:not(:disabled) {\n  background: var(--jsd-action-active);\n}\n\nbody[data-jsd-workbench] [data-composer-card] {\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);\n  box-shadow: 0 4px 24px var(--jsd-composer-shadow), 0 0 0 1px var(--dsw-alias-border-l2);\n  transition: box-shadow 160ms ease;\n}\n\nbody[data-jsd-workbench] [data-composer-card]:focus-within {\n  box-shadow: 0 4px 24px var(--jsd-composer-shadow), 0 0 0 1px var(--jsd-focus), 0 0 0 4px color-mix(in srgb, var(--jsd-focus) 12%, transparent);\n}\n\n.jsd-brand-mark {\n  display: inline-flex;\n  flex: none;\n  color: var(--dsw-alias-state-business-primary);\n}\n\n.jsd-brand-mark img { display: block; }\n.jsd-welcome-description { display: none; }\n.jsd-business-tool .jsd-tool-header {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  line-height: calc(24px + var(--dsh-content-font-delta, 0px));\n}\n.jsd-business-tool .jsd-tool-header-content { min-width: 0; overflow: hidden; }\n.jsd-tool-summary {\n  display: block;\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.jsd-tool-content {\n  padding: 8px 24px;\n  font: var(--dsh-content-font-size, 14px)/1.75 var(--dsw-font-family);\n  overflow-wrap: anywhere;\n}\n.jsd-tool-content p { margin: 0 0 8px; }\n.jsd-brand-name { font-weight: 600; letter-spacing: -.02em; }\n.jsd-page-title {\n  margin: 0 20px 0 0;\n  padding-inline-start: max(0px, calc(var(--dsh-frame-leading-clearance, 0px) - 20px));\n  font: 600 18px/30px var(--dsw-font-family);\n  color: var(--dsw-alias-label-primary);\n  white-space: nowrap;\n}\n\n.jsd-starters {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n  margin-block: 12px;\n  margin-inline: var(--dsh-composer-side-clearance, 16px);\n}\n.jsd-starters button {\n  display: grid;\n  align-content: start;\n  justify-items: start;\n  gap: 8px;\n  min-width: 0;\n  padding: 20px 18px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 12px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n  transition: border-color 160ms ease, box-shadow 160ms ease;\n}\n.jsd-starters button:hover {\n  border-color: var(--jsd-focus);\n  box-shadow: 0 3px 12px var(--jsd-composer-shadow);\n}\n.jsd-starters button:focus-visible {\n  outline: 2px solid var(--jsd-focus);\n  outline-offset: 3px;\n}\n.jsd-starters button:disabled { opacity: .5; cursor: default; }\n.jsd-starter-art { display: block; width: 36px; height: 36px; margin-bottom: 10px; }\n.jsd-starter-art svg { display: block; width: 100%; height: 100%; }\n.jsd-starters strong { font-size: 14px; line-height: 20px; font-weight: 500; }\n.jsd-starter-description { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; text-wrap: pretty; }\n\n.jsd-nav {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  width: 100%;\n  padding: 10px 4px;\n  border-top: 1px solid var(--dsw-alias-border-l1);\n  box-sizing: border-box;\n}\n\n.jsd-nav a {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-height: 42px;\n  padding: 0 8px;\n  border-radius: var(--dsw-radius-sm);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 14px;\n  line-height: 22px;\n  text-decoration: none;\n  transition: background-color 160ms ease, color 160ms ease;\n}\n\n.jsd-nav a:hover {\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.jsd-nav a:focus-visible,\n.jsd-resource a:focus-visible,\n.jsd-continue-action:focus-visible {\n  outline: 2px solid var(--jsd-focus);\n  outline-offset: 2px;\n}\n\n.jsd-nav[data-wide='false'] { grid-template-columns: 1fr; padding-inline: 0; }\n.jsd-nav[data-wide='false'] a { justify-content: center; padding: 0; }\n.jsd-nav svg { flex: none; width: 16px; height: 16px; }\n\n.jsd-resource {\n  padding: 24px;\n  font: var(--dsh-content-font-size, 14px)/1.8 var(--dsw-font-family);\n  overflow: auto;\n  height: 100%;\n  box-sizing: border-box;\n  color: var(--dsw-alias-label-primary);\n}\n.jsd-resource h2 { margin: 0 0 12px; font-size: 20px; font-weight: 600; }\n.jsd-resource pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }\n.jsd-resource section { margin-block: 20px; }\n.jsd-resource a { color: var(--dsw-alias-link); }\n.jsd-resource small { color: var(--dsw-alias-label-secondary); }\n.jsd-original { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }\n.jsd-original-pdf { display: flex; flex: 1; min-height: 0; flex-direction: column; }\n.jsd-original-pdf[hidden] { display: none; }\n.jsd-pdf-panes { display: flex; flex: 1; min-width: 0; min-height: 0; }\n.jsd-pdf-panes > .jsd-original-pdf { min-width: 0; }\n.jsd-pdf-panes[data-comparing] > .jsd-original-pdf + .jsd-original-pdf {\n  border-inline-start: 1px solid var(--dsw-alias-border-l1);\n}\n.jsd-pdf-panes[data-comparing] > .jsd-original-pdf + .jsd-original-pdf [data-document-zoom-controls] {\n  display: none;\n}\n.jsd-pdf-pane-label {\n  padding: 4px 10px;\n  font-size: 12px;\n  color: var(--dsw-alias-label-secondary);\n}\n.jsd-translation-modes .jsd-pdf-mode-button { display: grid; place-items: center; width: 28px; height: 26px; padding: 0; }\n.jsd-compare-button > span { display: block; width: 14px; height: 11px; border: 1px solid currentColor; border-radius: 2px; }\n.jsd-compare-button > span::before { content: \"\"; display: block; width: 1px; height: 100%; margin: auto; background: currentColor; }\n.jsd-translation-modes { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; }\n.jsd-translation-modes button, .jsd-translation-action { padding: 3px 7px; border-radius: 4px; }\n.jsd-translation-modes button, .jsd-translation-actions button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }\n.jsd-translation-modes button:hover { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-translation-modes button[aria-pressed=\"true\"], .jsd-translation-action:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.jsd-translation-actions .jsd-translation-action:disabled { color: var(--dsw-alias-label-secondary); cursor: default; }\n.jsd-pdf-languages { position: relative; border-inline-start: 1px solid var(--dsw-alias-border-l1); }\n.jsd-pdf-languages summary {\n  display: grid;\n  place-items: center;\n  width: 25px;\n  height: 26px;\n  border-radius: 4px;\n  list-style: none;\n  cursor: pointer;\n}\n.jsd-pdf-languages summary::-webkit-details-marker { display: none; }\n.jsd-pdf-languages summary:hover, .jsd-pdf-languages[open] summary {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.jsd-pdf-languages summary span {\n  width: 5px;\n  height: 5px;\n  margin-block-start: -3px;\n  border: solid currentColor;\n  border-width: 0 1px 1px 0;\n  transform: rotate(45deg);\n}\n.jsd-pdf-language-form {\n  position: absolute;\n  z-index: 2;\n  inset-block-start: calc(100% + 6px);\n  inset-inline-end: 0;\n  display: grid;\n  gap: 8px;\n  width: 168px;\n  padding: 10px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 6px;\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-pdf-language-form label, .jsd-pdf-language-field { display: grid; grid-template-columns: 4em minmax(0,1fr); align-items: center; gap: 8px; }\n.jsd-pdf-language-field > div { position: relative; }\n.jsd-pdf-language-form .jsd-pdf-language-trigger {\n  width: 100%;\n  text-align: start;\n}\n.jsd-pdf-language-trigger::after { content: \"⌄\"; float: inline-end; }\n.jsd-pdf-language-menu {\n  position: absolute;\n  z-index: 3;\n  inset-inline-end: 0;\n  inset-block-start: calc(100% + 4px);\n  min-width: max(100%, 136px);\n  padding: 4px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 6px;\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-pdf-language-items { max-height: min(210px, 36vh); overflow: auto; }\n.jsd-pdf-language-menu button { display: block; width: 100%; text-align: start; }\n.jsd-pdf-language-form .jsd-pdf-language-menu button:not(:hover):not([aria-pressed=\"true\"]) { background: transparent; }\n.jsd-pdf-language-form .jsd-pdf-more-languages { border-top: 1px solid var(--dsw-alias-border-l2); }\n.jsd-translation-actions .jsd-translation-action {\n  display: grid;\n  place-items: center;\n  min-width: 68px;\n  height: 26px;\n  padding: 0 6px;\n  white-space: nowrap;\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.jsd-pdf-language-form select, .jsd-pdf-page-range input {\n  min-width: 0;\n  padding: 4px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 4px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: inherit;\n  font: inherit;\n}\n.jsd-pdf-page-range { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 6px; }\n.jsd-pdf-language-form button {\n  justify-self: end;\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.jsd-pdf-language-form button:disabled { opacity: .5; cursor: default; }\n.jsd-pdf-batch-progress {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 8px;\n  padding: 5px 16px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n.jsd-pdf-batch-progress button {\n  padding: 2px 4px;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-link);\n  font: inherit;\n  cursor: pointer;\n}\n.jsd-translation-feedback { padding: 4px 12px; font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.jsd-pdf-translation-confirmation {\n  box-sizing: border-box;\n  width: min(360px, calc(100vw - 32px));\n  padding: 18px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 8px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n}\n.jsd-pdf-translation-confirmation::backdrop { background: rgb(0 0 0 / 25%); }\n.jsd-pdf-translation-confirmation h2 { margin: 0; font-size: 16px; }\n.jsd-pdf-translation-confirmation p { margin: 8px 0 16px; }\n.jsd-pdf-translation-confirmation > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }\n.jsd-pdf-translation-confirmation button {\n  min-height: 30px;\n  padding: 4px 10px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 4px;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n}\n.jsd-pdf-translation-confirmation button:last-child { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-original-toolbar {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);\n  align-items: center;\n  gap: 8px;\n  padding: 12px 16px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-1);\n  font-size: 13px;\n}\n.jsd-original-toolbar > .jsd-translation-modes { grid-column: 2; justify-self: center; }\n.jsd-translation-actions {\n  grid-column: 3;\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  justify-self: end;\n}\n@container (max-width: 380px) {\n  .jsd-original-toolbar { grid-template-columns: minmax(0, 1fr) auto; }\n  .jsd-original-toolbar > .jsd-translation-modes { grid-column: 1 / -1; grid-row: 2; }\n  .jsd-translation-actions { grid-column: 2; grid-row: 1; }\n}\n.jsd-chat-translation {\n  display: inline-flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 4px 8px;\n  margin-block-start: 4px;\n  padding: 2px 6px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-interactive-bg-hover);\n  font-size: 12px;\n}\n.jsd-translation-meter {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding-inline: 6px;\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.jsd-translation-meter progress {\n  width: 40px;\n  height: 4px;\n  accent-color: currentColor;\n}\n.jsd-chat-translation > button {\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n}\n.jsd-original-toolbar .jsd-original-download {\n  display: inline-grid;\n  flex: none;\n  align-self: center;\n  place-items: center;\n  width: 24px;\n  height: 24px;\n  border-radius: var(--dsw-radius-sm);\n  color: var(--dsw-alias-label-secondary);\n  text-decoration: none;\n}\n.jsd-original-toolbar .jsd-original-download:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n.jsd-original-download:focus-visible {\n  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -2px;\n}\n/* Keep the native primary action's layout seat; the empty paused state uses\n   the input extension to place Continue in that same seat. */\nbody[data-jsd-workbench] [data-composer-card]:has(.jsd-continue-action) button[aria-busy]:disabled:not([aria-expanded]):not(.jsd-continue-action) {\n  visibility: hidden;\n}\n.jsd-continue-action {\n  position: absolute;\n  right: 8px;\n  bottom: 8px;\n  z-index: 1;\n  display: grid;\n  place-items: center;\n  width: 34px;\n  height: 34px;\n  padding: 0;\n  border: 0;\n  border-radius: 999px;\n  corner-shape: round;\n  background: var(--jsd-action);\n  color: var(--jsd-on-action);\n  cursor: pointer;\n}\n.jsd-continue-action > svg:not(.jsd-continue-spinner) { transform: scale(1.5); }\n.jsd-continue-action:hover:not(:disabled) { background: var(--jsd-action-hover); }\n.jsd-continue-action:disabled { opacity: .4; cursor: default; }\n.jsd-continue-action[aria-busy='true']:disabled { opacity: 1; cursor: progress; }\n.jsd-continue-spinner { animation: jsd-continue-spin 800ms linear infinite; }\n@keyframes jsd-continue-spin { to { transform: rotate(360deg); } }\n\n/* Group the empty welcome and input in the native composer's slots.\n   Keep the input mounted and keep active conversations under native geometry.\n   Public slot/data attributes are used instead of generated CSS-module names. */\n@media (min-width: 1024px) {\n  body[data-jsd-workbench] { margin: 0; padding: 0; box-sizing: border-box; background: var(--dsw-alias-bg-base); }\n  body[data-jsd-workbench] #root {\n    box-sizing: border-box;\n    height: 100dvh;\n    min-height: 0;\n    overflow: hidden;\n    border: 0;\n    border-radius: 0;\n    box-shadow: none;\n  }\n  body[data-jsd-workbench] #root > div { height: 100%; min-height: 0; }\n  body[data-jsd-workbench] [data-conversation-content] { background-color: var(--dsw-alias-bg-layer-1); }\n  body[data-jsd-workbench] [data-content-phase='hero'] { --dsh-composer-card-max-width: 700px; }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-conversation-scroll] { justify-content: flex-start; }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-composer-seat] { flex: 1; }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-chain-overlay-fallback='conversation.composer'] > div {\n    flex: 1;\n    min-height: 580px;\n    justify-content: center;\n    padding: 20px 0 32px;\n  }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-chain-overlay-fallback='conversation.composer'] > div > div:has([data-slot='conversation.hero.brand.mark']) {\n    height: auto;\n    flex: none;\n    margin: 0;\n  }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-chain-overlay-fallback='conversation.composer'] > div:has(.jsd-starters) > div:has([data-slot='conversation.hero.brand.mark']) { margin-bottom: 16px; }\n  body[data-jsd-workbench] div:has(> span > [data-slot='conversation.hero.brand.mark']) { flex-direction: column; gap: 24px; font-size: 24px; line-height: 34px; font-weight: 600; }\n  body[data-jsd-workbench] .jsd-hero-mark { padding: 12px; border-radius: 24px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 8px 32px var(--jsd-composer-shadow); }\n  body[data-jsd-workbench] .jsd-hero-mark img { width: 48px; height: 48px; }\n  body[data-jsd-workbench] .jsd-starters { flex: none; margin-block: 0 16px; padding-bottom: 0; gap: 12px; }\n  .jsd-starters .jsd-welcome-description { display: block; grid-column: 1 / -1; margin: -4px 0 20px; color: var(--dsw-alias-label-secondary); font-size: 14px; line-height: 24px; text-align: center; }\n  body[data-jsd-workbench] .jsd-starters button { gap: 8px; min-height: 126px; padding: 18px; border-color: var(--dsw-alias-border-l1); border-radius: 14px; box-shadow: 0 3px 14px var(--jsd-composer-shadow); }\n  body[data-jsd-workbench] .jsd-starters button:hover:not(:disabled) { border-color: var(--dsw-alias-border-l4); background: var(--dsw-alias-bg-layer-1); box-shadow: 0 6px 24px var(--jsd-composer-shadow); }\n  .jsd-starters .jsd-starter-art { width: 30px; height: 30px; margin-bottom: 4px; }\n  body[data-jsd-workbench] [data-composer-card] { border-radius: 16px; }\n  body[data-jsd-workbench] [data-slot='sidebar.brand.mark'] .jsd-brand-mark { margin-inline-end: 8px; }\n  body[data-jsd-workbench] .jsd-brand-name { font-size: 14px; }\n  body[data-jsd-workbench] .jsd-page-title { font-size: 14px; font-weight: 500; color: var(--dsw-alias-label-secondary); }\n}\n\n@media (max-width: 767px) {\n  .jsd-starters { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-block: 6px; }\n  .jsd-starters button { grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 1px 12px; padding: 12px 14px; }\n  .jsd-starter-art { grid-row: span 2; width: 30px; height: 30px; margin: 0; }\n  .jsd-page-title { font-size: 16px; margin-right: 8px; }\n  .jsd-resource { padding: 16px; }\n  .jsd-nav a { min-height: 44px; }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  body[data-jsd-workbench] [data-composer-card], .jsd-nav a, .jsd-starters button { transition: none; }\n  .jsd-continue-spinner { animation: none; }\n}\n\n/* Citation chrome stays inline; the native message owns all layout and media. */\n.jsd-cited-answer { display: contents; }\nbody[data-jsd-workbench] .jsd-cited-answer code[data-dsh-markdown-file-mention] {\n  display: inline;\n  font: inherit;\n  font-size: inherit !important;\n  background: none;\n  border: 0;\n  padding: 0;\n}\nbody[data-jsd-workbench] :is(\n  a[data-dsh-web-source],\n  a.jsd-source-link,\n  button[data-ref-chip=\"file\"]\n) {\n  display: inline-block;\n  box-sizing: border-box;\n  max-width: min(100%, 28em);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: var(--dsw-alias-label-secondary, inherit);\n  background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12));\n  border: 0;\n  border-radius: 5px;\n  cursor: pointer;\n  font-family: inherit;\n  font-size: .78em;\n  font-weight: 400;\n  line-height: 1.65;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  vertical-align: middle;\n  text-decoration: none;\n  padding: 1px 7px;\n  margin-inline: 2px;\n\n  & > svg { display: none; }\n  &:hover { color: var(--dsw-alias-label-primary, inherit); text-decoration: none; }\n  &:focus-visible {\n    text-decoration: none;\n    outline: 2px solid var(--dsw-alias-label-secondary, currentColor);\n    outline-offset: 2px;\n  }\n}\nbody[data-jsd-workbench] [data-web=\"fetch\"] > a[data-dsh-web-source] {\n  align-self: flex-start;\n}\nbody[data-jsd-workbench] .jsd-briefing-period,\nbody[data-jsd-workbench] .jsd-briefing-entry-error {\n  font-size: 12px;\n  line-height: 1.7;\n  white-space: normal;\n  overflow-wrap: anywhere;\n}\n\n/* The experiment and spectrum pickers share the native modal and workbench tokens. */\n.jsd-business-picker-tabs {\n  display: flex; flex: none; gap: 4px; margin: 0 24px 14px; padding: 3px;\n  align-self: flex-start; max-width: calc(100% - 48px); overflow-x: auto;\n  border-radius: 8px; background: var(--dsw-alias-bg-layer-2);\n}\n.jsd-business-picker-tabs button {\n  flex: none; min-width: 66px; min-height: 32px; padding: 4px 12px; border: 1px solid transparent;\n  border-radius: 6px; color: var(--dsw-alias-label-secondary); background: transparent;\n  font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer;\n}\n.jsd-business-picker-tabs button[aria-selected=\"true\"] {\n  border-color: var(--dsw-alias-border-l2);\n  color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-1); font-weight: 500;\n}\n.jsd-business-picker-tabs button:hover:not([aria-selected=\"true\"]):not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-business-picker-tabs button:focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: -2px; }\n.jsd-business-picker-panel:not([hidden]) { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }\n.jsd-spectrum-dialog {\n  width: min(816px, 100%); max-height: 100%; gap: 0; padding: 0;\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-spectrum-picker { min-height: 0; overflow: hidden; }\n.jsd-spectrum-picker > :first-child { flex: none; padding: 18px 20px 14px 24px; }\n.jsd-spectrum-picker > :first-child h2 { font-size: 20px; font-weight: 600; line-height: 28px; }\n.jsd-spectrum-picker > :first-child button { width: 32px; height: 32px; }\n.jsd-spectrum-picker > div + div { min-height: 0; margin: 0; padding: 0; }\n.jsd-spectrum-workspace { min-height: 0; overflow: auto; overscroll-behavior: contain; }\n.jsd-spectrum-filters {\n  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 10rem) auto;\n  gap: 8px; padding: 0 24px 14px;\n}\n.jsd-spectrum-workspace :is(.jsd-spectrum-filters, .jsd-spectrum-filter-fields) :is(input, select) {\n  box-sizing: border-box; width: 100%; min-width: 0; min-height: 40px; padding: 7px 11px;\n  border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; font: inherit; font-size: 14px; color: inherit;\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-spectrum-workspace input::placeholder { color: var(--dsw-alias-label-secondary); opacity: 1; }\n.jsd-spectrum-filter-actions { display: flex; gap: 6px; }\n.jsd-spectrum-filter-actions button { min-width: 40px; min-height: 40px; padding: 0 8px; border-color: var(--dsw-alias-border-l2); white-space: nowrap; }\n.jsd-spectrum-filter-toggle { justify-content: flex-start; min-width: 88px; }\n.jsd-spectrum-filter-toggle[aria-expanded=\"true\"] { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-spectrum-filter-count { min-width: 1ch; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }\n.jsd-spectrum-filter-fields:not([hidden]) {\n  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 0 24px 14px;\n}\n.jsd-spectrum-filter-fields label { display: grid; min-width: 0; gap: 4px; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-spectrum-filter-fields label :is(input, select) { color: var(--dsw-alias-label-primary); }\n.jsd-spectrum-filter-group { grid-column: 1 / -1; min-width: 0; padding: 0; margin: 0; border: 0; }\n.jsd-spectrum-filter-group legend { padding: 0; margin-bottom: 5px; font-size: 12px; color: var(--dsw-alias-label-primary); }\n.jsd-spectrum-filter-group > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }\n.jsd-spectrum-search { position: relative; min-width: 0; }\n.jsd-spectrum-search > svg {\n  position: absolute; inset-inline-start: 12px; top: 12px; color: var(--dsw-alias-label-secondary);\n  pointer-events: none;\n}\n.jsd-spectrum-filters .jsd-spectrum-search > svg + input { padding-inline-start: 36px; }\n.jsd-spectrum-picker :is(input, select):focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: -2px; }\n.jsd-spectrum-results {\n  display: flex; flex-direction: column; min-width: 0; min-height: 0;\n  height: clamp(238px, 42dvh, 342px); border-top: 1px solid var(--dsw-alias-border-l2);\n}\n.jsd-spectrum-results[data-compact=\"true\"] { height: 194px; }\n.jsd-spectrum-pane-header {\n  display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px;\n  min-height: 43px; padding: 0 20px; color: var(--dsw-alias-label-secondary);\n  font-size: 12px; font-variant-numeric: tabular-nums;\n}\n.jsd-spectrum-pane-header h3 { margin: 0; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600; }\n.jsd-spectrum-results > .jsd-spectrum-pane-header { justify-content: flex-start; gap: 10px; padding-inline-start: 22px; }\n.jsd-spectrum-results-total { margin-inline-start: auto; white-space: nowrap; }\n.jsd-spectrum-chart-list {\n  flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 7px 8px 12px;\n}\n.jsd-spectrum-chart {\n  box-sizing: border-box; display: flex; align-items: flex-start; gap: 10px; min-height: 48px; margin: 1px 0;\n  padding: 9px 10px; border-radius: 7px; cursor: pointer;\n}\n.jsd-spectrum-chart:hover, .jsd-spectrum-chart[data-selected=\"true\"] { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-spectrum-chart[data-selected=\"true\"]:hover { background: var(--dsw-alias-interactive-bg-active); }\n.jsd-spectrum-chart:has(input:disabled) { cursor: default; }\n.jsd-spectrum-chart > input, .jsd-spectrum-page-checkbox { flex: none; width: 15px; height: 15px; }\n.jsd-spectrum-chart > input { margin: 3px 0 0; }\n.jsd-spectrum-page-checkbox { margin: 0; cursor: pointer; }\n.jsd-spectrum-page-checkbox:disabled { cursor: default; }\n.jsd-spectrum-picker input[type=\"checkbox\"] { accent-color: var(--dsw-alias-button-primary-fill); }\n.jsd-spectrum-chart > span { min-width: 0; }\n.jsd-spectrum-chart strong, .jsd-spectrum-chart small { display: block; overflow-wrap: anywhere; }\n.jsd-spectrum-chart strong { font-size: 14px; line-height: 20px; font-weight: 500; }\n.jsd-spectrum-chart small, .jsd-spectrum-hint, .jsd-spectrum-empty { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; }\n.jsd-spectrum-chart small { margin-top: 2px; }\n.jsd-spectrum-empty { margin: 0; padding: 12px 8px; }\n.jsd-spectrum-pagination button {\n  flex: none; min-width: 30px; min-height: 30px; padding: 3px; color: var(--dsw-alias-label-secondary);\n}\n.jsd-spectrum-pagination {\n  display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 7px;\n  padding: 2px 16px 5px; color: var(--dsw-alias-label-secondary); font-size: 12px; font-variant-numeric: tabular-nums;\n}\n.jsd-spectrum-footer {\n  box-sizing: border-box; display: flex; flex: none; align-items: center; justify-content: space-between; gap: 10px 16px;\n  min-height: 63px; padding: 10px 24px; border-top: 1px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-spectrum-footer-summary { min-width: 0; display: grid; gap: 2px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.5; }\n.jsd-spectrum-actions { display: flex; flex: none; align-items: center; gap: 6px; }\n.jsd-spectrum-actions button { min-height: 38px; padding: 6px 14px; white-space: nowrap; }\n.jsd-spectrum-actions .jsd-expert-primary { min-width: 92px; }\n.jsd-spectrum-notice {\n  display: flex; align-items: center; gap: 8px; margin: 0 24px 12px; padding: 8px 10px;\n  border-radius: 7px; background: var(--dsw-alias-bg-layer-2); font-size: 13px; line-height: 1.5;\n}\n.jsd-spectrum-notice > span { min-width: 0; overflow-wrap: anywhere; }\n.jsd-spectrum-notice button { flex: none; }\n.jsd-spectrum-entry-error { font-size: 13px; line-height: 1.7; color: var(--dsw-alias-label-primary); }\n.jsd-spectrum-original { display: block; width: 100%; height: auto; object-fit: contain; }\n.jsd-spectrum-facts { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 16px; font-size: 13px; line-height: 1.7; margin-block: 20px; }\n.jsd-spectrum-facts dt { color: var(--dsw-alias-label-secondary); }\n.jsd-spectrum-facts dd { margin: 0; overflow-wrap: anywhere; }\n.jsd-spectrum-source-page { margin: 24px 0; }\n.jsd-spectrum-source-page figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; margin-bottom: 10px; }\n.jsd-spectrum-source-page img { display: block; width: 100%; height: auto; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: white; }\n.jsd-spectrum-picker button:disabled { opacity: .45; cursor: default; }\n@media (max-width: 640px) {\n  .jsd-business-picker-tabs { margin: 0 16px 12px; max-width: calc(100% - 32px); }\n  .jsd-business-picker-tabs button { min-width: 52px; padding-inline: 8px; }\n  .jsd-spectrum-picker > :first-child { padding: 14px 12px 12px 16px; }\n  .jsd-spectrum-picker > :first-child h2 { font-size: 18px; }\n  .jsd-spectrum-filters { grid-template-columns: minmax(0, 1fr) auto; padding: 0 16px 12px; }\n  .jsd-spectrum-search { grid-column: 1 / -1; }\n  .jsd-spectrum-filter-fields:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 16px 12px; }\n  .jsd-spectrum-results { height: clamp(169px, 37dvh, 285px); }\n  .jsd-spectrum-results[data-compact=\"true\"] { height: 155px; }\n  .jsd-spectrum-pane-header { min-height: 39px; padding: 0 16px; }\n  .jsd-spectrum-footer { min-height: 60px; flex-wrap: wrap; padding: 8px 16px; }\n  .jsd-spectrum-actions { margin-inline-start: auto; }\n  .jsd-spectrum-notice { margin-inline: 16px; }\n}\n\n.jsd-starter-owner { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }\n.jsd-starter-note { grid-column: 1 / -1; margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; text-align: center; }\n.jsd-starters[data-task-starts] button { grid-template-columns: minmax(0, 1fr); }\n.jsd-expert-summary { cursor: pointer; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n\n\n/* Business lists and expert selection share a compact, flat working surface. */\n.jsd-expert-grid { display: flex; flex-direction: column; gap: 0; border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-expert-card {\n  display: grid;\n  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr) auto;\n  column-gap: 20px;\n  row-gap: 6px;\n  padding: 16px 0;\n  border: 0;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 0;\n  box-shadow: none;\n}\n.jsd-expert-card-top { grid-column: 1; grid-row: 1 / 3; align-self: start; }\n.jsd-expert-card > p { grid-column: 2; margin: 0; min-height: 0; overflow-wrap: anywhere; }\n.jsd-expert-card .jsd-expert-tags { grid-column: 2; }\n.jsd-expert-card .jsd-expert-tags > span { padding: 0; background: transparent; font-size: 12px; }\n.jsd-expert-card .jsd-expert-tags > span + span::before { content: '·'; margin-right: 5px; }\n.jsd-expert-card-bottom { grid-column: 3; grid-row: 1 / 3; margin: 0; padding: 0; border: 0; align-self: center; }\n.jsd-expert-card .jsd-expert-avatar { width: 32px; height: 32px; border-radius: 0; background: transparent; }\n.jsd-expert-page-header input { max-width: 100%; }\n.jsd-expert-error { border: 0; border-left: 2px solid var(--dsw-alias-border-l2); background: transparent; overflow-wrap: anywhere; }\nbody[data-jsd-workbench] .jsd-starters button {\n  min-height: 68px;\n  padding: 12px;\n  border-radius: 6px;\n  border-color: var(--dsw-alias-border-l1);\n  box-shadow: none;\n}\nbody[data-jsd-workbench] .jsd-starters button:hover:not(:disabled) { box-shadow: none; }\nbody[data-jsd-workbench] .jsd-hero-mark { padding: 0; border-radius: 0; box-shadow: none; }\n@container (max-width: 720px) {\n  .jsd-expert-card { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }\n  .jsd-expert-card-top { grid-column: 1 / -1; grid-row: 1; }\n  .jsd-expert-card > p, .jsd-expert-card .jsd-expert-tags { grid-column: 1; }\n  .jsd-expert-card-bottom { grid-column: 2; grid-row: 2 / 4; }\n}\n@media (max-width: 767px) {\n  body[data-jsd-workbench] .jsd-starters button { min-height: 60px; }\n  .jsd-expert-card-bottom > .jsd-expert-button { min-height: 44px; }\n}\n\n/* Keep all expert and general starter cards structurally consistent. */\nbody[data-jsd-workbench] .jsd-starters[data-task-starts] button { align-content: start; gap: 6px; min-height: 100px; }\nbody[data-jsd-workbench] .jsd-starters[data-task-starts] button strong { font-size: 14px; line-height: 20px; }\nbody[data-jsd-workbench] .jsd-starters[data-task-starts] .jsd-starter-description { line-height: 20px; }\n"};
   const sourceLinks = (()=>{/** Presentation only: retain immutable destinations and use the native Markdown renderer. */
 function shortSourceTitle(value = '') {
   return String(value).replace(/\.pdf$/i,'').replace(/^(?:PMC\d+|W\d+)[_\s-]+/i,'')
     .replace(/_?sub_?(\d+)_?sub_?/gi,'$1').replace(/[_\s]+/g,' ').trim().slice(0,64) || '论文';
 }
+function legacyCitationId(value, origin) {
+  try {
+    const url=new URL(value,origin), current=new URL(origin);
+    const localPreview=url.hostname===current.hostname && url.protocol===current.protocol
+      && ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+    if (url.origin!==current.origin && !localPreview) return null;
+    if (url.pathname!=='/agent/' || url.hash || [...url.searchParams].length!==1) return null;
+    const id=url.searchParams.get('e');
+    return /^(?:e)?[a-f0-9]{24}$/.test(id || '') ? 'e'+id.slice(-24) : null;
+  } catch { return null; }
+}
 function originalAddress(value, origin) {
   try {
     const url=new URL(String(value).replace(/\\([&()])/g,'$1'),origin), id='[0-9a-f-]{36}';
-    if(url.origin!==new URL(origin).origin) return null;
+    const current = new URL(origin);
+    if (url.origin !== current.origin) {
+      const localPreview = url.hostname === current.hostname && url.protocol === current.protocol
+        && ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+      if (!localPreview || url.username || url.password) return null;
+      url.port = current.port;
+    }
     if(new RegExp('^/api/v1/agents/business/images/SPECTRUM/'+id+'$').test(url.pathname)
       && url.searchParams.has('ref') && /^[1-9]\d*$/.test(url.searchParams.get('page')||'')) return url;
     if(new RegExp('^/api/v1/knowledge/documents/'+id+'/versions/'+id+'/content$').test(url.pathname)) return url;
@@ -76,12 +93,16 @@ function normalizeOriginalLinks(text, origin='http://localhost', renderLink, ren
       value=>/^`#page=[1-9]\d*`$/.test(value) ? value : raw(value));
     // A streaming Markdown destination must finish before it becomes a citation.
     line=line.replace(/\[(?:\\.|[^\]\\\n])*\]\([^\n)]*$/g,raw);
-    const linkPattern=new RegExp(String.raw`\[((?:\\.|[^\]\\\n])*)\]\(\s*<?(${address})>?(?:[ \t]+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'))?\s*\)`,'g');
-    line=line.replace(linkPattern,(all,label,target,title,singleTitle)=>{
+    const linkPattern=new RegExp(String.raw`(📄[ \t]*)?\[((?:\\.|[^\]\\\n])*)\]\(\s*<?(${address})>?(?:[ \t]+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'))?\s*\)`,'g');
+    line=line.replace(linkPattern,(all,icon='',label,target,title,singleTitle)=>{
+      if(legacyCitationId(target,origin)) return raw(all.slice(icon.length));
       const url=originalAddress(target,origin);
-      if(!url)return raw(renderOtherLink?.(label,target,title||singleTitle) ?? all);
+      if(!url) {
+        const rendered=renderOtherLink?.(label,target,title||singleTitle);
+        return raw(rendered == null ? all : icon+rendered);
+      }
       if(!url.hash)base=url;
-      return save(renderLink ? label : sourceLinkLabel(label,url),url,title||singleTitle);
+      return icon+save(renderLink ? label : sourceLinkLabel(label,url),url,title||singleTitle);
     });
     if(renderOtherLink) line=line.replace(/<(https?:\/\/[^\s<>]+)>/g,(all,target)=>raw(renderOtherLink('',target) ?? all));
     line=line.replace(new RegExp(address,'g'),target=>{
@@ -228,7 +249,7 @@ function projectSourceBlocks(blocks, origin='http://localhost', names=new Map())
   });
   return {blocks:projected,sources,links};
 }
-;return {normalizeOriginalLinks,sourceLinkLabel,shortSourceTitle,projectSourceBlocks,originalAddress,describeSourceLink,workspaceFileDestination};})();
+;return {normalizeOriginalLinks,sourceLinkLabel,shortSourceTitle,projectSourceBlocks,originalAddress,legacyCitationId,describeSourceLink,workspaceFileDestination};})();
   const browserCrypto = (()=>{/** Verify image bytes even on LAN HTTP, where SubtleCrypto is unavailable. */
 function sha256Hex(buffer, cryptoApi = globalThis.crypto) {
   const hex = bytes => Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
@@ -845,10 +866,17 @@ function registerSpectrumAttachments(scope, {React}) {
   });
 }
 
-/** Replace only spectrum chips; keep typed questions, other sources, quotes and commands. */
 function replaceSpectrumReferences(draft, references) {
+  return replaceBusinessReferences(draft, 'SPECTRUM', references);
+}
+
+/** Replace references of one kind and preserve the other semantic draft offsets. */
+function replaceBusinessReferences(draft, kind, references) {
   const removed = draft.references.filter(item => {
-    try {return JSON.parse(item.ref)?.ref?.kind === 'SPECTRUM';} catch {return false;}
+    try {
+      const ref = JSON.parse(item.ref)?.ref;
+      return ref?.kind === kind && !ref.only;
+    } catch {return false;}
   });
   const inserted = references.map(item => item.clipboardText).join(' ');
   const shift = offset => offset + removed.reduce((sum, item, index) => sum +
@@ -894,11 +922,79 @@ function SpectrumResourceBody({React, value}) {
     h('a', {href:'/spectrum/view?chartId=' + value.ref.resource_id, target:'_blank', rel:'noopener'}, '在图谱中心查看'));
 }
 
+function ResourceSelectionDialog({
+  React, icons = {}, search, filter, advancedFilters, filterCount, canReset, onReset,
+  listLabel, loading, loadingLabel, emptyLabel,
+  rows, totalLabel, pageSelection, page, setPage, hasNextPage, selectionCount, busy,
+  confirmLabel, confirmDisabled, onConfirm, onClose, error, onRetry, selectionError, selectionNotice,
+}) {
+  const h = React.createElement;
+  const [filtersOpen, setFiltersOpen] = React.useState(false);
+  const filtersId = React.useId();
+  const button = (label, onClick, {className = '', ...props} = {}) => h('button', {
+    type:'button', onClick, className:'jsd-expert-button ' + className, ...props,
+  }, label);
+  const icon = (Component, fallback) => Component ? h(Component, {size:16, 'aria-hidden':true}) : fallback;
+  const paging = page > 1 || hasNextPage;
+  const selectedOnPage = rows.filter(row => row.checked).length;
+  const allOnPage = selectedOnPage > 0 && selectedOnPage === (pageSelection?.total ?? rows.length);
+  const clearPage = allOnPage || (selectedOnPage > 0 && !pageSelection?.canAdd);
+  return h(React.Fragment, null,
+    h('div', {className:'jsd-spectrum-workspace'},
+      h('div', {className:'jsd-spectrum-filters'},
+        h('div', {className:'jsd-spectrum-search'},
+          icons.search && icon(icons.search),
+          h('input', {type:'search', disabled:busy, 'data-modal-autofocus':'', ...search})),
+        filter,
+        h('div', {className:'jsd-spectrum-filter-actions'},
+          advancedFilters.length > 0 && button(h(React.Fragment, null, icons.filters && icon(icons.filters), '筛选',
+            filterCount > 0 && h('span', {className:'jsd-spectrum-filter-count'}, filterCount)),
+          () => setFiltersOpen(open => !open),
+          {className:'jsd-spectrum-filter-toggle', 'aria-expanded':filtersOpen, 'aria-controls':filtersId, disabled:busy}),
+          button(icon(icons.reset, '重置'), onReset, {'aria-label':'重置筛选', title:'重置筛选', disabled:busy || !canReset}))),
+      h('div', {id:filtersId, className:'jsd-spectrum-filter-fields', hidden:!filtersOpen},
+        advancedFilters.map(({label, control, group}) => group
+          ? h('fieldset', {key:label, className:'jsd-spectrum-filter-group'}, h('legend', null, label),
+            h('div', null, control))
+          : h('label', {key:label}, h('span', null, label), control))),
+      error && h('div', {role:'alert', className:'jsd-spectrum-notice'}, h('span', null, error),
+        onRetry && button('重试', onRetry, {disabled:busy})),
+      h('section', {className:'jsd-spectrum-results', 'data-compact':rows.length <= 2 && !paging, 'aria-label':listLabel, 'aria-busy':loading},
+        h('header', {className:'jsd-spectrum-pane-header'},
+          pageSelection && h('input', {type:'checkbox', className:'jsd-spectrum-page-checkbox',
+            'aria-label':'全选本页', checked:allOnPage,
+            ref:input => {if (input) input.indeterminate = selectedOnPage > 0 && !allOnPage;},
+            disabled:busy || loading || pageSelection.disabled || (!clearPage && !pageSelection.canAdd),
+            onChange:clearPage ? pageSelection.clear : pageSelection.add}),
+          h('h3', null, listLabel), h('span', {className:'jsd-spectrum-results-total'}, totalLabel)),
+        h('div', {className:'jsd-spectrum-chart-list'},
+          loading ? h('p', {className:'jsd-spectrum-empty', role:'status'}, loadingLabel) :
+            !rows.length ? emptyLabel && h('p', {className:'jsd-spectrum-empty'}, emptyLabel) :
+              rows.map(({id, title, description, checked, disabled, onToggle}) =>
+                h('label', {key:id, className:'jsd-spectrum-chart', 'data-selected':checked},
+                  h('input', {type:'checkbox', checked, disabled:busy || disabled, onChange:onToggle}),
+                  h('span', null, h('strong', null, title), description && h('small', null, description))))),
+        paging && h('nav', {className:'jsd-spectrum-pagination', 'aria-label':'搜索结果分页'},
+          button(icon(icons.previous, '上一页'), () => setPage(page - 1),
+            {disabled:busy || loading || page <= 1, 'aria-label':'上一页', title:'上一页'}),
+          h('span', {'aria-current':'page'}, page),
+          button(icon(icons.next, '下一页'), () => setPage(page + 1),
+            {disabled:busy || loading || !hasNextPage, 'aria-label':'下一页', title:'下一页'})))),
+    h('footer', {className:'jsd-spectrum-footer'},
+      h('div', {className:'jsd-spectrum-footer-summary'}, h('span', {'aria-live':'polite'}, selectionCount),
+        selectionError ? h('span', {role:'alert'}, selectionError) :
+          selectionNotice && h('span', {role:'status'}, selectionNotice)),
+      h('div', {className:'jsd-spectrum-actions'},
+        button('取消', onClose, {disabled:busy}),
+        button(confirmLabel, onConfirm, {className:'jsd-expert-primary', disabled:busy || confirmDisabled}))));
+}
+
 /** Spectrum selection enriches the native composer; submission and history stay native. */
-function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
+function spectrumPickerSource(scope, {React, api, marker, icons, show}) {
   const h = React.createElement, {useEffect, useState} = React;
   registerSpectrumAttachments(scope, {React});
-  const limit = 20;
+  const limit = 20, chartLimit = 12;
+  const allPages = chart => Array.from({length:chart.pageCount}, (_,index) => index + 1);
   let entry = null;
   try {
     const value = new URL(location.href).searchParams.get('spectrum');
@@ -908,31 +1004,52 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
       entry = [...new Set(ids)];
     }
   } catch { entry = []; }
-  let launch, launched = null;
-  const listeners = new Set();
-  const subscribe = fn => {listeners.add(fn); return () => listeners.delete(fn);};
-  const snapshot = () => launched;
+  let launch;
   async function business(path, signal) {
     const response = await fetch('/api/v1/spc/' + path, {credentials:'same-origin', signal, cache:'no-store'});
     const result = await response.json().catch(() => ({}));
     if (!response.ok || result.success === false) throw new Error(result.message || '图谱暂不可读取，请检查访问权限后重试。');
     return result.data;
   }
+  const selectionFromDraft = draft => spectrumDraftSelection(draft).selection.map(({id, versionId}) => ({id, versionId}));
+  scope.effect(() => scope.inputTriggers.registerSource({
+    trigger:'@', name:'图谱', order:1,
+    async candidates(_session, {query, quoted, signal}) {
+      if (quoted) return [];
+      const params = new URLSearchParams({keyword:query.trim(), status:'READY', page:'1', size:'8'});
+      const result = await business('charts?' + params, signal);
+      return (result.items || []).map(chart => ({
+        name:chart.title, icon:'file',
+        description:[chart.sampleName, chart.batchNo, chart.pageCount + ' 页'].filter(Boolean).join(' · '),
+        value:JSON.stringify({id:chart.id, versionId:chart.sha256}),
+      }));
+    },
+    onPick({candidate, session:{sessionId}}) {
+      const binding = scope.sessions.binding(sessionId);
+      const shell = binding && scope.conversation.input.shellFor(binding);
+      if (shell?.state.getSnapshot().phase !== 'plain') return;
+      const selected = JSON.parse(candidate.value);
+      const existing = selectionFromDraft(shell.draftSnapshot).filter(item => item.id !== selected.id);
+      show(sessionId, 'spectrum', [...existing, selected], candidate.name);
+      return {text:''};
+    },
+  }));
   const button = (label, onClick, props = {}) => h('button', {type:'button', onClick, ...props,
     className:'jsd-expert-button ' + (props.className || '')}, label);
 
   function Entry() {
     const [error, setError] = useState(''), [attempt, retry] = useState(0);
     useEffect(() => {
-      if (entry === null || launched) return;
+      if (entry === null) return;
       let alive = true;
       launch ||= api('experts', {action:'summon', expert_id:'spectrum-assistant'}).catch(error => {launch = null; throw error;});
       launch.then(async value => {
         if (!alive) return;
-        launched = {sessionId:value.session_id, ids:entry}; listeners.forEach(fn => fn());
+        const initialSelection = entry.map(id => ({id}));
         entry = null;
         const url = new URL(location.href); url.searchParams.delete('spectrum');
         history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+        show(value.session_id, 'spectrum', initialSelection);
         await scope.uiWorkspace.openSession(value.session_id);
       }).catch(error => {if (alive) setError(error.message);});
       return () => {alive = false;};
@@ -941,12 +1058,14 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
       button('重试', () => {setError(''); retry(value => value + 1);}));
   }
 
-  function Picker({sessionId, initialSelection, onClose}) {
+  function Picker({sessionId, initialSelection, initialQuery = '', onBusyChange, onClose}) {
     const [rows, setRows] = useState([]), [selected, setSelected] = useState({});
-    const [query, setQuery] = useState(''), [category, setCategory] = useState(''), [categories, setCategories] = useState([]);
+    const [query, setQuery] = useState(initialQuery), [category, setCategory] = useState(''), [categories, setCategories] = useState([]);
+    const [sampleName, setSampleName] = useState(''), [batchNo, setBatchNo] = useState('');
     const [page, setPage] = useState(1), [total, setTotal] = useState(0);
     const [loading, setLoading] = useState(true), [initializing, setInitializing] = useState(true);
     const [busy, setBusy] = useState(false), [error, setError] = useState(''), [attempt, retry] = useState(0);
+    const [selectionNotice, setSelectionNotice] = useState('');
     const initialized = React.useRef(false);
     useEffect(() => {
       const controller = new AbortController();
@@ -959,7 +1078,7 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
             setSelected(Object.fromEntries(charts.filter(chart => {
               const previous = initialSelection.find(item => item.id === chart.id);
               return !previous.versionId || previous.versionId === chart.sha256;
-            }).map(chart => [chart.id, {chart, pages:initialSelection.find(item => item.id === chart.id).pages ?? Array.from({length:chart.pageCount}, (_,index) => index+1)}])));
+            }).map(chart => [chart.id, chart])));
             if (changed) setError('部分图谱原文件已更新，请重新勾选后确认。');
             initialized.current = true;
           }
@@ -970,27 +1089,70 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
     useEffect(() => {
       const controller = new AbortController(); setLoading(true);
       const timer = setTimeout(() => {
-        const params = new URLSearchParams({keyword:query, status:'READY', page:String(page), size:'30'});
+        const params = new URLSearchParams({keyword:query.trim(), status:'READY', page:String(page), size:'30'});
         if (category) params.set('categoryId', category);
+        if (sampleName.trim()) params.set('sampleName', sampleName.trim());
+        if (batchNo.trim()) params.set('batchNo', batchNo.trim());
         business('charts?' + params, controller.signal).then(value => {
           if (!controller.signal.aborted) {setRows(value.items || []); setTotal(value.total || 0); setLoading(false);}
-        }).catch(error => {if (!controller.signal.aborted) {setError(error.message); setLoading(false);}});
+        }).catch(error => {if (!controller.signal.aborted) {setError(error.message); setRows([]); setTotal(0); setLoading(false);}});
       }, 180);
       return () => {clearTimeout(timer); controller.abort();};
-    }, [query, category, page, attempt]);
-    const count = Object.values(selected).reduce((sum, value) => sum + value.pages.length, 0);
-    const updatePages = (id, pages) => setSelected(current => ({...current, [id]:{...current[id], pages}}));
+    }, [query, category, sampleName, batchNo, page, attempt]);
+    const selectedCharts = Object.values(selected);
+    const count = selectedCharts.reduce((sum, chart) => sum + chart.pageCount, 0);
+    const chartCount = selectedCharts.length;
+    const binding = scope.sessions.binding(sessionId);
+    const shell = binding && scope.conversation.input.shellFor(binding);
+    const attachmentIds = shell?.state.getSnapshot().attachmentIds ?? [];
+    const spectrumIds = spectrumDraftSelection(shell?.draftSnapshot ?? {},
+      scope.conversation.resolveDraftAttachments(attachmentIds)).attachmentIds;
+    const remainingPages = limit - (attachmentIds.length - spectrumIds.length) - count;
+    const selectionError = chartCount > chartLimit ? '一次最多选择 12 张图谱，请减少选择。'
+      : remainingPages < 0 && '图谱图片和其他附件合计最多 20 个，请减少选择。';
+    const confirmDisabled = initializing || (!count && !initialSelection.length) || Boolean(selectionError)
+      || selectedCharts.some(chart => !chart.pageCount);
     const toggle = chart => {
-      setError('');
-      setSelected(current => {
-        if (current[chart.id]) {const next = {...current}; delete next[chart.id]; return next;}
-        if (Object.keys(current).length >= 12) {setError('一次最多选择 12 张图谱。'); return current;}
-        return {...current, [chart.id]:{chart, pages:Array.from({length:chart.pageCount}, (_,index) => index+1)}};
-      });
+      setError(''); setSelectionNotice('');
+      if (selected[chart.id]) {
+        const next = {...selected};
+        delete next[chart.id];
+        setSelected(next);
+      } else if (chartCount >= chartLimit) {
+        setSelectionNotice('一次最多选择 12 张图谱。');
+      } else if (!chart.pageCount || chart.pageCount > remainingPages) {
+        setSelectionNotice(chart.pageCount ? '此图谱超出剩余页数。' : '此图谱没有可用页面。');
+      } else {
+        setSelected({...selected, [chart.id]:chart});
+      }
+    };
+    let freePages = remainingPages;
+    let freeCharts = chartLimit - chartCount;
+    const unselected = rows.filter(chart => !selected[chart.id]);
+    const additions = unselected.filter(chart => {
+      if (freeCharts <= 0 || !chart.pageCount || chart.pageCount > freePages) return false;
+      freeCharts--;
+      freePages -= chart.pageCount;
+      return true;
+    });
+    const pageSelection = {
+      disabled:initializing,
+      canAdd:additions.length > 0,
+      add:() => {
+        setError('');
+        setSelectionNotice(additions.length < unselected.length ? '部分图谱超出剩余张数或页数。' : '');
+        setSelected({...selected, ...Object.fromEntries(additions.map(chart => [chart.id, chart]))});
+      },
+      clear:() => {
+        setError(''); setSelectionNotice('');
+        const next = {...selected};
+        for (const chart of rows) delete next[chart.id];
+        setSelected(next);
+      },
     };
     async function attach() {
-      if (busy || initializing || count > limit || Object.values(selected).some(item => !item.pages.length)) return;
-      setBusy(true); setError('');
+      if (busy || confirmDisabled) return;
+      setBusy(true); onBusyChange(true); setError('');
       let drafts = [], reference;
       try {
         reference = scope.sessions.retain(sessionId, {source:'spectrum-selection'});
@@ -1002,8 +1164,8 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
         const previous = spectrumDraftSelection(shell.draftSnapshot, scope.conversation.resolveDraftAttachments(before.attachmentIds));
         if (before.attachmentIds.length - previous.attachmentIds.length + count > limit) throw new Error('图片和附件合计最多 20 个，请减少选择。');
         const files = [], resources = [], fileOwners = [], reused = new Set();
-        for (const {chart, pages} of Object.values(selected)) {
-          const value = await api('resource', {ref:{kind:'SPECTRUM', resource_id:chart.id, version_id:chart.sha256, pages:[...pages].sort((a,b) => a-b)}});
+        for (const chart of selectedCharts) {
+          const value = await api('resource', {ref:{kind:'SPECTRUM', resource_id:chart.id, version_id:chart.sha256, pages:allPages(chart)}});
           const resource = {value, spectrumFiles:[]}; resources.push(resource);
           for (const candidate of value.candidates) {
             const page = candidate.source.anchor.page_no;
@@ -1036,55 +1198,482 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
       } catch (error) {setError(error.message);}
       finally {
         for (const draft of drafts) scope.conversation.releaseDraftAttachment(draft.id);
-        reference?.release(); setBusy(false);
+        reference?.release(); setBusy(false); onBusyChange(false);
       }
     }
-    return h(Modal, {open:true, title:'选择图谱与页面', closeLabel:'关闭图谱选择', className:'jsd-spectrum-dialog',
-      contentClassName:'jsd-spectrum-picker', backdropBlur:false, onClose:() => {if (!busy) onClose();}},
-      h('p', {className:'jsd-spectrum-hint'}, '已选图谱与当前问题同步。可调整页码或取消勾选，确认后更新问题中的图片。'),
-      h('div', {className:'jsd-spectrum-filters'},
-        h('input', {type:'search', placeholder:'搜索图谱、样品或批号', 'aria-label':'搜索图谱', value:query, disabled:busy,
-          onChange:event => {setQuery(event.target.value); setPage(1);}}),
-        h('select', {'aria-label':'图谱分类', value:category, disabled:busy, onChange:event => {setCategory(event.target.value); setPage(1);}},
-          h('option', {value:''}, '全部分类'), categories.map(item => h('option', {key:item.id, value:item.id}, item.name)))),
-      error && h('div', {role:'alert', className:'jsd-expert-error jsd-spectrum-error'}, error, ' ', button('重试', () => {setError(''); retry(value => value + 1);}, {disabled:busy})),
-      h('div', {className:'jsd-spectrum-chart-list', 'aria-label':'可选图谱', 'aria-busy':loading},
-        loading ? h('p', {role:'status'}, '正在读取图谱…') : !rows.length ? h('p', null, '没有符合条件的图谱。') : rows.map(chart =>
-          h('label', {key:chart.id, className:'jsd-spectrum-chart'},
-            h('input', {type:'checkbox', checked:Boolean(selected[chart.id]), disabled:busy || initializing, onChange:() => toggle(chart)}),
-            h('span', null, h('strong', null, chart.title), h('small', null, [chart.categoryName, chart.sampleName, chart.batchNo, chart.pageCount + ' 页'].filter(Boolean).join(' · ')))))),
-      h('div', {className:'jsd-spectrum-pagination'}, h('span', null, total + ' 张图谱'),
-        button('上一页', () => setPage(value => value-1), {disabled:busy || page <= 1}), h('span', null, page),
-        button('下一页', () => setPage(value => value+1), {disabled:busy || page*30 >= total})),
-      h('div', {className:'jsd-spectrum-selected', 'aria-label':'已选图谱页面'}, Object.values(selected).map(({chart, pages}) =>
-        h('section', {key:chart.id}, h('div', {className:'jsd-spectrum-selected-title'}, h('strong', null, chart.title),
-          button('移除', () => toggle(chart), {disabled:busy, 'aria-label':'移除 ' + chart.title})),
-        h('div', {className:'jsd-spectrum-pages', role:'group', 'aria-label':chart.title + ' 页码'},
-          Array.from({length:chart.pageCount}, (_,index) => index+1).map(number => h('label', {key:number},
-            h('input', {type:'checkbox', checked:pages.includes(number), disabled:busy || (!pages.includes(number) && count >= limit),
-              onChange:() => updatePages(chart.id, pages.includes(number) ? pages.filter(value => value !== number) : [...pages, number])}), '第 ' + number + ' 页')))))),
-      h('footer', {className:'jsd-spectrum-footer'}, h('span', null, Object.keys(selected).length + ' 张图谱 · ' + count + ' / 20 页'),
-        count > limit && h('span', {role:'alert'}, '所选页面超过 20 页，请取消部分页面后确认。'),
-        button(busy ? '正在准备图谱…' : '确认选择', () => void attach(), {className:'jsd-expert-primary', disabled:busy || initializing || (!count && !initialSelection.length) || count > limit || Object.values(selected).some(item => !item.pages.length)})));
-  }
-  function Selector({sessionId, useInput}) {
-    const {expert} = useExpert(sessionId), input = useInput(value => value);
-    const current = React.useSyncExternalStore(subscribe, snapshot, snapshot);
-    const [open, setOpen] = useState(false), [initialSelection, setInitialSelection] = useState([]);
-    const selected = spectrumDraftSelection(input).selection;
-    useEffect(() => {
-      if (current?.sessionId === sessionId) {setInitialSelection(current.ids.map(id => ({id}))); setOpen(true); launched = null; listeners.forEach(fn => fn());}
-    }, [current, sessionId]);
-    if (expert?.id !== 'spectrum-assistant') return null;
-    return h(React.Fragment, null,
-      button(selected.length ? '已选 ' + selected.length + ' 张图谱' : '添加图谱', () => {setInitialSelection(selected); setOpen(true);}, {className:'jsd-spectrum-add', disabled:input.phase !== 'plain', 'aria-label':'添加图谱并选择页面'}),
-      open && h(Picker, {sessionId, initialSelection, onClose:() => setOpen(false)}));
+    const change = setter => event => {setter(event.target.value); setPage(1);};
+    const filterCount = [category, sampleName.trim(), batchNo.trim()].filter(Boolean).length;
+    return h(ResourceSelectionDialog, {
+      React, icons,
+      search:{placeholder:'搜索图谱、样品或批号', 'aria-label':'搜索图谱', value:query, onChange:change(setQuery)},
+      filter:h('select', {'aria-label':'图谱分类', value:category, disabled:busy, onChange:change(setCategory)},
+      h('option', {value:''}, '全部分类'), categories.map(item => h('option', {key:item.id, value:item.id}, item.name))),
+      advancedFilters:[
+        {label:'样品名称', control:h('input', {type:'search', value:sampleName, disabled:busy, onChange:change(setSampleName)})},
+        {label:'批号', control:h('input', {type:'search', value:batchNo, disabled:busy, onChange:change(setBatchNo)})},
+      ],
+      filterCount, canReset:Boolean(filterCount || query.trim()),
+      onReset:() => {setQuery(''); setCategory(''); setSampleName(''); setBatchNo(''); setPage(1);},
+      listLabel:'可选图谱', loading, loadingLabel:'正在读取图谱…', emptyLabel:'没有符合条件的图谱。',
+      rows:rows.map(chart => ({
+        id:chart.id, title:chart.title, checked:Boolean(selected[chart.id]), disabled:initializing, onToggle:() => toggle(chart),
+        description:[chart.categoryName, chart.sampleName, chart.batchNo, chart.pageCount + ' 页'].filter(Boolean).join(' · '),
+      })),
+      totalLabel:total + ' 张图谱', pageSelection, page, setPage, hasNextPage:page*30 < total,
+      selectionCount:chartCount + ' 张图谱 · ' + count + ' / 20 页', busy,
+      selectionError, selectionNotice,
+      error, onRetry:() => {setError(''); retry(value => value + 1);},
+      confirmLabel:busy ? '正在准备图谱…' : '确认图谱',
+      confirmDisabled,
+      onConfirm:() => void attach(), onClose,
+    });
   }
   scope.slots.inject('shell.overlay', () => scope.slots.register({name:'shell.overlay', id:'enterprise-spectrum-entry'}, Entry));
-  scope.slots.inject('conversation.input.left', () => scope.slots.register({name:'conversation.input.left', id:'enterprise-spectrum-picker', order:-15,
-    inject:sessionId => ({sessionId})}, Selector));
+  return {id:'spectrum', label:'图谱', expertId:'spectrum-assistant', Picker, selectionFromDraft};
 }
-;return {registerSpectrumUI,SpectrumResourceBody};})();
+;return {spectrumPickerSource,SpectrumResourceBody,replaceBusinessReferences,ResourceSelectionDialog};})();
+  const experimentUI = (()=>{const PAGE_SIZE = 20;
+const SELECTION_LIMIT = 8;
+const EXPERIMENT_STATUS = {
+  DRAFT:'草稿', PENDING:'待开始', IN_PROGRESS:'进行中', PENDING_REVIEW:'待审核',
+  APPROVED:'审核通过，待发布', RETURNED:'已退回', COMPLETED:'已发布', VOIDED:'已作废',
+};
+const EXPERIMENT_SOURCE = {
+  PROJECT:'项目同步', TEMPLATE:'模板新增', MANUAL:'手工录入', EXCEL_IMPORT:'Excel 导入', OCR_IMPORT:'OCR 导入',
+};
+
+function experimentReferences(draft) {
+  const selected = new Map();
+  for (const item of draft.references || draft.occurrences || []) {
+    try {
+      const {ref, label, experiment} = JSON.parse(item.ref);
+      if (ref?.kind === 'EXPERIMENT') selected.set(ref.resource_id, {id:ref.resource_id, title:label, ...experiment, ref});
+    } catch { /* Other reference providers can use non-JSON references. */ }
+  }
+  return selected;
+}
+
+async function readExperimentData(path, signal) {
+  const response = await fetch('/api/v1/' + path, {credentials:'same-origin', signal, cache:'no-store'});
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result.success === false || !result.data) {
+    throw new Error(result.message || '无法读取实验，请检查权限后重试。');
+  }
+  return result.data;
+}
+
+function experimentPickerSource(scope, {React, marker, icons, replaceBusinessReferences, ResourceSelectionDialog}) {
+  const h = React.createElement, {useEffect, useState} = React;
+  function Picker({sessionId, initialSelection, draftRev, onBusyChange, onClose}) {
+    const [selected, setSelected] = useState(initialSelection);
+    const [criteria, setCriteria] = useState({});
+    const [categories, setCategories] = useState([]), [projects, setProjects] = useState([]);
+    const [owners, setOwners] = useState([]);
+    const [optionsError, setOptionsError] = useState('');
+    const [page, setPage] = useState(1), [attempt, retry] = useState(0);
+    const [result, setResult] = useState({items:[], total:0});
+    const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false);
+    const [listError, setListError] = useState(''), [saveError, setSaveError] = useState('');
+    const [selectionNotice, setSelectionNotice] = useState('');
+    const ownerOptionsId = React.useId();
+    const ownerName = criteria.ownerName || '';
+    const {dateFrom = '', dateTo = ''} = criteria;
+    const invalidDateRange = Boolean(dateFrom && dateTo && dateFrom > dateTo);
+    useEffect(() => {
+      const controller = new AbortController();
+      const {signal} = controller;
+      setOptionsError('');
+      Promise.allSettled([
+        readExperimentData('experiment-categories', signal),
+        readExperimentData('projects?page=1&size=200', signal),
+      ]).then(([categoryResult, projectResult]) => {
+        if (signal.aborted) return;
+        if (categoryResult.status === 'fulfilled') setCategories(categoryResult.value);
+        if (projectResult.status === 'fulfilled') setProjects(projectResult.value.items || []);
+        if ([categoryResult, projectResult].some(result => result.status === 'rejected'))
+          setOptionsError('部分实验筛选选项加载失败。');
+      });
+      return () => controller.abort();
+    }, [attempt]);
+    useEffect(() => {
+      const controller = new AbortController();
+      const timer = setTimeout(async () => {
+        try {
+          const names = await readExperimentData('experiments/owner-names?' + new URLSearchParams({keyword:ownerName.trim()}),
+            controller.signal);
+          if (!controller.signal.aborted) setOwners(names);
+        } catch {
+          if (!controller.signal.aborted) setOwners([]);
+        }
+      }, 180);
+      return () => {clearTimeout(timer); controller.abort();};
+    }, [ownerName, attempt]);
+    useEffect(() => {
+      if (invalidDateRange) {
+        setLoading(false);
+        setListError('');
+        return;
+      }
+      const controller = new AbortController();
+      setLoading(true); setListError('');
+      const timer = setTimeout(async () => {
+        const params = new URLSearchParams({page:String(page), size:String(PAGE_SIZE)});
+        const {categoryId, ...fields} = criteria;
+        if (categoryId === 'UNCATEGORIZED') params.set('uncategorized', 'true');
+        else if (categoryId) params.set('categoryId', categoryId);
+        for (const [key, value] of Object.entries(fields))
+          if (value.trim()) params.set(key, value.trim());
+        try {
+          const data = await readExperimentData('experiments?' + params, controller.signal);
+          if (!controller.signal.aborted) setResult(data);
+        } catch (error) {
+          if (!controller.signal.aborted) setListError(error.message);
+        } finally {
+          if (!controller.signal.aborted) setLoading(false);
+        }
+      }, 180);
+      return () => {clearTimeout(timer); controller.abort();};
+    }, [criteria, invalidDateRange, page, attempt]);
+
+    const toggle = row => {
+      setSaveError(''); setSelectionNotice('');
+      setSelected(current => {
+        const next = new Map(current);
+        if (next.has(row.id)) next.delete(row.id);
+        else if (next.size < SELECTION_LIMIT) next.set(row.id, row);
+        return next;
+      });
+    };
+    async function confirm() {
+      setBusy(true); onBusyChange(true); setSaveError('');
+      let retained;
+      try {
+        retained = scope.sessions.retain(sessionId, {source:'experiment-selection'});
+        const binding = await retained.ready;
+        if (!binding) throw new Error('会话已关闭，请重新打开后添加实验。');
+        const shell = scope.conversation.input.shellFor(binding);
+        const refs = await Promise.all([...selected.values()].map(async row => {
+          const ref = row.ref ?? await readExperimentData('experiments/' + row.id + '/analysis-reference?revision=' + row.revision);
+          const label = row.experimentNo ? row.experimentNo + ' · ' + row.title : row.title;
+          const experiment = {title:row.title, experimentNo:row.experimentNo, ownerName:row.ownerName,
+            projectName:row.projectName, experimentDate:row.experimentDate, versionNo:row.versionNo};
+          return {source:'企业资料', ref:JSON.stringify({ref, label, experiment}), label,
+            appearance:'file', clipboardText:marker(label, ref)};
+        }));
+        const current = shell.state.getSnapshot();
+        if (scope.sessions.binding(sessionId) !== binding || current.phase !== 'plain' || current.draftRev !== draftRev)
+          throw new Error('问题已变化，请重新打开实验选择后确认。');
+        shell.setDraft(replaceBusinessReferences(shell.draftSnapshot, 'EXPERIMENT', refs));
+        onClose();
+        shell.focus();
+      } catch (error) {setSaveError(error.message);}
+      finally {retained?.release(); setBusy(false); onBusyChange(false);}
+    }
+    const change = key => event => {
+      const value = event.target.value;
+      setCriteria(previous => ({...previous, [key]:value}));
+      setPage(1);
+    };
+    const select = (key, label, placeholder, options) => h('select',
+      {'aria-label':label, value:criteria[key] || '', disabled:busy, onChange:change(key)},
+      h('option', {value:''}, placeholder),
+      options.map(([value, text]) => h('option', {key:value, value}, text)));
+    const filterCount = ['categoryId', 'projectId', 'ownerName', 'sourceType', 'format', 'status']
+      .filter(key => criteria[key]?.trim()).length + Number(Boolean(dateFrom || dateTo));
+    const dateInput = (key, label, value, limit) => h('label', {key}, h('span', null, label),
+      h('input', {type:'date', value, ...limit, disabled:busy, 'aria-invalid':invalidDateRange, onChange:change(key)}));
+    const hideRows = Boolean(listError || invalidDateRange);
+    const pageRows = hideRows ? [] : result.items;
+    const unselected = pageRows.filter(row => !selected.has(row.id));
+    const additions = unselected.slice(0, Math.max(0, SELECTION_LIMIT - selected.size));
+    const pageSelection = {
+      canAdd:additions.length > 0,
+      add:() => {
+        setSaveError('');
+        setSelectionNotice(additions.length < unselected.length ? '已达到 8 条实验上限。' : '');
+        setSelected(new Map([...selected, ...additions.map(row => [row.id, row])]));
+      },
+      clear:() => {
+        setSaveError(''); setSelectionNotice('');
+        const next = new Map(selected);
+        for (const row of pageRows) next.delete(row.id);
+        setSelected(next);
+      },
+    };
+    return h(ResourceSelectionDialog, {
+      React, icons,
+      search:{placeholder:'搜索实验名称或编号', 'aria-label':'搜索实验名称或编号',
+        value:criteria.keyword || '', onChange:change('keyword')},
+      filter:select('status', '实验状态', '全部状态', Object.entries(EXPERIMENT_STATUS)),
+      advancedFilters:[
+        {label:'实验分类', control:select('categoryId', '实验分类', '全部分类', [
+          ...categories.map(item => [item.id, item.name]), ['UNCATEGORIZED', '未分类'],
+        ])},
+        {label:'所属项目', control:select('projectId', '所属项目', '全部项目',
+          projects.map(item => [item.id, [item.projectCode, item.name].filter(Boolean).join(' · ')]))},
+        {label:'实验人', control:h(React.Fragment, null,
+          h('input', {type:'search', placeholder:'全部实验人', value:ownerName, list:ownerOptionsId,
+            disabled:busy, onChange:change('ownerName')}),
+          h('datalist', {id:ownerOptionsId}, owners.map(name => h('option', {key:name, value:name}))))},
+        {label:'记录来源', control:select('sourceType', '记录来源', '全部来源', Object.entries(EXPERIMENT_SOURCE))},
+        {label:'文件格式', control:select('format', '文件格式', '全部格式', [['EXCEL', 'Excel'], ['WORD', 'Word']])},
+        {label:'实验日期', group:true, control:[
+          dateInput('dateFrom', '开始日期', dateFrom, {max:dateTo || undefined}),
+          dateInput('dateTo', '结束日期', dateTo, {min:dateFrom || undefined}),
+        ]},
+      ],
+      filterCount, canReset:Boolean(filterCount || criteria.keyword?.trim()), onReset:() => {setCriteria({}); setPage(1);},
+      listLabel:'可选实验', loading, loadingLabel:'正在读取实验…',
+      emptyLabel:invalidDateRange ? null : listError ? '暂时无法显示实验。' : '没有符合条件的实验。',
+      rows:pageRows.map(row => ({
+        id:row.id, title:row.title, checked:selected.has(row.id),
+        description:[row.projectName, row.ownerName, row.experimentDate, 'V' + row.versionNo, row.experimentNo].filter(Boolean).join(' · '),
+        disabled:!selected.has(row.id) && selected.size >= SELECTION_LIMIT, onToggle:() => toggle(row),
+      })),
+      totalLabel:loading || hideRows ? '' : result.total + ' 条实验',
+      pageSelection, page, setPage, hasNextPage:!hideRows && page * PAGE_SIZE < result.total,
+      selectionCount:'已选 ' + selected.size + ' / ' + SELECTION_LIMIT + ' 条实验', selectionNotice, busy,
+      error:invalidDateRange ? '开始日期不能晚于结束日期。' : listError || saveError || optionsError,
+      onRetry:!invalidDateRange && (listError || (!saveError && optionsError)) ? () => retry(value => value + 1) : undefined,
+      confirmLabel:busy ? '正在确认…' : '确认实验',
+      confirmDisabled:!initialSelection.size && !selected.size, onConfirm:() => void confirm(), onClose,
+    });
+  }
+
+  return {id:'experiment', label:'实验', Picker, selectionFromDraft:experimentReferences};
+}
+;return {experimentPickerSource};})();
+  const businessPicker = (()=>{function registerBusinessPicker(scope, {React, Modal, icon, useExpert, createSources}) {
+  const h = React.createElement;
+  const listeners = new Set();
+  let open = null;
+  const subscribe = listener => {listeners.add(listener); return () => listeners.delete(listener);};
+  const snapshot = () => open;
+  function setOpen(value) {
+    open = value;
+    listeners.forEach(listener => listener());
+  }
+  const sources = createSources((sessionId, sourceId, initialSelection, initialQuery) => {
+    setOpen({sessionId, sourceId, initialSelection, initialQuery});
+  });
+  function shellFor(sessionId) {
+    const binding = scope.sessions.binding(sessionId);
+    return binding && scope.conversation.input.shellFor(binding);
+  }
+
+  function Picker({request, defaultSource, shell, onClose}) {
+    const [draft] = React.useState(() => ({snapshot:shell.draftSnapshot, revision:shell.state.getSnapshot().draftRev}));
+    const [active, setActive] = React.useState(request.sourceId ?? defaultSource);
+    const [visited, setVisited] = React.useState(() => new Set([active]));
+    const [busy, setBusy] = React.useState(false);
+    const tabId = React.useId();
+    function select(id) {
+      if (busy) return;
+      setVisited(previous => previous.has(id) ? previous : new Set([...previous, id]));
+      setActive(id);
+    }
+    function navigate(event, index) {
+      const last = sources.length - 1;
+      const positions = {ArrowLeft:index === 0 ? last : index - 1, ArrowRight:index === last ? 0 : index + 1, Home:0, End:last};
+      const next = positions[event.key];
+      if (busy || next === undefined) return;
+      event.preventDefault();
+      select(sources[next].id);
+      event.currentTarget.children[next]?.focus();
+    }
+    const selections = React.useMemo(() => new Map(sources.map(source => [
+      source.id,
+      source.id === request.sourceId && request.initialSelection !== undefined
+        ? request.initialSelection : source.selectionFromDraft(draft.snapshot),
+    ])), [draft, request]);
+
+    return h(Modal, {
+      open:true, title:'添加业务资料', closeLabel:'关闭业务资料选择', className:'jsd-spectrum-dialog',
+      contentClassName:'jsd-spectrum-picker', backdropBlur:false, onClose:() => {if (!busy) onClose();},
+    },
+    h('div', {className:'jsd-business-picker-tabs', role:'tablist', 'aria-label':'资料类型',
+      onKeyDown:event => navigate(event, sources.findIndex(source => source.id === active))},
+    sources.map(source => h('button', {type:'button', key:source.id, role:'tab', id:tabId + source.id,
+      'aria-selected':active === source.id, 'aria-controls':tabId + source.id + '-panel',
+      tabIndex:active === source.id ? 0 : -1, disabled:busy, onClick:() => select(source.id)}, source.label))),
+    sources.map(source => h('div', {key:source.id, className:'jsd-business-picker-panel',
+      id:tabId + source.id + '-panel', role:'tabpanel', 'aria-labelledby':tabId + source.id, hidden:source.id !== active},
+    visited.has(source.id) && h(source.Picker, {
+      sessionId:request.sessionId, initialSelection:selections.get(source.id), draftRev:draft.revision,
+      initialQuery:source.id === request.sourceId ? request.initialQuery : undefined,
+      onBusyChange:setBusy, onClose,
+    }))));
+  }
+
+  function Selector({sessionId}) {
+    const request = React.useSyncExternalStore(subscribe, snapshot, snapshot);
+    const {expert} = useExpert(sessionId);
+    React.useEffect(() => () => {if (open?.sessionId === sessionId) setOpen(null);}, [sessionId]);
+    if (request?.sessionId !== sessionId) return null;
+    const shell = shellFor(sessionId);
+    if (!shell) return null;
+    const defaultSource = sources.find(source => source.expertId === expert?.id && source.expertId)?.id ?? sources[0].id;
+    return h(Picker, {request, defaultSource, shell, onClose:() => {if (open === request) setOpen(null);}});
+  }
+
+  scope.effect(() => scope.commandUi.register({
+    name:'add-business-resource',
+    label:() => '添加业务资料',
+    icon,
+    available:({sessionId}) => shellFor(sessionId)?.state.getSnapshot().phase === 'plain',
+    ui:{kind:'action', run:({sessionId}) => setOpen({sessionId})},
+  }));
+  scope.slots.inject('conversation.input.left', () => scope.slots.register({
+    name:'conversation.input.left', id:'enterprise-business-picker', inject:sessionId => ({sessionId}),
+  }, Selector));
+}
+
+const PROJECT_STATUS = {
+  NOT_STARTED:'未开始', IN_PROGRESS:'进行中', PAUSED:'已暂停', COMPLETED:'已完成', CANCELLED:'已取消',
+};
+const PROJECT_PRIORITY = {HIGH:'高', MEDIUM:'中', LOW:'低'};
+const LIBRARY_SCOPE = {INTERNAL:'内部库', EXTERNAL:'外部库'};
+const PAGE_SIZE = 20;
+
+const catalogs = [
+  {
+    id:'project', label:'项目', itemLabel:'项目', unit:'个', kind:'PROJECT', path:'projects',
+    placeholder:'搜索项目名称或编号', filter:['status', '项目状态', '全部状态', PROJECT_STATUS],
+    projectFilters:true,
+    row:item => ({
+      id:item.id, title:item.name,
+      description:[item.projectCode, PROJECT_STATUS[item.status], item.owner].filter(Boolean).join(' · '),
+      ref:{kind:'PROJECT', resource_id:item.id, version_id:String(item.version)},
+    }),
+  },
+  {
+    id:'knowledge', label:'知识库', itemLabel:'文档', unit:'篇', kind:'KB_PUBLICATION', path:'knowledge/documents',
+    placeholder:'搜索知识库文档', filter:['scope', '知识库范围', '全部范围', LIBRARY_SCOPE],
+    fixedFilters:{lifecycleStatus:'ACTIVE', reviewStatus:'PUBLISHED'},
+    row:item => {
+      const available = Boolean(item.currentPublicationId) && item.aiStatus === 'APPROVED';
+      return {
+        id:item.id, title:item.title,
+        description:[LIBRARY_SCOPE[item.libraryScope], item.categoryName, !available && '未获 AI 授权'].filter(Boolean).join(' · '),
+        ref:available ? {kind:'KB_PUBLICATION', resource_id:item.id, publication_id:item.currentPublicationId} : null,
+      };
+    },
+  },
+];
+
+function catalogPickerSources(scope, {React, marker, icons, replaceBusinessReferences, ResourceSelectionDialog}) {
+  const h = React.createElement, {useEffect, useState} = React;
+  return catalogs.map(({id, label, itemLabel, unit, kind, path, placeholder, filter, projectFilters, fixedFilters, row:toRow}) => {
+    function selectionFromDraft(draft) {
+      const selected = new Map();
+      for (const item of draft.references || draft.occurrences || []) {
+        try {
+          const {ref, label} = JSON.parse(item.ref);
+          if (ref?.kind === kind && !ref.only) selected.set(ref.resource_id, {ref, title:label || item.label});
+        } catch { /* Other providers may use non-JSON references. */ }
+      }
+      return selected;
+    }
+
+    function Picker({sessionId, initialSelection, draftRev, onClose}) {
+      const [selected, setSelected] = useState(initialSelection);
+      const [criteria, setCriteria] = useState({});
+      const [page, setPage] = useState(1), [attempt, retry] = useState(0);
+      const [result, setResult] = useState({items:[], total:0});
+      const [loading, setLoading] = useState(true), [listError, setListError] = useState(''), [saveError, setSaveError] = useState('');
+      useEffect(() => {
+        const controller = new AbortController();
+        const {signal} = controller;
+        setLoading(true); setListError('');
+        const timer = setTimeout(async () => {
+          const params = new URLSearchParams({page:String(page), size:String(PAGE_SIZE), ...fixedFilters});
+          for (const [key, value] of Object.entries(criteria))
+            if (value.trim()) params.set(key, value.trim());
+          try {
+            const response = await fetch('/api/v1/' + path + '?' + params, {credentials:'same-origin', signal, cache:'no-store'});
+            const value = await response.json().catch(() => ({}));
+            if (!response.ok || value.success === false || !value.data)
+              throw new Error(value.message || '暂时无法读取' + itemLabel + '。');
+            if (!signal.aborted) setResult(value.data);
+          } catch (error) {
+            if (!signal.aborted) setListError(error.message);
+          } finally {
+            if (!signal.aborted) setLoading(false);
+          }
+        }, 180);
+        return () => {clearTimeout(timer); controller.abort();};
+      }, [criteria, page, attempt]);
+
+      const rows = listError ? [] : result.items.map(toRow);
+      const additions = rows.filter(row => row.ref && !selected.has(row.id));
+      const change = key => event => {
+        const value = event.target.value;
+        setCriteria(previous => ({...previous, [key]:value})); setPage(1);
+      };
+      const select = (key, name, empty, options) => h('select',
+        {'aria-label':name, value:criteria[key] || '', onChange:change(key)},
+        h('option', {value:''}, empty),
+        Object.entries(options).map(([value, text]) => h('option', {key:value, value}, text)));
+      const toggle = row => setSelected(current => {
+        const next = new Map(current);
+        if (next.has(row.id)) next.delete(row.id);
+        else if (row.ref) next.set(row.id, row);
+        return next;
+      });
+      function confirm() {
+        const binding = scope.sessions.binding(sessionId);
+        const shell = binding && scope.conversation.input.shellFor(binding);
+        const current = shell?.state.getSnapshot();
+        if (current?.phase !== 'plain' || current.draftRev !== draftRev) {
+          setSaveError('消息草稿已变化，请重新打开后选择。');
+          return;
+        }
+        const references = [...selected.values()].map(({ref, title}) => ({
+          source:'企业资料', ref:JSON.stringify({ref, label:title}), label:title,
+          appearance:'file', clipboardText:marker(title, ref),
+        }));
+        shell.setDraft(replaceBusinessReferences(shell.draftSnapshot, kind, references));
+        onClose();
+        shell.focus();
+      }
+      return h(ResourceSelectionDialog, {
+        React, icons,
+        search:{placeholder, 'aria-label':placeholder, value:criteria.keyword || '', onChange:change('keyword')},
+        filter:select(...filter),
+        advancedFilters:projectFilters ? [
+          {label:'优先级', control:select('priority', '项目优先级', '全部优先级', PROJECT_PRIORITY)},
+          {label:'负责人', control:h('input', {type:'search', value:criteria.owner || '', onChange:change('owner')})},
+        ] : [],
+        filterCount:Object.entries(criteria).filter(([key, value]) => key !== 'keyword' && value.trim()).length,
+        canReset:Object.values(criteria).some(value => value.trim()),
+        onReset:() => {setCriteria({}); setPage(1);},
+        listLabel:'可选' + itemLabel, loading, loadingLabel:'正在读取' + itemLabel + '…',
+        emptyLabel:listError ? null : '没有符合条件的' + itemLabel + '。',
+        rows:rows.map(row => ({
+          id:row.id, title:row.title, description:row.description, checked:selected.has(row.id),
+          disabled:!row.ref && !selected.has(row.id), onToggle:() => toggle(row),
+        })),
+        totalLabel:loading || listError ? '' : result.total + ' ' + unit + itemLabel,
+        page, setPage, hasNextPage:!listError && page * PAGE_SIZE < result.total,
+        pageSelection:{
+          total:rows.filter(row => row.ref || selected.has(row.id)).length,
+          canAdd:additions.length > 0,
+          add:() => setSelected(current => new Map([...current, ...additions.map(row => [row.id, row])])),
+          clear:() => setSelected(current => {
+            const next = new Map(current);
+            for (const row of rows) next.delete(row.id);
+            return next;
+          }),
+        },
+        selectionCount:'已选 ' + selected.size + ' ' + unit + itemLabel,
+        error:saveError || listError, onRetry:listError && (() => retry(value => value + 1)),
+        confirmLabel:'确认' + itemLabel, confirmDisabled:!initialSelection.size && !selected.size, onConfirm:confirm, onClose,
+      });
+    }
+    return {id, label, Picker, selectionFromDraft};
+  });
+}
+;return {registerBusinessPicker,catalogPickerSources};})();
   const base = '/agent/';
   async function api(action, body, signal) {
     const response = await fetch(base + 'business/' + action, { method: 'POST',
@@ -1220,33 +1809,364 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
   const refOnly = value => {const {only, ...ref} = value; return ref;};
   const originalPdfSlot = '@jsd-aird/original.pdf';
   const nativePdfKey = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/pdf';
+  const pdfLanguages = {
+    en: {code:'EN', name:'英文'}, 'zh-CN': {code:'CN', name:'简体中文'},
+    ja: {code:'JA', name:'日文'}, ko: {code:'KO', name:'韩文'},
+  };
+  const commonPdfLanguages = Object.keys(pdfLanguages);
+  // PDFMathTranslate-next 2.10.2 GUI language catalog.
+  const additionalPdfLanguages = [
+    "zh-HK", "zh-TW", "pl", "ru", "es", "pt", "pt-BR", "fr",
+    "ms", "id", "tk", "tl", "vi", "kk", "de", "nl", "ga", "it", "el", "sv",
+    "da", "no", "is", "fi", "uk", "cs", "ro", "hu", "sk", "hr", "et", "lv",
+    "lt", "be", "mk", "sq", "sr", "sl", "ca", "bg", "mt", "sw", "am", "om",
+    "ti", "ht", "la", "lo", "ml", "gu", "th", "my", "ta", "te", "or", "hy",
+    "mn", "ka", "km", "bs", "lb", "rm", "tr", "si", "uz", "ky", "tg", "ab",
+    "aa", "af", "ak", "an", "av", "ee", "ay", "oj", "oc", "os", "pi", "ba",
+    "eu", "br", "ch", "ce", "cv", "tn", "nr", "ng", "fo", "fj", "fy", "lg",
+    "kg", "kl", "cu", "gn", "ia", "hz", "ki", "rn", "rw", "gl", "kr", "kw",
+    "kv", "xh", "co", "cr", "qu", "ku", "kj", "li", "ln", "gv", "mg", "mh",
+    "mi", "nv", "na", "ny", "nn", "sc", "se", "sm", "sg", "sn", "eo", "gd",
+    "so", "st", "tt", "ty", "to", "tw", "wa", "cy", "ve", "vo", "ie", "ho",
+    "ig", "io", "iu", "ik", "ii", "yo", "za", "ts", "zu",
+  ];
+  const languageNames = new Intl.DisplayNames(['zh-CN'], {type:'language'});
+  for (const code of additionalPdfLanguages) {
+    pdfLanguages[code] = {code:code.toUpperCase(), name:languageNames.of(code)};
+  }
+  pdfLanguages['zh-HK'].name = '繁体中文（香港）';
+  pdfLanguages['zh-TW'].name = '繁体中文（台湾）';
+  additionalPdfLanguages.sort((a,b)=>pdfLanguages[a].name.localeCompare(pdfLanguages[b].name,'zh-CN'));
+  const defaultPdfLanguages = {sourceLanguage:'en', targetLanguage:'zh-CN'};
+  function translationEndpoint(path, {sourceLanguage, targetLanguage}, content = false) {
+    if (!path) return null;
+    const endpoint = content ? path+'/content' : path;
+    if (sourceLanguage === 'en' && targetLanguage === 'zh-CN') return endpoint;
+    return endpoint+'?'+new URLSearchParams({sourceLanguage, targetLanguage});
+  }
   // Only immutable, same-origin source endpoints enter this adapter. Content
   // authorization remains in Java; the PDF renderer and sidebar belong to dsh.
   function originalUrl(value) {
-    try {
-      const url = new URL(value, location.origin), id = '[0-9a-f-]{36}';
-      if (url.origin !== location.origin) return null;
-      const privateSource = new RegExp('^/api/v1/agents/private-sources/'+id+'/content$').test(url.pathname)
-        && new RegExp('^'+id+'$').test(url.searchParams.get('version_id') || '');
-      const publishedSource = new RegExp('^/api/v1/knowledge/documents/'+id+'/versions/'+id+'/content$').test(url.pathname);
-      const spectrumPage = new RegExp('^/api/v1/agents/business/images/SPECTRUM/'+id+'$').test(url.pathname)
-        && url.searchParams.has('ref') && /^[1-9]\d*$/.test(url.searchParams.get('page') || '');
-      return privateSource || publishedSource || spectrumPage ? url : null;
-    } catch { return null; }
+    return sourceLinks.originalAddress(value, location.origin);
   }
+  async function requestPdfTranslation(endpoint) {
+    const csrfResponse = await fetch('/api/v1/auth/csrf', {credentials:'same-origin', cache:'no-store'});
+    if (!csrfResponse.ok) throw new Error('无法获取提交凭据');
+    const {data:csrf} = await csrfResponse.json();
+    const headers = csrf?.token ? {'X-XSRF-TOKEN':csrf.token} : {};
+    const response = await fetch(endpoint, {method:'POST', headers, credentials:'same-origin', cache:'no-store'});
+    const result = await response.json().catch(()=>null);
+    if (!response.ok || !result?.data) throw new Error(result?.message || '翻译提交失败');
+    return result.data;
+  }
+
+  function usePageTranslation(endpoint, visible, batchProcessing) {
+    const [states, setStates] = useState({});
+    const submissions = useRef(new Set());
+    const [refresh, setRefresh] = useState(0);
+    const state = states[endpoint] ?? null;
+    function update(endpoint, status) {
+      setStates(previous=>({...previous, [endpoint]:status}));
+    }
+    useEffect(() => {
+      if (!endpoint || !visible) return;
+      const controller = new AbortController();
+      let timer;
+      async function poll() {
+        try {
+          const response = await fetch(endpoint, {
+            credentials:'same-origin', cache:'no-store', signal:controller.signal
+          });
+          if (!response.ok) throw new Error('译文状态暂时无法读取');
+          const {data} = await response.json();
+          if (controller.signal.aborted || submissions.current.has(endpoint)) return;
+          update(endpoint, data.status);
+          if (data.status === 'QUEUED' || data.status === 'TRANSLATING' ||
+              (batchProcessing && data.status !== 'TRANSLATED')) timer = setTimeout(poll, 1800);
+        } catch {
+          if (!controller.signal.aborted && !submissions.current.has(endpoint)) update(endpoint, 'LOOKUP_FAILED');
+          if (!controller.signal.aborted && batchProcessing) timer = setTimeout(poll, 3000);
+        }
+      }
+      void poll();
+      return () => {controller.abort(); clearTimeout(timer);};
+    }, [endpoint, visible, refresh, batchProcessing]);
+    async function submit(requestEndpoint) {
+      const status = states[requestEndpoint];
+      if (status === 'LOOKUP_FAILED') {
+        setRefresh(value => value + 1);
+        return;
+      }
+      if (status === 'TRANSLATED' || status === 'QUEUED' || status === 'TRANSLATING') return;
+      if (submissions.current.has(requestEndpoint)) return;
+      submissions.current.add(requestEndpoint);
+      update(requestEndpoint, 'SUBMITTING');
+      try {
+        const data = await requestPdfTranslation(requestEndpoint);
+        update(requestEndpoint, data.status);
+        setRefresh(value => value + 1);
+      } catch {
+        update(requestEndpoint, 'SUBMIT_FAILED');
+      } finally {
+        submissions.current.delete(requestEndpoint);
+      }
+    }
+    return {state, submit};
+  }
+
+  function usePdfTranslationBatch(endpoint, visible) {
+    const [batches, setBatches] = useState({});
+    const [refresh, setRefresh] = useState(0);
+    const submissions = useRef(new Set());
+    const current = batches[endpoint];
+    useEffect(()=>{
+      if (!endpoint || !visible) return;
+      const controller = new AbortController();
+      let timer;
+      async function poll() {
+        if (submissions.current.has(endpoint)) return;
+        try {
+          const response = await fetch(endpoint, {credentials:'same-origin', cache:'no-store', signal:controller.signal});
+          if (!response.ok) throw new Error('无法读取翻译进度');
+          const {data} = await response.json();
+          if (controller.signal.aborted || submissions.current.has(endpoint)) return;
+          setBatches(previous=>({...previous,[endpoint]:{...previous[endpoint],data}}));
+          if (data?.processing) timer = setTimeout(poll, 3500);
+        } catch {
+          if (!controller.signal.aborted && current?.data?.processing) timer = setTimeout(poll, 5000);
+        }
+      }
+      void poll();
+      return ()=>{controller.abort(); clearTimeout(timer);};
+    }, [endpoint, visible, refresh, current?.data?.processing]);
+    async function submit(batchEndpoint, range, confirmed = false) {
+      if (submissions.current.has(batchEndpoint)) return;
+      submissions.current.add(batchEndpoint);
+      setBatches(previous=>({...previous,[batchEndpoint]:{...previous[batchEndpoint],submitting:true,error:null,confirmation:null}}));
+      try {
+        const url = new URL(batchEndpoint, location.origin);
+        if (range) {
+          url.searchParams.set('firstPage', range.firstPage);
+          url.searchParams.set('lastPage', range.lastPage);
+        }
+        if (confirmed) url.searchParams.set('confirmed', 'true');
+        const result = await requestPdfTranslation(url);
+        setBatches(previous=>({...previous,[batchEndpoint]:{
+          data:result.confirmation ? previous[batchEndpoint]?.data : result.batch,
+          confirmation:result.confirmation,
+        }}));
+      } catch (error) {
+        setBatches(previous=>({...previous,[batchEndpoint]:{...previous[batchEndpoint],submitting:false,error:error.message}}));
+      } finally {
+        submissions.current.delete(batchEndpoint);
+        setRefresh(value=>value+1);
+      }
+    }
+    function dismissConfirmation() {
+      setBatches(previous=>({...previous,[endpoint]:{...previous[endpoint],confirmation:null}}));
+    }
+    return {batch:current?.data, batchError:current?.error, batchSubmitting:current?.submitting,
+      confirmation:current?.confirmation, submitBatch:submit, dismissConfirmation};
+  }
+
+  function TranslationPageProgress({batch}) {
+    const total = batch.lastPage-batch.firstPage+1;
+    return h('span',{className:'jsd-translation-meter'},
+      h('span',{'aria-hidden':true},batch.translatedPages+' / '+total),
+      h('progress',{'aria-label':'翻译进度',value:batch.translatedPages,max:total}));
+  }
+  function PdfLanguagePicker({languages, currentPage, batchSubmitting, apply, openRange, onRangeOpened}) {
+    const details = useRef(null);
+    const [draft, setDraft] = useState(languages);
+    const [moreLanguages, setMoreLanguages] = useState({});
+    const [openLanguage, setOpenLanguage] = useState(null);
+    const [scope, setScope] = useState('all');
+    const [first, setFirst] = useState(currentPage);
+    const [last, setLast] = useState(currentPage);
+    const firstInput = useRef(null);
+    useEffect(()=>{
+      if (!openRange) return;
+      setDraft(languages); setScope('range'); setFirst(currentPage); setLast(currentPage);
+      details.current.open = true;
+      onRangeOpened();
+    }, [openRange]);
+    useEffect(()=>{
+      if (scope === 'range' && details.current.open) firstInput.current?.focus();
+    }, [scope]);
+    useEffect(() => {
+      function closeOutside(event) {
+        if (details.current?.open && !details.current.contains(event.target)) details.current.open = false;
+      }
+      document.addEventListener('pointerdown', closeOutside);
+      return () => document.removeEventListener('pointerdown', closeOutside);
+    }, []);
+    function field(label, key) {
+      const expanded = openLanguage === key;
+      const values = moreLanguages[key] ? [...commonPdfLanguages,...additionalPdfLanguages] :
+        [...new Set([...commonPdfLanguages,draft[key]])];
+      return h('div',{className:'jsd-pdf-language-field'},label,
+        h('div',null,h('button',{type:'button',className:'jsd-pdf-language-trigger',
+          'aria-label':label+'：'+pdfLanguages[draft[key]].name,'aria-expanded':expanded,
+          onClick:()=>setOpenLanguage(expanded ? null : key)},pdfLanguages[draft[key]].name),
+        expanded && h('div',{className:'jsd-pdf-language-menu'},
+          h('div',{className:'jsd-pdf-language-items'},values.map(value=>h('button',{key:value,type:'button',
+            'aria-pressed':draft[key]===value,onClick:()=>{setDraft({...draft,[key]:value});setOpenLanguage(null);}},
+            pdfLanguages[value].name))),
+          !moreLanguages[key] && h('button',{type:'button',className:'jsd-pdf-more-languages',
+            onClick:()=>setMoreLanguages(previous=>({...previous,[key]:true}))},'加载更多语言'))));
+    }
+    return h('details',{ref:details,className:'jsd-pdf-languages',onKeyDown:event=>{
+      if (event.key === 'Escape' && details.current.open) {
+        event.stopPropagation();
+        if (openLanguage) {
+          details.current.querySelector('.jsd-pdf-language-trigger[aria-expanded="true"]')?.focus();
+          setOpenLanguage(null);
+          return;
+        }
+        details.current.open = false;
+        details.current.querySelector('summary')?.focus();
+      }
+    }},
+      h('summary',{title:'翻译选项','aria-label':'翻译选项',onClick:()=>{
+        if (!details.current.open) {
+          setOpenLanguage(null);
+          setDraft(languages); setScope('all'); setFirst(currentPage); setLast(currentPage);
+        }
+      }},h('span',{'aria-hidden':true})),
+      h('form',{className:'jsd-pdf-language-form',onSubmit:event=>{
+        event.preventDefault();
+        details.current.open = false;
+        details.current.querySelector('summary')?.focus();
+        apply(draft, scope, scope === 'range' ? {firstPage:Number(first),lastPage:Number(last)} : null);
+      }},
+        field('源语言','sourceLanguage'),field('目标语言','targetLanguage'),
+        h('label',null,'范围',h('select',{value:scope,onChange:event=>setScope(event.target.value)},
+          h('option',{value:'page'},'当前页'),h('option',{value:'range'},'页码范围'),h('option',{value:'all'},'整篇文献'))),
+        scope === 'range' && h('div',{className:'jsd-pdf-page-range'},
+          h('input',{ref:firstInput,type:'number',min:1,step:1,required:true,'aria-label':'起始页',value:first,
+            onChange:event=>setFirst(event.target.value)}),
+          h('span',{'aria-hidden':true},'–'),
+          h('input',{type:'number',min:Math.max(1,Number(first)),step:1,required:true,'aria-label':'结束页',value:last,
+            onChange:event=>setLast(event.target.value)})),
+        h('button',{type:'submit',disabled:draft.sourceLanguage === draft.targetLanguage ||
+            (scope !== 'page' && batchSubmitting)},scope === 'page' ? '翻译本页' : scope === 'all' ? '翻译整篇' : '提交翻译')));
+  }
+
+  function PdfTranslationConfirmation({confirmation, dismiss, confirm, chooseRange}) {
+    const dialog = useRef(null);
+    const title = React.useId();
+    const description = React.useId();
+    useEffect(()=>{ dialog.current.showModal(); }, []);
+    return h('dialog',{ref:dialog,className:'jsd-pdf-translation-confirmation',
+      'aria-labelledby':title,'aria-describedby':description,onCancel:event=>{event.preventDefault(); dismiss();}},
+      h('h2',{id:title},'翻译整篇文献'),
+      h('p',{id:description},'共 '+confirmation.totalPages+' 页，已缓存 '+confirmation.cachedPages+
+        ' 页，本次需翻译 '+(confirmation.totalPages-confirmation.cachedPages)+' 页。'),
+      h('div',null,
+        chooseRange && h('button',{type:'button',autoFocus:true,onClick:chooseRange},'选页码范围'),
+        h('button',{type:'button',onClick:confirm},'翻译整篇')));
+  }
+
   function OriginalBody({useTabInfo, renderSlot}) {
+    const {IconDownloadOutlineRegular, Tooltip} = require('@deepseek-ai/dsh-client-ui-primitives');
     const {tab} = useTabInfo(), root = useRef(null);
     const url = originalUrl(decode(tab.navigation.address.split('/').at(-1)));
     const address = url?.href, page = Number(new URLSearchParams(url?.hash.slice(1)).get('page')) || 1;
     const [content, setContent] = useState(null), [error, setError] = useState('');
+    const [fileTranslation, setFileTranslation] = useState(null);
+    const target = new URLSearchParams(url?.hash.slice(1));
+    const initialLanguages = {sourceLanguage:target.get('sourceLanguage'),targetLanguage:target.get('targetLanguage')};
+    const opensTranslation = knowledgePdfPath(url?.pathname) && target.get('translation') === '1' &&
+      Object.hasOwn(pdfLanguages,initialLanguages.sourceLanguage) && Object.hasOwn(pdfLanguages,initialLanguages.targetLanguage) &&
+      initialLanguages.sourceLanguage !== initialLanguages.targetLanguage;
+    const [location, setLocation] = useState(null);
+    const [translationView, setTranslationView] = useState(()=>opensTranslation ? {
+      endpoint:translationEndpoint(url.pathname.replace(/\/content$/, '/pdf-translation/')+page,initialLanguages),
+      mode:'translated',
+    } : null);
+    const [selectedLanguages, setSelectedLanguages] = useState(()=>opensTranslation ? {address,languages:initialLanguages} : null);
+    const [openRange, setOpenRange] = useState(false);
+    const originalPane = useRef(null), translatedPane = useRef(null);
+    const readingPosition = useRef(null), syncedScroll = useRef(new WeakMap());
+    const [translated, setTranslated] = useState({});
+    const [translationLoad, setTranslationLoad] = useState(0);
+    const currentPage = location?.address === address ? location.page : page;
+    const knowledgePdf = knowledgePdfPath(url?.pathname);
+    const linkedFileTranslation = fileTranslation?.address === address ? fileTranslation.href : null;
+    const readingAddress = knowledgePdf ? (() => {
+      const reading = new URL(address);
+      reading.searchParams.set('readingCopy', 'true');
+      return reading.href;
+    })() : address;
+    const translationBase = content?.kind === 'bytes' && knowledgePdf
+      ? url.pathname.replace(/\/content$/, '/pdf-translation/') : null;
+    const translationPath = translationBase ? translationBase+currentPage : null;
+    const languages = selectedLanguages?.address === address ? selectedLanguages.languages : defaultPdfLanguages;
+    const sourceLanguage = pdfLanguages[languages.sourceLanguage], targetLanguage = pdfLanguages[languages.targetLanguage];
+    const endpoint = translationEndpoint(translationPath, languages);
+    const batchPath = translationBase ? translationBase+'batch' : null;
+    const batchEndpoint = translationEndpoint(batchPath, languages);
+    const {batch, batchError, batchSubmitting, confirmation, submitBatch, dismissConfirmation} =
+      usePdfTranslationBatch(batchEndpoint, tab.visible);
+    const batchProcessing = Boolean(batch?.processing && currentPage >= batch.firstPage && currentPage <= batch.lastPage);
+    const {state:translationState, submit} = usePageTranslation(endpoint, tab.visible, batchProcessing);
+    const wantsTranslation = endpoint && translationView?.endpoint === endpoint;
+    const batchReady = batch && !batch.processing && !batch.failedPages &&
+      batch.translatedPages === batch.lastPage-batch.firstPage+1;
+    const continuousTranslation = wantsTranslation &&
+      batchReady && currentPage >= batch.firstPage && currentPage <= batch.lastPage;
+    const translatedAddress = continuousTranslation ? translationEndpoint(batchPath, languages, true) :
+      wantsTranslation && translationState === 'TRANSLATED'
+      ? translationEndpoint(translationPath, languages, true) : null;
+    const translatedPage = continuousTranslation ? currentPage-batch.firstPage+1 : 1;
+    const translationKey = continuousTranslation ? translatedAddress+'#'+batch.id : translatedAddress;
+    const translationContent = translated[translationKey];
+    const showingTranslation = Boolean(translationContent?.content);
+    const compareSelected = wantsTranslation && translationView.mode === 'compare';
+    const comparing = showingTranslation && compareSelected;
+    const comparisonAddress = comparing ? translationEndpoint(
+      (continuousTranslation ? batchPath : translationPath)+'/comparison', languages) : null;
+    const downloadAddress = compareSelected
+      ? comparisonAddress && (continuousTranslation
+        ? comparisonAddress+(comparisonAddress.includes('?') ? '&' : '?')+'batchId='+encodeURIComponent(batch.id)
+        : comparisonAddress)
+      : showingTranslation ? translatedAddress : readingAddress;
+
+    useEffect(() => {
+      if (!translatedAddress || translationContent?.content) return;
+      const controller = new AbortController();
+      fetch(translatedAddress, {credentials:'same-origin', cache:'no-store', signal:controller.signal})
+        .then(async response => {
+          if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'application/pdf') {
+            throw new Error('无法加载译文');
+          }
+          const data = new Uint8Array(await response.arrayBuffer());
+          if (!controller.signal.aborted) setTranslated(previous=>Object.fromEntries(
+            [...Object.entries(previous).filter(([key])=>key!==translationKey),
+              [translationKey,{content:{kind:'bytes', data}}]].slice(-4)));
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setTranslated(previous=>({...previous,[translationKey]:{error:'无法加载译文'}}));
+        });
+      return () => controller.abort();
+    }, [translationKey, translationLoad]);
     useEffect(() => {
       const controller = new AbortController(); let imageUrl; setContent(null); setError('');
-      if (!address) {setError('原文地址无效。'); return;}
-      fetch(address, {signal:controller.signal, cache:'no-store', credentials:'same-origin'})
+      if (!readingAddress) {setError('原文地址无效。'); return;}
+      fetch(readingAddress, {signal:controller.signal, cache:'no-store', credentials:'same-origin'})
         .then(async response => {
           if (!response.ok) throw new Error('无法读取原文，请检查当前权限和版本。');
           const mime = response.headers.get('content-type')?.split(';')[0];
-          if (mime === 'image/png') {
+          if (mime !== 'application/pdf' && knowledgePdf) {
+            const state = await fetch(url.pathname.replace(/\/content$/, '/file-translation/status'), {
+              signal:controller.signal, cache:'no-store', credentials:'same-origin',
+            }).then(response=>response.ok ? response.json() : null).catch(()=>null);
+            const version = url.pathname.match(/^\/api\/v1\/knowledge\/documents\/([a-f0-9-]{36})\/versions\/([a-f0-9-]{36})\/content$/);
+            if (!controller.signal.aborted && state?.data?.status && state.data.status !== 'UNAVAILABLE' && version) {
+              setFileTranslation({address,href:'/knowledge/documents/'+version[1]+'?view=translation&versionId='+version[2]});
+            }
+          }
+          if (mime?.startsWith('image/')) {
             const blob = await response.blob();
             if (!controller.signal.aborted) {imageUrl = URL.createObjectURL(blob); setContent({kind:'image',url:imageUrl});}
             return;
@@ -1256,12 +2176,12 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
           if (!controller.signal.aborted) setContent({kind:'bytes',data});
         }).catch(e => {if (!controller.signal.aborted) setError(e.message);});
       return () => {controller.abort(); if (imageUrl) URL.revokeObjectURL(imageUrl);};
-    }, [address]);
+    }, [readingAddress]);
     useEffect(() => {
       if (!content || !root.current || !tab.visible) return;
       const node = root.current;
       const locate = () => {
-        const target = node.querySelector('[data-pdf-page="'+page+'"]');
+        const target = originalPane.current?.querySelector('[data-pdf-page="'+page+'"]');
         if (!target) return;
         target.scrollIntoView({block:'start'});
         if (target.querySelector('canvas')?.closest('[hidden]') === null) observer.disconnect();
@@ -1270,14 +2190,185 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
       observer.observe(node,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
       locate(); return () => observer.disconnect();
     }, [content, page, tab.visible]);
+    const scrollport = pane => pane.current?.querySelector('[data-document-zoom-scrollport]');
+    function pageOffset(port, pageNumber) {
+      const target = port.querySelector('[data-pdf-page="'+pageNumber+'"]');
+      return target ? target.getBoundingClientRect().top - port.getBoundingClientRect().top + port.scrollTop : 0;
+    }
+    function getPosition(port, pageNumber) {
+      const target = port?.querySelector('[data-pdf-page="'+pageNumber+'"]');
+      return target?.offsetHeight ? {
+        x:port.scrollLeft / Math.max(1, port.scrollWidth - port.clientWidth),
+        y:(port.scrollTop - pageOffset(port, pageNumber)) / target.offsetHeight,
+      } : null;
+    }
+    function restorePosition(port, pageNumber, position, waitForCanvas = true) {
+      const target = port?.querySelector('[data-pdf-page="'+pageNumber+'"]');
+      if (!target?.offsetHeight ||
+          (waitForCanvas && !target.querySelector('canvas')?.closest('[data-document-zoom-surface]:not([hidden])'))) return false;
+      port.scrollLeft = position.x * (port.scrollWidth - port.clientWidth);
+      port.scrollTop = pageOffset(port, pageNumber) + position.y * target.offsetHeight;
+      syncedScroll.current.set(port, [port.scrollLeft, port.scrollTop]);
+      return true;
+    }
+    React.useLayoutEffect(() => {
+      const position = readingPosition.current;
+      if (position?.path !== translationPath || !tab.visible) return;
+      const pending = [];
+      if (!showingTranslation || comparing) pending.push([originalPane, currentPage]);
+      if (showingTranslation) pending.push([translatedPane, translatedPage]);
+      const observer = new MutationObserver(locate);
+      function locate() {
+        for (let index = pending.length - 1; index >= 0; index--) {
+          const [pane, number] = pending[index];
+          if (restorePosition(scrollport(pane), number, position)) pending.splice(index, 1);
+        }
+        if (!pending.length) {
+          if (showingTranslation || !wantsTranslation) readingPosition.current = null;
+          observer.disconnect();
+        }
+      }
+      observer.observe(root.current, {subtree:true, childList:true, attributes:true, attributeFilter:['hidden']});
+      locate();
+      return () => observer.disconnect();
+    }, [translatedAddress, translationPath, showingTranslation, comparing, tab.visible]);
+    function selectMode(mode, requestedEndpoint = endpoint) {
+      const original = scrollport(originalPane);
+      const chinese = scrollport(translatedPane);
+      const position = getPosition(comparing || !showingTranslation ? original : chinese,
+        comparing || !showingTranslation ? currentPage : translatedPage);
+      if (position) readingPosition.current = {...position, path:translationPath};
+      if (translationContent?.error && mode !== 'original') {
+        setTranslated(({[translationKey]: ignored,...previous})=>previous);
+        setTranslationLoad(value=>value+1);
+      }
+      setTranslationView(mode === 'original' ? null : {endpoint:requestedEndpoint, mode});
+    }
+    function translatePage(pair) {
+      const requestedEndpoint = translationEndpoint(translationPath, pair);
+      setSelectedLanguages({address, languages:pair});
+      const mode = comparing ? 'compare' : 'translated';
+      selectMode(mode, requestedEndpoint);
+      void submit(requestedEndpoint);
+    }
+    function applyTranslation(pair, scope, range) {
+      if (scope === 'page') {
+        translatePage(pair);
+        return;
+      }
+      setSelectedLanguages({address,languages:pair});
+      void submitBatch(translationEndpoint(batchPath, pair), range);
+    }
+    function handlePdfScroll(event, isOriginal) {
+      const port = scrollport(isOriginal ? originalPane : translatedPane);
+      if (event.target !== port) return;
+      const synced = syncedScroll.current.get(port);
+      syncedScroll.current.delete(port);
+      if (synced?.[0] === port.scrollLeft && synced[1] === port.scrollTop) return;
+      if (comparing) {
+        const visiblePage = continuousTranslation ? visiblePdfPage(event) : isOriginal ? currentPage : 1;
+        if (!visiblePage) return;
+        const documentPage = isOriginal ? visiblePage : continuousTranslation ? batch.firstPage+visiblePage-1 : currentPage;
+        const matchingPage = isOriginal ? continuousTranslation ? visiblePage-batch.firstPage+1 : 1 : documentPage;
+        const position = getPosition(port, visiblePage);
+        if (position) restorePosition(scrollport(isOriginal ? translatedPane : originalPane),
+          matchingPage, position, false);
+        if (continuousTranslation) updateVisiblePage(documentPage);
+        return;
+      }
+      if ((isOriginal && !wantsTranslation) || (!isOriginal && continuousTranslation)) {
+        const visiblePage = visiblePdfPage(event);
+        if (visiblePage) updateVisiblePage(isOriginal ? visiblePage : batch.firstPage+visiblePage-1);
+      }
+    }
+    function visiblePdfPage(event) {
+      const bounds = event.target.getBoundingClientRect();
+      let largest = 0, visiblePage = 0;
+      for (const element of event.currentTarget.querySelectorAll('[data-pdf-page]')) {
+        const rect = element.getBoundingClientRect();
+        const overlap = Math.min(bounds.bottom, rect.bottom) - Math.max(bounds.top, rect.top);
+        if (overlap > largest) {
+          largest = overlap;
+          visiblePage = Number(element.getAttribute('data-pdf-page'));
+        }
+      }
+      return visiblePage;
+    }
+    function updateVisiblePage(nextPage) {
+      if (nextPage === currentPage) return;
+      setLocation({address, page:nextPage});
+      if (wantsTranslation) setTranslationView({endpoint:translationEndpoint(translationBase+nextPage, languages),
+        mode:translationView.mode});
+    }
+    function renderPdf(pdfAddress, pdfContent) {
+      return renderSlot(originalPdfSlot, {resourceAddress:pdfAddress,content:pdfContent,wrap:false,
+        scrollportRef:()=>{},addResource:()=>{},setResources:()=>{}},
+        {entryKey:nativePdfKey,hookContext:useTabInfo});
+    }
+    const labels = {SUBMITTING:'单页提交中…', QUEUED:'本页排队中…', TRANSLATING:'本页翻译中…',
+      FAILED:'本页翻译失败', LOOKUP_FAILED:'无法读取本页状态', SUBMIT_FAILED:'本页提交失败'};
+    const pending = ['SUBMITTING','QUEUED','TRANSLATING'].includes(translationState);
+    const downloadLabel = compareSelected ? '下载对照' :
+      showingTranslation ? (continuousTranslation ? '下载译文 PDF' : '下载本页译文') :
+      content?.kind === 'image' ? '下载此页图片' : '下载原文件';
     return h('section',{ref:root,className:'jsd-original'},
-      h('div',{className:'jsd-original-toolbar'},h('span',null,'原文 · 第 '+page+' 页'),
-        address && h('a',{href:address,download:true},content?.kind === 'image' ? '下载此页图片' : '下载原文件')),
-      error ? h('p',{role:'alert'},error) : !content ? h('p',{role:'status'},'读取原文…') :
+      h('div',{className:'jsd-original-toolbar'},h('span',null,
+        linkedFileTranslation ? '原文' : (content?.kind === 'image' ? '原文 · 第 ' : 'PDF 第 ')+currentPage+' 页'),
+        endpoint && translationState === 'TRANSLATED' && h('div',{className:'jsd-translation-modes',role:'group','aria-label':'阅读模式'},
+            h('button',{key:'original',type:'button',className:'jsd-pdf-mode-button',
+              title:'原文 · '+sourceLanguage.name,'aria-label':'原文 · '+sourceLanguage.name,
+              'aria-pressed':!wantsTranslation,onClick:()=>selectMode('original')},sourceLanguage.code),
+            h('button',{key:'translated',type:'button',className:'jsd-pdf-mode-button',
+              title:'译文 · '+targetLanguage.name,'aria-label':'译文 · '+targetLanguage.name,
+              'aria-pressed':Boolean(wantsTranslation && translationView.mode === 'translated'),
+              onClick:()=>selectMode('translated')},targetLanguage.code),
+            h('button',{key:'compare',type:'button',className:'jsd-pdf-mode-button jsd-compare-button',title:'左右对照','aria-label':'左右对照',
+              'aria-pressed':Boolean(wantsTranslation && translationView.mode === 'compare'),
+              onClick:()=>selectMode('compare')},h('span',{'aria-hidden':true}))),
+        h('div',{className:'jsd-translation-actions'},
+          linkedFileTranslation && h('a',{className:'jsd-translation-action',href:linkedFileTranslation},'翻译'),
+          endpoint && translationState !== 'UNAVAILABLE' && h(React.Fragment,null,
+          batch?.processing ? h(TranslationPageProgress,{batch}) :
+          pending ? h('span',{className:'jsd-translation-meter',role:'status'},labels[translationState]) :
+            h('button',{className:'jsd-translation-action',type:'button',disabled:batchSubmitting || !translationState,
+              title:'翻译整篇 · 英文 → 简体中文','aria-label':batchSubmitting ? '提交中' : '翻译整篇',
+              onClick:()=>applyTranslation(defaultPdfLanguages,'all',null)},
+              batchSubmitting ? '提交中…' : '翻译整篇'),
+          h(PdfLanguagePicker,{key:translationPath,languages,currentPage,batchSubmitting,apply:applyTranslation,
+            openRange,onRangeOpened:()=>setOpenRange(false)})),
+        downloadAddress && h(Tooltip,{label:downloadLabel,side:'bottom',align:'end',delayMs:500,portal:true},
+          h('a',{className:'jsd-original-download','aria-label':downloadLabel,
+            href:downloadAddress,
+            download:!comparing && showingTranslation && !continuousTranslation ? '第 '+currentPage+' 页-'+targetLanguage.name+'.pdf' : true},
+            h(IconDownloadOutlineRegular,{size:16}))))),
+      labels[translationState] && !pending && !batchProcessing && h('span',{className:'jsd-translation-feedback',role:'alert'},
+        labels[translationState]),
+      confirmation && h(PdfTranslationConfirmation,{confirmation,dismiss:dismissConfirmation,
+        confirm:()=>void submitBatch(batchEndpoint,null,true),
+        chooseRange:()=>{dismissConfirmation(); setOpenRange(true);}}),
+      batch && !batch.processing && batch.failedPages > 0 && h('div',{className:'jsd-pdf-batch-progress'},
+        h('span',{role:'status'},batch.failedPages+' 页失败'),
+        h('button',{type:'button',disabled:batchSubmitting, 'aria-label':'重试失败页',
+          onClick:()=>void submitBatch(batchEndpoint,{firstPage:batch.firstPage,lastPage:batch.lastPage})},'重试')),
+      batchError && h('span',{className:'jsd-translation-feedback',role:'alert'},batchError),
+      translatedAddress && !translationContent && h('span',{className:'jsd-translation-feedback',role:'status'},'读取译文…'),
+      translationContent?.error && h('span',{className:'jsd-translation-feedback',role:'alert'},translationContent.error),
+      error ? h('p',{role:linkedFileTranslation ? undefined : 'alert'},error) : !content ? h('p',{role:'status'},'读取原文…') :
         content.kind === 'image' ? h('img',{className:'jsd-spectrum-original',src:content.url,alt:'图谱原始页面 · 第 '+page+' 页'}) :
-        renderSlot(originalPdfSlot, {resourceAddress:address,content,wrap:false,
-          scrollportRef:()=>{},addResource:()=>{},setResources:()=>{}},
-          {entryKey:nativePdfKey,hookContext:useTabInfo}));
+        h('div',{className:'jsd-pdf-panes','data-comparing':comparing || undefined},
+          comparing && h('style',null,
+            continuousTranslation
+              ? `[data-jsd-compare-range="${batch.firstPage}-${batch.lastPage}"] [data-pdf-page]:nth-child(-n+${batch.firstPage-1}), [data-jsd-compare-range="${batch.firstPage}-${batch.lastPage}"] [data-pdf-page]:nth-child(n+${batch.lastPage+1}) { display:none }`
+              : `[data-jsd-compare-page="${currentPage}"] [data-pdf-page]:not([data-pdf-page="${currentPage}"]) { display:none }`),
+          h('div',{ref:originalPane,className:'jsd-original-pdf',hidden:showingTranslation && !comparing,
+            'data-jsd-compare-range':comparing && continuousTranslation ? batch.firstPage+'-'+batch.lastPage : undefined,
+            'data-jsd-compare-page':comparing && !continuousTranslation ? currentPage : undefined,onScrollCapture:event=>handlePdfScroll(event,true)},
+            comparing && h('span',{className:'jsd-pdf-pane-label'},sourceLanguage.name),
+            renderPdf(address, content)),
+          showingTranslation && h('div',{ref:translatedPane,className:'jsd-original-pdf',key:translatedAddress,
+            onScrollCapture:event=>handlePdfScroll(event,false)},
+            comparing && h('span',{className:'jsd-pdf-pane-label'},targetLanguage.name),
+            renderPdf(translatedAddress, translationContent.content))));
   }
   function registerSourceMarkdown(scope) {
     const {MarkdownDelegateProvider,useMarkdownDelegate}=require('@deepseek-ai/dsh-client-ui-primitives');
@@ -1344,6 +2435,13 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
             node?.querySelectorAll('a[data-dsh-markdown-link][href]:not([download])').forEach(link=>{
               // Inline programs and linked images retain their native treatment.
               if(link.closest('code,pre,[data-markdown-variant="compact"]')||link.querySelector('img'))return;
+              if(sourceLinks.legacyCitationId(link.href,location.origin)) {
+                link.setAttribute('data-jsd-citation','paper');
+                link.removeAttribute('target');
+                link.title=link.textContent.trim() || '论文原文';
+                link.setAttribute('aria-label','查看论文原文：'+link.title);
+                return;
+              }
               const item=sources.find(candidate=>candidate.locations.some(place=>place.url===link.href));
               const address=sourceLinks.originalAddress(link.href,location.origin);
               const other=address ? null : links.find(candidate=>candidate.url===link.href)
@@ -1360,7 +2458,8 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
               link.setAttribute('data-jsd-citation','paper');
             });
           },onPointerOverCapture:showSourceTitle,onFocusCapture:showSourceTitle},
-            h(MarkdownDelegateProvider,{...markdownDelegate,resolveFileUrl:sourceLinks.workspaceFileDestination},native));
+            h(MarkdownDelegateProvider,{...markdownDelegate,resolveFileUrl:sourceLinks.workspaceFileDestination},native),
+            h('div',{'data-jsd-translation-receipt':''}));
         }
         dispose=scope.slots.register({name:'conversation.chat.node',key:'assistant-step',priority:-100,
           children:Object.fromEntries(Object.values(seats).map(name=>[name,{kind:'single',scope:'session'}])),
@@ -1415,9 +2514,24 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
         const link = event.target.closest?.('a[href]');
         if (!link || link.hasAttribute('download')) return;
         const url = originalUrl(link.href);
-        if (!url) return;
+        const evidenceId = !url && link.closest('.jsd-cited-answer')
+          && sourceLinks.legacyCitationId(link.href, location.origin);
+        if (!url && !evidenceId) return;
         event.preventDefault(); event.stopPropagation();
-        scope.sidebarRight.openResource('dsh-resource://enterprise-original/'+encode(url.href));
+        const show = address => scope.sidebarRight.openResource('dsh-resource://enterprise-original/'+encode(address.href));
+        if (url) { show(url); return; }
+        void api('citation-original',{evidence_id:evidenceId}).then(value=>{
+          const address=originalUrl(value.url);
+          if (!address) throw new Error('Invalid citation original');
+          if(link.isConnected) show(address);
+        }).catch(()=>{
+          if (link.isConnected) {
+            const status=document.createElement('span');
+            status.setAttribute('role','status');
+            status.textContent=' 无法打开此引用的原文';
+            if(link.nextElementSibling?.getAttribute('role')!=='status') link.after(status);
+          }
+        });
       };
       document.addEventListener('click',open,true);
       return () => document.removeEventListener('click',open,true);
@@ -1447,7 +2561,143 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
       offset > 0 && button('上一段',()=>setOffset(Math.max(0,offset-8))),
       value.next_offset != null && button('下一段',()=>setOffset(value.next_offset)));
   }
+  function knowledgePdfPath(path) {
+    return /^\/api\/v1\/knowledge\/documents\/[a-f0-9-]{36}\/versions\/[a-f0-9-]{36}\/content$/.test(path);
+  }
+  function registerTranslationCommands(scope) {
+    const eventName = 'jsd-translation-task';
+    const keyFor = id => 'jsd-translation-task:'+id;
+    const read = id => sessionStorage.getItem(keyFor(id));
+    const publish = (id, task) => {
+      sessionStorage.setItem(keyFor(id), JSON.stringify(task));
+      window.dispatchEvent(new Event(eventName));
+    };
+    async function choicesFor(sessionId, signal) {
+      const conversation = document.querySelector('[data-conversation-session="'+CSS.escape(sessionId)+'"]');
+      const links = Array.from(conversation?.querySelectorAll('.jsd-cited-answer a[data-jsd-citation="paper"]') || []).reverse();
+      const choices = await Promise.all(links.map(async link => {
+        let address = originalUrl(link.href), label = link.title || link.textContent.trim();
+        const id = sourceLinks.legacyCitationId(link.href, location.origin);
+        if (!address && id) {
+          const value = await api('citation-original', {evidence_id:id}, signal).catch(()=>null);
+          address = originalUrl(value?.url);
+          label = value?.label || label;
+        }
+        return address && knowledgePdfPath(address.pathname) ? {path:address.pathname,label,href:link.href} : null;
+      }));
+      return [...new Map(choices.filter(Boolean).reverse().map(choice=>[choice.path,choice])).values()].reverse();
+    }
+    function parse(line) {
+      const command = /^\/翻译(?:\s|$)/.test(line);
+      if (!command && !/^(?:请(?:帮我)?\s*)?(?:(?:把|将).{0,100}?(?:论文|文献|PDF).{0,30}?翻(?:译)?(?:成|为)|翻译(?:一下)?(?:刚才|上面|这)?(?:那篇|这篇)?(?:论文|文献|PDF))/i.test(line)) return;
+      const names = Object.entries(pdfLanguages).sort(([,a],[,b])=>b.name.length-a.name.length);
+      const targetText = line.split(/翻(?:译)?(?:成|为)/).at(-1);
+      const language = names.find(([,item])=>targetText.includes(item.name))?.[0] ??
+        (/繁体/.test(targetText) ? 'zh-TW' : /日语/.test(targetText) ? 'ja' : /韩语/.test(targetText) ? 'ko' : 'zh-CN');
+      const page = line.match(/第\s*(\d+)\s*(?:[-–—至到]\s*(?:第\s*)?(\d+)\s*)?页/);
+      return {languages:{sourceLanguage:language==='en' ? 'zh-CN' : 'en',targetLanguage:language},
+        range:page ? {firstPage:Number(page[1]),lastPage:Number(page[2] || page[1])} : null};
+    }
+    async function start(sessionId, line, signal) {
+      const choices = await choicesFor(sessionId, signal);
+      if (signal?.aborted) return {kind:'error'};
+      if (!choices.length) return {kind:'error',text:'当前对话没有可翻译的论文引用。'};
+      publish(sessionId,{...parse(line),choices,selected:choices.length===1 ? choices[0] : null,
+        pending:choices.length===1});
+      return {kind:'success'};
+    }
+    const claim = (sessionId, line) => ({
+      name:'翻译',token:'/翻译 ',hint:'翻译对话中的论文',
+      submit:(args)=>start(sessionId,line ?? '/翻译 '+args),
+    });
+    scope.effect(()=>scope.inputTriggers.registerSource({
+      trigger:'/',name:'论文翻译',matchPlainEnter:true,
+      async candidates(_session,{query}) {
+        return '翻译'.startsWith(query) ? [{name:'翻译',label:'翻译',value:'翻译',description:'翻译对话中的论文'}] : [];
+      },
+      onPick({session}) {return {claim:claim(session.sessionId)};},
+      async matchClaim({sessionId},token) {return token==='/翻译' ? claim(sessionId) : undefined;},
+      async matchEnter({sessionId},line,signal,envelope) {
+        if (!parse(line)) return;
+        if (envelope.attachments) throw new Error('请先移除附件，再翻译对话中的论文。');
+        return {claim:{...claim(sessionId,line),submit:()=>start(sessionId,line,signal)}};
+      },
+    }));
+    function TranslationTask({sessionId}) {
+      const raw = React.useSyncExternalStore(callback=>{
+        window.addEventListener(eventName,callback);
+        return ()=>window.removeEventListener(eventName,callback);
+      },()=>read(sessionId));
+      const task = raw ? JSON.parse(raw) : null;
+      const [receiptHost,setReceiptHost] = useState(null);
+      useEffect(()=>{
+        if (!task) {setReceiptHost(null); return;}
+        const conversation = document.querySelector('[data-conversation-session="'+CSS.escape(sessionId)+'"]');
+        if (!conversation) return;
+        const controller = new AbortController();
+        const legacyPaths = new Map();
+        function locate() {
+          const links = Array.from(conversation.querySelectorAll('.jsd-cited-answer a[data-jsd-citation="paper"]'));
+          const choice = task.selected;
+          const link = choice ? links.findLast(item=>item.href===choice.href ||
+            originalUrl(item.href)?.pathname===choice.path || legacyPaths.get(item.href)===choice.path) : links.at(-1);
+          setReceiptHost(link?.closest('.jsd-cited-answer')?.querySelector('[data-jsd-translation-receipt]') ?? null);
+          if (link || !choice) return;
+          for (const item of links) {
+            const href = item.href;
+            const evidenceId = sourceLinks.legacyCitationId(href,location.origin);
+            if (!evidenceId || legacyPaths.has(href)) continue;
+            legacyPaths.set(href,null);
+            void api('citation-original',{evidence_id:evidenceId},controller.signal).then(value=>{
+              legacyPaths.set(href,originalUrl(value.url)?.pathname);
+              if (!controller.signal.aborted) locate();
+            }).catch(()=>{});
+          }
+        }
+        const observer = new MutationObserver(locate);
+        observer.observe(conversation,{childList:true,subtree:true});
+        locate();
+        return ()=>{observer.disconnect(); controller.abort();};
+      },[raw,sessionId]);
+      const receipt = node => receiptHost?.isConnected ? require('react-dom').createPortal(node,receiptHost) : node;
+      const endpoint = task?.selected && translationEndpoint(
+        task.selected.path.replace(/\/content$/, '/pdf-translation/batch'),task.languages);
+      const {batch,batchSubmitting,batchError,confirmation,submitBatch,dismissConfirmation} =
+        usePdfTranslationBatch(endpoint,true);
+      useEffect(()=>{
+        if (!task?.pending || !endpoint) return;
+        publish(sessionId,{...task,pending:false});
+        void submitBatch(endpoint,task.range);
+      },[raw,endpoint]);
+      if (!task) return null;
+      if (!task.selected) return receipt(h('div',{className:'jsd-chat-translation'},'选择论文',
+        task.choices.map(choice=>button(choice.label,()=>publish(sessionId,{...task,selected:choice,pending:true}),
+          {key:choice.path,title:choice.label}))));
+      const status = batchError || (batchSubmitting || task.pending ? '提交中' : confirmation ? '待确认' :
+        batch?.failedPages ? batch.failedPages+' 页失败' : !batch ? '读取进度…' : null);
+      function open() {
+        const address = new URL(task.selected.path,location.origin);
+        address.hash = new URLSearchParams({page:batch.firstPage,sourceLanguage:task.languages.sourceLanguage,
+          targetLanguage:task.languages.targetLanguage,translation:'1'}).toString();
+        scope.sidebarRight.openResource('dsh-resource://enterprise-original/'+encode(address.href));
+      }
+      return receipt(h('div',{className:'jsd-chat-translation',title:task.selected.label},
+        batch?.processing && h(TranslationPageProgress,{batch}),
+        status && h('span',{role:'status'},status),
+        batch && !batch.processing && !batch.failedPages && button('打开译文',open),
+        batch && !batch.processing && batch.failedPages>0 && button('重试失败页',()=>void submitBatch(endpoint,
+          {firstPage:batch.firstPage,lastPage:batch.lastPage}),{'aria-label':'重试失败页'}),
+        batchError && !batch && button('重试',()=>void submitBatch(endpoint,task.range)),
+        confirmation && h(PdfTranslationConfirmation,{confirmation,dismiss:dismissConfirmation,
+          confirm:()=>void submitBatch(endpoint,task.range,true)})));
+    }
+    scope.slots.inject('conversation.input.dock',()=>scope.slots.register({
+      name:'conversation.input.dock',id:'enterprise-pdf-translation',
+      inject:sessionId=>({sessionId}),
+    },TranslationTask));
+  }
   function registerInputs(scope) {
+    registerTranslationCommands(scope);
     const open = value => scope.sidebarRight.openResource(addressFor(value));
     scope.sidebarRightTabs.register({id:'@jsd-aird/enterprise-resource',kind:'enterprise-resource',
       patterns:['dsh-resource://enterprise/**'],title:()=> '资料原文'});
@@ -1484,7 +2734,8 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
       codec:{
         clipboardText(value) {const item=JSON.parse(value);return marker(item.label,item.ref);},
         async serialize(value,signal) {
-          const item=JSON.parse(value), verified=await api('resource',{ref:refOnly(item.ref)},signal);
+          const item=JSON.parse(value);
+          const verified=await api('resource',{ref:refOnly(item.ref), ...(item.ref.kind === 'EXPERIMENT' ? {outline:true} : {})},signal);
           return marker(item.ref.only ? '只检索：'+verified.title : verified.title,{...verified.ref,...(item.ref.only ? {only:true} : {})});
         },
       },
@@ -1744,10 +2995,26 @@ function registerSpectrumUI(scope, {React, api, Modal, useExpert, marker}) {
     });
     ctx.inject(['contextMenus'],registerPluginMenuPolicy);
     ctx.inject(['uiWorkspace','conversation','sessions','layout'],scope=>{
-      const {Modal,Menu,MenuItemButton}=require('@deepseek-ai/dsh-client-ui-primitives');
+      const {Modal,Menu,MenuItemButton,IconSearchOutlineRegular,IconChevronLeftOutlineRegular,
+        IconChevronRightOutlineRegular,IconSlidersTwoOutlineRegular,
+        IconRefreshOutlineRegular}=require('@deepseek-ai/dsh-client-ui-primitives');
+      const icons={search:IconSearchOutlineRegular,previous:IconChevronLeftOutlineRegular,
+        next:IconChevronRightOutlineRegular,
+        filters:IconSlidersTwoOutlineRegular,reset:IconRefreshOutlineRegular};
       const expertActions=expertsUI.registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,tasks});
       const {useExpert}=expertActions;
-      spectrumUI.registerSpectrumUI(scope,{React,api,Modal,useExpert,marker});
+      scope.inject(['commandUi','inputTriggers'],commandScope=>{
+        const {IconDataOutlineRegular}=require('@deepseek-ai/dsh-client-ui-primitives');
+        const pickerOptions={React,marker,icons,
+          replaceBusinessReferences:spectrumUI.replaceBusinessReferences,ResourceSelectionDialog:spectrumUI.ResourceSelectionDialog};
+        const [projectPicker, knowledgePicker]=businessPicker.catalogPickerSources(commandScope,pickerOptions);
+        businessPicker.registerBusinessPicker(commandScope,{React,Modal,useExpert,icon:IconDataOutlineRegular,createSources:show=>[
+          projectPicker,
+          experimentUI.experimentPickerSource(commandScope,pickerOptions),
+          spectrumUI.spectrumPickerSource(commandScope,{React,api,marker,icons,show}),
+          knowledgePicker,
+        ]});
+      });
       registerWelcomeCards(scope,expertActions);
     });
     registerSourceMarkdown(ctx);

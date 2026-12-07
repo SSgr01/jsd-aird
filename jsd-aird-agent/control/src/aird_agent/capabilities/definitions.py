@@ -168,15 +168,16 @@ TOOLS = [
     ),
     tool(
         "bibliography_lookup",
-        "通过OpenAlex核对题名、DOI或论文ID；无匹配时补查Crossref。只返回书目信息，不代表已读原文；需要外部检索确认。",
-        {"query": STRING},
+        "通过OpenAlex核对题名、DOI或论文ID，无匹配时补查Crossref。verify_doi=true 时按确切DOI向Crossref核验题名、作者、年份、版本关系和可取得的撤稿或更正通知。仅返回书目，需要外部检索确认。",
+        {"query": STRING, "verify_doi": {"type": "boolean"}},
         ["query"],
     ),
     tool(
         "literature_search",
-        "通过OpenAlex发现公开论文。query只含获准外发的检索词，不发送私有正文；支持关键词或语义、年份及开放获取筛选。返回元数据，不能冒充原文证据；按next_cursor分页。需要外部检索确认。",
+        "按所选数据库发现公开论文，默认OpenAlex。Crossref支持关键词和年份；语义或开放获取筛选用OpenAlex。query只含获准外发的检索词，返回元数据，按同一数据库和检索条件的next_cursor分页。需要外部检索确认。",
         {
             "query": {"type": "string", "minLength": 1, "maxLength": 2000},
+            "database": {"type": "string", "enum": ["openalex", "crossref"]},
             "mode": {"type": "string", "enum": ["keyword", "semantic"]},
             "from_year": {"type": "integer", "minimum": 1600, "maximum": 2200},
             "to_year": {"type": "integer", "minimum": 1600, "maximum": 2200},
@@ -186,6 +187,24 @@ TOOLS = [
             "cursor": {"type": "string", "maxLength": 2048},
         },
         ["query"],
+    ),
+    tool(
+        "literature_review",
+        "管理当前综述台账。start登记研究问题和纳排标准，后续实际检索自动记账。read查看统计和候选组，screen登记筛选决定，export生成可用present交付的完整JSON。题录候选属于元数据，纳入结论需有已读原文的evidence_id。",
+        {
+            "action": {"enum": ["start", "screen", "read", "export"]},
+            "question": {"type": "string", "minLength": 1, "maxLength": 1000},
+            "include": {"type": "string", "minLength": 1, "maxLength": 2000},
+            "exclude": {"type": "string", "minLength": 1, "maxLength": 2000},
+            "decisions": {"type": "array", "minItems": 1, "maxItems": 20, "items": schema({
+                "record_id": {"type": "string", "pattern": "^lr[0-9a-f]{24}$"},
+                "decision": {"enum": ["eligible", "excluded", "full_text_unavailable", "included"]},
+                "reason": {"type": "string", "minLength": 1, "maxLength": 1000},
+                "evidence_ids": {"type": "array", "maxItems": 5, "uniqueItems": True, "items": EVIDENCE_ID},
+            }, ["record_id", "decision", "reason"])},
+            "offset": {"type": "integer", "minimum": 0, "maximum": 800},
+        },
+        ["action"],
     ),
     tool(
         "literature_expand",

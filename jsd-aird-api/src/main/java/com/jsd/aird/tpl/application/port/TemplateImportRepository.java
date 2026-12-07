@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import com.jsd.aird.shared.api.AllowedActions;
+import com.jsd.aird.shared.api.PageResponse;
+import com.jsd.aird.iam.api.RecordDataScope;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.jsd.aird.tpl.api.TemplateFormat;
@@ -39,6 +41,8 @@ public interface TemplateImportRepository {
     int countManualReruns(UUID importJobId);
 
     List<ImportJobView> list(UUID organizationId);
+    PageResponse<ImportJobView> page(UUID organizationId, RecordDataScope scope, String status, String keyword,
+                                     int page, int size);
     default List<ImportJobView> list(UUID organizationId, com.jsd.aird.iam.api.RecordDataScope scope) {
         return list(organizationId);
     }

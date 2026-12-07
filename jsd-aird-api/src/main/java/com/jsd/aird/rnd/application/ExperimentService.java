@@ -113,6 +113,17 @@ public class ExperimentService {
         }
     }
 
+    public ObjectNode analysisReference(UUID id, long revision) {
+        var actor = ActorContext.required();
+        requireView(id);
+        var detail = repository.detail(actor.organizationId(), id)
+                .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "实验不存在"));
+        if (detail.summary().revision() != revision)
+            throw new ApiException(ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT, "实验已更新，请刷新列表后重新选择");
+        return json.createObjectNode().put("kind", "EXPERIMENT").put("resource_id", id.toString())
+                .put("version_id", detail.currentVersionId().toString()).put("version_hash", canonicalizer.hash(detail.editModel()));
+    }
+
     public List<ExperimentRepository.SourceReference> sourceReferences(UUID id) {
         var actor = ActorContext.required();
         requireView(id);

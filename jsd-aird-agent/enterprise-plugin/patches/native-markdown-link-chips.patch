@@ -1,0 +1,211 @@
+diff --git a/packages/client/ui-primitives/src/markdown/MarkdownText.module.css b/packages/client/ui-primitives/src/markdown/MarkdownText.module.css
+index fc6a907ad1..960deebcf3 100644
+--- a/packages/client/ui-primitives/src/markdown/MarkdownText.module.css
++++ b/packages/client/ui-primitives/src/markdown/MarkdownText.module.css
+@@ -55,37 +55,34 @@
+   margin-bottom: 8px;
+ }
+ 
+-.markdown a,
+-.markdown .fileLink {
+-  /* deepsuite markdown.css uses brand-text (blue in newDesign); this sheet
+-     keeps design-platform brand-text as near-black, so links use the
+-     dedicated link alias instead. */
+-  color: var(--dsw-alias-link);
+-  font-weight: 500;
+-  transition: box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+-  position: relative;
++.linkChip,
++.fileMention {
++  display: inline-block;
++  box-sizing: border-box;
++  max-width: min(100%, 28em);
++  overflow: hidden;
++  text-overflow: ellipsis;
++  color: var(--dsw-alias-label-secondary);
++  background: var(--dsw-alias-interactive-bg-hover);
++  border: 0;
++  border-radius: 5px;
++  cursor: pointer;
++  font-family: inherit;
++  font-size: .78em;
++  font-weight: 400;
++  line-height: 1.65;
++  font-variant-numeric: tabular-nums;
++  white-space: nowrap;
++  vertical-align: middle;
++  text-align: inherit;
+   text-decoration: none;
+-  /* Transparent hit-area padding; literal zero-alpha only (no painted color). */
+-  border-left: 3px solid rgb(255 255 255 / 0);
+-  border-right: 3px solid rgb(255 255 255 / 0);
+-  border-top: 2px solid rgb(255 255 255 / 0);
+-  border-bottom: 2px solid rgb(255 255 255 / 0);
+-  margin-left: -3px;
+-  margin-right: -3px;
+-}
+-
+-.markdown a:focus {
+-  outline: none;
+-  text-decoration: underline dotted var(--dsw-alias-link);
+-  text-underline-offset: 3px;
++  padding: 1px 7px;
++  margin-inline: 2px;
+ }
+ 
+-@media (hover: hover) {
+-  .markdown a:hover {
+-    outline: none;
+-    text-decoration: underline dotted var(--dsw-alias-link);
+-    text-underline-offset: 3px;
+-  }
++.linkChip:hover,
++.fileMention:hover {
++  color: var(--dsw-alias-label-primary);
+ }
+ 
+ .markdown a:focus-visible,
+@@ -93,19 +90,6 @@
+   box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+ }
+ 
+-/* Leading link-category glyph inside anchors, file mentions, and
+-   URL-promoted inline code: outline glyphs ride the link's currentColor.
+-   1.1em keeps the glyph proportional to the surrounding text's size (it
+-   shrinks with the code chip's 0.875em); the small negative offset seats
+-   its optical center on the cap height. */
+-.linkIcon {
+-  flex: none;
+-  width: 1.1em;
+-  height: 1.1em;
+-  vertical-align: -0.25em;
+-  margin-right: 5px;
+-}
+-
+ .markdown :where(ul, ol) {
+   margin: 16px 0;
+   padding-left: 18px;
+@@ -313,41 +297,15 @@
+   object-fit: contain;
+ }
+ 
+-/* Inline file mention: the same link language this sheet gives anchors (and
+-   thereby URL-promoted inline code) — link-blue at rest, dotted underline only
+-   on hover/focus. An underline at rest reads badly inside the code chip, where
+-   it collides with monospace descenders and the pill background. */
+-.fileMention {
++.imageLink {
++  max-width: 100%;
+   margin: 0;
+   padding: 0;
+-  border: none;
+-  background: none;
+-  font: inherit;
+-  font-weight: 500;
+-  color: var(--dsw-alias-link);
+-  text-decoration: none;
++  border: 0;
++  background: transparent;
+   cursor: pointer;
+ }
+ 
+-.fileLink {
+-  max-width: 100%;
+-  text-align: inherit;
+-}
+-
+-.fileMention:focus {
+-  outline: none;
+-  text-decoration: underline dotted var(--dsw-alias-link);
+-  text-underline-offset: 3px;
+-}
+-
+-@media (hover: hover) {
+-  .fileMention:hover {
+-    outline: none;
+-    text-decoration: underline dotted var(--dsw-alias-link);
+-    text-underline-offset: 3px;
+-  }
+-}
+-
+ .compact {
+   max-width: 100%;
+   font-size: var(--dsh-content-font-size-secondary, 13px);
+@@ -387,25 +345,6 @@
+   margin: 8px 0;
+ }
+ 
+-.compact a,
+-.compact .fileMention {
+-  font-weight: inherit;
+-  color: inherit;
+-  text-decoration: underline dotted;
+-}
+-
+-.compact a:focus,
+-.compact .fileMention:focus {
+-  text-decoration-color: currentColor;
+-}
+-
+-@media (hover: hover) {
+-  .compact a:hover,
+-  .compact .fileMention:hover {
+-    text-decoration-color: currentColor;
+-  }
+-}
+-
+ .compact :not(pre) > code {
+   display: inline;
+   font: inherit;
+diff --git a/packages/client/ui-primitives/src/markdown/render.tsx b/packages/client/ui-primitives/src/markdown/render.tsx
+index 421f5784f5..d381c26dff 100644
+--- a/packages/client/ui-primitives/src/markdown/render.tsx
++++ b/packages/client/ui-primitives/src/markdown/render.tsx
+@@ -29,7 +29,7 @@ import { ChemistryFrame } from './ChemistryFrame.tsx'
+ import { chemistryList } from './chemistry-input.ts'
+ import { isExplicitFilePath, parseFileLink } from './file-link.ts'
+ import { renderTexToReact } from './katex.tsx'
+-import { LinkIconMedium, classifyLinkPath } from '../LinkIcon.tsx'
++import { classifyLinkPath } from '../LinkIcon.tsx'
+ import { useMarkdownDelegate } from './MarkdownDelegate.tsx'
+ import { HoverCard } from '../HoverCard.tsx'
+ import { DraggableImage } from '../DraggableImage.tsx'
+@@ -368,7 +368,6 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
+               onClick={mention.open}
+               {...mention.contextMenuProps}
+             >
+-              <LinkIconMedium kind={classifyLinkPath(value)} className={css.linkIcon} />
+               {value}
+             </button>
+           </code>
+@@ -622,6 +621,7 @@ function MarkdownAnchor({ href, glyph, streaming, children }: {
+   return (
+     <a
+       href={href}
++      className={glyph ? css.linkChip : undefined}
+       data-dsh-markdown-link=""
+       {...external ? getTriggerProps?.({ kind: 'url', url: href }) : {}}
+       {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+@@ -631,7 +631,6 @@ function MarkdownAnchor({ href, glyph, streaming, children }: {
+         open(href)
+       }}
+     >
+-      {glyph && <LinkIconMedium kind="url" href={href} className={css.linkIcon} />}
+       {children}
+     </a>
+   )
+@@ -662,13 +661,12 @@ function MarkdownFileLink({ file, glyph, children }: {
+   const anchor = (
+     <button
+       type="button"
+-      className={clsx(css.fileMention, css.fileLink)}
++      className={glyph ? css.fileMention : css.imageLink}
+       data-dsh-markdown-file-reference={glyph ? '' : undefined}
+       title={src === undefined ? file.path : undefined}
+       {...getTriggerProps?.({ kind: 'file', ...file })}
+       onClick={() => { openFile(file.path, file.line === undefined ? undefined : { line: file.line }) }}
+     >
+-      {glyph && <LinkIconMedium kind={classifyLinkPath(file.path)} className={css.linkIcon} />}
+       {children}
+     </button>
+   )

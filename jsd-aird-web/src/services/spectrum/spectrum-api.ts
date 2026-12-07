@@ -207,6 +207,12 @@ export const spectrumApi = {
     );
     return response.data.data;
   },
+  async pageUploadAttempts(params: { page: number; size: number; status: string; keyword: string }, signal?: AbortSignal) {
+    const response = await httpClient.get<ApiResponse<PageResponse<SpectrumUploadAttempt>>>(
+      '/api/v1/spc/uploads/attempts', { params, signal },
+    );
+    return response.data.data;
+  },
   async recordUploadAttempt(input: {
     requestId: string;
     categoryId?: string;

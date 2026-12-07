@@ -31,6 +31,10 @@ public class ExperimentController {
     }
 
     @GetMapping("/experiments/{id}") public ApiResponse<?> detail(@PathVariable UUID id){return ok(service.detail(id));}
+    @GetMapping("/experiments/{id}/analysis-reference")
+    public ApiResponse<?> analysisReference(@PathVariable UUID id, @RequestParam long revision) {
+        return ok(service.analysisReference(id, revision));
+    }
     @GetMapping("/experiments/{id}/edit-model") public ApiResponse<?> edit(@PathVariable UUID id){return ok(service.detail(id));}
     @GetMapping("/experiments/{id}/data-review") public ApiResponse<?> dataReview(@PathVariable UUID id){return ok(service.templateDataReview(id));}
     @PostMapping("/experiments/{id}/confirm-data") public ApiResponse<?> confirmData(@PathVariable UUID id,@Valid @RequestBody ActionRequest r){return ok(service.confirmTemplateData(id,r.revision));}

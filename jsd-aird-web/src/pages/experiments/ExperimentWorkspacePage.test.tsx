@@ -6,7 +6,8 @@ import { ExperimentWorkspacePage } from './ExperimentWorkspacePage';
 import type { ExperimentDetail } from '@/services/experiments/experiment-api';
 
 const api = vi.hoisted(() => ({ getExperiment: vi.fn(), listVersions: vi.fn(), getExperimentTemplateDataReview: vi.fn(),
-  confirmExperimentTemplateData: vi.fn(), saveExperiment: vi.fn(), actExperiment: vi.fn(), getExperimentPresentation: vi.fn() }));
+  confirmExperimentTemplateData: vi.fn(), saveExperiment: vi.fn(), actExperiment: vi.fn(), getExperimentPresentation: vi.fn(),
+  getExperimentImportLink: vi.fn(), listExperimentImports: vi.fn(), retryExperimentImport: vi.fn(), getExperimentImport: vi.fn() }));
 const editor = vi.hoisted(() => ({ revision: 0, mounts: 0 }));
 vi.mock('@/services/experiments/experiment-api', async importOriginal => ({ ...await importOriginal<object>(), ...api }));
 vi.mock('@/components/auth/usePermission', () => ({ usePermission: () => true }));
@@ -49,6 +50,28 @@ it('opens the authoritative embedded workbook without loading history or the sam
   expect(api.listVersions).not.toHaveBeenCalled(); expect(api.getExperimentTemplateDataReview).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('tab', { name: '版本记录' }));
   await waitFor(() => expect(api.listVersions).toHaveBeenCalledTimes(1));
+});
+
+it('restarts recognition using only the current experiment and its linked import', async () => {
+  const source = detail();
+  source.editModel = {
+    documentFormat: 'excel',
+    recognizedFields: [],
+    documentSnapshot: { sheets: { s: { id: 's', name: '实验', cellData: {} } } },
+  };
+  api.getExperiment.mockResolvedValue(source);
+  api.getExperimentImportLink.mockResolvedValue({ jobId: 'legacy-import' });
+  api.retryExperimentImport.mockResolvedValue({ jobId: 'legacy-import', status: 'PARSING' });
+  api.getExperimentImport.mockResolvedValue({ status: 'COMPLETED', progress: 100 });
+
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: /重新识别/ }));
+
+  await waitFor(() => expect(api.getExperiment).toHaveBeenCalledTimes(2), { timeout: 3000 });
+  expect(api.getExperimentImportLink).toHaveBeenCalledExactlyOnceWith('one');
+  expect(api.retryExperimentImport).toHaveBeenCalledExactlyOnceWith('legacy-import');
+  expect(api.getExperimentImport).toHaveBeenCalledExactlyOnceWith('legacy-import');
+  expect(api.listExperimentImports).not.toHaveBeenCalled();
 });
 
 it('skips an unchanged draft save and confirms the already saved revision directly', async () => {

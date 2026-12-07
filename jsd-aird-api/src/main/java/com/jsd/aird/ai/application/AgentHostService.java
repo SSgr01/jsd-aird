@@ -69,7 +69,7 @@ public class AgentHostService {
                 ((com.fasterxml.jackson.databind.node.ArrayNode) result.path("documents")).add(mapper.createObjectNode()
                     .put("document_id", id.toString()).put("publication_id", publication.toString()));
             } else if (Set.of("PROJECT", "EXPERIMENT", "SPECTRUM").contains(ref.path("kind").asText())) {
-                var record = resource(ref, 0);
+                var record = resource(ref, 0, true);
                 if (!result.has("context_candidates")) result.putArray("context_candidates");
                 ((com.fasterxml.jackson.databind.node.ArrayNode) result.path("context_candidates")).addAll(
                     (com.fasterxml.jackson.databind.node.ArrayNode) record.path("candidates"));
@@ -125,7 +125,7 @@ public class AgentHostService {
         var payload = mapper.createObjectNode().put("title", args.path("title").asText()).put("goal", args.path("goal").asText())
             .put("scope_mode", args.path("scope_mode").asText("AUTOMATIC"));
         payload.set("documents", args.path("documents"));
-        return research.create("topic", payload, "conversation-topic:" + UUID.fromString(args.path("conversation_id").asText()));
+        return research.ensureConversationTopic(UUID.fromString(args.path("conversation_id").asText()), payload);
     }
 
     public ObjectNode authorizeSources(ObjectNode args) {
@@ -138,8 +138,20 @@ public class AgentHostService {
     public ObjectNode contextChoices(ObjectNode args) {
         var query = args.path("query").asText().strip();
         if (query.length() > 200) throw new ApiException(ApiErrorCode.BAD_REQUEST);
-        context(mapper.createObjectNode().put("profile", "agent"));
         var result = mapper.createObjectNode(); var choices = result.putArray("choices");
+        if (query.matches("(?i)EXP(?:-[A-Z0-9-]*)?")) {
+            var actor = ActorContext.required();
+            authorization.require(new PermissionCheck(actor.organizationId(), actor.userId(), "ai.use", "AI", null, "READ"));
+            if (experiments != null) for (var item : experiments.referencesByNumber(query)) {
+                var value = choices.addObject()
+                    .put("key", "EXPERIMENT:" + item.id() + ":" + item.versionId())
+                    .put("title", item.experimentNo() + " · " + item.title()).put("section", "实验");
+                value.putObject("ref").put("kind", "EXPERIMENT").put("resource_id", item.id().toString())
+                    .put("version_id", item.versionId().toString());
+            }
+            return result;
+        }
+        context(mapper.createObjectNode().put("profile", "agent"));
         var seen = new HashSet<String>();
         // Every source adapter filters live ACLs before returning titles or versions.
         if (!query.isBlank()) for (var candidate : knowledge.discover(query, 0, null).candidates()) {
@@ -172,10 +184,10 @@ public class AgentHostService {
     public ObjectNode contextResource(ObjectNode args) {
         var actor = ActorContext.required();
         authorization.require(new PermissionCheck(actor.organizationId(), actor.userId(), "ai.use", "AI", null, "READ"));
-        return resource(args.path("ref"), args.path("offset").asInt());
+        return resource(args.path("ref"), args.path("offset").asInt(), args.path("outline").asBoolean());
     }
 
-    private ObjectNode resource(JsonNode ref, int offset) {
+    private ObjectNode resource(JsonNode ref, int offset, boolean outline) {
         if (offset < 0 || offset > 100000) throw new ApiException(ApiErrorCode.BAD_REQUEST);
         var id = UUID.fromString(ref.path("resource_id").asText());
         ObjectNode result;
@@ -220,8 +232,16 @@ public class AgentHostService {
             }
             case "EXPERIMENT" -> {
                 if (experiments == null || !ref.hasNonNull("version_id")) throw new ApiException(ApiErrorCode.BAD_REQUEST);
-                result = experiments.read("get_experiment_record", mapper.createObjectNode()
-                    .put("experiment_id", id.toString()).put("version_id", UUID.fromString(ref.path("version_id").asText()).toString()));
+                var query = mapper.createObjectNode().put("experiment_id", id.toString())
+                    .put("version_id", UUID.fromString(ref.path("version_id").asText()).toString());
+                if (outline) query.put("section", "outline");
+                result = experiments.read("get_experiment_record", query);
+                var candidate = (ObjectNode) result.path("candidates").path(0);
+                var hash = candidate.path("source").path("anchor").path("version_hash").asText();
+                if (ref.hasNonNull("version_hash") && !hash.equals(ref.path("version_hash").asText()))
+                    throw new ApiException(ApiErrorCode.VERSION_CONFLICT, "实验正文已更新，请重新选择");
+                if (outline) candidate.putObject("ref").put("type", "EXPERIMENT").put("id", id.toString())
+                    .put("version_id", query.path("version_id").asText()).put("version_hash", hash);
             }
             default -> throw new ApiException(ApiErrorCode.BAD_REQUEST);
         }

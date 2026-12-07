@@ -339,6 +339,44 @@ def mock_provider(transform=lambda answer, _: answer, admit=None):
     return calls, concurrency, generate
 
 
+@pytest.mark.parametrize("count", [1, 13])
+async def test_report_coverage_keeps_research_requirements_and_excludes_save_receipts(settings, count):
+    prepared = prepared_review(count)
+    request = "在报告正文说明样品模量和测试温度，保存后在对话中回传保存回执。"
+    prepared.update(
+        request=request,
+        questions=[{"question_id": "user_request", "question": request, "gap_note": ""}],
+        required_question_ids=["user_request"],
+    )
+
+    def missing_temperature(answer, payload):
+        if payload["questions"]:
+            answer["questions"][0].update(verdict="MISSING", reason="正文缺少测试温度。")
+        return answer
+
+    calls, _, generate = mock_provider(missing_temperature)
+    result = await ReportAuditor(settings).review(prepared, generate=generate)
+    coverage_call = next((body, payload) for body, payload in calls if payload["questions"])
+    body, payload = coverage_call
+    assert payload["questions"] == prepared["questions"]
+    system = body["messages"][0]["content"]
+    assert "保留研究问题、分析结果、证据、限制及明确要求写入报告的章节" in system
+    assert "尚未产生的核查或保存回执，不能据此判MISSING" in system
+    assert not result["passed"]
+    assert result["questions"][0]["reason"] == "正文缺少测试温度。"
+
+
+def test_coverage_policy_refreshes_report_checks_without_invalidating_exact_fact_reviews(monkeypatch):
+    matrix = {"revision": 1}
+    prepared = prepared_review(1)
+    unit = prepared["units"][0]
+    current_report = quality.report_digest("Report", unit["text"], matrix)
+    current_fact = quality.unit_review_digest(prepared, unit)
+    monkeypatch.setattr(quality, "REPORT_COVERAGE_POLICY", "previous-coverage-policy")
+    assert quality.report_digest("Report", unit["text"], matrix) != current_report
+    assert quality.unit_review_digest(prepared, unit) == current_fact
+
+
 async def test_hallucinated_handle_on_uncited_assertion_fails_with_missing_evidence_instead_of_format_loop(settings, monkeypatch):
     prepared = prepared_review(2)
     prepared["units"][1]["quotes"] = []

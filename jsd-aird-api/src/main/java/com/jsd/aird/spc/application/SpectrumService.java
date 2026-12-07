@@ -182,7 +182,8 @@ public class SpectrumService {
         }
     }
 
-    public PageResponse<ChartView> listCharts(String keyword, UUID categoryId, String status, int page, int size) {
+    public PageResponse<ChartView> listCharts(String keyword, UUID categoryId, String status,
+                                             String sampleName, String batchNo, int page, int size) {
         var actor = ActorContext.required();
         var safePage = Math.max(1, page);
         var safeSize = Math.min(100, Math.max(1, size));
@@ -193,10 +194,10 @@ public class SpectrumService {
             if (!resolved.allowed()) throw new ApiException(ApiErrorCode.PERMISSION_DENIED, "当前用户没有图谱查看权限");
             scope = new RecordDataScope(resolved.scopeType(), actor.userId(), resolved.targetIds());
         }
-        var rows = repository.listCharts(actor.organizationId(), keyword, categoryId,
-                StringUtils.hasText(status) ? status : "READY", safePage, safeSize, scope);
-        var total = repository.countCharts(actor.organizationId(), keyword, categoryId,
-                StringUtils.hasText(status) ? status : "READY", scope);
+        var filter = new SpectrumRepository.ChartFilter(keyword, categoryId,
+                StringUtils.hasText(status) ? status : "READY", sampleName, batchNo);
+        var rows = repository.listCharts(actor.organizationId(), filter, safePage, safeSize, scope);
+        var total = repository.countCharts(actor.organizationId(), filter, scope);
         return new PageResponse<>(rows.stream().map(this::chartView).toList(), safePage, safeSize, total,
                 (total + safeSize - 1) / safeSize);
     }
@@ -259,10 +260,29 @@ public class SpectrumService {
 
     public List<UploadAttemptView> uploadAttempts(int limit) {
         var actor = ActorContext.required();
-        return repository.listUploadAttempts(actor.organizationId(), limit).stream().map(row ->
-                new UploadAttemptView(row.requestId(), row.categoryId(), row.chartId(), row.originalName(),
-                        row.fileObjectId(), row.size(), row.status(), row.errorCode(), row.errorMessage(),
-                        parseJson(row.uploadContextJson()), row.parentRequestId(), row.createdAt())).toList();
+        return repository.listUploadAttempts(actor.organizationId(), limit).stream().map(this::uploadAttemptView).toList();
+    }
+
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public PageResponse<UploadAttemptView> pageUploadAttempts(String status, String keyword, int page, int size) {
+        var actor = ActorContext.required();
+        var scope = RecordDataScope.all();
+        if (authorization != null) {
+            var resolved = authorization.resolveScope(new PermissionCheck(actor.organizationId(), actor.userId(),
+                    "spectrum.upload.view", "SPECTRUM_UPLOAD", null, "READ"));
+            if (!resolved.allowed()) throw new ApiException(ApiErrorCode.PERMISSION_DENIED, "没有图谱上传记录查看权限");
+            scope = new RecordDataScope(resolved.scopeType(), actor.userId(), resolved.targetIds());
+        }
+        var result = repository.pageUploadAttempts(actor.organizationId(), scope, status, keyword,
+                Math.max(1, page), Math.max(1, Math.min(size, 100)));
+        return new PageResponse<>(result.items().stream().map(this::uploadAttemptView).toList(),
+                result.page(), result.size(), result.total(), result.totalPages());
+    }
+
+    private UploadAttemptView uploadAttemptView(SpectrumRepository.UploadAttemptRow row) {
+        return new UploadAttemptView(row.requestId(), row.categoryId(), row.chartId(), row.originalName(),
+                row.fileObjectId(), row.size(), row.status(), row.errorCode(), row.errorMessage(),
+                parseJson(row.uploadContextJson()), row.parentRequestId(), row.createdAt());
     }
 
     @Transactional

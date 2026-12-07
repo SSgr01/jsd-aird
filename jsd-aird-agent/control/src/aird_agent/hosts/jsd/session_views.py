@@ -46,5 +46,8 @@ class SessionViews:
             return await self.java(principal, "context_choices", {"query": query})
         if action == "resource":
             ref = ContextRef.model_validate(body["ref"]).model_dump(mode="json", exclude_none=True)
-            return await self.java(principal, "context_resource", {"ref": ref, "offset": body.get("offset", 0)})
+            request = {"ref": ref, "offset": body.get("offset", 0)}
+            if ref["kind"] == "EXPERIMENT" and body.get("outline") is True:
+                request["outline"] = True
+            return await self.java(principal, "context_resource", request)
         raise HTTPException(404, "UNKNOWN_RESOURCE_VIEW")

@@ -306,6 +306,8 @@ export async function apply(ctx) {
           result = await materializeBusinessDataset(ctx, execution, result);
         if (spec.name === 'business_export_records' && !result.error)
           result = {...result, workbook:await native.exportRecords(execution,result.dataset,result.business_export?.name)};
+        if (spec.name === 'report_save' && !result.error && result.id && !bound.automation)
+          result = {...result, report_download:await native.deliverReport(execution, result)};
         if (spec.name === 'experiment_conversion') result = await prepareConversionResources(ctx, execution, result);
         if (result.activate_tools) bound.active_tools = [...new Set([...(bound.active_tools || []),
           ...result.activate_tools.filter(name => bound.tools.some(tool => tool.name === name))])];
@@ -731,7 +733,7 @@ export async function apply(ctx) {
     const denied = ctx.connection.requestRejection({ method: req.method, headers: req.headers });
     if (denied) { res.writeHead(denied); res.end(); return; }
     const action = new URL(req.url, 'http://local').pathname.slice('/business/'.length);
-    if (!['context','resource','inbox','run-state','run-diagnostics','run-cancel','run-retry','memory','briefing-open','experts','conversion-start'].includes(action)) {res.writeHead(404);res.end();return;}
+    if (!['context','resource','citation-original','inbox','run-state','run-diagnostics','run-cancel','run-retry','memory','briefing-open','experts','conversion-start'].includes(action)) {res.writeHead(404);res.end();return;}
     try {
       const body = await readBody(req);
       let value;

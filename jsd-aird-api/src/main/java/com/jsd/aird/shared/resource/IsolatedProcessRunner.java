@@ -20,7 +20,17 @@ public final class IsolatedProcessRunner {
     public void run(List<String> command,Path directory,long timeoutMillis){
         run(command, directory, timeoutMillis, () -> {});
     }
+
     public void run(List<String> command, Path directory, long timeoutMillis, Runnable checkpoint){
+        run(command, directory, timeoutMillis, checkpoint, Map.of(), true);
+    }
+
+    public void run(List<String> command, Path directory, long timeoutMillis, Map<String, String> environment) {
+        run(command, directory, timeoutMillis, () -> {}, environment, false);
+    }
+
+    private void run(List<String> command, Path directory, long timeoutMillis,
+                     Runnable checkpoint, Map<String, String> overrides, boolean logOutput) {
         var lease=slot.enter(0);Process process=null;List<ProcessHandle> children=List.of();
         var diagnostic=new OutputTail();Thread outputReader=null;
         try{
@@ -31,6 +41,7 @@ public final class IsolatedProcessRunner {
                     "PROGRAMW6432", "PROGRAMDATA", "ALLUSERSPROFILE", "PUBLIC", "HOMEDRIVE", "HOMEPATH",
                     "USERNAME", "COMSPEC", "PATHEXT", "OS", "PROCESSOR_ARCHITECTURE");
             builder.environment().entrySet().removeIf(entry -> !allowed.contains(entry.getKey().toUpperCase(Locale.ROOT)));
+            builder.environment().putAll(overrides);
             process=builder.start();activeDirectories.add(directory.toAbsolutePath().normalize());
             var started=process;
             outputReader=Thread.ofVirtual().name("aird-document-output").start(()->{
@@ -49,7 +60,7 @@ public final class IsolatedProcessRunner {
                 checkTemporaryUsage(directory);
             }
             checkpoint.run();
-            if(process.exitValue()!=0 || Files.isRegularFile(directory.resolve("normalization-failure.json"))) {
+            if(logOutput && (process.exitValue()!=0 || Files.isRegularFile(directory.resolve("normalization-failure.json")))) {
                 outputReader.join(1000);
                 // Never log the command or environment (they may contain credentials).
                 // A bounded tail also prevents a noisy child from retaining unbounded output.

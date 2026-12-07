@@ -53,6 +53,19 @@ class AgentHostReferencesTest {
         verify(experiments).read(eq("get_experiment_record"),argThat(value->value.path("version_id").asText().equals(pub.toString())&&!value.has("project_id")));
     }
 
+    @Test void experimentNumberMentionReturnsThePinnedReferenceWithoutSearchingDocumentContent() {
+        when(experiments.referencesByNumber("exp-2026")).thenReturn(
+            List.of(new AgentExperimentFacade.Reference(doc, pub, "EXP-2026-001", "接触角测定")));
+
+        var rows = host.contextChoices(mapper.createObjectNode().put("query", " exp-2026 ")).path("choices");
+        assertThat(rows.size()).isEqualTo(1);
+        assertThat(rows.get(0).path("title").asText()).isEqualTo("EXP-2026-001 · 接触角测定");
+        assertThat(rows.get(0).path("ref").path("version_id").asText()).isEqualTo(pub.toString());
+        assertThat(host.contextChoices(mapper.createObjectNode().put("query", "EXP-NO-MATCH")).path("choices").isEmpty()).isTrue();
+        verifyNoInteractions(knowledge, projects);
+        verify(experiments, never()).read(anyString(), any());
+    }
+
     @Test void fileAuthorizationChecksExportWithoutChangingNormalHistoryReads() {
         var args = mapper.createObjectNode().put("purpose", "export");
         var refs = args.putArray("sources");

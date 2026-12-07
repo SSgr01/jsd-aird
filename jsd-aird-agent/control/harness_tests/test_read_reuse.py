@@ -58,6 +58,28 @@ async def test_experiment_question_routes_whole_read_to_fixed_version_focus(prin
     assert host.call_args.args[2] == {"ref": ref, "section": "record"}
 
 
+async def test_selected_experiment_starts_with_a_pinned_local_read(principal):
+    host = AsyncMock(side_effect=[
+        {"reading": {"content_scope": "MATCHED_CELLS", "total": 0}},
+        {"candidates": []},
+        {"candidates": []},
+    ])
+    run = {"id": "r", "request": "A7245在0.48%加量下的接触角",
+           "context_refs": [{"kind": "EXPERIMENT", "resource_id": "experiment", "version_id": "saved",
+                             "version_hash": "a" * 64}]}
+    context = ExecutionContext(principal, run, {}, host)
+    tool = business_pack().handlers["business_read"]
+    ref = {"type": "EXPERIMENT", "id": "experiment"}
+    pinned = {**ref, "version_id": "saved", "version_hash": "a" * 64}
+    await tool(context, {"ref": ref})
+    assert [(call.args[1], call.args[2]) for call in host.await_args_list] == [
+        ("business_read", {"ref": pinned, "section": "content", "focus_terms": ["A7245", "0.48%"]}),
+        ("business_read", {"ref": pinned, "section": "overview"}),
+    ]
+    await tool(context, {"ref": ref, "section": "content", "sheet": "Sheet1", "cell_range": "B7:D7"})
+    assert host.call_args.args[2] == {"ref": pinned, "section": "content", "sheet": "Sheet1", "cell_range": "B7:D7"}
+
+
 @pytest.mark.parametrize("ambiguous", [False, True])
 async def test_named_experiment_search_projects_only_unique_exact_file(principal, ambiguous):
     ref = {"type": "EXPERIMENT", "id": "experiment", "version_id": "saved"}

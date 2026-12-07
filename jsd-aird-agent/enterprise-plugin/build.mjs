@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { themeTokens } from './src/theme.mjs';
 import './prepare-chemistry-renderer.mjs';
 
-const [client, css, sourceLinks, memoryUI, briefingEntry, expertsUI, spectrumUI, workbenchTasks, browserCrypto, onboardingUI] = await Promise.all([
+const [client, css, sourceLinks, memoryUI, briefingEntry, expertsUI, spectrumUI, experimentUI, businessPicker, workbenchTasks, browserCrypto, onboardingUI] = await Promise.all([
   readFile(new URL('./src/client.js', import.meta.url), 'utf8'),
   readFile(new URL('./src/theme.css', import.meta.url), 'utf8'),
   readFile(new URL('./src/source-links.mjs', import.meta.url), 'utf8'),
@@ -10,6 +10,8 @@ const [client, css, sourceLinks, memoryUI, briefingEntry, expertsUI, spectrumUI,
   readFile(new URL('./src/briefing-entry.mjs', import.meta.url), 'utf8'),
   readFile(new URL('./src/experts-client.mjs', import.meta.url), 'utf8'),
   readFile(new URL('./src/spectrum-client.mjs', import.meta.url), 'utf8'),
+  readFile(new URL('./src/experiment-client.mjs', import.meta.url), 'utf8'),
+  readFile(new URL('./src/business-picker.mjs', import.meta.url), 'utf8'),
   readFile(new URL('./src/workbench-tasks.mjs', import.meta.url), 'utf8'),
   readFile(new URL('./src/browser-crypto.mjs', import.meta.url), 'utf8'),
   readFile(new URL('./src/onboarding-client.mjs', import.meta.url), 'utf8'),
@@ -20,13 +22,15 @@ await mkdir(new URL('./lib/', import.meta.url), {recursive:true});
 await writeFile(new URL('./lib/client.js', import.meta.url),
   client.replace(marker, () => JSON.stringify({tokens:themeTokens, css}))
     .replace('/* @onboarding-ui */ null', () => '(()=>{'+onboardingUI.replace('export function ','function ')+';return {registerEnterpriseOnboarding};})()')
-    .replace('/* @source-links */ null', () => '(()=>{'+sourceLinks.replaceAll('export function ', 'function ')+';return {normalizeOriginalLinks,sourceLinkLabel,shortSourceTitle,projectSourceBlocks,originalAddress,describeSourceLink,workspaceFileDestination};})()')
+    .replace('/* @source-links */ null', () => '(()=>{'+sourceLinks.replaceAll('export function ', 'function ')+';return {normalizeOriginalLinks,sourceLinkLabel,shortSourceTitle,projectSourceBlocks,originalAddress,legacyCitationId,describeSourceLink,workspaceFileDestination};})()')
     .replace('/* @browser-crypto */ null', () => '(()=>{'+browserCrypto.replaceAll('export function ','function ')+';return {sha256Hex,generateBrowserUUID};})()')
     .replace('/* @memory-ui */ null', () => '(()=>{'+memoryUI.replace("import {generateBrowserUUID} from './browser-crypto.mjs';", 'const {generateBrowserUUID}=browserCrypto;').replace('export function ','function ')+';return {registerMemoryUI};})()')
     .replace('/* @briefing-entry */ null', () => '(()=>{'+briefingEntry.replace('export function ','function ')+';return {readBriefingEntry};})()')
     .replace('/* @experts-ui */ null', () => '(()=>{'+expertsUI.replace('export function ','function ')+';return {registerExpertsUI};})()')
     .replace('/* @workbench-tasks */ null', () => '(()=>{'+workbenchTasks.replace('export const ','const ').replaceAll('export function ','function ')+';return {workbenchTasks,startWorkbenchTask,tasksForExpert};})()')
-    .replace('/* @spectrum-ui */ null', () => '(()=>{'+spectrumUI.replace("import {sha256Hex} from './browser-crypto.mjs';", 'const {sha256Hex}=browserCrypto;').replaceAll('export function ','function ')+';return {registerSpectrumUI,SpectrumResourceBody};})()'));
+    .replace('/* @spectrum-ui */ null', () => '(()=>{'+spectrumUI.replace("import {sha256Hex} from './browser-crypto.mjs';", 'const {sha256Hex}=browserCrypto;').replaceAll('export function ','function ')+';return {spectrumPickerSource,SpectrumResourceBody,replaceBusinessReferences,ResourceSelectionDialog};})()')
+    .replace('/* @experiment-ui */ null', () => '(()=>{'+experimentUI.replace('export function ','function ')+';return {experimentPickerSource};})()')
+    .replace('/* @business-picker */ null', () => '(()=>{'+businessPicker.replaceAll('export function ','function ')+';return {registerBusinessPicker,catalogPickerSources};})()'));
 
 await import('../../jsd-aird-web/scripts/prepare-chemistry.mjs');
 const { copyFile } = await import('node:fs/promises');

@@ -47,6 +47,16 @@ public class AgentExperimentService implements AgentExperimentFacade {
 
     @Override public boolean available() { return authorization.resolveScope(check(null)).allowed(); }
 
+    @Override public List<Reference> referencesByNumber(String prefix) {
+        var actor = ActorContext.required();
+        var scope = authorization.resolveScope(check(null));
+        if (!scope.allowed()) return List.of();
+        return repository.searchReferencesByNumber(actor.organizationId(), prefix, 8,
+            new ExperimentRepository.DataScopeFilter(scope.scopeType(), actor.userId(), scope.targetIds())).stream()
+            .filter(item -> authorization.check(check(item.id())).allowed())
+            .toList();
+    }
+
     private ExperimentModels.Detail detail(UUID id) {
         authorization.require(check(id));
         return repository.detail(ActorContext.required().organizationId(), id)

@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useContext } from 'react';
 
+import { WorkspaceFullscreenContext } from '@/components/workspace/workspace-fullscreen';
 import type { DataFieldValueView, DataWorkbookSnapshot } from '@/services/data/data-api';
 import { useAppStore } from '@/stores/app-store';
 
@@ -9,6 +11,8 @@ import {
   DataFieldStructureBrowser,
   DataWorkbenchShell,
 } from './DataWorkbench';
+import { FieldDefinitionReview } from './FieldDefinitionReview';
+import { SheetEditorViewport } from '@/features/template-workspace/SheetEditorViewport';
 
 const field: DataFieldValueView = {
   recordId: 'record-1',
@@ -72,6 +76,34 @@ describe('DataWorkbench', () => {
     expect(screen.getByRole('region', { name: 'Excel 工作区' })).toHaveTextContent('工作表');
     fireEvent.click(screen.getByRole('button', { name: '展开字段面板' }));
     expect(screen.getByRole('textbox', { name: '保留填写值' })).toHaveValue('90g');
+  });
+  it('maximizes the import editor without resetting the expanded field review or workbook', () => {
+    function Editor() {
+      const toggleFullscreen = useContext(WorkspaceFullscreenContext);
+      return <><button onClick={() => toggleFullscreen?.()}>表格全屏</button><input aria-label="单元格" defaultValue="90g" /></>;
+    }
+    render(<DataWorkbenchShell maximizable editorFullscreen breadcrumb="实验中心 / 导入确认" title="测试.xlsx"
+      notice={<FieldDefinitionReview items={[{ fieldId: 'hardness', name: '硬度', valueType: 'TEXT' }]} />}
+      canvas={<SheetEditorViewport><Editor /></SheetEditorViewport>} panel={<div>字段</div>} />);
+
+    const workbench = screen.getByRole('region', { name: '测试.xlsx数据工作台' });
+    const review = screen.getByRole('region', { name: '待确认字段定义' });
+    const editor = screen.getByRole('textbox', { name: '单元格' });
+    fireEvent.change(editor, { target: { value: '100g' } });
+
+    fireEvent.click(screen.getByRole('button', { name: '表格全屏' }));
+    expect(workbench).toHaveAttribute('data-editor-maximized', 'true');
+    expect(workbench).not.toHaveAttribute('data-maximized');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(workbench).not.toHaveAttribute('data-editor-maximized');
+    expect(screen.getByRole('region', { name: '待确认字段定义' })).toBe(review);
+    expect(screen.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('textbox', { name: '单元格' })).toBe(editor);
+    expect(editor).toHaveValue('100g');
+
+    fireEvent.click(screen.getByRole('button', { name: '全屏' }));
+    expect(workbench).toHaveAttribute('data-maximized', 'true');
+    expect(workbench).not.toHaveAttribute('data-editor-maximized');
   });
   it('browses old imported records by business names while callbacks retain their internal IDs', () => {
     const records = Array.from({ length: 8 }, (_, index) => ({ recordId: `record-${index}`,

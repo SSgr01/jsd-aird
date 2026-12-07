@@ -76,9 +76,6 @@ class JdbcKnowledgeUploadTaskRepositoryPostgresTest {
             assertThat(repository.states(organizationId, List.of(versionId, duplicateTaskId, hiddenVersionId)))
                     .extracting(UploadTaskState::id).containsExactlyInAnyOrder(versionId, duplicateTaskId);
             assertThat(repository.states(otherOrganizationId, List.of(versionId, duplicateTaskId))).isEmpty();
-            assertThat(repository.find(organizationId, versionId)).isPresent();
-            assertThat(repository.find(otherOrganizationId, versionId)).isEmpty();
-            assertThat(repository.find(organizationId, hiddenVersionId)).isEmpty();
             var empty = repository.page(organizationId, UploadTaskFilter.PROCESSING, 1, 20);
             assertThat(empty.items()).isEmpty();
             assertThat(empty.counts()).isEqualTo(last.counts());
@@ -127,7 +124,8 @@ class JdbcKnowledgeUploadTaskRepositoryPostgresTest {
 
             repository.list(org, 10);
             repository.page(org, UploadTaskFilter.ALL, 1, 10);
-            assertThat(repository.find(org, abandoned).orElseThrow().status()).isEqualTo("CHECKING");
+            assertThat(repository.states(org, List.of(abandoned)))
+                    .extracting(UploadTaskState::status).containsExactly("CHECKING");
             repository.heartbeat(org, actor, List.of(active, abandoned));
             repository.heartbeat(UUID.randomUUID(), actor, List.of(abandoned));
             var cleanup = new TransactionTemplate(database.tx.getTransactionManager());
@@ -137,9 +135,10 @@ class JdbcKnowledgeUploadTaskRepositoryPostgresTest {
                 int expired = cleanup.execute(status -> repository.expireInterrupted(500));
                 assertThat(expired).isEqualTo(1);
             });
-            var failed = repository.find(org, abandoned).orElseThrow();
-            assertThat(failed.status()).isEqualTo("FAILED");
-            assertThat(failed.sourceFileId()).isEqualTo(file);
+            assertThat(repository.states(org, List.of(abandoned))).singleElement().satisfies(failed -> {
+                assertThat(failed.status()).isEqualTo("FAILED");
+                assertThat(failed.sourceFileId()).isEqualTo(file);
+            });
             repository.heartbeat(org, actor, List.of(submitting));
             assertThat(repository.expireInterrupted(500)).isZero();
             assertThat(repository.states(org, List.of(active, submitting, linked, queued)))

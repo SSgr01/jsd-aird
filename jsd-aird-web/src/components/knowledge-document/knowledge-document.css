@@ -34,15 +34,52 @@
 
 .knowledge-document-tools {
   display: flex;
+  min-width: 0;
   align-items: center;
-  gap: 2px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.knowledge-document-detail-header {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.knowledge-document-detail-header .knowledge-document-tools {
+  grid-column: 2 / -1;
+  justify-content: flex-start;
+  gap: 6px;
 }
 
 .knowledge-document-tools .ant-btn,
 .knowledge-document-header .knowledge-document-back {
-  width: 36px;
-  height: 36px;
-  padding: 0;
+  min-width: 44px;
+  height: 44px;
+  font-size: 15px;
+}
+
+.knowledge-document-tools .ant-btn-icon-only,
+.knowledge-document-header .knowledge-document-back {
+  width: 44px;
+  padding-inline: 0;
+  font-size: 18px;
+}
+
+.knowledge-document-identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.knowledge-document-identity .knowledge-document-status {
+  max-width: 100%;
+  margin-inline: 0;
+  padding-inline: 8px;
+  font-size: 13px;
+  line-height: 24px;
+  white-space: normal;
 }
 
 .knowledge-document-header h1 {
@@ -97,14 +134,14 @@
   box-shadow: none;
 }
 
-.knowledge-reader-toolbar .ant-segmented-item-label {
+.knowledge-reader .knowledge-reader-toolbar .knowledge-reader-modes .ant-segmented-item-label {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  min-height: 26px;
-  padding-inline: 8px;
-  font-size: 12px;
+  min-width: 44px;
+  min-height: 42px;
+  padding-inline: 14px;
+  font-size: 15px;
 }
 
 .knowledge-reader-mode-name {
@@ -118,8 +155,8 @@
 
 .knowledge-reader-split-icon {
   display: block;
-  width: 14px;
-  height: 11px;
+  width: 16px;
+  height: 13px;
   border: 1px solid currentColor;
   border-radius: 2px;
 }
@@ -211,6 +248,17 @@
   max-width: 100%;
 }
 
+.knowledge-document-info :is(.ant-drawer-close, .knowledge-bibliography > header .ant-btn) {
+  width: 44px;
+  height: 44px;
+  font-size: 18px;
+}
+
+.knowledge-document-info .ant-descriptions-item-content > .ant-btn {
+  min-height: 44px;
+  font-size: 15px;
+}
+
 .knowledge-document-info-projects {
   display: flex;
   flex-direction: column;
@@ -247,20 +295,73 @@
   font-weight: 600;
 }
 
+@media (min-width: 768px) {
+  .knowledge-document-tools .ant-btn,
+  .knowledge-document-header .knowledge-document-back,
+  .knowledge-document-info .ant-descriptions-item-content > .ant-btn {
+    min-width: 52px;
+    height: 52px;
+    font-size: 16px;
+  }
+
+  .knowledge-document-tools .ant-btn-icon-only,
+  .knowledge-document-header .knowledge-document-back,
+  .knowledge-document-info :is(.ant-drawer-close, .knowledge-bibliography > header .ant-btn) {
+    width: 52px;
+    height: 52px;
+    font-size: 20px;
+  }
+
+  .knowledge-document-detail-header .knowledge-document-tools .ant-btn {
+    height: 44px;
+    min-width: 44px;
+    padding-inline: 12px;
+    font-size: 14px;
+  }
+
+  .knowledge-reader .knowledge-reader-toolbar .knowledge-reader-modes .ant-segmented-item-label {
+    min-width: 48px;
+    min-height: 48px;
+    padding-inline: 16px;
+    font-size: 16px;
+  }
+}
+
 @media (max-width: 767px) {
   .knowledge-document-view {
     gap: 10px;
   }
 
   .knowledge-document-header {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
     gap: 4px 8px;
   }
 
-  .knowledge-document-header h1 {
+  .knowledge-document-header .knowledge-document-tools {
     grid-column: 1 / -1;
-    grid-row: 2;
+    justify-content: flex-start;
+    gap: 3px;
+  }
+
+  .knowledge-document-tools .ant-btn:not(.ant-btn-icon-only) {
+    gap: 5px;
+    padding-inline: 8px;
+  }
+
+  .knowledge-document-header h1 {
     font-size: 19px;
+  }
+
+  .knowledge-document-tools .ant-btn,
+  .knowledge-document-header .knowledge-document-back,
+  .knowledge-document-info :is(.ant-drawer-close, .knowledge-bibliography > header .ant-btn),
+  .knowledge-document-info .ant-descriptions-item-content > .ant-btn {
+    min-width: 48px;
+    height: 48px;
+  }
+
+  .knowledge-reader .knowledge-reader-toolbar .knowledge-reader-modes .ant-segmented-item-label {
+    min-height: 48px;
   }
 
   .knowledge-reader-toolbar {
@@ -286,5 +387,11 @@
 
   .knowledge-reader .knowledge-text-viewer {
     padding: 18px 16px;
+  }
+}
+
+@media (max-width: 359px) {
+  .knowledge-document-tools .ant-btn[aria-haspopup='dialog'] .ant-btn-icon {
+    display: none;
   }
 }

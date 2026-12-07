@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { knowledgeApi, type KnowledgeUploadTask } from '@/services/knowledge';
@@ -40,6 +40,40 @@ afterEach(() => {
   vi.restoreAllMocks();
   queryClient.clear();
   useAuthStore.setState(originalAuth);
+});
+
+it('only opens linked documents and keeps failed upload actions in the list', async () => {
+  signIn(['knowledge.upload.view', 'knowledge.upload.create', 'knowledge.view']);
+  const failed: KnowledgeUploadTask = {
+    id: 'failed', fileName: 'failed.pdf', size: 1000, status: 'FAILED', progress: 100,
+    sourceFileId: 'source-file', uploadContext: { categoryId: 'category', libraryScope: 'INTERNAL' },
+    message: '解析失败原因', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
+  };
+  const linked = { ...failed, id: 'linked', fileName: 'linked.pdf', documentId: 'doc-1' };
+  vi.spyOn(knowledgeApi, 'uploadTasks').mockResolvedValue({
+    page: { items: [failed, linked], page: 1, size: 20, total: 2, totalPages: 1 },
+    counts: { all: 2, processing: 0, completed: 0, failed: 2 },
+  });
+  function DocumentDestination() {
+    const { pathname, state } = useLocation();
+    return <p>{pathname}{state?.fromKnowledgeUpload && '（来自资料上传）'}</p>;
+  }
+  render(<AppProviders><MemoryRouter initialEntries={['/knowledge/library']}
+    future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <Routes>
+      <Route path="/knowledge/library" element={<KnowledgeLibraryPage />} />
+      <Route path="/knowledge/documents/:id" element={<DocumentDestination />} />
+    </Routes>
+  </MemoryRouter></AppProviders>);
+
+  const failedRecord = (await screen.findByText('failed.pdf')).closest('article')!;
+  expect(within(failedRecord).getByText(/解析失败原因/)).toBeInTheDocument();
+  expect(within(failedRecord).queryByRole('button', { name: /查看/ })).not.toBeInTheDocument();
+  expect(within(failedRecord).getByRole('button', { name: /下载/ })).toBeEnabled();
+  expect(within(failedRecord).getByRole('button', { name: /重试/ })).toBeEnabled();
+  const linkedRecord = screen.getByText('linked.pdf').closest('article')!;
+  fireEvent.click(within(linkedRecord).getByRole('button', { name: /查看/ }));
+  expect(await screen.findByText('/knowledge/documents/doc-1（来自资料上传）')).toBeInTheDocument();
 });
 
 it('loads pages and status filters from the server and returns to the last page after deletion', async () => {

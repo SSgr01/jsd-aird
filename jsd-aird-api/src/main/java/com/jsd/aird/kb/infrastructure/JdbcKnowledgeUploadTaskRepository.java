@@ -135,12 +135,6 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
     }
 
     @Override
-    public Optional<UploadTaskRow> find(UUID organizationId, UUID id) {
-        return jdbc.query("SELECT * FROM " + HISTORY + " WHERE id = ? ORDER BY actor_id NULLS LAST LIMIT 1",
-                this::map, organizationId, organizationId, id).stream().findFirst();
-    }
-
-    @Override
     public List<UploadTaskState> states(UUID organizationId, List<UUID> ids) {
         var placeholders = String.join(", ", Collections.nCopies(ids.size(), "?"));
         var args = new ArrayList<Object>();

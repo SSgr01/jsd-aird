@@ -28,17 +28,20 @@ function hasOpenOverlay() {
 export interface WorkspaceFrameProps extends HTMLAttributes<HTMLElement> {
   /** Explicitly enabled only for experiment and document workspaces. */
   maximizable?: boolean;
+  /** Let the embedded editor maximize independently of the page toolbar. */
+  editorFullscreen?: boolean;
 }
 
 /** A stable section: maximizing changes CSS, never the editor's React tree. */
 export const WorkspaceFrame = forwardRef<HTMLElement, WorkspaceFrameProps>(function WorkspaceFrame(
-  { maximizable = false, className = '', children, ...props }, ref,
+  { maximizable = false, editorFullscreen = false, className = '', children, ...props }, ref,
 ) {
-  const [maximized, setMaximized] = useState(false);
+  const [maximized, setMaximized] = useState<'workspace' | 'editor'>();
   const parentToggle = useContext(WorkspaceFullscreenContext);
-  const toggle = useCallback(() => setMaximized(value => !value), []);
+  const toggle = useCallback(() => setMaximized(value => value ? undefined : 'workspace'), []);
+  const toggleEditor = useCallback(() => setMaximized(value => value === 'editor' ? undefined : 'editor'), []);
   const composing = useRef(false);
-  const active = maximizable && maximized;
+  const active = maximizable && Boolean(maximized);
 
   useEffect(() => {
     if (!active) return;
@@ -57,7 +60,7 @@ export const WorkspaceFrame = forwardRef<HTMLElement, WorkspaceFrameProps>(funct
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing
         || event.keyCode === 229 || composing.current || overlayAtKeydown || editorEscapeEvents.has(event)) return;
       event.preventDefault();
-      setMaximized(false);
+      setMaximized(undefined);
     };
     window.addEventListener('compositionstart', startComposition, true);
     window.addEventListener('compositionend', endComposition, true);
@@ -76,8 +79,10 @@ export const WorkspaceFrame = forwardRef<HTMLElement, WorkspaceFrameProps>(funct
   }, [active]);
 
   return <WorkspaceContext.Provider value={maximizable ? { maximized: active, toggle } : null}>
-    <WorkspaceFullscreenContext.Provider value={maximizable ? toggle : parentToggle}>
-      <section {...props} ref={ref} className={`workspace-frame ${className}`} data-maximized={active || undefined}>
+    <WorkspaceFullscreenContext.Provider value={maximizable ? (editorFullscreen ? toggleEditor : toggle) : parentToggle}>
+      <section {...props} ref={ref} className={`workspace-frame ${className}`}
+        data-maximized={active && maximized === 'workspace' || undefined}
+        data-editor-maximized={active && maximized === 'editor' || undefined}>
         {children}
       </section>
     </WorkspaceFullscreenContext.Provider>

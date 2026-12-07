@@ -289,14 +289,16 @@ export function KnowledgeLibraryPage() {
   const taskRecords: UploadWorkspaceRecord[] = uploadTasks.map((task) => {
     const state = taskStatus(task);
     const active = ['STAGING', 'CHECKING', 'SUBMITTING', 'QUEUED'].includes(task.status);
+    const { documentId } = task;
     return {
       id: `upload-task-${task.id}`, name: task.fileName, icon: <FileTextOutlined />,
       meta: `${formatSize(task.size)}${task.message ? ` · ${task.message}` : ''}`,
       detail: `上传时间 ${new Date(task.createdAt).toLocaleString('zh-CN')}`,
       status: state, progress: task.progress,
       commonActions: {
-        view: { onClick: () => navigate(task.status !== 'FAILED' && task.documentId ? `/knowledge/documents/${task.documentId}` : `/knowledge/upload-tasks/${task.id}`,
-          { state: { fromKnowledgeUpload: true } }) },
+        ...(documentId ? { view: {
+          onClick: () => navigate(`/knowledge/documents/${documentId}`, { state: { fromKnowledgeUpload: true } }),
+        } } : {}),
         ...(canDownload ? { download: {
           disabled: !task.sourceFileId,
           title: task.sourceFileId ? undefined : '原文件尚未暂存，无法下载',

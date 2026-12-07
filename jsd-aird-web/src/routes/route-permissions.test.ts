@@ -123,7 +123,6 @@ describe('page operation access', () => {
     ['/quality/upload', 'quality.view'],
     ['/spectrum/upload', 'spectrum.view'],
     ['/knowledge/library', 'knowledge.view'],
-    ['/knowledge/upload-tasks/task-1', 'knowledge.view'],
   ])('opens the read-only %s workspace with its module view grant', (path, viewPermission) => {
     expect(canViewPathWithMenus(path, [viewPermission])).toBe(true);
     expect(canViewPathWithMenus(path, [viewPermission], [])).toBe(false);

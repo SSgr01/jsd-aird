@@ -3,8 +3,8 @@ import { WorkspaceFrame, WorkspaceMaximizeButton } from '@/components/workspace/
 import { KnowledgeDocumentStatus } from './KnowledgeDocumentStatus';
 import { InlineNotice } from '@/components/inline-notice/InlineNotice';
 import { BibliographyPanel } from './BibliographyPanel';
-import { ArrowLeftOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, InfoCircleOutlined, LinkOutlined, MoreOutlined, SafetyCertificateOutlined, StopOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
-import { App, Button, Descriptions, Drawer, Dropdown, Input, Select, Space, Spin, Tooltip, Typography, type MenuProps } from 'antd';
+import { ArrowLeftOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, InfoCircleOutlined, LinkOutlined, SafetyCertificateOutlined, StopOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
+import { App, Button, Descriptions, Drawer, Input, Select, Space, Spin, Tag, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { KnowledgePdfTranslation } from './KnowledgePdfTranslation';
@@ -121,9 +121,9 @@ export function KnowledgeDocumentPage() {
           else navigate('/knowledge/view');
         }} />
         <h1>{item.title}</h1>
-        <div className="knowledge-translation-heading-actions">
+        <div className="knowledge-document-tools knowledge-translation-heading-actions">
           {version && <span className="knowledge-reader-version">V{version.versionNo}</span>}
-          {!fromDetail && <Button type="text" size="small" onClick={() => navigate(`/knowledge/documents/${item.id}`)}>文献详情</Button>}
+          {!fromDetail && <Button type="text" onClick={() => navigate(`/knowledge/documents/${item.id}`)}>文献详情</Button>}
           <WorkspaceMaximizeButton targetLabel="文档" iconOnly />
         </div>
       </header>
@@ -158,41 +158,47 @@ export function KnowledgeDocumentPage() {
     ? `发布 #${publicationNumber}`
     : hasPublication ? '已发布' : '尚未发布';
   const viewingHistory = Boolean(selectedPublication && selectedPublication.status !== 'CURRENT');
+  const documentStatus = item.lifecycleStatus === 'DISABLED' ? { label: '已停用', color: 'default' }
+    : viewingHistory ? { label: '历史发布版', color: 'default' } : workflowStatus;
   const originalName = sourceVersion?.originalName || published?.originalName || item.originalName;
   const sourceVersionNumber = sourceVersion?.versionNo ?? (sourceVersionId === item.currentVersionId ? item.currentVersionNo : undefined);
-  const menuItems: NonNullable<MenuProps['items']> = [];
-  if (canUpdate) menuItems.push({ key: 'upload', label: '上传新版本', icon: <UploadOutlined />, disabled: !item.categoryId || uploading, onClick: () => fileInput.current?.click() });
-  if (canUpdate && currentPublication) menuItems.push({ key: 'revise', label: '修订内容', icon: <EditOutlined />, onClick: () => navigate(`/knowledge/review/${item.id}/${currentPublication.versionId}?mode=revision`) });
-  if (canAssign) menuItems.push({ key: 'project', label: '关联项目', icon: <LinkOutlined />, onClick: () => {
+  const openProjectRelations = () => {
     setProjectRelations((item.relatedProjects || []).map(({ projectId, stageId, taskId }) => ({ projectId, stageId, taskId })));
     setRelationOpen(true);
-  } });
-  if (canAuthorizeAi) menuItems.push({ key: 'ai', label: item.aiStatus === 'APPROVED' ? '撤销 AI 授权' : '授权 AI',
-    icon: <SafetyCertificateOutlined />, disabled: item.aiStatus !== 'APPROVED' && !currentPublication,
-    onClick: () => grant(item.aiStatus === 'APPROVED' ? 'REVOKE' : 'APPROVE') });
+  };
+  const aiAuthorized = item.aiStatus === 'APPROVED';
   const canDisable = item.allowedActions?.includes('DISABLE');
-  if (canUpdate && (canDisable || item.allowedActions?.includes('RESTORE'))) menuItems.push({ key: 'lifecycle',
-    label: canDisable ? '停用' : '恢复', danger: canDisable, icon: canDisable ? <StopOutlined /> : <UndoOutlined />, onClick: changeLifecycle });
-  if (canDelete && item.allowedActions?.includes('DELETE')) menuItems.push({ key: 'delete', label: '删除', danger: true, icon: <DeleteOutlined />, onClick: deleteDocument });
+  const canManageLifecycle = canUpdate && (canDisable || item.allowedActions?.includes('RESTORE'));
+  const canDeleteDocument = canDelete && item.allowedActions?.includes('DELETE');
   const reviewInProgress = Boolean(item.currentVersionId && !['PUBLISHED', 'SUPERSEDED'].includes(item.reviewRevisionStatus ?? ''));
   return <WorkspaceFrame maximizable className="business-page knowledge-document-view">
-    <header className="knowledge-document-header">
+    <header className="knowledge-document-header knowledge-document-detail-header">
       <Tooltip title={backLabel}>
         <Button type="text" className="knowledge-document-back" aria-label={backLabel} icon={<ArrowLeftOutlined />} onClick={back} />
       </Tooltip>
-      <h1>{item.title}</h1>
+      <div className="knowledge-document-identity">
+        <h1>{item.title}</h1>
+        <Tag className="knowledge-document-status" color={documentStatus.color} role="status">{documentStatus.label}</Tag>
+      </div>
       <div className="knowledge-document-tools" role="group" aria-label="文档操作">
-        {canUpdate && <input ref={fileInput} hidden type="file" onChange={(event) => { void uploadVersion(event.target.files?.[0]); event.currentTarget.value = ''; }} />}
-        {sourceVersion && canTranslateKnowledgeFile(item, sourceVersion, selectedPublication?.aiStatus === 'APPROVED') && <Button type="text" autoInsertSpace={false} onClick={() => navigate(
+        {sourceVersion && canTranslateKnowledgeFile(item, sourceVersion, selectedPublication?.aiStatus === 'APPROVED') && <Button autoInsertSpace={false} onClick={() => navigate(
           knowledgePdfTranslationPath(item.id, sourceVersion.id), { state: { knowledgeDetail: true } },
         )}>翻译</Button>}
-        {canDownload && <Tooltip title="下载原文件"><Button type="text" aria-label="下载原文件" icon={<DownloadOutlined />} disabled={!sourceVersionId} onClick={() => void download()} /></Tooltip>}
-        <Tooltip title="文档信息"><Button type="text" aria-label="文档信息" aria-haspopup="dialog"
-          icon={<InfoCircleOutlined />} onClick={() => setInfoOpen(true)} /></Tooltip>
-        <WorkspaceMaximizeButton targetLabel="文档" iconOnly />
-        {menuItems.length > 0 && <Dropdown trigger={['click']} menu={{ items: menuItems }}>
-          <Button type="text" aria-label="更多操作" title="更多操作" icon={<MoreOutlined />} loading={uploading} />
-        </Dropdown>}
+        {canDownload && <Button icon={<DownloadOutlined />} disabled={!sourceVersionId} onClick={() => void download()}>下载原文件</Button>}
+        <WorkspaceMaximizeButton targetLabel="文档" />
+        <Button aria-haspopup="dialog" icon={<InfoCircleOutlined />} onClick={() => setInfoOpen(true)}>文档信息</Button>
+        {canUpdate && <>
+          <input ref={fileInput} hidden type="file" onChange={(event) => { void uploadVersion(event.target.files?.[0]); event.currentTarget.value = ''; }} />
+          <Button icon={<UploadOutlined />} disabled={!item.categoryId} loading={uploading} onClick={() => fileInput.current?.click()}>上传新版本</Button>
+        </>}
+        {canUpdate && currentPublication && <Button icon={<EditOutlined />}
+          onClick={() => navigate(`/knowledge/review/${item.id}/${currentPublication.versionId}?mode=revision`)}>修订内容</Button>}
+        {canAssign && <Button icon={<LinkOutlined />} onClick={openProjectRelations}>关联项目</Button>}
+        {canAuthorizeAi && <Button icon={<SafetyCertificateOutlined />} disabled={!aiAuthorized && !currentPublication}
+          onClick={() => grant(aiAuthorized ? 'REVOKE' : 'APPROVE')}>{aiAuthorized ? '撤销 AI 授权' : '授权 AI'}</Button>}
+        {canManageLifecycle && <Button danger={canDisable} icon={canDisable ? <StopOutlined /> : <UndoOutlined />}
+          onClick={changeLifecycle}>{canDisable ? '停用' : '恢复'}</Button>}
+        {canDeleteDocument && <Button danger icon={<DeleteOutlined />} onClick={deleteDocument}>删除</Button>}
       </div>
     </header>
     {canReview && pendingNewVersion && revisionStatus !== 'BUILDING' && review?.reviewRevision &&
@@ -203,7 +209,7 @@ export function KnowledgeDocumentPage() {
     <KnowledgeDocumentStatus item={item} processing={processing} review={review} hasPublication={hasPublication} pendingNewVersion={pendingNewVersion} canRetry={canUpdate && Boolean(review)} retrying={retrying} onRetry={() => void retryParse()} />
     <DocumentComparisonViewer
       key={`${item.id}:${Boolean(publicationId)}`}
-      preferOriginal={!publicationId}
+      preferOriginal
       reader={{ hasResult: Boolean(publicationId), context: viewingHistory ? `历史版本 #${publicationNumber}` : undefined }}
       resultTabLabel="确认内容"
       resultTitle="确认内容"
@@ -241,7 +247,7 @@ export function KnowledgeDocumentPage() {
         {sourceVersionId && <Descriptions.Item label="原文件">{originalName}</Descriptions.Item>}
         {sourceVersionNumber != null && <Descriptions.Item label="文件版本">V{sourceVersionNumber}</Descriptions.Item>}
         <Descriptions.Item label="分类">{item.categoryName || '未分类'}</Descriptions.Item>
-        <Descriptions.Item label="状态">{item.lifecycleStatus === 'DISABLED' ? '已停用' : viewingHistory ? '历史发布版' : workflowStatus.label}</Descriptions.Item>
+        <Descriptions.Item label="状态">{documentStatus.label}</Descriptions.Item>
         <Descriptions.Item label="AI 授权">{aiStatusLabels[item.aiStatus]}</Descriptions.Item>
         {!!item.tags?.length && <Descriptions.Item label="标签">{item.tags.join('、')}</Descriptions.Item>}
         {!!item.relatedProjects?.length && <Descriptions.Item label="关联项目">

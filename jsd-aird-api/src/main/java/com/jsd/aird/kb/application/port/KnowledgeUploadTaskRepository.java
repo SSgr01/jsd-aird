@@ -14,8 +14,6 @@ public interface KnowledgeUploadTaskRepository {
 
     UploadTaskPage page(UUID organizationId, UploadTaskFilter filter, int page, int size);
 
-    Optional<UploadTaskRow> find(UUID organizationId, UUID id);
-
     List<UploadTaskState> states(UUID organizationId, List<UUID> ids);
 
     void heartbeat(UUID organizationId, UUID actorId, List<UUID> ids);

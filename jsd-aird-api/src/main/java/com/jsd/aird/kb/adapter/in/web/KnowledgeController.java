@@ -120,11 +120,6 @@ public class KnowledgeController {
         return success(uploadTasks.page(filter, page, size));
     }
 
-    @GetMapping("/upload-tasks/{id}")
-    public ApiResponse<KnowledgeUploadTaskService.UploadTaskView> uploadTask(@PathVariable UUID id) {
-        return success(uploadTasks.find(id));
-    }
-
     @GetMapping("/upload-tasks/states")
     public ApiResponse<List<UploadTaskState>> uploadTaskStates(@RequestParam List<UUID> ids) {
         return success(uploadTasks.states(ids));

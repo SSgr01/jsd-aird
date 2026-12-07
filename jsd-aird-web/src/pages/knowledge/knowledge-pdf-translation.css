@@ -32,16 +32,17 @@
   gap: 2px;
 }
 .knowledge-translation-actions .ant-btn {
-  height: 26px;
+  min-width: 44px;
+  height: 44px;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: 15px;
 }
 .knowledge-translation-actions .ant-btn[aria-expanded="true"] {
   background: var(--app-surface-active, #ededed);
 }
 .knowledge-translation-actions .knowledge-translation-options-trigger {
   position: relative;
-  width: 25px;
+  width: 44px;
 }
 .knowledge-translation-options-trigger::before {
   content: "";
@@ -82,3 +83,18 @@
   border-top: 1px solid var(--app-border);
 }
 .knowledge-translation-dropdown-footer .ant-btn { width: 100%; text-align: start; }
+
+@media (min-width: 768px) {
+  .knowledge-translation-actions .ant-btn {
+    min-width: 52px;
+    height: 52px;
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 767px) {
+  .knowledge-translation-actions .ant-btn {
+    min-width: 48px;
+    height: 48px;
+  }
+}

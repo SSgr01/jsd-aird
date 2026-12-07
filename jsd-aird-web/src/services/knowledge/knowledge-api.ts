@@ -86,10 +86,6 @@ export const knowledgeApi = {
     const response = await httpClient.get<ApiResponse<KnowledgeUploadTaskHistory>>('/api/v1/knowledge/upload-tasks', { params, signal });
     return response.data.data;
   },
-  async uploadTask(id: string, signal?: AbortSignal) {
-    const response = await httpClient.get<ApiResponse<KnowledgeUploadTask>>(`/api/v1/knowledge/upload-tasks/${id}`, { signal });
-    return response.data.data;
-  },
   async uploadTaskStates(ids: string[], signal?: AbortSignal) {
     const response = await httpClient.get<ApiResponse<KnowledgeUploadTaskState[]>>('/api/v1/knowledge/upload-tasks/states', { params: { ids: ids.join(',') }, signal });
     return response.data.data;

@@ -68,13 +68,6 @@ public class KnowledgeUploadTaskService {
     }
 
     @Transactional(readOnly = true)
-    public UploadTaskView find(UUID id) {
-        var actor = ActorContext.required();
-        return tasks.find(actor.organizationId(), id).map(this::view)
-                .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "上传记录不存在"));
-    }
-
-    @Transactional(readOnly = true)
     public List<UploadTaskState> states(List<UUID> ids) {
         return tasks.states(ActorContext.required().organizationId(), checkedIds(ids));
     }

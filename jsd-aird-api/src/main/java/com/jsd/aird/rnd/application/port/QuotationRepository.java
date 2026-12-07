@@ -13,8 +13,16 @@ public interface QuotationRepository {
     UUID create(UUID organizationId, UUID actorId, Draft draft);
 
     PageResult<Summary> search(UUID organizationId, UUID userId, String role, Search search);
+    default PageResult<Summary> search(UUID organizationId, UUID userId, String role, Search search,
+                                       com.jsd.aird.iam.api.RecordDataScope scope) {
+        return search(organizationId, userId, role, search);
+    }
 
     Optional<Detail> detail(UUID organizationId, UUID userId, String role, UUID quotationId);
+    default Optional<Detail> detail(UUID organizationId, UUID userId, String role, UUID quotationId,
+                                    com.jsd.aird.iam.api.RecordDataScope scope) {
+        return detail(organizationId, userId, role, quotationId);
+    }
 
     int delete(UUID organizationId, UUID userId, String role, UUID quotationId);
 

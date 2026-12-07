@@ -30,7 +30,7 @@ public class ModelingSelectionService {
         switch(scope.scopeType()) {
             case "ALL","ORG" -> {}
             case "SELF","CREATOR" -> {sql.append(" AND e.created_by=?");args.add(actor.userId());}
-            case "DEPARTMENT" -> {sql.append(" AND e.department_id IS NOT NULL AND e.department_id=(SELECT department_id FROM iam.app_user WHERE organization_id=? AND id=?)");args.add(actor.organizationId());args.add(actor.userId());}
+            case "DEPARTMENT" -> {sql.append(" AND ").append(com.jsd.aird.iam.api.DepartmentScopeSql.includes("e.department_id", "e.organization_id", "?"));args.add(actor.userId());}
             case "SELECTED" -> {
                 sql.append(" AND (e.created_by=?");args.add(actor.userId());
                 if(!scope.targetIds().isEmpty()){sql.append(" OR e.project_id IN ("+String.join(",",Collections.nCopies(scope.targetIds().size(),"?"))+")");args.addAll(scope.targetIds());}

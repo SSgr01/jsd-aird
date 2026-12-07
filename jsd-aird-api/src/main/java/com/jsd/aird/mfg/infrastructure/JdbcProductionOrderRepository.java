@@ -104,7 +104,8 @@ public class JdbcProductionOrderRepository implements ProductionOrderRepository 
             case "ALL", "ORG" -> { }
             case "SELF", "CREATOR" -> { where.append(" AND po.created_by = ?"); args.add(scope.actorId()); }
             case "DEPARTMENT" -> {
-                where.append(" AND po.department_id = (SELECT department_id FROM iam.app_user WHERE id = ? AND organization_id = po.organization_id)");
+                where.append(" AND ").append(com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                        "po.department_id", "po.organization_id", "?"));
                 args.add(scope.actorId());
             }
             case "SELECTED" -> {

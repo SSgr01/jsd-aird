@@ -44,9 +44,9 @@ public class QualityDataRepository implements QualityDataStore {
     public List<Category> categories(UUID org,String type){return jdbc.query("SELECT c.*,count(r.id) record_count FROM quality.data_category c LEFT JOIN quality.data_record r ON r.category_id=c.id AND r.deleted=false WHERE c.organization_id=? AND c.business_type=? GROUP BY c.id ORDER BY c.sort_order,c.created_at",(rs,n)->category(rs),org,type);}
     @Override public List<Category> categories(UUID org,String role,String type,QualityDataStore.DataScopeFilter scope){
         var args=new java.util.ArrayList<Object>();
-        args.add(scope.actorId()); args.add(role); args.add(role); args.add(role);
+        args.add(scope.actorId()); args.add(role); args.add(role); args.add(role); args.add(scope.type());
         var visible="r.organization_id=c.organization_id AND r.business_type=c.business_type AND r.deleted=false"
-                +" AND (r.visibility='ALL' OR r.created_by=? OR ? IN ('ADMIN','SYSTEM_ADMIN') OR (?='QUALITY_MANAGER' AND r.visibility IN ('QUALITY','PROJECT')) OR (? LIKE 'RND%' AND r.visibility='RND'))";
+                +" AND (r.visibility='ALL' OR r.created_by=? OR ? IN ('ADMIN','SYSTEM_ADMIN') OR (?='QUALITY_MANAGER' AND r.visibility IN ('QUALITY','PROJECT')) OR (? LIKE 'RND%' AND r.visibility='RND') OR ?='DEPARTMENT')";
         visible=appendScope(visible,args,scope,org);
         args.add(org); args.add(type);
         return jdbc.query("SELECT c.*,count(r.id) record_count FROM quality.data_category c LEFT JOIN quality.data_record r ON r.category_id=c.id AND "
@@ -108,9 +108,9 @@ public class QualityDataRepository implements QualityDataStore {
     @Override public PageResponse<RecordView> records(UUID org,String role,String type,UUID cat,String keyword,UUID projectId,String status,String format,int page,int size,
             QualityDataStore.DataScopeFilter scope){
         var like="%"+(keyword==null?"":keyword.trim())+"%";
-        var where=" organization_id=? AND business_type=? AND deleted=false AND (?::uuid IS NULL OR category_id=?) AND (?::uuid IS NULL OR project_id=?) AND (?='' OR business_no ILIKE ? OR coalesce(display_name,'') ILIKE ? OR data_jsonb::text ILIKE ?) AND (?::text IS NULL OR data_jsonb->>'status'=?) AND (visibility='ALL' OR created_by=? OR ? IN ('ADMIN','SYSTEM_ADMIN') OR (?='QUALITY_MANAGER' AND visibility IN ('QUALITY','PROJECT')) OR (? LIKE 'RND%' AND visibility='RND'))";
+        var where=" organization_id=? AND business_type=? AND deleted=false AND (?::uuid IS NULL OR category_id=?) AND (?::uuid IS NULL OR project_id=?) AND (?='' OR business_no ILIKE ? OR coalesce(display_name,'') ILIKE ? OR data_jsonb::text ILIKE ?) AND (?::text IS NULL OR data_jsonb->>'status'=?) AND (visibility='ALL' OR created_by=? OR ? IN ('ADMIN','SYSTEM_ADMIN') OR (?='QUALITY_MANAGER' AND visibility IN ('QUALITY','PROJECT')) OR (? LIKE 'RND%' AND visibility='RND') OR ?='DEPARTMENT')";
         if (format != null && !format.isBlank()) where += " AND (" + FORMAT_SQL + ") = ?";
-        var args=new java.util.ArrayList<Object>(java.util.Arrays.asList(org,type,cat,cat,projectId,projectId,keyword==null?"":keyword.trim(),like,like,like,status,status,scope.actorId(),role,role,role));
+        var args=new java.util.ArrayList<Object>(java.util.Arrays.asList(org,type,cat,cat,projectId,projectId,keyword==null?"":keyword.trim(),like,like,like,status,status,scope.actorId(),role,role,role,scope.type()));
         if (format != null && !format.isBlank()) args.add(format);
         where=appendScope(where,args,scope,org);
         var total=jdbc.queryForObject("SELECT count(*) FROM quality.data_record r WHERE"+where,Long.class,args.toArray());
@@ -124,9 +124,10 @@ public class QualityDataRepository implements QualityDataStore {
             case "ALL", "ORG" -> { }
             case "SELF", "CREATOR" -> { where += " AND r.created_by=?"; args.add(scope.actorId()); }
             case "DEPARTMENT" -> {
-                where += " AND (r.created_by=? OR (r.department_id IS NOT NULL AND r.department_id=(SELECT u.department_id FROM iam.app_user u WHERE u.id=? AND u.organization_id=?)))";
+                where += " AND (r.created_by=? OR " + com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                        "r.department_id", "r.organization_id", "?") + ")";
                 args.add(scope.actorId());
-                args.add(scope.actorId()); args.add(org);
+                args.add(scope.actorId());
             }
             case "SELECTED", "PROJECT" -> {
                 if (scope.targetIds().isEmpty()) { where += " AND r.created_by=?"; args.add(scope.actorId()); }
@@ -242,14 +243,15 @@ public class QualityDataRepository implements QualityDataStore {
         var q=keyword==null?"":keyword.trim();
         var like="%"+q+"%";
         var statusValue=status==null?"":status.trim();
-        var where=" organization_id=? AND deleted=false AND (?='' OR original_name ILIKE ?) AND (?='' OR status=?) AND (?::uuid IS NULL OR project_id=?) AND (visibility='ALL' OR created_by=? OR ? IN ('ADMIN','SYSTEM_ADMIN') OR (?='QUALITY_MANAGER' AND visibility IN ('QUALITY','PROJECT')) OR (? LIKE 'RND%' AND visibility='RND'))";
-        var args=new java.util.ArrayList<Object>(java.util.Arrays.asList(org,q,like,statusValue,statusValue,projectId,projectId,userId,role,role,role));
+        var where=" organization_id=? AND deleted=false AND (?='' OR original_name ILIKE ?) AND (?='' OR status=?) AND (?::uuid IS NULL OR project_id=?) AND (visibility='ALL' OR created_by=? OR ? IN ('ADMIN','SYSTEM_ADMIN') OR (?='QUALITY_MANAGER' AND visibility IN ('QUALITY','PROJECT')) OR (? LIKE 'RND%' AND visibility='RND') OR ?='DEPARTMENT')";
+        var args=new java.util.ArrayList<Object>(java.util.Arrays.asList(org,q,like,statusValue,statusValue,projectId,projectId,userId,role,role,role,scope.type()));
         var scoped=new StringBuilder(where);
         if ("DEPARTMENT".equals(scope.type())) {
             scoped.append(" AND (u.created_by=? OR EXISTS (SELECT 1 FROM iam.app_user creator "
                     + "JOIN iam.app_user viewer ON viewer.id=? AND viewer.organization_id=creator.organization_id "
                     + "WHERE creator.id=u.created_by AND creator.organization_id=u.organization_id "
-                    + "AND creator.department_id IS NOT NULL AND creator.department_id=viewer.department_id))");
+                    + "AND " + com.jsd.aird.iam.api.DepartmentScopeSql.includesDepartment(
+                            "creator.department_id", "u.organization_id", "viewer.department_id") + "))");
             args.add(scope.actorId());
             args.add(scope.actorId());
         } else {

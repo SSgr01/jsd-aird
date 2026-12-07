@@ -43,7 +43,7 @@ public class JdbcResearchTestRepository implements ResearchTestRepository {
         switch(scope.type()){
             case "ALL","ORG" -> { }
             case "SELF","CREATOR" -> {where.append(" AND r.created_by=?");args.add(scope.actorId());}
-            case "DEPARTMENT" -> {where.append(" AND r.department_id IS NOT NULL AND r.department_id=(SELECT u.department_id FROM iam.app_user u WHERE u.id=? AND u.organization_id=?)");args.add(scope.actorId());args.add(org);}
+            case "DEPARTMENT" -> {where.append(" AND ").append(com.jsd.aird.iam.api.DepartmentScopeSql.includes("r.department_id", "r.organization_id", "?"));args.add(scope.actorId());}
             case "SELECTED", "PROJECT" -> {
                 if(scope.targetIds().isEmpty())where.append(" AND 1=0");
                 else{where.append(type==Type.STANDARD?" AND (r.id IN (":" AND (r.project_id IN (").append(String.join(",",scope.targetIds().stream().map(id->"?").toList())).append(") OR r.created_by=?)");args.addAll(scope.targetIds());args.add(scope.actorId());}
@@ -117,7 +117,7 @@ public class JdbcResearchTestRepository implements ResearchTestRepository {
         switch(scope.type()){
             case "ALL","ORG" -> { }
             case "SELF","CREATOR" -> {where.append(" AND u.created_by=?");args.add(scope.actorId());}
-            case "DEPARTMENT" -> {where.append(" AND u.department_id=(SELECT department_id FROM iam.app_user WHERE id=? AND organization_id=?)");args.add(scope.actorId());args.add(org);}
+            case "DEPARTMENT" -> {where.append(" AND ").append(com.jsd.aird.iam.api.DepartmentScopeSql.includes("u.department_id", "u.organization_id", "?"));args.add(scope.actorId());}
             case "SELECTED" -> {if(scope.targetIds().isEmpty())where.append(" AND 1=0");else{where.append(" AND (u.id IN (").append(String.join(",",scope.targetIds().stream().map(id->"?").toList())).append(") OR u.created_by=?)");args.addAll(scope.targetIds());args.add(scope.actorId());}}
             default -> where.append(" AND 1=0");
         }

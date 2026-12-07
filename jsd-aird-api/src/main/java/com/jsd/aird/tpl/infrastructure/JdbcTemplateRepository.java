@@ -264,10 +264,9 @@ public class JdbcTemplateRepository implements TemplateRepository {
                 parameters.addValue("scopeActorId", scope.actorId());
             }
             case "DEPARTMENT" -> {
-                sql.append(" AND lt.department_id IS NOT NULL AND lt.department_id = " +
-                        "(SELECT u.department_id FROM iam.app_user u WHERE u.id = :scopeActorId AND u.organization_id = :scopeOrganizationId)\n");
+                sql.append(" AND ").append(com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                        "lt.department_id", ":organizationId", ":scopeActorId")).append('\n');
                 parameters.addValue("scopeActorId", scope.actorId());
-                parameters.addValue("scopeOrganizationId", parameters.getValue("organizationId"));
             }
             case "SELECTED" -> {
                 if (scope.targetIds().isEmpty()) sql.append(" AND 1 = 0\n");

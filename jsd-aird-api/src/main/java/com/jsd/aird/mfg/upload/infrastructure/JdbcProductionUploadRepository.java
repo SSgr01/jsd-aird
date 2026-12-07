@@ -246,7 +246,8 @@ public class JdbcProductionUploadRepository implements ProductionUploadRepositor
             case "ALL", "ORG" -> { }
             case "SELF", "CREATOR" -> { where.append(" AND pu.created_by = ?"); args.add(scope.actorId()); }
             case "DEPARTMENT" -> {
-                where.append(" AND pu.department_id = (SELECT department_id FROM iam.app_user WHERE id = ? AND organization_id = pu.organization_id)");
+                where.append(" AND ").append(com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                        "pu.department_id", "pu.organization_id", "?"));
                 args.add(scope.actorId());
             }
             case "SELECTED", "PROJECT" -> {

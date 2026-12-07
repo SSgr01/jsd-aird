@@ -12,6 +12,27 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class FileBusinessPermissionResolverTest {
+    @Test void departmentKnowledgeDocumentDownloadChecksDocumentScope() {
+        var jdbc = mock(JdbcTemplate.class);
+        var auth = mock(AuthorizationService.class);
+        UUID org = UUID.randomUUID(), document = UUID.randomUUID(), file = UUID.randomUUID(), user = UUID.randomUUID();
+        var actor = new Actor(org, user, "reader");
+        doReturn(List.of(user)).when(jdbc).query(contains("ops.file_object"), any(RowMapper.class), eq(org), eq(file));
+        when(jdbc.query(contains("source_owner"), any(RowMapper.class), any(Object[].class))).thenAnswer(invocation -> {
+            var rs = mock(java.sql.ResultSet.class);
+            when(rs.getString(1)).thenReturn("knowledge.view.view");
+            when(rs.getObject(2, UUID.class)).thenReturn(document);
+            RowMapper<?> mapper = invocation.getArgument(1);
+            return List.of(mapper.mapRow(rs, 0));
+        });
+        when(auth.check(any(PermissionCheck.class))).thenReturn(new PermissionDecision(true, "knowledge.download", "ALLOW", "DEPARTMENT", "TEST"));
+        when(auth.resolveScope(any(PermissionCheck.class))).thenReturn(DataScopeResolver.ResolvedDataScope.allow("DEPARTMENT"));
+
+        assertThat(new FileBusinessPermissionResolver(jdbc, auth).mayRead(actor, file)).isTrue();
+        verify(auth).check(argThat(check -> "KNOWLEDGE".equals(check.resourceType())
+                && document.equals(check.resourceId())));
+    }
+
     @Test void originalFileRequiresBothRecordReadAndDownloadWithoutLegacyFallback() {
         var jdbc=mock(JdbcTemplate.class);var auth=mock(AuthorizationService.class);var policy=mock(BusinessDataAccess.class);
         UUID org=UUID.randomUUID(),id=UUID.randomUUID(),file=UUID.randomUUID(),user=UUID.randomUUID();

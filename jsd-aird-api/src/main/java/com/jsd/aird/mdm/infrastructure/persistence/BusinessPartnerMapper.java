@@ -25,7 +25,7 @@ public interface BusinessPartnerMapper {
         "<choose>" +
         "<when test='scopeType == &quot;ALL&quot; or scopeType == &quot;ORG&quot;'></when>" +
         "<when test='scopeType == &quot;SELF&quot; or scopeType == &quot;CREATOR&quot;'> AND p.created_by::text=#{userId}::text</when>" +
-        "<when test='scopeType == &quot;DEPARTMENT&quot;'> AND p.department_id IS NOT NULL AND p.department_id=(SELECT department_id FROM iam.app_user WHERE id=#{userId} AND organization_id=#{organizationId})</when>" +
+        "<when test='scopeType == &quot;DEPARTMENT&quot;'> AND p.department_id IN (WITH RECURSIVE descendants AS (SELECT department_id AS id FROM iam.app_user WHERE id=#{userId} AND organization_id=p.organization_id UNION ALL SELECT child.id FROM iam.department child JOIN descendants parent ON child.parent_id=parent.id WHERE child.organization_id=p.organization_id) SELECT id FROM descendants)</when>" +
         "<when test='scopeType == &quot;SELECTED&quot; and targetIds != null and targetIds.size() > 0'> AND (p.created_by::text=#{userId}::text OR p.id IN <foreach collection='targetIds' item='targetId' open='(' separator=',' close=')'>#{targetId}</foreach>)</when>" +
         "<otherwise> AND 1=0</otherwise>" +
         "</choose></if>";

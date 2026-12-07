@@ -139,7 +139,8 @@ public class JdbcIamStore implements IamStore {
             }
             case "DEPARTMENT" -> {
                 args.add(scope.actorId());
-                yield " AND u.department_id = (SELECT me.department_id FROM iam.app_user me WHERE me.id = ? AND me.organization_id = u.organization_id)";
+                yield " AND " + com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                        "u.department_id", "u.organization_id", "?");
             }
             case "SELECTED", "PROJECT", "CATEGORY" -> {
                 if (scope.targetIds().isEmpty()) yield " AND false";

@@ -169,8 +169,21 @@ public class FileBusinessPermissionResolver {
                     && Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM " + uploadTable
                             + " job JOIN iam.app_user viewer ON viewer.id = ? AND viewer.organization_id = job.organization_id"
                             + " WHERE job.organization_id = ? AND job.id = ?"
-                            + " AND job.department_id IS NOT NULL AND job.department_id = viewer.department_id)",
+                            + " AND " + com.jsd.aird.iam.api.DepartmentScopeSql.includesDepartment(
+                                    "job.department_id", "job.organization_id", "viewer.department_id") + ")",
                             Boolean.class, actor.userId(), actor.organizationId(), association.resourceId()))) return true;
+            if ("DEPARTMENT".equals(scope.scopeType())) {
+                var resourceType = switch (association.permissionCode()) {
+                    case "data.view.view" -> "DATA";
+                    case "knowledge.view.view" -> "KNOWLEDGE";
+                    case "knowledge.upload.view" -> "KNOWLEDGE_UPLOAD";
+                    case "spectrum.view.view" -> "SPECTRUM";
+                    case "spectrum.upload.view" -> "SPECTRUM_UPLOAD";
+                    default -> null;
+                };
+                if (resourceType != null && authorization.check(new PermissionCheck(actor.organizationId(), actor.userId(),
+                        association.permissionCode(), resourceType, association.resourceId(), "READ")).allowed()) return true;
+            }
         }
         return false;
     }

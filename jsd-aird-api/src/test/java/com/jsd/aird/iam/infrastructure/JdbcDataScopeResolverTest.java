@@ -109,7 +109,7 @@ class JdbcDataScopeResolverTest {
         var binding = new Binding("quality.upload.view", "ALLOW", "DEPARTMENT", List.of());
 
         assertThat(resolver.resolve(check("QUALITY_UPLOAD"), binding).allowed()).isTrue();
-        verify(jdbc).queryForObject(contains("creator.department_id=viewer.department_id"),
+        verify(jdbc).queryForObject(contains("creator.department_id IN (WITH RECURSIVE descendants"),
                 eq(Boolean.class), eq(userId), eq(resourceId), eq(organizationId), eq(userId));
     }
 
@@ -213,6 +213,24 @@ class JdbcDataScopeResolverTest {
         var sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).queryForObject(sql.capture(), eq(Boolean.class), any(Object[].class));
         assertThat(sql.getValue()).contains("kb.upload_task", "actor_id = ?");
+    }
+
+    @Test
+    void knowledgeUploadDepartmentScopeChecksDescendantDepartment() {
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).thenReturn(true);
+        assertThat(resolver.resolve(check("KNOWLEDGE_UPLOAD"),
+                new Binding("knowledge.upload.view", "ALLOW", "DEPARTMENT", List.of())).allowed()).isTrue();
+        verify(jdbc).queryForObject(contains("kb.upload_task p"), eq(Boolean.class),
+                eq(userId), eq(resourceId), eq(organizationId));
+    }
+
+    @Test
+    void spectrumUploadDepartmentScopeAcceptsRecordAndRequestIds() {
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).thenReturn(true);
+        assertThat(resolver.resolve(check("SPECTRUM_UPLOAD"),
+                new Binding("spectrum.upload.view", "ALLOW", "DEPARTMENT", List.of())).allowed()).isTrue();
+        verify(jdbc).queryForObject(contains("(p.id = ? OR p.request_id = ?)"), eq(Boolean.class),
+                eq(userId), eq(resourceId), eq(resourceId), eq(organizationId));
     }
 
     @Test

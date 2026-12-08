@@ -99,6 +99,8 @@
 .jsd-expert-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 5px 10px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .jsd-expert-button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .jsd-expert-button:disabled { opacity: .55; cursor: default; }
+.jsd-collaboration-retry { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.jsd-collaboration-retry select { min-height: 32px; max-width: 100%; padding: 3px 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
 .jsd-expert-button:focus-visible, .jsd-expert-page input:focus-visible, .jsd-expert-quick input:focus-visible, .jsd-expert-role summary:focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: 2px; }
 .jsd-expert-primary { background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); }
 .jsd-expert-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }

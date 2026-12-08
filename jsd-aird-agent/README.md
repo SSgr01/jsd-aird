@@ -53,6 +53,8 @@ Inbox 的编辑、取消、插话与自动发送使用原生实现；排序和�
 
 ```powershell
 git submodule update --init vendor/deepseek-harness
+# 先应用企业插件所需的原生补丁，再编译 Harness。
+node jsd-aird-agent/enterprise-plugin/prepare-harness.mjs
 # 在独立 Node 24 环境中，使用上游 packageManager 固定的 pnpm。
 cd vendor/deepseek-harness
 pnpm install --frozen-lockfile

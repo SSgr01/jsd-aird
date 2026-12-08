@@ -83,6 +83,53 @@ test('spectrum page citations keep their pinned reference and exact original pag
  assert.equal(originalAddress('https://untrusted.example'+path,origin),null);
  assert.equal(originalAddress(path.replace('&page=2','&page=0'),origin),null);
 });
+
+test('a versioned spectrum evidence link in inline code projects as a clickable source',()=>{
+ const ref=encodeURIComponent(JSON.stringify({type:'SPECTRUM',id,revision:'a'.repeat(64)}));
+ const target=origin+'/api/v1/agents/business/images/SPECTRUM/'+id+'?ref='+ref+'&page=2#page=2&evidence='+'b'.repeat(24);
+ const citation='[QA_UV_2 · 第 2 页]('+target+')';
+ const input={kind:'text',text:'证据引用：`'+citation+'`'};
+ const result=projectSourceBlocks([input],origin);
+ assert.equal(result.blocks[0].text,'证据引用：[QA_UV_2 · p2]('+target+')');
+ assert.deepEqual(result.sources[0].locations,[{url:target,page:2}]);
+ for(const text of [
+  '```md\n`'+citation+'`\n```',
+  '``'+citation+'``',
+  '`literal '+citation+'`',
+  '`'+citation.replace('&evidence='+'b'.repeat(24),'')+'`',
+  '`'+citation.replace(ref,'%7B%7D')+'`',
+  '`'+citation.replace('#page=2','#page=3')+'`',
+  '`'+citation.replace(origin,'https://untrusted.example')+'`',
+ ]) {
+  const code={kind:'text',text};
+  assert.equal(projectSourceBlocks([code],origin).blocks[0],code);
+ }
+});
+
+test('spectrum image filenames preview the exact original from the same answer',()=>{
+ const ref=encodeURIComponent(JSON.stringify({type:'SPECTRUM',id,revision:'a'.repeat(64)}));
+ const target=origin+'/api/v1/agents/business/images/SPECTRUM/'+id+'?ref='+ref+'&page=2#page=2&evidence='+'b'.repeat(24);
+ const filename='spectrum-'+id+'-page-2.png';
+ const plain='![原图]('+filename+')';
+ const text=plain+'\n\n[图谱 · 第 2 页]('+target+')';
+ const original={kind:'text',text};
+ const rendered=projectSourceBlocks([original],origin);
+ assert.ok(rendered.blocks[0].text.startsWith('[![原图]('+target+')]('+target+')'));
+ assert.equal(original.text,text);
+ assert.equal(rendered.sources[0].locations[0].url,target);
+ for(const citation of ['',target.replace(origin,'https://untrusted.example'),
+  target.replace('&page=2','#wrong=2'),target.replace('&evidence='+'b'.repeat(24),''),target.replace('&page=2#page=2','&page=3#page=3')]) {
+  const input=plain+'\n\n[图谱]('+citation+')';
+  assert.ok(projectSourceBlocks([{kind:'text',text:input}],origin).blocks[0].text.startsWith(plain));
+ }
+ const ambiguous=text+'\n\n[另一个版本]('+target.replace('a'.repeat(64),'c'.repeat(64))+')';
+ assert.ok(projectSourceBlocks([{kind:'text',text:ambiguous}],origin).blocks[0].text.startsWith(plain));
+ const local='![其它图片](photo.png)';
+ const code='`'+plain+'`';
+ const ordinary=local+'\n\n'+code+'\n\n[图谱]('+target+')';
+ assert.ok(projectSourceBlocks([{kind:'text',text:ordinary}],origin).blocks[0].text.startsWith(local+'\n\n'+code));
+});
+
 test('same-document page shortcuts become descriptive native Markdown links',()=>{
  const input='- 总入口：'+url+'\n  - 配方与固化工艺：`#page=3`\n  - 雾度方法：`#page=4`；耐磨方法：`#page=4`';
  const actual=normalizeOriginalLinks(input,origin);

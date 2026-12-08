@@ -3,6 +3,33 @@ import { readFile } from 'node:fs/promises';
 
 export const recordExportScript = readFile(new URL('./business-record-export.py', import.meta.url));
 
+export function spectrumPageReadArgs(name, args) {
+  if (name === 'business_read' && args?.ref?.type === 'SPECTRUM' && args.section == null
+    && !args.file_id && args.include_file === true && Number.isInteger(args.page) && args.page > 0)
+    return { ...args, section: 'page' };
+  return args;
+}
+
+/** Pass the authorized page to vision with its original evidence metadata. */
+export async function attachSpectrumPage(ctx, execution, name, args, result) {
+  const file = result.business_file;
+  if (result.error || name !== 'business_read' || args.ref?.type !== 'SPECTRUM'
+    || args.section !== 'page' || !file?.content_type?.startsWith('image/')) return result;
+  const bytes = verifiedBusinessFileBytes(file);
+  const { content_base64, text_projection, ...metadata } = file;
+  const { agent, signal } = execution;
+  const { provider, model } = agent.session.requestHeader()?.config ?? agent.options;
+  const route = await ctx.llm.resolveModelInfo(provider, model, signal);
+  signal.throwIfAborted();
+  if (!route.inputModalities?.includes('image')) return {
+    ...result, business_file: metadata,
+    file_analysis_hint: '当前模型不支持图像输入。仅可核对登记信息，请说明原始页无法判读。',
+  };
+  const attachment = await ctx.attachments.saveImage({ data: bytes, mediaType: file.content_type, name: file.name });
+  return { ...result, business_file: metadata, spectrum_page_image: attachment,
+    file_analysis_hint: '原始页图像已随工具结果返回。请查看图像，并在回复中用本页证据句柄提供可点开的原图引用。图片名称仅用于显示，不能作为 Markdown 图片路径。' };
+}
+
 /** Publish an authorized query snapshot through the native session filesystem. */
 export async function materializeBusinessDataset(ctx, execution, result) {
   // Keep authorized record values available to scripts without model retyping.
@@ -52,13 +79,13 @@ export async function materializeBusinessDataset(ctx, execution, result) {
     const extension = extensions[file.content_type];
     if (!extension || typeof file.name !== 'string' || !file.name || file.name.length > 255 ||
         /[\\/:\x00-\x1f]/.test(file.name)) throw new Error('BUSINESS_FILE_FORMAT_UNSUPPORTED: 原文件名称或格式暂不支持原生传输，请通过业务页面阅读');
-    const bytes = verify(file);
+    const bytes = verifiedBusinessFileBytes(file);
     const path = await publish(ctx, execution, `source-${file.sha256.slice(0,20)}.${extension}`, bytes);
     const {content_base64, text_projection, ...metadata} = file;
     let readingPath;
     if(text_projection){
       if(text_projection.source_sha256!==file.sha256)throw new Error('BUSINESS_PROJECTION_SOURCE_MISMATCH');
-      const projectionBytes=verify(text_projection);
+      const projectionBytes=verifiedBusinessFileBytes(text_projection);
       readingPath=await publish(ctx,execution,`source-${file.sha256.slice(0,20)}-${text_projection.sha256.slice(0,12)}.txt`,projectionBytes);
     }
     result = {...result, business_file:{...metadata,path,...(readingPath?{reading_path:readingPath,text_projection:{source_sha256:file.sha256,sha256:text_projection.sha256,bytes:text_projection.bytes,parser:text_projection.parser}}:{})},
@@ -74,7 +101,7 @@ export async function materializeBusinessDataset(ctx, execution, result) {
       typeof dataset.content_base64 !== 'string' || dataset.content_base64.length > 12 * 1024 * 1024) {
     throw new Error('INVALID_BUSINESS_DATASET');
   }
-  const bytes = verify(dataset);
+  const bytes = verifiedBusinessFileBytes(dataset);
   if (dataset.name !== `business-${dataset.sha256.slice(0, 20)}.json`) {
     throw new Error('BUSINESS_DATASET_HASH_MISMATCH');
   }
@@ -88,7 +115,7 @@ export async function materializeBusinessDataset(ctx, execution, result) {
       : '使用原生文件读取或脚本读取dataset.path中的JSON。rows保留数值类型；schema给出字段及类型。整理结论或导出Excel时复用此文件，不因更换输出格式再次查询相同数据；需要最新状态、缺少字段或来源版本变化时再查询。' };
 }
 
-function verify(file) {
+export function verifiedBusinessFileBytes(file) {
   if (!Number.isSafeInteger(file.bytes) || file.bytes < 0 || file.bytes > 8 * 1024 * 1024 ||
       typeof file.content_base64 !== 'string' || file.content_base64.length > 12 * 1024 * 1024 ||
       !/^[a-f0-9]{64}$/.test(file.sha256 || '')) throw new Error('INVALID_BUSINESS_FILE');

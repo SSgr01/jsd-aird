@@ -85,6 +85,11 @@ export class SandboxProcess {
       let backlog=true, outputTerminal=false;
       let recoveryStarted, idleDelay=200, previousStatus;
       while(!settled || backlog || !outputTerminal) {
+        if(settled && response?.error?.startsWith('SANDBOX_UNAVAILABLE:') && !response.requires_reconciliation && !response.receipt && !response.files
+          && !Number.isInteger(response.exit_code)) {
+          this.quiescent=true;
+          throw new Error(response.error);
+        }
         let output;
         const previousBytes=this.streams.stdout.offset+this.streams.stderr.offset;
         try {

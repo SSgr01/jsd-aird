@@ -386,7 +386,8 @@ class JsdBindings(RuntimeBindings):
             "已有正确文件时直接补校验和下载登记。"
             if "files" in selected and not run.get("automation") else ""
         )
-        return instructions + "\n\n" + sandbox + "\n\n" + calendar + background + files + role_instructions(run.get("expert"))
+        return (instructions + "\n\n" + sandbox + "\n\n" + calendar + background + files
+                + role_instructions(run.get("expert") or run.get("task_expert"), task_scoped=not run.get("expert")))
 
     async def authorize_history(self, principal, conversation):
         await self.authorize_conversation(principal, conversation)

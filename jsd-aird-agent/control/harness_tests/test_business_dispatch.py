@@ -184,6 +184,44 @@ async def test_shared_numeric_check_uses_authorized_ledger_and_rechecks_access_o
         await invoke(service, principal, run, "quantity_check", args, "decimal-check")
 
 
+async def test_delegated_quality_check_preserves_parent_role_and_call_identity(setup, principal, store):
+    service, host, run, _ = setup
+    original = host.call
+    expert_id = "quality-assistant"
+
+    async def call(user, action, args, rid=None):
+        if action == "expert_catalog":
+            assert user == principal
+            assert args == {"action": "resolve", "expert_id": expert_id}
+            return {"id": expert_id, "enabled": True}
+        return await original(user, action, args, rid)
+
+    host.call = call
+    args = {
+        "measured": {"value": "0.52", "unit": "Pa·s"},
+        "upper": {"value": "520", "unit": "mPa·s"}, "upper_inclusive": False,
+        "method": "M1", "required_method": "M1",
+        "conditions": "25°C", "required_conditions": "25°C",
+        "specification_source": "spec:v2", "specification_revision": "2",
+        "measurement_source": "test:v1", "comparison_policy": "raw",
+    }
+
+    async def compare(call_id, inputs):
+        return await service.tool(principal, run["id"], run["epoch"], call_id,
+                                  "specification_compare", inputs, delegated_expert_id=expert_id)
+
+    outside = await compare("exclusive", args)
+    assert outside["status"] == "OUTSIDE_LIMITS"
+    assert outside["expert"]["id"] == expert_id and outside["review_state"] == "DRAFT"
+    assert await compare("exclusive", args) == outside
+    within = await compare("inclusive", {**args, "upper_inclusive": True})
+    assert within["status"] == "WITHIN_LIMITS"
+    with pytest.raises(HTTPException, match="TOOL_CALL_CONFLICT"):
+        await invoke(service, principal, run, "specification_compare", args, "exclusive")
+    saved = await store.get(principal, "run", run["id"])
+    assert not saved.get("expert") and not saved.get("task_expert")
+
+
 @pytest.mark.parametrize('outcome', ['SUCCEEDED', 'FAILED', 'UNKNOWN'])
 async def test_native_continuation_queries_original_compute_receipt_without_replaying(setup, principal, store, outcome):
     from aird_agent.hosts.jsd.operations import reconcile_business_operations

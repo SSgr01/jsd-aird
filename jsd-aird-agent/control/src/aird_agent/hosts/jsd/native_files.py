@@ -208,8 +208,12 @@ async def native_output(service, principal, body):
             operation = await (await conn.execute(
                 'SELECT status,result FROM agent_runtime.harness_calls WHERE run_id=%s AND call_id=%s',
                 (run['id'], call_id))).fetchone()
-    output = await service.bindings.sandbox.output(execution_id, *offsets)
     result = operation.get('result') or {}
+    if (operation['status'] == 'FAILED' and str(result.get('error', '')).startswith('SANDBOX_UNAVAILABLE:')
+            and result.get('exit_code') is None
+            and not result.get('receipt') and not result.get('requires_reconciliation')):
+        return {"status": "FAILED", "streams": {}, "reconciled_result": result}
+    output = await service.bindings.sandbox.output(execution_id, *offsets)
     if operation['status'] in {'SUCCEEDED', 'FAILED'} and result.get('receipt', {}).get('status') in {'SUCCEEDED', 'FAILED', 'CANCELLED'}:
         # The original command's ledger and authority have now agreed. The native
         # process accepts these bytes using its existing snapshot/hash checks.

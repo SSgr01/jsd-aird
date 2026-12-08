@@ -5,7 +5,9 @@ const id='e'+'a'.repeat(24), links={[id]:{label:'原文·第3页',url:'https://e
 const original='事实 [E:'+id+']。';
 
 test('every citation split produces the same native Markdown and settled block',async()=>{
- for(const text of [original,original.replace('[E:','〔E:').replace(']','〕'),original.replace(id,id.slice(1))]) {
+ for(const text of [original,original.replace('[E:','〔E:').replace(']','〕'),original.replace(id,id.slice(1)),
+  original.replace('E:',''),original.replace('[E:','〔').replace(']','〕'),
+  original.replace(']','](https://example.test/wrong)')]) {
  for(let offset=0;offset<=text.length;offset++){
   async function* input(){
    yield {type:'text-delta',index:0,text:text.slice(0,offset)};
@@ -28,6 +30,9 @@ test('unknown handles and raw tool arguments remain unchanged',async()=>{
  assert.equal(citationText('[E:e'+'b'.repeat(24)+']',links),'[E:e'+'b'.repeat(24)+']');
  assert.equal(citationText('〔E:e'+'b'.repeat(24)+'〕',links),'〔E:e'+'b'.repeat(24)+'〕');
  assert.equal(citationText('[E:'+'b'.repeat(24)+']',links),'[E:'+'b'.repeat(24)+']');
+ assert.equal(citationText('[e'+'b'.repeat(24)+']',links),'[e'+'b'.repeat(24)+']');
+ const authored='['+id+'](https://example.test/other)';
+ assert.equal(citationText(authored,links),authored);
 });
 
 test('exact quote aliases use their authoritative evidence link across every stream split',async()=>{

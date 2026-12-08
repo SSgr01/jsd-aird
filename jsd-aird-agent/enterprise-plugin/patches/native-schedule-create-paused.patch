@@ -1,0 +1,36 @@
+diff --git a/packages/schedule/schedule/src/index.ts b/packages/schedule/schedule/src/index.ts
+--- a/packages/schedule/schedule/src/index.ts
++++ b/packages/schedule/schedule/src/index.ts
+@@ -382,6 +382,23 @@ export default class ScheduleService extends Service {
+     request: ScheduleCreateRequest,
+     actorSessionId?: SessionId,
+     signal?: AbortSignal,
++  ): Promise<ScheduleCatalogEntry> {
++    return this.createWithStatus(request, 'active', actorSessionId, signal)
++  }
++
++  /** Persist a paused definition without arming an automatic delivery. */
++  async createPaused(
++    request: ScheduleCreateRequest,
++    signal?: AbortSignal,
++  ): Promise<ScheduleCatalogEntry> {
++    return this.createWithStatus(request, 'paused', undefined, signal)
++  }
++
++  private async createWithStatus(
++    request: ScheduleCreateRequest,
++    status: 'active' | 'paused',
++    actorSessionId?: SessionId,
++    signal?: AbortSignal,
+   ): Promise<ScheduleCatalogEntry> {
+     const id = ScheduleId(`schedule-${randomUUID()}`)
+     const now = Date.now()
+@@ -393,7 +410,7 @@ export default class ScheduleService extends Service {
+       await this.validateTarget(target, signal)
+       signal?.throwIfAborted()
+       const createdAt = new Date(now).toISOString()
+       const task = scheduleTaskSchema.parse({
+-        record, target, involvedSessionIds: involved(actorSessionId, target, []), status: 'active',
++        record, target, involvedSessionIds: involved(actorSessionId, target, []), status,
+         createdAt, updatedAt: createdAt,
+         deliveryHistory: { records: [], earlierRecordsUnavailable: false, earlierRecordsPruned: false },

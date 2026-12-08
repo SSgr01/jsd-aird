@@ -111,6 +111,7 @@ async def test_unknown_effect_fences_writes_but_keeps_the_agent_and_read_only_jo
         return await store.get(user, 'run', rid, conn)
     service = SimpleNamespace(store=store, settings=settings, session_run=AsyncMock(return_value=run),
         active=active, authorized_topic=AsyncMock())
+    service._gate_dsh = BusinessService._gate_dsh.__get__(service)
     for kind, name in [('step',None),('model',None),('native-tool','job_output'),('native-tool','job_list')]:
         assert (await BusinessService.gate_dsh(service, principal, {
             'run_id':run['id'], 'kind':kind, 'native_name':name, 'call_id':'read-'+str(name)}))['allowed']
@@ -130,6 +131,7 @@ async def test_background_allows_native_file_reading_but_keeps_execution_mutatio
         return await store.get(user, 'run', rid, conn)
     service = SimpleNamespace(store=store, settings=settings, session_run=AsyncMock(return_value=run),
         active=active, authorized_topic=AsyncMock())
+    service._gate_dsh = BusinessService._gate_dsh.__get__(service)
     for name in ['read', 'read_image', 'glob', 'grep']:
         result = await BusinessService.gate_dsh(service, principal, {
             'run_id': run['id'], 'kind': 'native-tool', 'native_name': name, 'call_id': 'read-'+name})
@@ -204,6 +206,25 @@ async def test_native_output_reconciles_the_original_ledger_and_recovers_bytes_w
     async with store.pool.connection() as conn:
         operation = await (await conn.execute('SELECT status FROM agent_runtime.harness_calls WHERE run_id=%s', (run['id'],))).fetchone()
         assert operation['status'] == 'SUCCEEDED'
+
+
+async def test_native_output_returns_a_confirmed_submission_failure_without_polling(store, principal):
+    from aird_agent.hosts.jsd.native_files import native_output
+
+    refusal = {'error': 'SANDBOX_UNAVAILABLE: no host-execution fallback'}
+    async with store.transaction(principal, 'output-rejected') as conn:
+        run = await store.create(principal, 'run', {'status': 'RUNNING', 'epoch': 1}, conn)
+        await conn.execute(
+            "INSERT INTO agent_runtime.harness_calls(run_id,call_id,request_hash,tool_name,status,arguments,execution_epoch,result) "
+            "VALUES(%s,'rejected','hash','dsh_execute','FAILED',%s,1,%s)",
+            (run['id'], Jsonb({}), Jsonb(refusal)),
+        )
+    sandbox = SimpleNamespace(output=AsyncMock())
+    service = SimpleNamespace(store=store, session_run=AsyncMock(return_value=run),
+                              authorized_topic=AsyncMock(), bindings=SimpleNamespace(sandbox=sandbox))
+    output = await native_output(service, principal, {'run_id': run['id'], 'call_id': 'rejected'})
+    assert output == {'status': 'FAILED', 'streams': {}, 'reconciled_result': refusal}
+    sandbox.output.assert_not_called()
 
 
 async def test_cleanup_readback_waits_for_original_create_and_survives_receipt_acknowledgement(tmp_path, monkeypatch):

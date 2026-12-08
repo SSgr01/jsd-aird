@@ -112,6 +112,7 @@ export class NativeBriefings {
     const tasks=reconcileBriefings(this.plan,catalog);
     for(const task of tasks) {
       if(task.native_id || task.status!=='INSTALLING') continue;
+      if(typeof this.ctx.schedule.createPaused!=='function') throw new Error('BUILTIN_PAUSED_SCHEDULE_UNAVAILABLE');
       let state;
       try {state=await this.ctx.sessionController.projections({sessionId:task.session_id},new AbortController().signal);}
       catch(error) {if(error.code!=='session/not-found')throw error;}
@@ -123,7 +124,7 @@ export class NativeBriefings {
       const attempt=await this.business('builtin-start',{builtin_id:task.builtin_id,session_id:task.session_id});
       if(!attempt.claimed) throw new Error('BUILTIN_TASK_RECONCILIATION_REQUIRED');
       try {
-        task.native=await this.ctx.schedule.create({title:definition.title,prompt:definition.prompt,
+        task.native=await this.ctx.schedule.createPaused({title:definition.title,prompt:definition.prompt,
           timing:{kind:'weekly',weekly:{time:definition.time,time_zone:'Asia/Shanghai',weekdays:definition.weekdays}},
           target:{kind:'session',sessionId:task.session_id}});
       } catch(error) {

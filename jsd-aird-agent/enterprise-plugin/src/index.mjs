@@ -7,7 +7,7 @@ import { NativeMemory } from './memory.mjs';
 import { installNativeRuntime, installNativeToolGuard, nativeTools } from './native-runtime.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { timingSafeEqual } from 'node:crypto';
-import { presetForProfile, profileForPreset } from '../../deepseek/src/session-policy.mjs';
+import { isResearchChildSessionId, presetForProfile, profileForPreset } from '../../deepseek/src/session-policy.mjs';
 import { executionDirectory } from '../../deepseek/src/paths.mjs';
 import { sameOwner } from '../../deepseek/src/security.mjs';
 import { installScheduling, requestText, scheduleTools } from './scheduling.mjs';
@@ -26,7 +26,7 @@ import { StageTiming } from './stage-timing.mjs';
 import { readExecutionPolicy } from './read-policy.mjs';
 import { prepareCompactionRequest } from './compaction-request.mjs';
 import { compactFileReads } from './file-context.mjs';
-import { materializeBusinessDataset } from './business-dataset.mjs';
+import { attachSpectrumPage, materializeBusinessDataset, spectrumPageReadArgs } from './business-dataset.mjs';
 import { prepareConversionResources } from './conversion-resources.mjs';
 import { conversionLauncher, conversionContext, conversionId, conversionError, reportConversion } from './conversion-launch.mjs';
 import { installSessionLifecycle } from './session-lifecycle.mjs';
@@ -34,10 +34,12 @@ import { installTaskDirectories, ensureTaskDirectory } from './task-directories.
 import { installExperts } from './experts.mjs';
 import { ensureDefaultWorkspace, reconcileDefaultWorkspace } from './default-workspace.mjs';
 import { installAdmission, inputSignature, previewTurnInput } from './admission.mjs';
+import { installResearchDelegation, isResearchChild } from './research-delegation.mjs';
+import { routingPurpose } from './collaboration-routing.mjs';
 import { createUserMessage, createAssistantMessage, BlockAssembler } from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 
 export const name = 'jsd-enterprise';
-export const inject = ['tools', 'agents', 'sessions', 'sessionQuery', 'sessionProjectionCache', 'systemPrompt', 'webServer', 'sessionController', 'llm', 'agentDefaultModel', 'connection', 'workspaceRegistry', 'agentPresets', 'workingDirectory', 'attachments', 'fs', 'web', 'schedule', 'tokenMeter'];
+export const inject = ['tools', 'agents', 'sessions', 'sessionQuery', 'sessionProjectionCache', 'systemPrompt', 'webServer', 'sessionController', 'llm', 'agentDefaultModel', 'connection', 'workspaceRegistry', 'agentPresets', 'workingDirectory', 'attachments', 'fs', 'web', 'schedule', 'tokenMeter', 'subagents'];
 
 /** Host-owned adapter. Identity and tool-call keys never come from model arguments. */
 export async function apply(ctx) {
@@ -93,6 +95,7 @@ export async function apply(ctx) {
   const executionRoot = process.env.JSD_DSH_EXECUTION_ROOT;
   const profileOf = agent => profileForPreset(ctx.agentPresets.presetForSession(agent.session));
   async function sessionProfile(sessionId, signal) {
+    if (isResearchChildSessionId(sessionId)) throw Object.assign(new Error('INTERNAL_SESSION'), { code: 'INTERNAL_SESSION' });
     const state = await ctx.sessionController.projections({ sessionId }, signal);
     if (!state) throw Object.assign(new Error('SESSION_NOT_FOUND'), {code:'SESSION_NOT_FOUND'});
     return profileForPreset(state.values.agentPreset);
@@ -245,7 +248,7 @@ export async function apply(ctx) {
   ctx.on('agent/created', ({agent,source}) => {
     // Resume already restores and authorizes this snapshot below. A second
     // concurrent restore doubles all historical source checks.
-    if(source!=='resume' && !isFolderSession(agent.id) && !briefings.owns(agent.id))void memory.recover(agent);
+    if(source!=='resume' && !isResearchChild(agent.session) && !isFolderSession(agent.id) && !briefings.owns(agent.id))void memory.recover(agent);
   });
   let scheduleSync;
   ctx.on('schedule/changed', () => {
@@ -257,7 +260,7 @@ export async function apply(ctx) {
     scheduleSync.unref();
   });
   ctx.effect(() => () => clearTimeout(scheduleSync));
-  admission = installAdmission(ctx, { business, ready, prepare: async (agent, input) => {
+  admission = installAdmission(ctx, { business, ready, isChild: isResearchChild, prepare: async (agent, input) => {
     const automation = await briefings.delivery(agent.id, input);
     sessionAuthorities.set(agent.id, {background:Boolean(automation),turn:input.turn});
     const {attachments} = await inputFiles(input.messages, input.signal);
@@ -271,21 +274,32 @@ export async function apply(ctx) {
       return briefings.owns(sessionId) ? asBackground(operation) : operation();
     }});
   const catalog = await readCatalog();
-  const native = installNativeRuntime(ctx,{business,runs,profileOf,searchAvailable:catalog.web_search_available === true});
+  const delegation = installResearchDelegation(ctx, {runs, business, prepareBinding, timing});
+  const native = installNativeRuntime(ctx,{business,runs,profileOf,delegation,searchAvailable:catalog.web_search_available === true});
   for (const spec of catalog.tools) {
     ctx.effect(() => ctx.tools.register({
       ...spec,
       ...readExecutionPolicy(spec.name),
       output: {
         schema: { type: 'object', additionalProperties: true },
-        render: (_args, value) => renderModelResult(spec.name === 'business_export_records' ? recordExportResult(value) : value,
-          ['business_search','business_read','business_read_many','get_research_briefing_context'].includes(spec.name) ? 45000 :
-          ['knowledge_search','document_read','document_outline','table_read','private_document_search',
-            'private_document_read','private_document_outline','evidence_read','evidence_context'].includes(spec.name)
-            ? catalog.max_tool_characters : undefined),
+        render: (_args, value) => {
+          const { spectrum_page_image: image, ...result } = value;
+          const content = renderModelResult(spec.name === 'business_export_records' ? recordExportResult(result) : result,
+            ['business_search','business_read','business_read_many','get_research_briefing_context'].includes(spec.name) ? 45000 :
+            ['knowledge_search','document_read','document_outline','table_read','private_document_search',
+              'private_document_read','private_document_outline','evidence_read','evidence_context'].includes(spec.name)
+              ? catalog.max_tool_characters : undefined);
+          return image ? [...content, { type: 'image', attachment: image }] : content;
+        },
         presentationMeta: (_args, value) => presentation(spec.name, value),
       },
       async execute(args, execution) {
+        args = spectrumPageReadArgs(spec.name, args);
+        if (isResearchChild(execution.agent?.session)) {
+          const result = await delegation.read(spec.name, args, execution);
+          if (result.error && result.access_denied) throw new Error(modelResult(result).error);
+          return result;
+        }
         const bound = runs.get(execution.agent?.id);
         if (!bound || !bound.tools.some(tool => tool.name === spec.name)) throw new Error('CAPABILITY_NOT_AUTHORIZED');
         await business('gate', { run_id: bound.id, epoch:bound.epoch, session_id: execution.agent.id, turn: bound.dsh_turn,
@@ -302,7 +316,11 @@ export async function apply(ctx) {
           result=await folders.materialize(execution,result);
           if(result.folder_dispatch)void folders.sync(result.batch_id).catch(error=>ctx.logger.warn('Folder dispatch pending: %s',error.message));
         }
-        if (!bound.automation || result.dataset || result.business_file)
+        const withPage = await attachSpectrumPage(ctx, execution, spec.name, args, result);
+        if (withPage !== result) {
+          const { business_file, ...rest } = withPage;
+          result = { ...await materializeBusinessDataset(ctx, execution, rest), business_file };
+        } else if (!bound.automation || result.dataset || result.business_file)
           result = await materializeBusinessDataset(ctx, execution, result);
         if (spec.name === 'business_export_records' && !result.error)
           result = {...result, workbook:await native.exportRecords(execution,result.dataset,result.business_export?.name)};
@@ -315,13 +333,16 @@ export async function apply(ctx) {
         return result;
       },
     }, { when: async ({ agent, signal }) => {
+      if (isResearchChild(agent.session)) return Boolean(delegation.child(agent.id)?.tools.includes(spec.name));
       const bound = await prepareBinding(agent, signal);
       return Boolean(bound?.tools.some(tool => tool.name === spec.name) && bound.active_tools?.includes(spec.name));
     } }));
   }
-  const alignNativeTools=installNativeToolGuard(ctx,{runs});
+  const alignNativeTools=installNativeToolGuard(ctx,{runs,delegation,sandboxEnabled:catalog.sandbox_enabled});
   ctx.effect(() => ctx.systemPrompt.section({ name: 'enterprise-policy', order: 0,
     interpolate: false, text: ({ agent }) => (runs.get(agent?.id)?.instructions || catalog.instructions) + '\n化学式和反应式使用 $ 或 $$ 内的 \\ce{...}。已知且有依据的分子结构使用 smiles 代码块，反应结构使用 reaction-smiles 代码块（反应物>试剂>产物）。不得猜测文献结构对应的 SMILES；不确定时展示原图并说明。绘图成功仅表示语法可解析，不代表原文结构核验。' }));
+  ctx.effect(() => ctx.systemPrompt.section({ name: 'enterprise-research-delegation', order: 1,
+    interpolate: false, text: ({ agent }) => agent ? delegation.guidance(agent) : '' }));
   ctx.effect(() => ctx.systemPrompt.context({ name: 'enterprise-business', order: 0, required: true,
     interpolate: false, text: ({ agent }) => runs.get(agent?.id)?.context || '' }));
   ctx.effect(() => ctx.systemPrompt.context({ name: 'enterprise-conversion', order: 1, required: true,
@@ -329,6 +350,10 @@ export async function apply(ctx) {
   ctx.effect(() => ctx.systemPrompt.section({name:'enterprise-document-references',order:1,
     interpolate:false,text:'读取结果的 document_sources 是本次返回的固定版本文献目录，片段的 document_ref 指向其中的 ref。继续读取时取目录中的 document_id、publication_id；引用仍使用片段的 evidence_id，document_ref 不能作为证据 ID。'}));
   ctx.on('agent/created', async ({ agent, source, signal }) => {
+    if (isResearchChild(agent.session)) {
+      delegation.restrict(agent);
+      return;
+    }
     await executionDirectory(executionRoot, ctx.fs.hostPath(ctx.workingDirectory.get(agent.session)));
     if (source === 'resume') {
       const profile = profileOf(agent);
@@ -348,6 +373,7 @@ export async function apply(ctx) {
     }
   });
   ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
+    if (isResearchChild(agent.session)) return;
     currentTurns.set(agent.id, turn);
     const input = claimedInputs.get(agent.id) || {turn, messages:[]};
     input.messages.push(message);
@@ -432,11 +458,19 @@ export async function apply(ctx) {
       await ctx.fs.exposeAttachment(ref,bytes,cwd,ctx.attachments.fileHostPath(ref));
   }
   ctx.on('agent/pre-step', async (payload, next) => {
+    if (isResearchChild(payload.agent.session)) {
+      const child = delegation.requireChild(payload.agent.id);
+      await business('gate', { ...child.cursor, kind: 'step' }, AbortSignal.any([payload.signal, child.signal]));
+      return next();
+    }
     try {
       const bound = await prepareBinding(payload.agent, payload.signal, payload);
       if (!bound || bound.dsh_turn !== payload.turn) throw new Error('TURN_BINDING_CONFLICT');
       await business('gate', { run_id: bound.id, epoch:bound.epoch, session_id: payload.agent.id, turn: payload.turn, kind: 'step' }, payload.signal);
       const decision = await next();
+      if (decision.kind === 'enter' && profileOf(payload.agent) === 'agent'
+        && !isFolderSession(payload.agent.id) && !conversionId(payload.agent.id))
+        delegation.prepareRoute(payload, bound);
       return isFolderSession(payload.agent.id) ? decision : await memory.prepare(payload,decision,bound);
     } finally { preparedBindings.delete(payload.agent.id); }
   });
@@ -449,15 +483,31 @@ export async function apply(ctx) {
     // repeatedly charging the same history while leaving it uncompressed.
     prepareCompactionRequest(options);
     const callId = randomUUID();
+    const agent = ctx.agents.get(options.sessionId);
+    const child = isResearchChildSessionId(options.sessionId) || isResearchChild(agent?.session)
+      ? delegation.requireChild(options.sessionId) : undefined;
     const title = options.purpose === 'session-title';
-    const bound = runs.get(options.sessionId);
+    if (child && title) throw new Error('DELEGATED_TITLE_NOT_ALLOWED');
+    const bound = child?.bound ?? runs.get(options.sessionId);
     if (!title && !bound) throw new Error('UNBOUND_ENTERPRISE_SESSION');
     if (title) await sessionProfile(options.sessionId, options.signal);
-    const request = { session_id: options.sessionId, call_id: callId,
+    if (agent && !child && (!options.purpose || options.purpose === 'conversation')) {
+      const planned = await delegation.routeCall(agent, bound, options);
+      if (planned) {
+        // Enter the native tool loop so permissions, receipts, and UI state
+        // use exactly the same path as other DSH tool executions.
+        yield {type:'block-start',index:0,blockType:'tool-call'};
+        yield {type:'block-end',index:0,block:planned};
+        yield {type:'finish',reason:{kind:'tool-calls'}};
+        return;
+      }
+    }
+    const request = { session_id: child?.cursor.session_id ?? options.sessionId, call_id: callId,
       ...(!title ? { run_id: bound.id, epoch:bound.epoch, turn: bound.dsh_turn, kind: 'model' } : {}),
-      purpose: options.purpose || 'conversation', provider: options.provider, model: options.model };
-    await business(title ? 'auxiliary-admit' : 'gate', request, options.signal);
-    if(!title && !isFolderSession(options.sessionId)) await memory.guardRequest(options);
+      purpose: child ? 'subagent' : options.purpose || 'conversation', provider: options.provider, model: options.model };
+    const signal = child ? AbortSignal.any([options.signal, child.signal].filter(Boolean)) : options.signal;
+    await business(title ? 'auxiliary-admit' : 'gate', request, signal);
+    if(!child && !title && !isFolderSession(options.sessionId)) await memory.guardRequest(options);
     const assembler = new BlockAssembler();
     let contextTokens;
     if(timing.enabled) {
@@ -470,9 +520,8 @@ export async function apply(ctx) {
     let firstChunkMs;
     let completed = false;
     try {
-      const agent=ctx.agents.get(options.sessionId);
       const downstream=agent ? ctx.fs.scopedAttachments(ctx.workingDirectory.get(agent.session),next()) : next();
-      const stream = ['report-review', 'evidence-score', 'compaction'].includes(options.purpose) || title
+      const stream = child || ['report-review', 'evidence-score', 'compaction', routingPurpose].includes(options.purpose) || title
         ? downstream : nativeArgumentsStream(citationStream(researchWordingStream(downstream), bound.citation_links || {}));
       for await (const chunk of stream) {
         firstChunkMs ??= performance.now()-modelStarted;
@@ -491,6 +540,7 @@ export async function apply(ctx) {
     }
   });
   ctx.on('session/event', (session, event) => {
+    if (isResearchChild(session)) return;
     if (event.type === 'turn/start') {
       projection.flush(session.id);streams.flush(session.id);
       outputLimited.delete(session.id);
@@ -512,6 +562,7 @@ export async function apply(ctx) {
     streams.push(agent.id,bound,frame);
   });
   ctx.on('agent/turn-stopping', async ({ agent, turn, signal }) => {
+    if (isResearchChild(agent.session)) return;
     await drainProjection(agent.id);
     const bound = runs.get(agent.id);
     if (bound) {
@@ -562,6 +613,7 @@ export async function apply(ctx) {
     }
   });
   ctx.on('agent/error', ({ agent, error }) => {
+    if (isResearchChild(agent.session)) return;
     projection.flush(agent.id);streams.flush(agent.id);
     const bound = runs.get(agent.id);
     if(conversionId(agent.id) && bound?.status === 'RUNNING') {

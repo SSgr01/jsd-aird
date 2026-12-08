@@ -5,6 +5,7 @@ import re
 from decimal import Decimal, InvalidOperation, localcontext
 
 from aird_agent.capabilities.schema import schema, tool
+from aird_agent.hosts.jsd.expert_scopes import CHECK_RECORD_TYPES
 
 TEXT = {"type": "string", "maxLength": 500, "minLength": 1}
 NUMBER = {"type": "string", "pattern": r"^-?\d{1,18}(\.\d{1,12})?$", "maxLength": 32}
@@ -14,11 +15,11 @@ SCALAR = {"type": ["string", "number", "boolean", "null"], "maxLength": 4000}
 VALUE = {"anyOf": [SCALAR, {"type": "array", "maxItems": 80, "items": SCALAR}]}
 
 CHECK_TOOLS = (
-    tool("record_validate", "核验已读取记录的必填字段、精确重复和同组合标识冲突。自动叠加固定专家必填字段，不修改资料；输入应保留来源，不证明关联真实。", {
+    tool("record_validate", "核验必填字段、精确重复和同组合标识冲突。传入实际模板字段，并用 record_type 指明已读取的记录类型；只应用与该类型匹配的专家默认项。通用表格可省略 record_type。", {
         "records": {"type": "array", "minItems": 1, "maxItems": 200, "items": schema({
             "source": TEXT, "values": {"type": "object", "maxProperties": 100, "additionalProperties": VALUE},
         }, ["source", "values"])},
-        "required_fields": FIELDS, "identity_fields": FIELDS,
+        "required_fields": FIELDS, "identity_fields": FIELDS, "record_type": TEXT,
     }, ["records"]),
     tool("quantity_check", "以十进制原始精度做同量纲单位换算或实际与理论数量差异。expected为理论，差异=实际−理论；理论为零时差异率未定义。容差须有来源，仅为输入数值核对。", {
         "operation": {"type": "string", "enum": ["convert", "difference"]},
@@ -93,9 +94,10 @@ def missing(value):
 
 
 def validate_records(context, args):
-    checks = (context.run.get("expert") or {}).get("work_config", {}).get("checks", {})
+    expert = context.run.get("expert") or context.run.get("task_expert") or {}
+    applicable = args.get("record_type") in CHECK_RECORD_TYPES.get(expert.get("id"), ())
+    checks = expert.get("work_config", {}).get("checks", {}) if applicable else {}
     required = list(dict.fromkeys([field["key"] for field in checks.get("required_fields", [])] + args.get("required_fields", [])))
-    # Extra identity fields may refine, never erase the fixed role's composite identity.
     identity = list(dict.fromkeys(checks.get("identity_fields", []) + args.get("identity_fields", [])))
     missing_rows, duplicate_rows, conflicts, incomplete = [], [], [], []
     seen_values, seen_ids = {}, {}
@@ -208,7 +210,7 @@ async def business_check(context, args, name):
                       check_quantity(inputs) if name == "quantity_check" else compare_specification(inputs))
     except CheckIssue as error:
         result = {"status": error.status, "reason": error.reason}
-    expert = context.run.get("expert") or {}
+    expert = context.run.get("expert") or context.run.get("task_expert") or {}
     return {**result, "review_state": "DRAFT", "engine_version": "business-checks/1",
             "input_authority": "CALLER_SUPPLIED_NOT_VERIFIED", "inputs": inputs,
             "input_sha256": hashlib.sha256(json.dumps(inputs, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest(),

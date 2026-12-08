@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { relative, sep } from 'node:path';
+import { dirname, relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { LocalBashExecutor } from '../../../vendor/deepseek-harness/packages/shell/bash-local/lib/index.js';
 import { LocalSubprocessRuntime } from '../../../vendor/deepseek-harness/packages/subprocess/subprocess-local/lib/index.js';
@@ -14,13 +14,17 @@ export const nativeTools = new Set(['read','read_image','write','edit','apply_pa
   'glob','grep','skill','ask_user_question','web_search','web_fetch','working_directory',
   'enter_plan_mode','exit_plan_mode','get_goal','create_goal','update_goal','job_output','job_list','job_kill', ...scheduleTools]);
 
-export function installNativeToolGuard(ctx, {runs}) {
+export function installNativeToolGuard(ctx, {runs, delegation, sandboxEnabled}) {
   const masks = new WeakMap();
-  const allowed = (bound,name) => !(bound?.automation && nativeTools.has(name) && !backgroundNativeTools.has(name))
+  const allowed = (bound,name) => !(name === 'bash' && sandboxEnabled === false)
+    && !(bound?.automation && nativeTools.has(name) && !backgroundNativeTools.has(name))
     && ((nativeTools.has(name) && bound && (scheduleTools.has(name) || bound.pack_ids?.includes('files')))
       || bound?.tools.some(tool => tool.name === name));
   ctx.effect(() => ctx.tools.guard(execution => {
     if (!execution.agent) return 'ENTERPRISE_TOOL_DENIED';
+    if (execution.name === 'bash' && sandboxEnabled === false) return 'SANDBOX_UNAVAILABLE: 当前环境未启用命令沙箱。';
+    const delegated = delegation?.allows(execution);
+    if (delegated !== undefined) return delegated ? undefined : 'ENTERPRISE_TOOL_DENIED';
     const bound = runs.get(execution.agent.id);
     if (bound?.automation && nativeTools.has(execution.name) && !backgroundNativeTools.has(execution.name))
       return 'BACKGROUND_READ_ONLY';
@@ -38,8 +42,19 @@ export function installNativeToolGuard(ctx, {runs}) {
   };
 }
 
+export function searchProcessSpec(fs, spec, platform=process.platform) {
+  const argv = [...spec.argv], separator=argv.indexOf('--');
+  const cwd=fs.hostPath(spec.cwd);
+  if(separator>=0)argv[separator+1]=fs.hostPath(argv[separator+1],spec.cwd);
+  if(platform!=='win32' || cwd.length<260)return {...spec,argv,cwd};
+  // CreateProcess cannot use a long task directory as its current directory.
+  // Ripgrep still needs an explicit authorized target when the caller omits one.
+  if(separator<0)argv.push('--',cwd);
+  return {...spec,argv,cwd:dirname(argv[0])};
+}
+
 /** Native tools retain their schemas, editing semantics, terminal cards and delivery cards. */
-export function installNativeRuntime(ctx, {business,runs,profileOf,searchAvailable=false}) {
+export function installNativeRuntime(ctx, {business,runs,profileOf,delegation,searchAvailable=false}) {
   const current = new AsyncLocalStorage();
   const invalidWorkbooks = new Map();
   const bodyFor = (exec, more={}) => {
@@ -123,6 +138,10 @@ export function installNativeRuntime(ctx, {business,runs,profileOf,searchAvailab
   };
   ctx.on('tools/execute',async(exec,next)=>{
     if(!nativeTools.has(exec.name)) return next();
+    if (delegation && exec.agent?.session?.header?.origin === 'subagent') {
+      await delegation.gateNative(exec);
+      return next();
+    }
     const bound=runs.get(exec.agent?.id);
     if(!bound)throw new Error('ENTERPRISE_TOOL_DENIED');
     if(bound.automation)await confineBackgroundRead(ctx,exec);
@@ -206,9 +225,7 @@ export function installNativeRuntime(ctx, {business,runs,profileOf,searchAvailab
       }
       if (!['glob','grep'].includes(exec.name) || !/[\\/]rg(?:\.exe)?$/.test(spec.argv[0]))
         throw new Error('ENTERPRISE_HOST_PROCESS_DENIED');
-      const argv = [...spec.argv], separator = argv.indexOf('--');
-      if (separator >= 0) argv[separator+1] = ctx.fs.hostPath(argv[separator+1],spec.cwd);
-      return super.spawn({...spec,argv,cwd:ctx.fs.hostPath(spec.cwd)});
+      return super.spawn(searchProcessSpec(ctx.fs,spec));
     }
     async spawnTerminal() {throw new Error('ENTERPRISE_HOST_TERMINAL_DENIED');}
   }

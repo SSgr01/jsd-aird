@@ -266,7 +266,8 @@ public class JdbcSpectrumRepository implements SpectrumRepository {
             case "SELF", "CREATOR" -> { args.add(scope.actorId()); yield " AND a.created_by = ?"; }
             case "DEPARTMENT" -> {
                 args.add(scope.actorId());
-                yield " AND a.department_id = (SELECT department_id FROM iam.app_user WHERE id = ? AND organization_id = a.organization_id)";
+                yield " AND " + com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                        "a.department_id", "a.organization_id", "?");
             }
             case "SELECTED" -> {
                 if (scope.targetIds().isEmpty()) yield " AND false";

@@ -325,8 +325,9 @@ public class JdbcExperimentRepository implements ExperimentRepository {
                 args.add(scope.actorId());
             }
             case "DEPARTMENT" -> {
-                where.append(" AND e.department_id IS NOT NULL AND e.department_id=(SELECT u.department_id FROM iam.app_user u WHERE u.id=? AND u.organization_id=?)");
-                args.add(scope.actorId()); args.add(org);
+                where.append(" AND ").append(com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                        "e.department_id", "e.organization_id", "?"));
+                args.add(scope.actorId());
             }
             case "ASSIGNED" -> {
                 where.append(" AND e.owner_id=?");
@@ -368,8 +369,9 @@ public class JdbcExperimentRepository implements ExperimentRepository {
             case "ALL", "ORG" -> { }
             case "SELF", "CREATOR" -> { where.append(" AND e.created_by=?"); args.add(scope.actorId()); }
             case "DEPARTMENT" -> {
-                where.append(" AND e.department_id IS NOT NULL AND e.department_id=(SELECT u.department_id FROM iam.app_user u WHERE u.id=? AND u.organization_id=?)");
-                args.add(scope.actorId()); args.add(organizationId);
+                where.append(" AND ").append(com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                        "e.department_id", "e.organization_id", "?"));
+                args.add(scope.actorId());
             }
             case "SELECTED" -> appendSelectedOrCreated(where, args, scope);
             default -> where.append(" AND 1=0");

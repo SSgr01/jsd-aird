@@ -217,7 +217,8 @@ public class JdbcDataRepository implements DataRepository {
             case "ALL", "ORG" -> { }
             case "SELF", "CREATOR" -> { conditions.add("created_by = ?"); parameters.add(dataScope.actorId()); }
             case "DEPARTMENT" -> {
-                conditions.add("department_id = (SELECT department_id FROM iam.app_user WHERE id = ? AND organization_id = source_entries.organization_id)");
+                conditions.add(com.jsd.aird.iam.api.DepartmentScopeSql.includes(
+                        "department_id", "source_entries.organization_id", "?"));
                 parameters.add(dataScope.actorId());
             }
             case "SELECTED" -> {

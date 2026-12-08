@@ -1144,7 +1144,9 @@ public class JdbcDataSourceFileSearchRepository implements DataSourceFileSearchF
                     (experiment ? "rnd.experiment" : "data.import_job") + " root JOIN iam.app_user scope_user" +
                     " ON scope_user.id = ? AND scope_user.organization_id = root.organization_id" +
                     " WHERE root.id = " + idColumn + " AND root.organization_id = p.organization_id" +
-                    " AND root.department_id IS NOT NULL AND root.department_id = scope_user.department_id)",
+                    " AND (root.created_by = scope_user.id OR "
+                    + com.jsd.aird.iam.api.DepartmentScopeSql.includesDepartment(
+                            "root.department_id", "root.organization_id", "scope_user.department_id") + "))",
                     List.of(scope.actorId()));
             case "ASSIGNED" -> experiment
                     ? new ScopeClause("p.experiment_owner_id = ?", List.of(scope.actorId()))

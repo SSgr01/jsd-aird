@@ -6,6 +6,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.jsd.aird.rnd.application.port.QuotationRepository;
 import com.jsd.aird.rnd.application.port.QuotationReviewRepository;
+import com.jsd.aird.iam.api.AuthorizationService;
+import com.jsd.aird.iam.api.PermissionCheck;
+import com.jsd.aird.iam.api.RecordDataScope;
 import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.security.ActorContext;
@@ -18,12 +21,14 @@ public class QuotationService {
     private final QuotationRepository quotations;
     private final QuotationReviewRepository reviews;
     private final ObjectMapper objectMapper;
+    private final AuthorizationService authorization;
 
     public QuotationService(QuotationRepository quotations, ObjectMapper objectMapper,
-                            QuotationReviewRepository reviews) {
+                            QuotationReviewRepository reviews, AuthorizationService authorization) {
         this.quotations = quotations;
         this.objectMapper = objectMapper;
         this.reviews = reviews;
+        this.authorization = authorization;
     }
 
     public QuotationRepository.PageResult<QuotationRepository.Summary> search(
@@ -35,13 +40,23 @@ public class QuotationService {
                 search == null ? null : search.keyword(),
                 search == null ? null : search.customerName(),
                 search == null ? null : search.dateFrom(),
-                search == null ? null : search.dateTo(), page, size));
+                search == null ? null : search.dateTo(), page, size), viewScope());
     }
 
     public QuotationRepository.Detail detail(UUID id) {
         var actor = ActorContext.required();
-        return quotations.detail(actor.organizationId(), actor.userId(), actor.role(), id)
+        authorization.require(new PermissionCheck(actor.organizationId(), actor.userId(),
+                "quotation.view", "QUOTATION", id, "READ"));
+        return quotations.detail(actor.organizationId(), actor.userId(), actor.role(), id, viewScope())
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "报价记录不存在"));
+    }
+
+    private RecordDataScope viewScope() {
+        var actor = ActorContext.required();
+        var resolved = authorization.resolveScope(new PermissionCheck(actor.organizationId(), actor.userId(),
+                "quotation.view", "QUOTATION", null, "READ"));
+        if (!resolved.allowed()) throw new ApiException(ApiErrorCode.PERMISSION_DENIED, "当前用户没有报价查看权限");
+        return new RecordDataScope(resolved.scopeType(), actor.userId(), resolved.targetIds());
     }
 
     @Transactional

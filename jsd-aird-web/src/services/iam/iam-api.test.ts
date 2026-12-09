@@ -24,10 +24,11 @@ describe('IAM and session API contracts', () => {
     httpMock.delete.mockResolvedValue(response(undefined));
   });
 
-  it('logs in without exposing organization code in the request contract', async () => {
-    await authApi.login({ username: 'admin', password: 'a'.repeat(12), rememberMe: false });
+  it('forwards cancellation to both login requests and sends no organization code', async () => {
+    const { signal } = new AbortController();
+    await authApi.login({ username: 'admin', password: 'a'.repeat(12), rememberMe: false }, signal);
 
-    expect(httpMock.get).toHaveBeenCalledWith('/api/v1/auth/csrf');
+    expect(httpMock.get).toHaveBeenCalledWith('/api/v1/auth/csrf', { signal });
     expect(httpMock.post).toHaveBeenCalledWith(
       '/api/v1/auth/login',
       {
@@ -35,7 +36,7 @@ describe('IAM and session API contracts', () => {
         password: 'a'.repeat(12),
         rememberMe: false,
       },
-      { headers: { 'X-XSRF-TOKEN': 'csrf-token' } },
+      { headers: { 'X-XSRF-TOKEN': 'csrf-token' }, signal },
     );
   });
 

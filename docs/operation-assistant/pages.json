@@ -26,7 +26,8 @@
       "title": "模板上传",
       "path": "/templates/upload",
       "permissions": [
-        "template.upload"
+        "template.upload.create",
+        "template.upload.view"
       ],
       "resourceType": "TEMPLATE",
       "contextPatterns": []
@@ -82,6 +83,7 @@
       "title": "在线新建实验",
       "path": "/experiments/new",
       "permissions": [
+        "experiment.view",
         "experiment.create"
       ],
       "resourceType": "EXPERIMENT",
@@ -92,6 +94,7 @@
       "title": "实验文件导入",
       "path": "/experiments/upload",
       "permissions": [
+        "eln.upload.create",
         "experiment.create"
       ],
       "resourceType": "EXPERIMENT",
@@ -116,6 +119,7 @@
       "title": "综合测试报告上传",
       "path": "/research-test/upload",
       "permissions": [
+        "research-test.report.upload.create",
         "research-test.report.create"
       ],
       "resourceType": "RESEARCH_TEST_REPORT",
@@ -138,6 +142,7 @@
       "title": "测试标准上传",
       "path": "/research-test/standard-upload",
       "permissions": [
+        "research-test.standard.upload.create",
         "research-test.standard.create"
       ],
       "resourceType": "RESEARCH_TEST_STANDARD",
@@ -160,6 +165,7 @@
       "title": "品管部数据上传",
       "path": "/quality/upload",
       "permissions": [
+        "quality.upload.create",
         "quality.upload"
       ],
       "resourceType": "QUALITY",
@@ -182,6 +188,7 @@
       "title": "图谱上传",
       "path": "/spectrum/upload",
       "permissions": [
+        "spectrum.upload.create",
         "spectrum.view"
       ],
       "resourceType": "SPECTRUM",
@@ -202,6 +209,7 @@
       "title": "AI图谱分析",
       "path": "/spectrum/chat",
       "permissions": [
+        "ai.use",
         "spectrum.view"
       ],
       "resourceType": "SPECTRUM",
@@ -212,6 +220,7 @@
       "title": "生产单上传",
       "path": "/production-orders/upload",
       "permissions": [
+        "production.upload.create",
         "production.view"
       ],
       "resourceType": "PRODUCTION_ORDER",
@@ -270,6 +279,7 @@
       "title": "数据上传",
       "path": "/data/upload",
       "permissions": [
+        "data.view",
         "data.create"
       ],
       "resourceType": "DATA",
@@ -294,7 +304,7 @@
       "title": "文件检索",
       "path": "/knowledge/search",
       "permissions": [
-        "ai.use"
+        "knowledge.view"
       ],
       "resourceType": "AI",
       "contextPatterns": []
@@ -435,6 +445,7 @@
       "title": "用户权限配置",
       "path": "/system/user-permissions",
       "permissions": [
+        "system.permissions.view",
         "system.permission.manage"
       ],
       "resourceType": "USER",
@@ -455,6 +466,7 @@
       "title": "基础字典",
       "path": "/system/dictionary",
       "permissions": [
+        "system.dictionary.view",
         "system.dictionary.manage"
       ],
       "resourceType": "SYSTEM",
@@ -465,6 +477,7 @@
       "title": "系统参数",
       "path": "/system/parameters",
       "permissions": [
+        "system.parameters.view",
         "system.parameter.manage"
       ],
       "resourceType": "SYSTEM",
@@ -557,7 +570,7 @@
         "template-upload"
       ],
       "requiredPermissions": [
-        "template.upload"
+        "template.upload.create"
       ],
       "keywords": [
         "模板导入",
@@ -878,7 +891,8 @@
         "spectrum-chat"
       ],
       "requiredPermissions": [
-        "ai.use"
+        "ai.use",
+        "spectrum.view"
       ],
       "keywords": [
         "图谱分析",
@@ -1021,7 +1035,7 @@
         "file-search"
       ],
       "requiredPermissions": [
-        "ai.use"
+        "knowledge.view"
       ],
       "keywords": [
         "文件检索",

@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jsd.aird.shared.error.*;
 import com.jsd.aird.shared.lab.LabWorkbook;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -41,6 +43,7 @@ public final class ResearchDraftWorkbook {
             if(complete){anchor=row;break;}
         }
         if(anchor==null)throw invalid("本轮缺少可定位的完整样品");
+        var batchTotal = anchor.path("formulaTotalGrams");
         var first=LabWorkbook.definition(workbook).path("firstSampleColumn").asInt(2);
         var last=LabWorkbook.definition(workbook).path("lastSampleColumn").asInt(7);
         if(candidates.isEmpty()||first+candidates.size()-1>last)throw invalid("所选方案超过模板的样品列数，请分批生成");
@@ -55,7 +58,10 @@ public final class ResearchDraftWorkbook {
             }
             var values=new LinkedHashMap<String,JsonNode>();
             for(var it=anchor.path("values").fields();it.hasNext();) {
-                var entry=it.next();if(entry.getKey().startsWith("process:")&&!features.contains(entry.getKey()))values.put(entry.getKey(),entry.getValue());
+                var entry=it.next();
+                if (!features.contains(entry.getKey()) && (entry.getKey().startsWith("process:")
+                        || batchTotal.isNumber() && hasChargeRefs(anchor.path("sourceRefs").path(entry.getKey()))))
+                    values.put(entry.getKey(),entry.getValue());
             }
             for(var code:features) {
                 var value=candidate.path("inputs").path(code);
@@ -66,13 +72,16 @@ public final class ResearchDraftWorkbook {
             for(var entry:values.entrySet()) {
                 var refs=anchor.path("sourceRefs").path(entry.getKey());
                 if(refs.isEmpty()&&features.contains(entry.getKey()))throw invalid("该输入没有原表位置，请补齐字段对应关系");
+                var doses = batchTotal.isNumber() && hasChargeRefs(refs)
+                        ? plannedDoses(refs, entry.getValue(), batchTotal.decimalValue()) : Map.<Integer, BigDecimal>of();
                 for(var ref:refs) {
                     var point=position(ref);if(point==null)throw invalid("原表位置不明确，请重新选择样品");
                     if(ref.hasNonNull("sheetId")&&!ref.path("sheetId").asText().equals(sheet.path("id").asText()))throw invalid("输入位于不同工作表，请分别生成实验");
                     var cell=LabWorkbook.cell(sheet,point[0],column);
-                    var prior=occupied.putIfAbsent(point[0]+":"+column,entry.getValue());
-                    if(prior!=null&&!prior.equals(entry.getValue()))throw invalid("多个输入对应同一位置，请先确认字段含义");
-                    write(workbook,cell,entry.getValue());
+                    var value = doses.containsKey(point[0]) ? json.getNodeFactory().numberNode(doses.get(point[0])) : entry.getValue();
+                    var prior=occupied.putIfAbsent(point[0]+":"+column,value);
+                    if(prior!=null&&!prior.equals(value))throw invalid("多个输入对应同一位置，请先确认字段含义");
+                    write(workbook,cell,value);
                 }
             }
             for(var name:List.of("sample.number","sample.experimentNo")) {
@@ -81,6 +90,36 @@ public final class ResearchDraftWorkbook {
             }
         }
         return workbook;
+    }
+
+    private static boolean hasChargeRefs(JsonNode refs) {
+        for (var ref : refs) if (ref.hasNonNull("formulaChargeGrams")) return true;
+        return false;
+    }
+
+    private static Map<Integer, BigDecimal> plannedDoses(JsonNode refs, JsonNode percent, BigDecimal batchTotal) {
+        if (!percent.isNumber() || percent.decimalValue().signum() < 0
+                || percent.decimalValue().compareTo(BigDecimal.valueOf(100)) > 0 || batchTotal.signum() <= 0)
+            throw invalid("推荐配方的质量百分比或批次总量无效");
+        var charges = new LinkedHashMap<Integer, BigDecimal>();
+        var grams = percent.decimalValue().multiply(batchTotal).movePointLeft(2);
+        for (var ref : refs) {
+            var position = position(ref);
+            var charge = ref.path("formulaChargeGrams");
+            if (position == null || !charge.isNumber() || charge.decimalValue().signum() < 0)
+                throw invalid("配方投料位置或参考用量不完整，无法换算称量值");
+            var prior = charges.putIfAbsent(position[0], charge.decimalValue());
+            if (prior != null && prior.compareTo(charge.decimalValue()) != 0)
+                throw invalid("同一投料位置存在冲突的参考用量");
+        }
+        if (charges.size() == 1) return Map.of(charges.keySet().iterator().next(), grams);
+        var reference = charges.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (reference.signum() == 0) {
+            if (grams.signum() != 0) throw invalid("参考样品的多次投料均为零，无法分配推荐用量");
+            return charges;
+        }
+        charges.replaceAll((row, charge) -> grams.multiply(charge).divide(reference, 12, RoundingMode.HALF_UP));
+        return charges;
     }
 
     public static int[] position(JsonNode ref) {

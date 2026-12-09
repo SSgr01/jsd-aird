@@ -49,4 +49,37 @@ class ResearchDraftWorkbookTest {
         assertThat(ResearchDraftWorkbook.position(json.createObjectNode().put("row",4).put("column",3))).containsExactly(3,2);
         assertThat(ResearchDraftWorkbook.position(json.createObjectNode().put("cellRange","C12:D12"))).isNull();
     }
+
+    @Test void writesPercentCandidatesAsWeighableGramsAtTheReferenceBatchSize() throws Exception {
+        var pack = new UnifiedLabTemplateCatalog(json).compile(UnifiedLabTemplateCatalog.TEST,
+                new XlsxStructureParser(json).parseInstance(getClass().getResourceAsStream("/templates/unified/test.xlsx"))).payload();
+        var original = (ObjectNode) pack.path("snapshot").deepCopy();
+        var sheet = LabWorkbook.sheet(original);
+        var sheetId = sheet.path("id").asText();
+        var definition = LabWorkbook.definition(original);
+        int first = definition.path("formulaStartRow").asInt();
+        int sampleColumn = definition.path("firstSampleColumn").asInt(2);
+        var baseline = json.createObjectNode().set("sourceWorkbookSnapshot", original);
+        var request = json.createObjectNode().put("target", "gloss");
+        var features = request.putArray("features");
+        features.addObject().put("code", "resin");
+        features.addObject().put("code", "additive");
+        var row = request.putObject("datasetSnapshot").putArray("rows").addObject()
+                .put("id", "batch").put("formulaTotalGrams", 200);
+        row.putObject("values").put("resin", 90).put("additive", 10).put("gloss", 80);
+        var refs = row.putObject("sourceRefs");
+        var resinRefs = refs.putArray("resin");
+        resinRefs.addObject().put("sheetId", sheetId).put("cellRange", LabWorkbook.address(first, sampleColumn)).put("formulaChargeGrams", 60);
+        resinRefs.addObject().put("sheetId", sheetId).put("cellRange", LabWorkbook.address(first + 1, sampleColumn)).put("formulaChargeGrams", 120);
+        refs.putArray("additive").addObject().put("sheetId", sheetId)
+                .put("cellRange", LabWorkbook.address(first + 2, sampleColumn)).put("formulaChargeGrams", 20);
+        var candidate = json.createObjectNode();
+        candidate.putObject("inputs").put("resin", 75).put("additive", 25);
+
+        var result = LabWorkbook.sheet(ResearchDraftWorkbook.build(json, baseline, request, List.of(candidate)));
+        var cells = result.path("cellData");
+        assertThat(cells.path(""+first).path(""+sampleColumn).path("v").decimalValue()).isEqualByComparingTo("50");
+        assertThat(cells.path(""+(first + 1)).path(""+sampleColumn).path("v").decimalValue()).isEqualByComparingTo("100");
+        assertThat(cells.path(""+(first + 2)).path(""+sampleColumn).path("v").decimalValue()).isEqualByComparingTo("50");
+    }
 }

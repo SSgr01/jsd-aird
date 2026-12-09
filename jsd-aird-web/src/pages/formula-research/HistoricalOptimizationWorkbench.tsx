@@ -90,6 +90,7 @@ function HistoricalOptimizationWorkbenchInner({ storageKey, startNew, startSurro
   const [selectedDatasetIds, setSelectedDatasetIds] = useState<string[]>([])
   const [datasetCache, setDatasetCache] = useState<Record<string, HistoryDataset>>({})
   const [selectedRowIds, setSelectedRowIds] = useState<Record<string, string[]>>({})
+  const [taskTitle, setTaskTitle] = useState(initialSetup?.taskTitle ?? '')
   const [xColumns, setXColumns] = useState<string[]>([])
   const [yColumn, setYColumn] = useState<string>()
   const [formulaTotal, setFormulaTotal] = useState<number>()
@@ -203,8 +204,9 @@ function HistoricalOptimizationWorkbenchInner({ storageKey, startNew, startSurro
   useEffect(() => {
     void loadDatasets('')
     try {
-      const previous = JSON.parse(localStorage.getItem(setupStorageKey) ?? '{}') as { handoffId?: string; datasetIds?: string[]; selectedRowIdsByDataset?: Record<string, string[]>; xColumns?: string[]; yColumn?: string; activeStep?: number; direction?: OptimizationDirection; nominalTarget?: NominalTargetValues; formulaTotal?: number; bounds?: typeof bounds; manualBounds?: string[]; roundPolicy?: BayesianRoundPolicy; recommendationCount?: number }
+      const previous = JSON.parse(localStorage.getItem(setupStorageKey) ?? '{}') as { handoffId?: string; taskTitle?: string; datasetIds?: string[]; selectedRowIdsByDataset?: Record<string, string[]>; xColumns?: string[]; yColumn?: string; activeStep?: number; direction?: OptimizationDirection; nominalTarget?: NominalTargetValues; formulaTotal?: number; bounds?: typeof bounds; manualBounds?: string[]; roundPolicy?: BayesianRoundPolicy; recommendationCount?: number }
       const saved: typeof previous = initialSetup && initialSetup.handoffId !== previous.handoffId ? { ...initialSetup, activeStep: 2 } : previous
+      setTaskTitle(startNew && !initialSetup ? '' : saved.taskTitle ?? '')
       if (saved.roundPolicy) setRoundPolicy(saved.roundPolicy)
       if (saved.recommendationCount != null) setRecommendationCount(saved.recommendationCount)
       if (saved.nominalTarget) setNominalTarget(saved.nominalTarget)
@@ -214,8 +216,8 @@ function HistoricalOptimizationWorkbenchInner({ storageKey, startNew, startSurro
   }, [])
   useEffect(() => {
     if (!setupReady) return
-    localStorage.setItem(setupStorageKey, JSON.stringify({ handoffId: initialSetup?.handoffId, datasetIds: selectedDatasetIds, selectedRowIdsByDataset: selectedRowIds, xColumns, yColumn, activeStep, direction, nominalTarget, formulaTotal, bounds, roundPolicy, recommendationCount, manualBounds: [...manualBounds.current] }))
-  }, [activeStep, selectedDatasetIds, selectedRowIds, setupReady, xColumns, yColumn, direction, nominalTarget, formulaTotal, bounds, roundPolicy, recommendationCount])
+    localStorage.setItem(setupStorageKey, JSON.stringify({ handoffId: initialSetup?.handoffId, taskTitle, datasetIds: selectedDatasetIds, selectedRowIdsByDataset: selectedRowIds, xColumns, yColumn, activeStep, direction, nominalTarget, formulaTotal, bounds, roundPolicy, recommendationCount, manualBounds: [...manualBounds.current] }))
+  }, [activeStep, selectedDatasetIds, selectedRowIds, setupReady, taskTitle, xColumns, yColumn, direction, nominalTarget, formulaTotal, bounds, roundPolicy, recommendationCount])
   useEffect(() => {
     const remembered = optimizationRunFromUrl(new URLSearchParams(window.location.search))
       ?? (startNew && !pendingOperation ? undefined : localStorage.getItem(runStorageKey)) ?? undefined
@@ -234,6 +236,7 @@ function HistoricalOptimizationWorkbenchInner({ storageKey, startNew, startSurro
         const request: any = current.frozenRequest ?? {}
         if (request.mode === 'HISTORICAL_GP_BO' && !restoreStarted.current) {
           restoreStarted.current = true
+          setTaskTitle(typeof request.taskTitle === 'string' ? request.taskTitle : '')
           setSurrogate(request.algorithm === 'HISTORICAL_OLS')
           if (request.algorithm === 'HISTORICAL_OLS') setRecommendationCount(current.requestedCandidateCount)
           const sourceIds: string[] = Array.isArray(request.datasetIds) ? request.datasetIds.map(String) : [String(request.datasetId)]
@@ -427,6 +430,7 @@ function HistoricalOptimizationWorkbenchInner({ storageKey, startNew, startSurro
     const request = {
         mode: 'HISTORICAL_GP_BO', datasetId: selectedDatasetIds[0], datasetIds: selectedDatasetIds,
         selectedRowIdsByDataset: rowIdsByDataset, xColumns, yColumn, direction, bounds,
+        ...(taskTitle ? { taskTitle } : {}),
         ...(direction === 'MATCH' ? nominalTarget : {}),
         ...(surrogate ? { algorithm: 'HISTORICAL_OLS', candidateCount: recommendationCount }
           : { candidateCount: roundPolicy.groupsPerRound, roundPolicy }),
@@ -578,7 +582,7 @@ function HistoricalOptimizationWorkbenchInner({ storageKey, startNew, startSurro
       <Form form={draftForm} layout="vertical"><Form.Item name="title" label="实验名称" rules={[{required:true}]}><Input /></Form.Item><Form.Item name="category_id" label="实验分类" rules={[{required:true,message:'请选择实验分类'}]}><Select options={loop?.draftCategories?.map(item=>({value:item.id,label:item.name}))} /></Form.Item><Form.Item name="planned_date" label="计划日期" rules={[{required:true,message:'请选择计划日期'}]}><Input type="date" /></Form.Item><Form.Item name="plan" label="实验方案" rules={[{required:true}]}><Input.TextArea rows={4} /></Form.Item></Form>
     </Modal>
     <header className="historical-page-header">
-      <div><Title level={2}>{optimizationMethodLabels[method]}</Title></div>
+      <div><Title level={2}>{taskTitle || optimizationMethodLabels[method]}</Title></div>
       <Button icon={<ReloadOutlined />} onClick={() => void loadDatasets()}>刷新数据</Button>
     </header>
     {steps}

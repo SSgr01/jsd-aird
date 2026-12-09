@@ -171,7 +171,7 @@ export function requiredPermissionForPath(pathname: string): string | undefined 
   if (path === '/assistant/performance-prediction') return 'ai.performance.predict';
   if (path === '/assistant/formula-prediction') return 'ai.formula.predict';
   if (path === '/assistant/experiment-optimization') return 'ai.experiment.optimize';
-  if (path === '/assistant' || path.startsWith('/assistant/') || path === '/knowledge/search') return 'ai.use';
+  if (path === '/assistant' || path.startsWith('/assistant/')) return 'ai.use';
   if (path === '/knowledge/library') return 'knowledge.upload';
   if (path === '/data/upload') return 'data.view';
   if (path === '/quality/upload') return 'quality.upload.create';
@@ -223,7 +223,6 @@ export function requiredMenuForPath(pathname: string): string | undefined {
   if (path === '/experiments/new') return 'eln.create';
   if (path === '/experiments/upload') return 'eln.upload';
   if (path.startsWith('/experiments')) return 'eln.view';
-  if (path.startsWith('/knowledge/search')) return 'ai.search';
   if (path === '/assistant/model-center') return 'ai.model';
   if (path === '/assistant/performance-prediction') return 'ai.performance';
   if (path === '/assistant/formula-prediction') return 'ai.formula';
@@ -233,6 +232,7 @@ export function requiredMenuForPath(pathname: string): string | undefined {
   if (path.startsWith('/research-test/reports')) return 'research-test.report.view';
   if (path === '/research-test/standard-upload') return 'research-test.standard.upload';
   if (path.startsWith('/research-test/standards')) return 'research-test.standard';
+  if (path === '/knowledge/search') return undefined;
   if (path.startsWith('/knowledge/review')) return 'knowledge.review';
   if (path.startsWith('/knowledge/library')) return 'knowledge.upload';
   if (path.startsWith('/knowledge')) return 'knowledge.view';

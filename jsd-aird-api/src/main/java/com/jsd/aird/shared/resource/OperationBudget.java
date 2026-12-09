@@ -19,7 +19,11 @@ public final class OperationBudget {
     }
     /** A dedicated heavy database write can use its own finite limits, but never renew its caller's deadline. */
     public static Scope heavyDatabaseWrite(int sqlMillis,int transactionMillis){
-        if(sqlMillis<1 || transactionMillis<sqlMillis)throw new IllegalArgumentException("Invalid database write limits");
+        return heavyDatabaseWork(sqlMillis,transactionMillis);
+    }
+    /** Apply operation-specific database limits within the remaining request or job deadline. */
+    public static Scope heavyDatabaseWork(int sqlMillis,int transactionMillis){
+        if(sqlMillis<1 || transactionMillis<sqlMillis)throw new IllegalArgumentException("Invalid database limits");
         var scope=open(Kind.HEAVY,transactionMillis);
         var state=CURRENT.get();
         CURRENT.set(new State(state.kind(),state.deadline(),state.resources(),

@@ -133,6 +133,15 @@ public class MultiFileTranslationController {
     public void content(@ModelAttribute Item item, HttpServletResponse response) throws Exception {
         noCache(response);
         if (item.pdf()) {
+            if (item.singleKnowledgePage()) {
+                try (var file = pdf.open(item.documentId(), item.version(), item.firstPage(), item.languages())) {
+                    response.setContentType("application/pdf");
+                    response.setContentLengthLong(file.size());
+                    attachment(response, pdfName(item));
+                    file.stream().transferTo(response.getOutputStream());
+                }
+                return;
+            }
             var batch = completed(item);
             response.setContentType("application/pdf");
             attachment(response, pdfName(item));
@@ -155,6 +164,11 @@ public class MultiFileTranslationController {
             return;
         }
         if (item.pdf()) {
+            if (item.singleKnowledgePage()) {
+                pdfController.writeComparison(item.documentId(), item.version(), item.firstPage(), item.lastPage(),
+                        item.languages(), response);
+                return;
+            }
             var batch = completed(item);
             if (item.documentId() != null) {
                 pdfController.writeComparison(item.documentId(), item.version(), batch.firstPage(), batch.lastPage(),
@@ -302,6 +316,10 @@ public class MultiFileTranslationController {
 
     public record Item(UUID documentId, UUID versionId, UUID uploadId, boolean pdf, String name,
             String sourceLanguage, String targetLanguage, Integer firstPage, Integer lastPage, UUID batchId) {
+        boolean singleKnowledgePage() {
+            return documentId != null && batchId == null && firstPage != null && firstPage > 0 && firstPage.equals(lastPage);
+        }
+
         UUID version() {
             boolean knowledge = documentId != null && versionId != null && uploadId == null;
             boolean local = documentId == null && versionId == null && uploadId != null;

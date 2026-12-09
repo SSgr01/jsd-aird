@@ -7,7 +7,7 @@
   line-height: 1.45;
 }
 .translation-multi-toolbar, .translation-multi-file, .translation-multi-languages,
-.translation-multi-fields, .translation-multi-footer, .translation-multi-row-actions {
+.translation-multi-fields, .translation-multi-footer {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -45,9 +45,9 @@
 .translation-multi-options { margin: 5px 0 0 25px; }
 .translation-multi-options > summary { cursor: pointer; width: fit-content; }
 .translation-multi-fields { align-items: end; margin-top: 5px; }
-.translation-multi-row-actions { margin-top: 5px; }
+.translation-multi-select { width: 9rem; }
 .translation-multi a, .translation-multi-link {
-  color: var(--ant-color-primary, LinkText);
+  color: var(--app-primary, var(--dsw-alias-link, #262626));
   background: transparent;
   border: 0;
   cursor: pointer;
@@ -59,10 +59,12 @@
   padding: 2px 12px;
   border: 0;
   border-radius: 6px;
-  background: var(--ant-color-primary, #1662bd);
-  color: white;
+  background: var(--app-action, var(--dsw-alias-button-primary-fill, #171717));
+  color: var(--app-on-action, var(--dsw-alias-label-primary-foreground, #fff));
   cursor: pointer;
   font: inherit;
 }
+.translation-multi-primary:not(:disabled):hover {
+  background: var(--app-action-hover, var(--dsw-alias-button-primary-hover, #303030));
+}
 .translation-multi-primary:disabled { opacity: .5; cursor: default; }
-.translation-multi-run { width: min(360px, 100%); margin-bottom: 12px; }

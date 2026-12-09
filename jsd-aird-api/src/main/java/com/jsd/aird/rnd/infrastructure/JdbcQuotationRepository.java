@@ -178,6 +178,20 @@ public class JdbcQuotationRepository implements QuotationRepository {
     }
 
     @Override
+    public boolean existsInView(UUID organizationId, UUID userId, String role, UUID quotationId,
+                                com.jsd.aird.iam.api.RecordDataScope scope) {
+        var department = scope != null && "DEPARTMENT".equals(scope.type());
+        var args = new ArrayList<Object>(List.of(organizationId,quotationId,userId));
+        if (!department) { args.add(role); args.add(role); }
+        args.add(userId);
+        var filter = department || scope == null ? "" : scope.sqlCondition("q",args);
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM rnd.quotation_record q
+                  WHERE q.organization_id=? AND q.id=? AND q.deleted=false
+                """ + (department ? departmentVisibility() : VISIBILITY) + filter + ")",Boolean.class,args.toArray()));
+    }
+
+    @Override
     public Optional<Detail> detail(UUID organizationId, UUID userId, String role, UUID quotationId) {
         return detail(organizationId, userId, role, quotationId, null);
     }

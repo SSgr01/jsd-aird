@@ -391,7 +391,8 @@ class JsdBindings(RuntimeBindings):
             "再用 private_document_read 读取相应的行。保留工作表与单元格位置，区分一组占一列或一行。"
             if any(item.get("format") == "WORKBOOK" for item in run.get("private_documents", [])) else ""
         )
-        return instructions + "\n\n" + sandbox + "\n\n" + calendar + background + files + workbook + role_instructions(run.get("expert"))
+        return (instructions + "\n\n" + sandbox + "\n\n" + calendar + background + files + workbook
+                + role_instructions(run.get("expert") or run.get("task_expert"), task_scoped=not run.get("expert")))
 
     async def authorize_history(self, principal, conversation):
         await self.authorize_conversation(principal, conversation)

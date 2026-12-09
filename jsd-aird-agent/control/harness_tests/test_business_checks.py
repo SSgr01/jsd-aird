@@ -2,16 +2,59 @@ import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import HTTPException
 from jsonschema import ValidationError, validate
 
 from aird_agent.capabilities.business_checks import CHECK_HANDLERS, CHECK_TOOLS
+from aird_agent.capabilities.business_data import READ_TYPES
 from aird_agent.capabilities.registry import default_registry
 from aird_agent.hosts.jsd.bindings import JsdBindings
-from aird_agent.hosts.jsd.experts import role_instructions
+from aird_agent.hosts.jsd.experts import delegated_check_expert, named_expert, role_instructions
+from aird_agent.hosts.jsd.expert_scopes import DELEGATION_RECORD_TYPES, LITERATURE_READS, delegation_scope
 
 CATALOG = json.loads((Path(__file__).parents[3] / "jsd-aird-api/src/main/resources/ai/expert-presets.json").read_text(encoding="utf-8"))
+
+SCENARIOS = {
+    "project-assistant": ("CUSTOMER_REQUIREMENT", "record_validate"),
+    "customer-assistant": ("CUSTOMER_COMMUNICATION", "record_validate"),
+    "experiment-assistant": ("EXPERIMENT", "record_validate"),
+    "quality-assistant": ("QUALITY_STANDARD", "specification_compare"),
+    "production-assistant": ("SAMPLE_DISPATCH", "quantity_check"),
+    "materials-advisor": ("RAW_MATERIAL_SOURCE", "knowledge_search"),
+    "spectrum-assistant": ("SPECTRUM", "record_validate"),
+}
+
+
+def test_all_enabled_company_experts_have_a_delegation_scenario():
+    enabled = {row["id"] for row in CATALOG["experts"] if row["enabled"]}
+    assert enabled == set(SCENARIOS) == set(DELEGATION_RECORD_TYPES)
+
+
+@pytest.mark.parametrize("expert_id,scenario", SCENARIOS.items())
+def test_catalog_profiles_offer_the_authorized_read_and_review_tools(expert_id, scenario):
+    record_type, tool_name = scenario
+    scope = delegation_scope({"id": expert_id})
+    assert record_type in scope["record_types"]
+    assert set(scope["record_types"]) <= set(READ_TYPES)
+    assert set(scope["tools"]) <= {"business_search", "business_read", *LITERATURE_READS, *CHECK_HANDLERS}
+    assert {"business_search", "business_read", tool_name} <= set(scope["tools"])
+
+
+async def test_delegated_checks_reject_wrong_role_wrong_record_and_already_bound_runs():
+    profile = context("quality-assistant").run["expert"]
+    service = SimpleNamespace(java=AsyncMock(return_value=profile))
+    run = {"profile": "agent"}
+    assert await delegated_check_expert(service, None, run, profile["id"], "specification_compare", spec_args()) == profile
+    assert run == {"profile": "agent"}
+    with pytest.raises(HTTPException, match="CAPABILITY_NOT_AUTHORIZED"):
+        await delegated_check_expert(service, None, run, profile["id"], "record_validate", {"record_type": "SAMPLE_DISPATCH"})
+    with pytest.raises(HTTPException, match="CAPABILITY_NOT_AUTHORIZED"):
+        await delegated_check_expert(service, None, run, profile["id"], "artifact_save", {})
+    with pytest.raises(HTTPException, match="COLLABORATION_NOT_AVAILABLE"):
+        await delegated_check_expert(service, None, {**run, "task_expert": profile}, profile["id"], "specification_compare", {})
 
 
 def context(expert_id=None):
@@ -46,7 +89,8 @@ async def test_fixed_expert_required_fields_and_composite_identity_cannot_be_era
             {"source": "file:3", "values": {**base, "operator": "B"}},
             {"source": "file:4", "values": {**base, "experiment_id": "e2"}},
             {"source": "file:5", "values": {**base, "operator": " ", "raw_material_batches": [], "experiment_id": None}}]
-    result = await check("record_validate", {"records": rows, "required_fields": ["temperature"], "identity_fields": []}, ctx)
+    result = await check("record_validate", {"record_type": "EXPERIMENT", "records": rows,
+                                            "required_fields": ["temperature"], "identity_fields": []}, ctx)
     assert result["status"] == "ISSUES_FOUND"
     assert result["exact_duplicates"] == [{"row": 2, "same_as": 1, "source": "file:2"}]
     assert result["identity_conflicts"] == [{"row": 3, "same_identity_as": 1, "fields": ["operator"], "source": "file:3"}]
@@ -65,6 +109,24 @@ async def test_merged_data_role_does_not_apply_experiment_fields_to_plain_tables
         "required_fields": ["code", "value"], "identity_fields": ["code"]}, ctx)
     assert not result["missing"]
     assert not result["incomplete_identity"]
+
+
+async def test_spectrum_defaults_only_apply_to_spectrum_records():
+    ctx = context("spectrum-assistant")
+    args = {"records": [{"source": "record:1", "values": {"sample": "A"}}]}
+    experiment = await check("record_validate", {**args, "record_type": "EXPERIMENT"}, ctx)
+    spectrum = await check("record_validate", {**args, "record_type": "SPECTRUM"}, ctx)
+    assert experiment["missing"] == []
+    assert spectrum["missing"][0]["fields"] == ["conditions", "source_page"]
+
+
+async def test_named_expert_requires_an_explicit_instruction_and_an_enabled_catalog_match():
+    from unittest.mock import AsyncMock
+    service = SimpleNamespace(java=AsyncMock(return_value=CATALOG))
+    assert (await named_expert(service, None, "请按「材料研发助理」的专业方法处理"))["id"] == "materials-advisor"
+    service.java.reset_mock()
+    assert await named_expert(service, None, "材料研发助理擅长做什么？") is None
+    service.java.assert_not_awaited()
 
 
 async def test_record_types_zero_and_unconfigured_identity_are_preserved():

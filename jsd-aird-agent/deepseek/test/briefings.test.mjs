@@ -157,12 +157,20 @@ test('reconciliation keeps native edits, pauses and deletions without matching t
   assert.equal(reconcileBriefings(plan,[{id:'native-morning',status:'active',target:{kind:'session',sessionId:'other'}}])[0].status,'target_changed');
 });
 
-test('a lost native create response reconciles the reserved session and never creates twice',async()=>{
+test('built-ins are created paused and a lost response never creates twice',async()=>{
   let creates=0, sessions=0;
   const native=[];
-  let plan={tasks:{'project-morning':{builtin_id:'project-morning',session_id:'stable-session',native_id:null,status:'INSTALLING'}}};
-  const ctx={sessionController:{projections:async()=>undefined,create:async()=>{sessions++;},rename:async request=>assert.equal(request.title,'项目晨报')},
-    schedule:{catalog:async()=>native,create:async request=>{creates++;native.push({id:'committed',status:'active',target:request.target});throw new Error('response lost');}}};
+  const plan={tasks:Object.fromEntries(briefingDefaults.map(definition=>[definition.id,{
+    builtin_id:definition.id,session_id:'session-'+definition.id,native_id:null,status:'INSTALLING',
+  }]))};
+  const ctx={sessionController:{projections:async()=>undefined,create:async()=>{sessions++;},rename:async()=>{}},
+    schedule:{catalog:async()=>native,createPaused:async request=>{
+      creates++;
+      const task={id:'task-'+creates,status:'paused',target:request.target};
+      native.push(task);
+      if(creates===1)throw new Error('response lost');
+      return task;
+    }}};
   const adapter=new NativeBriefings(ctx,{executionRoot:'managed',asBackground:fn=>fn(),business:async(action,body)=>{
     if(action==='builtin-start')return {claimed:true};
     if(action==='builtin-sync')for(const task of body.tasks)plan.tasks[task.builtin_id]=task;
@@ -170,14 +178,19 @@ test('a lost native create response reconciles the reserved session and never cr
   }});
   await Promise.all([adapter.sync({install:true}),adapter.sync({install:true})]);
   await adapter.sync({install:true});
-  assert.equal(creates,1);assert.equal(sessions,1);
-  assert.equal(plan.tasks['project-morning'].native_id,'committed');
+  assert.equal(creates,3);assert.equal(sessions,3);
+  assert.deepEqual(Object.values(plan.tasks).map(task=>[task.native_id,task.status]),
+    [['task-1','paused'],['task-2','paused'],['task-3','paused']]);
+  native[0].status='active';
+  await adapter.sync({install:true});
+  assert.equal(plan.tasks['project-morning'].status,'active');
+  assert.equal(creates,3);
 });
 
 test('an uncertain creation stays pending when native readback finds no task',async()=>{
   let creates=0, claimed=false;
   const plan={tasks:{'project-morning':{builtin_id:'project-morning',session_id:'reserved',status:'INSTALLING'}}};
-  const ctx={sessionController:{projections:async()=>({values:{}})},schedule:{catalog:async()=>[],create:async()=>{creates++;throw new Error('lost');}}};
+  const ctx={sessionController:{projections:async()=>({values:{}})},schedule:{catalog:async()=>[],createPaused:async()=>{creates++;throw new Error('lost');}}};
   const adapter=new NativeBriefings(ctx,{business:async action=>{
     if(action==='builtin-start'){const first=!claimed;claimed=true;return {claimed:first};}
     return structuredClone(plan);

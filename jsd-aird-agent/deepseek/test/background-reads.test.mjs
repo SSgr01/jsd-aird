@@ -18,12 +18,23 @@ import {LlmAdapter} from '../../../vendor/deepseek-harness/packages/llm/llm/lib/
 import EnterpriseFileSystem from '../../enterprise-plugin/src/filesystem.mjs';
 import EnterpriseWorkingDirectory from '../../enterprise-plugin/src/working-directory.mjs';
 import {ensureTaskDirectory} from '../../enterprise-plugin/src/task-directories.mjs';
-import {installNativeRuntime,installNativeToolGuard} from '../../enterprise-plugin/src/native-runtime.mjs';
+import {installNativeRuntime,installNativeToolGuard,searchProcessSpec} from '../../enterprise-plugin/src/native-runtime.mjs';
 import {backgroundNativeTools,confineBackgroundRead} from '../../enterprise-plugin/src/background-reads.mjs';
 import {createScope,bindScopeParent} from '../../../vendor/deepseek-harness/packages/core/scope/lib/index.js';
 
 const require=createRequire(new URL('../../../vendor/deepseek-harness/packages/fs/fs-local/package.json',import.meta.url));
 const {Context}=await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')).href);
+
+test('Linux search keeps its original working directory and target argument behavior',()=>{
+  const logicalCwd='/workspaces/tasks/'+ 'deep/'.repeat(60)+'current';
+  const hostCwd='/srv/managed/'+logicalCwd.slice('/workspaces/'.length);
+  const fs={hostPath:(path,cwd)=>cwd ? hostCwd+'/'+path : hostCwd};
+  const spec={cwd:logicalCwd,argv:['/usr/bin/rg','--no-config','--files']};
+  assert.deepEqual(searchProcessSpec(fs,spec,'linux'),{...spec,cwd:hostCwd});
+  const grep={...spec,argv:['/usr/bin/rg','--no-config','--json','--regexp=foo','--','data']};
+  assert.deepEqual(searchProcessSpec(fs,grep,'linux'),{...grep,cwd:hostCwd,
+    argv:[...grep.argv.slice(0,-1),hostCwd+'/data']});
+});
 
 test('background native readers are limited to their task root even after changing subdirectory',async()=>{
   const root=resolve('owner/tasks/current');
@@ -64,7 +75,7 @@ test('mounted native file and search tools read background task materials while 
     assert.equal(action,'gate','A background read must never execute or register a file');
     return {allowed:true};
   }});
-  const align=installNativeToolGuard(ctx,{runs});
+  const align=installNativeToolGuard(ctx,{runs,sandboxEnabled:true});
   await ctx.plugin(FileTools,{applyPatch:true});
   await ctx.plugin(SearchTools,{sampleOverCapGlobResults:false});
   await ctx.plugin(ShellEnv,{dshHome:join(base,'home')});
@@ -82,8 +93,11 @@ test('mounted native file and search tools read background task materials while 
   const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
   await ctx.fs.publish(directory+'/.business-data/会议 正文.txt',original);
   await ctx.fs.publish(directory+'/.business-data/检测 图.png',image);
-  await mkdir(ctx.fs.hostPath(directory+'/中文 子目录'),{recursive:true});
-  await ctx.workingDirectory.set(agent,'中文 子目录');
+  const nested='中文 子目录'+(process.platform==='win32' ? '长'.repeat(150) : '');
+  await mkdir(ctx.fs.hostPath(directory+'/'+nested),{recursive:true});
+  await ctx.fs.publish(directory+'/'+nested+'/local.txt',Buffer.from('当前目录'));
+  await ctx.workingDirectory.set(agent,nested);
+  if(process.platform==='win32')assert.ok(ctx.fs.hostPath(ctx.workingDirectory.get(agent.session)).length>=260);
   await writeFile(join(root,'default','private.txt'),'不属于本次报告');
   const sibling=join(root,'tasks','other','task');await mkdir(sibling,{recursive:true});
   await writeFile(join(sibling,'private.txt'),'另一任务文件');
@@ -107,7 +121,11 @@ test('mounted native file and search tools read background task materials while 
   assert.equal(grep.value.matches.length,1);
   assert.equal(grep.value.matches[0].lineNumber,2);
   assert.equal(grep.value.matches[0].line,'原值 0');
-  assert.equal(calls.length,4);
+  const local=await execute('glob',{pattern:'*.txt'});
+  assert.equal(local.isError,false,JSON.stringify(local));
+  assert.equal(local.value.paths.length,1);
+  assert.match(local.value.paths[0],/local\.txt$/);
+  assert.equal(calls.length,5);
   for(const name of ['read','read_image','glob','grep']) {
     const field=['read','read_image'].includes(name)?'file_path':'path';
     for(const path of ['/workspaces/default/private.txt','/workspaces/tasks/other/task/private.txt',directory+'/越界入口/private.txt']) {
@@ -127,7 +145,7 @@ test('mounted native file and search tools read background task materials while 
     assert.equal(result.isError,true,`${name} must be rejected`);
     assert.match(JSON.stringify(result),/BACKGROUND_READ_ONLY/);
   }
-  assert.equal(calls.length,4,'Denied tools must not reach Control, execution or registration');
+  assert.equal(calls.length,5,'Denied tools must not reach Control, execution or registration');
   assert.deepEqual(await readFile(ctx.fs.hostPath(directory+'/.business-data/会议 正文.txt')),original);
   let presetScope;
   const presetKey={id:'native-preset'};
@@ -167,4 +185,8 @@ test('mounted native file and search tools read background task materials while 
   assert.equal(ctx.tools.executable('read',agent),undefined);
   runs.set(agent.id,foreground);align(agent,foreground);
   assert.ok(ctx.tools.executable('read',agent));
+  const disabledAlign=installNativeToolGuard(ctx,{runs,sandboxEnabled:false});
+  disabledAlign(agent,foreground);
+  assert.equal(ctx.tools.executable('bash',agent),undefined);
+  assert.ok(ctx.tools.executable('glob',agent));
 });

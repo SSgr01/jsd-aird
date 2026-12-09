@@ -379,7 +379,7 @@ def create_app(settings=None, store=None, service=None):
             packs = context["pack_ids"]
             return {"tools": service.packs.tools(packs),
                 "instructions": "你是企业研发助手。只使用当前用户授权的资料。", "max_output_tokens": settings.model_output_tokens,
-                "max_tool_characters": service.tool_character_budget,
+                "max_tool_characters": service.tool_character_budget, "sandbox_enabled": settings.sandbox_enabled,
                 "web_search_available": (await service.host_call(user, "web_search_status")).get("available", False)}
         if action == "bind":
             return await service.bind_session(user, body["run_id"], body["session_id"])
@@ -423,6 +423,8 @@ def create_app(settings=None, store=None, service=None):
             await service.authorized_topic(user,run,execution=False)
             value = await service.admission.state(user,rid)
             value.update(message=public_failure(run.get("error"), run), retryable=retryable_failure(run))
+            if run.get("task_expert_source") == "named":
+                value["named_expert"] = {"name": run["task_expert"]["name"], "turn": run.get("dsh_turn")}
             if action == "run-diagnostics":
                 if user.role.upper() not in {"ADMIN", "SUPER_ADMIN", "SYSTEM_ADMIN"}:
                     raise HTTPException(403,"ADMIN_REQUIRED")
@@ -528,7 +530,8 @@ def create_app(settings=None, store=None, service=None):
                                       native=True, file_checkpoint=body.get("file_checkpoint") is True)
         if action == "tool":
             run = await service.session_run(user, body)
-            return await service.tool(user, run["id"], run["epoch"], body["call_id"], body["name"], body["arguments"])
+            return await service.tool(user, run["id"], run["epoch"], body["call_id"], body["name"], body["arguments"],
+                                      **({"delegated_expert_id": body["delegated_expert_id"]} if "delegated_expert_id" in body else {}))
         if action == "event":
             return await service.project_event(user, body)
         if action == "stream":

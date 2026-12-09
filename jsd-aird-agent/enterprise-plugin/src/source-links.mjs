@@ -53,10 +53,11 @@ export function sourceLinkLabel(label, url) {
   topic=shortSourceTitle(topic);
   return topic+(page&&/^[1-9]\d*$/.test(page)?' · 第'+page+'页':'');
 }
-export function normalizeOriginalLinks(text, origin='http://localhost', renderLink, renderOtherLink) {
+export function normalizeOriginalLinks(text, origin='http://localhost', renderLink, renderOtherLink, renderImage) {
   let base=null, fence=false;
   const address=String.raw`(?:jsd-resource:[A-Za-z0-9_-]{1,2048}|(?:https?:\/\/|\/(?:api\/v1|projects|experiments)\/)(?:\\[^\r\n]|[^\s<>\x60\x00()\\]|\((?:[^()\s]|\([^()\s]*\))*\))+)`;
   const definitionPattern=new RegExp(String.raw`^(\s{0,3}\[(?:\\.|[^\]\\])+\]:[ \t]*<?)(${address})(?=>|\s|$)`);
+  const wrappedLinkPattern=new RegExp(String.raw`^\[(?:\\.|[^\]\\])+\]\((${address})\)$`);
   return String(text).split('\n').map(line=>{
     if(/^\s*(```|~~~)/.test(line)){fence=!fence;return line;}
     if(fence) return line;
@@ -68,9 +69,27 @@ export function normalizeOriginalLinks(text, origin='http://localhost', renderLi
     const protectedLinks=[];
     const raw=value=>{const token='\u0000SOURCE'+protectedLinks.length+'\u0000';protectedLinks.push(value);return token;};
     const save=(label,url,title)=>raw(renderLink ? renderLink(label,url,title) : '['+labelText(label)+']('+url.href+')');
-    // Images and inline programs are content, never bibliographic references.
+    // Preserve code except when the model quotes a complete spectrum evidence link.
     line=line.replace(/(`+)([^`]*?)\1|!\[(?:\\.|[^\]\\])*\]\((?:\\.|[^)\\])*\)/g,
-      value=>/^`#page=[1-9]\d*`$/.test(value) ? value : raw(value));
+      (value,ticks,body)=>{
+        if(!ticks)return raw(renderImage?.(value) ?? value);
+        if(/^`#page=[1-9]\d*`$/.test(value))return value;
+        if(ticks==='`') {
+          const target=wrappedLinkPattern.exec(body)?.[1];
+          const url=target && originalAddress(target,origin);
+          if(url?.pathname.startsWith('/api/v1/agents/business/images/SPECTRUM/')) {
+            const locator=new URLSearchParams(url.hash.slice(1));
+            if(locator.get('page')===url.searchParams.get('page')
+              && /^[eq]?[a-f0-9]{24}$/.test(locator.get('evidence')||'')) {
+              try {
+                const ref=JSON.parse(url.searchParams.get('ref'));
+                if(typeof ref?.revision==='string' && ref.revision.trim())return body;
+              } catch {}
+            }
+          }
+        }
+        return raw(value);
+      });
     // A streaming Markdown destination must finish before it becomes a citation.
     line=line.replace(/\[(?:\\.|[^\]\\\n])*\]\([^\n)]*$/g,raw);
     const linkPattern=new RegExp(String.raw`(📄[ \t]*)?\[((?:\\.|[^\]\\\n])*)\]\(\s*<?(${address})>?(?:[ \t]+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'))?\s*\)`,'g');
@@ -170,7 +189,7 @@ function explicitCitationLabel(label, title) {
 
 /** A display projection only; stored answers and immutable evidence URLs are untouched. */
 export function projectSourceBlocks(blocks, origin='http://localhost', names=new Map()) {
-  const sources=[], links=[], byDocument=new Map(), citations=[], otherCitations=[];
+  const sources=[], links=[], byDocument=new Map(), citations=[], otherCitations=[], spectrumImages=[];
   const projected=blocks.map(block=>{
     if(block.kind!=='text') return block;
     const text=normalizeOriginalLinks(block.text,origin,(label,url,linkTitle)=>{
@@ -200,6 +219,13 @@ export function projectSourceBlocks(blocks, origin='http://localhost', names=new
       const token='\u0000LINK'+otherCitations.length+'\u0000';
       otherCitations.push({url:link.url,text:'['+markdownSourceLabel(explicitCitationLabel(link.label,link.title))+']('+businessDestination(target,origin)+')'});
       return token;
+    },image=>{
+      const match=/^!\[([^\]\r\n]*)\]\((?:\.\/)?spectrum-([a-f0-9-]{36})-page-([1-9]\d*)\.png\)$/.exec(image);
+      if(!match)return image;
+      const [,alt,id,page]=match;
+      const token='\u0000SPECTRUM_IMAGE'+spectrumImages.length+'\u0000';
+      spectrumImages.push({image,alt,id,page});
+      return token;
     });
     // Opaque retrieval IDs following a real citation are diagnostics, not prose.
     const readable=text.replace(/(\u0000CITE\d+\u0000)[ \t]*[（(]\s*`?q[a-f0-9]{24}`?(?:[、,，;；\s]+`?q[a-f0-9]{24}`?)*\s*[）)]/g,'$1')
@@ -227,5 +253,30 @@ export function projectSourceBlocks(blocks, origin='http://localhost', names=new
     });
     return compact===block.text ? block : {...block,text:compact};
   });
-  return {blocks:projected,sources,links};
+  if(!spectrumImages.length)return {blocks:projected,sources,links};
+  const pageLinks=new Map();
+  for(const citation of citations) {
+    const url=new URL(citation.url);
+    const id=/^\/api\/v1\/agents\/business\/images\/SPECTRUM\/([a-f0-9-]{36})$/.exec(url.pathname)?.[1];
+    const page=url.searchParams.get('page'), fragment=new URLSearchParams(url.hash.slice(1));
+    if(!id || page!==fragment.get('page') || !/^[eq]?[a-f0-9]{24}$/.test(fragment.get('evidence')||''))continue;
+    let ref;
+    try { ref=JSON.parse(url.searchParams.get('ref')); } catch { continue; }
+    if(ref?.type!=='SPECTRUM' || ref.id!==id || typeof ref.revision!=='string' || !ref.revision.trim())continue;
+    const key=id+':'+page, previous=pageLinks.get(key);
+    if(!pageLinks.has(key))pageLinks.set(key,{url:url.href,revision:ref.revision});
+    else if(previous?.revision!==ref.revision)pageLinks.set(key,null);
+  }
+  const restored=projected.map(block=>{
+    if(block.kind!=='text' || !block.text.includes('\u0000SPECTRUM_IMAGE'))return block;
+    const text=block.text.replace(/\u0000SPECTRUM_IMAGE(\d+)\u0000/g,(token,index)=>{
+      const entry=spectrumImages[Number(index)];
+      if(!entry)return token;
+      const {image,alt,id,page}=entry;
+      const source=pageLinks.get(id+':'+page);
+      return source ? '[!['+markdownSourceLabel(alt || '图谱原图')+']('+source.url+')]('+source.url+')' : image;
+    });
+    return text===block.text ? block : {...block,text};
+  });
+  return {blocks:restored,sources,links};
 }

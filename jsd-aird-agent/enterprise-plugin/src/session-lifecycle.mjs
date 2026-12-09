@@ -26,7 +26,7 @@ export function installSessionLifecycle(ctx, {business, drain, clear}) {
     if (deleting.has(id)) throw new Error('会话正在删除，请新建会话。');
     // Preserve Cordis's caller-traced receiver and the native ownership scope.
     const handle = await Reflect.apply(original, this, args);
-    handles.set(handle.agent.id, handle);
+    if (handle.agent.session?.header?.origin !== 'subagent') handles.set(handle.agent.id, handle);
     if (deleting.has(handle.agent.id)) {
       await handle.dispose();
       throw new Error('会话正在删除，请新建会话。');

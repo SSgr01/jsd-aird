@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { themeTokens } from './src/theme.mjs';
-import './prepare-chemistry-renderer.mjs';
+import './prepare-harness.mjs';
 
 const [client, css, sourceLinks, memoryUI, briefingEntry, expertsUI, spectrumUI, experimentUI, businessPicker, workbenchTasks, browserCrypto, onboardingUI, multiTranslation, translationStyles] = await Promise.all([
   readFile(new URL('./src/client.js', import.meta.url), 'utf8'),

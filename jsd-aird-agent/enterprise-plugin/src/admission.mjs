@@ -5,7 +5,7 @@ export const previewTurnInput = agent => [...agent.inbox.nextStep, ...agent.inbo
 export const inputSignature = messages => createHash('sha256').update(JSON.stringify(messages)).digest('hex');
 
 /** Admission owns leases; this adapter waits before the native loop consumes input. */
-export function installAdmission(ctx, { business, prepare, ready }) {
+export function installAdmission(ctx, { business, prepare, ready, isChild = () => false }) {
   const grants = new Map();
   const stop = sessionId => {
     const grant = grants.get(sessionId);
@@ -65,6 +65,7 @@ export function installAdmission(ctx, { business, prepare, ready }) {
   }
   ctx.on('agent/pre-turn', async ({ agent, messages, turn, signal }, next) => {
     await ready;
+    if (isChild(agent.session)) return next();
     const signature = inputSignature(messages);
     const previous = grants.get(agent.id);
     if (previous) {

@@ -1,5 +1,8 @@
 const presets = Object.freeze({ agent: 'enterprise' });
 
+export const researchChildSessionPrefix = 'session-research-child-';
+export const isResearchChildSessionId = id => typeof id === 'string' && id.startsWith(researchChildSessionPrefix);
+
 export function presetForProfile(profile = 'agent') {
   if (!Object.hasOwn(presets, profile)) throw Object.assign(new Error('INVALID_PROFILE'), { status: 422 });
   return presets[profile];

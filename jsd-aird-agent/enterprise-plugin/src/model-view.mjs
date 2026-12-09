@@ -1,6 +1,6 @@
 import {shortSourceTitle, sourceLinkLabel} from './source-links.mjs';
 /** Model/UI projections of business results. Authority stays in the business service. */
-const resourceNames = {
+export const resourceNames = {
   PROJECT:'项目', STAGE:'项目阶段', TASK:'项目任务', REQUIREMENT:'项目需求', MATERIAL:'项目资料',
   EXPERIMENT:'实验', STRUCTURED_DATA:'结构化研发数据', DATA_IMPORT:'导入文件', STRUCTURED_RECORD:'原始数据行',
   RESEARCH_TEST:'研发资料', RESEARCH_TEST_UPLOAD:'研发附件', MEETING_MINUTES:'会议纪要', PROJECT_DOCUMENT:'项目文档', PROJECT_REFERENCE:'资料参考', QUALITY_UPLOAD:'品管附件',
@@ -9,7 +9,7 @@ const resourceNames = {
   SAMPLE_DISPATCH:'发样单', SHIPMENT:'出货单', PRODUCTION_ORDER:'生产单', PRODUCTION_UPLOAD:'上传生产单',
   QUALITY_STANDARD:'品管标准', QUALITY_RECORD:'品管检验记录', QUALITY_COA:'COA 证书', QUALITY_DEFECT:'不良记录',
   QUALITY_MANUAL:'产品说明书', QUALITY_MSDS:'安全说明书', QUALITY_LABEL:'产品标签',
-  SPECTRUM:'谱图',
+  SPECTRUM:'谱图', RAW_MATERIAL:'原材料', RAW_MATERIAL_SOURCE:'原材料来源资料',
 };
 const reportErrors = {
   'REPORT_REQUIRES_EVIDENCE_MATRIX_AND_CITATIONS: first record source quotes with matrix_record': '本轮未登记证据矩阵。请用 evidence_read 取得原文摘录，用 matrix_record 登记，再提交核查。',

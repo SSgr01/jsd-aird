@@ -709,6 +709,31 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
             comparing && h('span',{className:'jsd-pdf-pane-label'},targetLanguage.name),
             renderPdf(translatedAddress, translationContent.content))));
   }
+  function registerCollaborationHistory(scope) {
+    const slot = 'conversation.chat.node';
+    scope.slots.inject(slot, () => {
+      let native, dispose;
+      const sync = () => {
+        const entry = scope.slots.entries(slot).find(item =>
+          item.options.key === 'context' && (item.options.priority || 0) === 0);
+        if (entry === native) return;
+        native = entry;
+        dispose?.();
+        dispose = entry && scope.slots.register({name:slot,key:'context',priority:-100,
+          inject:entry.inject,locale:entry.locale,store:entry.store}, props => {
+          const {node} = props;
+          const content = node.data.content.filter(block =>
+            block.type !== 'tool-removal' || block.toolName !== 'collaborate_experts');
+          if (content.length === node.data.content.length) return h(entry.component,props);
+          if (!content.length) return null;
+          return h(entry.component,{...props,node:{...node,data:{...node.data,content}}});
+        });
+      };
+      const unsubscribe = scope.slots.subscribe(slot,sync);
+      sync();
+      return () => {unsubscribe();dispose?.();};
+    });
+  }
   function registerSourceMarkdown(scope) {
     const {MarkdownDelegateProvider,useMarkdownDelegate}=require('@deepseek-ai/dsh-client-ui-primitives');
     const sourceTitles=new Map();
@@ -1488,7 +1513,8 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       const icons={search:IconSearchOutlineRegular,previous:IconChevronLeftOutlineRegular,
         next:IconChevronRightOutlineRegular,
         filters:IconSlidersTwoOutlineRegular,reset:IconRefreshOutlineRegular};
-      const expertActions=expertsUI.registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,tasks});
+      const {DisclosureRow}=require('@deepseek-ai/dsh-client-ui-primitives');
+      const expertActions=expertsUI.registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,DisclosureRow,tasks});
       const {useExpert}=expertActions;
       scope.inject(['commandUi','inputTriggers'],commandScope=>{
         const {IconDataOutlineRegular}=require('@deepseek-ai/dsh-client-ui-primitives');
@@ -1504,6 +1530,7 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       });
       registerWelcomeCards(scope,expertActions);
     });
+    registerCollaborationHistory(ctx);
     registerSourceMarkdown(ctx);
     ctx.inject(['uiWorkspace'],registerBusinessToolViews);
   }};

@@ -3,11 +3,11 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 const upstream = fileURLToPath(new URL('../../vendor/deepseek-harness/', import.meta.url));
 const run = (args, patch) => execFileSync('git', [...args, '-'], {cwd: upstream, input: patch, stdio: 'pipe'});
-for (const name of ['chemistry-markdown.patch', 'native-markdown-link-chips.patch', 'native-input-plain-commands.patch', 'native-translation-draft-files.patch']) {
+for (const name of ['chemistry-markdown.patch', 'native-markdown-link-chips.patch', 'native-input-plain-commands.patch', 'native-translation-draft-files.patch', 'native-schedule-create-paused.patch']) {
   const patch = readFileSync(new URL(`./patches/${name}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   try { run(['apply', '--reverse', '--check', '--ignore-space-change', '-C1'], patch); }
   catch {
-    // Fail on upstream drift instead of silently shipping an unpatched chat.
+    // Fail explicitly when a patch no longer matches the pinned Harness.
     run(['apply', '--check'], patch);
     run(['apply'], patch);
   }

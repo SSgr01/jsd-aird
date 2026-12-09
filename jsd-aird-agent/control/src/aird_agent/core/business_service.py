@@ -81,18 +81,18 @@ class BusinessService:
         return self.bindings.mutation_tools(run)
 
 
-    async def tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False):
+    async def tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False, delegated_expert_id=None):
         limit = self.tool_limits.setdefault(rid, asyncio.Semaphore(self.settings.parallelism))
         async with limit:
             try:
                 return await self._tool(principal, rid, epoch, call_id, name, arguments,
-                                        native=native, file_checkpoint=file_checkpoint)
+                                        native=native, file_checkpoint=file_checkpoint, delegated_expert_id=delegated_expert_id)
             except BudgetExceeded as error:
                 await self.record_budget_failure(principal, rid, epoch, error)
                 raise
 
 
-    async def _tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False):
+    async def _tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False, delegated_expert_id=None):
         from jsonschema import ValidationError, validate
 
         run = await self.store.get(principal, "run", rid)
@@ -115,6 +115,10 @@ class BusinessService:
         if not spec:
             raise HTTPException(400, {"code": "TOOL_NOT_AVAILABLE", "recovery": "tool_search",
                 "query": name, "max_attempts": 1})
+        delegated_expert = None
+        if delegated_expert_id is not None:
+            from aird_agent.hosts.jsd.experts import delegated_check_expert
+            delegated_expert = await delegated_check_expert(self, principal, run, delegated_expert_id, name, arguments)
         if not isinstance(call_id, str) or not 1 <= len(call_id) <= 200:
             raise HTTPException(400, "INVALID_CALL_ID")
         from aird_agent.core.read_cache import READS
@@ -142,6 +146,8 @@ class BusinessService:
         topic = await self.authorized_topic(principal, run)
         await self.bindings.authorize_tool(principal, rid, name, arguments)
         signature = {"tool": name, "arguments": arguments, "scope": run["scope_hash"]}
+        if delegated_expert:
+            signature["delegated_expert"] = delegated_expert
         if run.get("pack_versions"):
             signature["pack_versions"] = run["pack_versions"]
         request_hash = digest(signature)
@@ -229,8 +235,9 @@ class BusinessService:
                 from aird_agent.hosts.jsd.native_files import native_artifact, native_execute
                 result = await (native_execute if name == "dsh_execute" else native_artifact)(self, principal, run, arguments, call_id)
             elif handler:
+                execution_run = {**run, "task_expert": delegated_expert} if delegated_expert else run
                 def operation():
-                    return handler(ExecutionContext(principal, run, topic, self.host_call, self, call_id), arguments)
+                    return handler(ExecutionContext(principal, execution_run, topic, self.host_call, self, call_id), arguments)
                 # The business reader also serves batch/search hydration and
                 # owns its single-flight entry; do not await our own cache task.
                 result = await operation() if name == "business_read" else await self.read_cache.read(principal, run, name, arguments, operation,
@@ -422,8 +429,12 @@ class BusinessService:
             raise HTTPException(response.status_code, "DSH_COMMAND_REFUSED")
         return response.json()
 
-    async def create_run(self, principal, request, key, *, dispatch=True):
+    async def create_run(self, principal, request, key, *, dispatch=True, select_named=False):
         payload, topic = await self.bindings.prepare_request(principal, request)
+        if select_named and not payload.get("expert"):
+            from aird_agent.hosts.jsd.experts import named_expert
+            if expert := await named_expert(self, principal, request.request):
+                payload.update(task_expert=expert, task_expert_source="named")
         from aird_agent.evidence.registry import register_candidates
         evidence = {}
         discovered_tools = set()
@@ -618,7 +629,8 @@ class BusinessService:
                 # host authorizes this request; API optimistic revisions do not
                 # apply to this already durable native input.
                 **({"conversation_id": conversation["id"]} if conversation else {}))
-            run = await self.create_run(principal, request, digest([sid, turn, body.get("input_signature")]), dispatch=False)
+            run = await self.create_run(principal, request, digest([sid, turn, body.get("input_signature")]), dispatch=False,
+                select_named=not automation and not principal.automation_grant_id and principal.scope != "folder-conversion")
             await self.bind_session(principal, run["id"], sid)
         if run["status"] in {"CANCELLED", "FAILED", "SUCCEEDED"}:
             raise HTTPException(409, "RUN_REQUIRES_EXPLICIT_RESUME")

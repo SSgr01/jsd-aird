@@ -59,9 +59,10 @@ export function standardPlugins(config) {
   const blueprint = parse(readFileSync(resolve(upstream, 'packages/bundle/web-app/presets/standard.patch.yml'), 'utf8'), {
     customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: value => value }],
   });
-  // Host plugin installation and delegation remain unavailable.
+  // Enterprise delegation uses the native runtime through a scoped tool.
   // Scheduling uses the native Host service and the enterprise execution gates.
-  const excluded = new Set(['delegation', 'tool-plugin-manager', 'tool-plugin-market']);
+  const excluded = new Set(['delegation', 'tool-plugin-manager', 'tool-plugin-market',
+    'tool-subagent', 'tool-subagent-fork', 'tool-subagent-control']);
   return blueprint[0].insert[0].config.plugins.filter(row => !excluded.has(row.id)).map(row => {
     if (row.id === 'persona') return { ...row, config: { prefix: '你是由 {{model}} 驱动的企业研发助手。' } };
     // Keep native clock refresh scheduling (10 minutes) and request-zone selection.
@@ -108,7 +109,7 @@ export function enterprisePatch(config) {
     'directory-picker', 'working-directory', 'spill-local', 'fs-sandbox', 'bash-sandbox', 'pwsh-sandbox', 'terminal-controller', 'subprocess',
     'account-controller', 'mcp-manager', 'cordis-host-runner',
     'cordis-client-runner', 'cordis-inspect-providers', 'open-in-app',
-    'session-log-download', 'subagent', 'agent-team', 'subagent-spawn-in-process',
+    'session-log-download', 'agent-team', 'tool-subagent', 'tool-subagent-fork', 'tool-subagent-control',
     'subagent-fork-in-process', 'subagent-model-selection-settings', 'ptc-runtime', 'tool-executor-ptc',
     'llm-deepseek-account', 'web-search-deepseek', 'web-deepseek-api',
     'skill-office',
@@ -126,6 +127,8 @@ export function enterprisePatch(config) {
   ];
   return [
     ...disabled.map(id => ({ id, disabled: true })),
+    { id: 'subagent', disabled: false },
+    { id: 'subagent-spawn-in-process', disabled: false },
     ...(config.prewarming ? [{ id: 'schedule', disabled: true }] : []),
     { id: 'web', config: { searchProvider: 'enterprise-search', fetchProvider: 'http' } },
     { id: 'agent-default-model', config: { provider: config.model.provider || 'deepseek-official', model: config.model.id,

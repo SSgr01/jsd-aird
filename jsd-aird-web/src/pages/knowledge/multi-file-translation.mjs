@@ -115,7 +115,8 @@ export function createMultiFileTranslation(React) {
   }
 
   return function MultiFileTranslation({sources, base = '', initialTargetLanguage = 'zh-CN', initialSourceLanguage = 'en',
-    initialRange, resultPath = '/knowledge/translation-result', onClose, retainedSession}) {
+    initialRange, resultPath = '/knowledge/translation-result', onOpenResult, retainedSession, inConversation = false,
+    autoSubmit = false}) {
     const client = useMemo(() => api(base), [base]);
     const [localSession] = useState(createTranslationSession);
     const session = retainedSession || localSession;
@@ -236,6 +237,38 @@ export function createMultiFileTranslation(React) {
     const selectable = rows.filter((row) => !row.blocked);
     const allSelected = Boolean(selectable.length && selectable.length === selected.length);
     const invalid = selected.some((row) => row.checking || row.sourceLanguage === target || !validRange(row));
+    useEffect(() => {
+      if (autoSubmit && !session.read().started && selected.length && !invalid) void submit(selected);
+    });
+
+    function openResult(query) {
+      return onOpenResult
+        ? h('button', {type:'button', className:'translation-multi-link', onClick: () => onOpenResult(query)}, '打开译文')
+        : h('a', {href:resultPath + '?' + query, target:'_blank', rel:'noopener'}, '查看译文');
+    }
+
+    function downloadResult(query) {
+      return h('a', {href:base + endpoint + '/content?' + query}, '下载译文');
+    }
+
+    const correcting = selected.some((row) => row.sourceLanguage === target || !validRange(row));
+    if (inConversation && (started || (autoSubmit && !correcting))) {
+      const receipts = rows.filter((row) => row.checked || (autoSubmit && row.blocked));
+      return h('section', {className:'jsd-chat-translation-results', 'aria-label':'翻译结果'},
+        receipts.map((row) => {
+          const query = translationQuery(asRequest(row, target));
+          return h('div', {key:row.key,className:'jsd-chat-translation','data-translation-status':row.status},
+            h('span',null,row.name),
+            row.status === 'SUCCEEDED'
+              ? h(React.Fragment,null,openResult(query),downloadResult(query))
+              : h('span',{role:'status'},row.blocked || rowLabel(row) || '提交中…'),
+            row.status === 'FAILED' && h('button',{type:'button',onClick:()=>void submit([row])},'重试'));
+        }),
+        completed.length > 1 && h('button',{type:'button',className:'translation-multi-link',disabled:packing,
+          onClick:()=>void archive()},packing ? '正在打包…' : '打包下载'),
+        notice && h('p',{role:'alert',className:'translation-multi-error'},notice));
+    }
+
     const visible = started ? selected : rows;
     return h('section', {className: 'translation-multi', 'aria-label': '翻译文件'},
       h('div', {className: 'translation-multi-toolbar'},
@@ -243,8 +276,7 @@ export function createMultiFileTranslation(React) {
         !started && selectable.length > 1 && h('button', {type:'button', className:'translation-multi-link',
           onClick: () => session.update(({rows}) => ({rows: rows.map((row) => ({
             ...row, checked: !row.blocked && !allSelected,
-          }))}))}, allSelected ? '取消全选' : '全选'),
-        onClose && h('button', {type: 'button', className: 'translation-multi-link', onClick: onClose}, '关闭')),
+          }))}))}, allSelected ? '取消全选' : '全选')),
       !started && h('div', {className: 'translation-multi-languages'},
         languageField('原文语言', defaultSource, changeDefault),
         languageField('目标语言', target, (value) => session.update({target: value}))),
@@ -273,8 +305,7 @@ export function createMultiFileTranslation(React) {
           !started && row.checked && (row.sourceLanguage === target || !validRange(row)) && h('span', {className: 'translation-multi-error'},
             row.sourceLanguage === target ? '请选择不同的原文和目标语言' : '请核对起始页和结束页'),
           row.status === 'SUCCEEDED' && h('div', {className: 'translation-multi-row-actions'},
-            h('a', {href: resultPath + '?' + query, target: '_blank', rel: 'noopener'}, '查看译文'),
-            h('a', {href: base + endpoint + '/content?' + query}, '下载译文')),
+            openResult(query), downloadResult(query)),
           row.status === 'FAILED' && h('button', {type: 'button', className: 'translation-multi-link',
             onClick: () => void submit([row])}, '重试'));
       })),

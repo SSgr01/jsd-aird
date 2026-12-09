@@ -802,6 +802,12 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             return permission("ai.formula.predict", "AI_FORMULA", "USE");
         if (path.equals("/api/v1/ai/rnd/experiment-optimizations") && method.equals("POST"))
             return permission("ai.experiment.optimize", "AI_EXPERIMENT", "USE");
+        if (path.matches("/api/v1/ai/rnd/source-tables/optimization/(upload|manual)") && method.equals("POST"))
+            return permission("ai.experiment.optimize", "AI_EXPERIMENT", "WRITE");
+        if (path.matches("/api/v1/ai/rnd/source-tables/modeling/(upload|manual)") && method.equals("POST"))
+            return permission("ai.training.operate", "AI_TRAINING", "OPERATE");
+        if (path.equals("/api/v1/ai/rnd/optimization-tasks") || path.startsWith("/api/v1/ai/rnd/optimization-tasks/"))
+            return permission("ai.experiment.optimize", "AI_EXPERIMENT", read ? "READ" : "WRITE");
         if (path.startsWith("/api/v1/ai/rnd/modeling-workbench/datasets") && read)
             return permission("ai.modeling.read", "AI_MODELING", "READ");
         if (method.equals("POST") && (path.matches("/api/v1/ai/rnd/modeling-workbench/datasets/[0-9a-f-]{36}/selection")

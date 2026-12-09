@@ -72,6 +72,27 @@ async def test_compute_identity_is_server_owned_and_missing_identity_does_not_su
     assert len(calls) == 1
 
 
+async def test_optimization_tasks_read_shared_java_results_without_write_identity():
+    task_id = str(uuid4())
+    task = {"id": task_id, "method": "TAGUCHI", "path": f"/assistant/experiment-optimization?task={task_id}"}
+    calls = []
+
+    async def host(principal, action, arguments, run_id):
+        calls.append((action, arguments, run_id))
+        return {"items": [task]} if action == "list_optimization_tasks" else {
+            **task, "robustness": {"recommended": []}}
+
+    pack = business_pack()
+    context = ExecutionContext(SimpleNamespace(), {"id": "run"}, {}, host)
+    filters = {"keyword": "转速", "method": "TAGUCHI"}
+    result = await pack.handlers["list_optimization_tasks"](context, filters)
+    selected = {"task_id": result["items"][0]["id"], "method": result["items"][0]["method"]}
+    assert await pack.handlers["get_optimization_task"](context, selected) == {
+        **task, "robustness": {"recommended": []}}
+    assert calls == [("list_optimization_tasks", filters, "run"), ("get_optimization_task", selected, "run")]
+    assert not {"list_optimization_tasks", "get_optimization_task"} & pack.mutations
+
+
 async def test_research_sources_resolve_from_retrieved_handles_and_never_accept_unknown_handles():
     calls = []
     source = {"kind": "KB_PUBLICATION", "document_id": "paper", "version_id": "v2"}
@@ -89,14 +110,22 @@ async def test_research_sources_resolve_from_retrieved_handles_and_never_accept_
     assert calls[0]["source_refs"] == [source]
     assert calls[0]["research_basis"][0]["source_ref"] == source
     assert args["research_basis"][0]["source_ref"] == {"evidence_id": "e-real"}
+    binding = {"task_id": "design-task", "source_refs": args["source_refs"], "research_basis": args["research_basis"]}
+    await pack.handlers["bind_optimization_task_research_basis"](context, binding)
+    assert calls[1]["task_id"] == "design-task"
+    assert calls[1]["source_refs"] == [source]
+    assert calls[1]["research_basis"][0]["source_ref"] == source
+    with pytest.raises(HTTPException, match="RESEARCH_SOURCE_NOT_READ"):
+        await pack.handlers["bind_optimization_task_research_basis"](context, {
+            **binding, "source_refs": [{"evidence_id": "e-invented"}]})
     args["source_refs"] = [{"evidence_id": "e-invented"}]
     with pytest.raises(HTTPException, match="RESEARCH_SOURCE_NOT_READ"):
         await pack.handlers["run_experiment_optimization"](context, args)
-    assert len(calls) == 1
+    assert len(calls) == 2
     args["source_refs"] = []
     with pytest.raises(HTTPException, match="RESEARCH_BASIS_SOURCE_NOT_LINKED"):
         await pack.handlers["run_experiment_optimization"](context, args)
-    assert len(calls) == 1
+    assert len(calls) == 2
 
 
 async def test_native_literature_decision_is_scoped_to_the_exact_call_and_rejects_background_or_unknown_tools():
@@ -156,10 +185,13 @@ def test_discovered_business_material_keeps_files_and_page_coordinates_for_model
 
 def test_mutating_business_tools_are_discoverable_and_not_initially_activated():
     pack = business_pack()
-    assert set(pack.initial_tools) == {"business_search", "business_read", "business_read_many", "business_export_records", "business_links", "business_query"}
+    assert set(pack.initial_tools) == {
+        "business_search", "business_read", "business_read_many", "business_export_records", "business_links",
+        "business_query", "get_compute_context", "list_optimization_tasks", "get_optimization_task",
+    }
     assert pack.mutations == {"run_prediction", "run_formula_design", "run_experiment_optimization",
                               "run_model_training", "activate_trained_model", "continue_experiment_optimization",
-                              "experiment_conversion"}
+                              "experiment_conversion", "bind_optimization_task_research_basis"}
     for spec in pack.tools:
         assert "operation_key" not in spec["parameters"].get("properties", {})
 

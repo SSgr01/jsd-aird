@@ -19,6 +19,8 @@ export function createMultiFileTranslation(react: typeof React): React.Component
   initialTargetLanguage?: string;
   initialRange?: {firstPage: number; lastPage: number};
   resultPath?: string;
-  onClose?: () => void;
+  onOpenResult?: (query: string) => void;
+  inConversation?: boolean;
+  autoSubmit?: boolean;
   retainedSession?: ReturnType<typeof createTranslationSession>;
 }>;

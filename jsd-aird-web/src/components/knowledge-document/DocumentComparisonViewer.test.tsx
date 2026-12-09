@@ -33,7 +33,7 @@ describe('DocumentComparisonViewer', () => {
   });
 
   it('opens a published document in one pane and loads the original on demand', () => {
-    render(<DocumentComparisonViewer reader={{ hasResult: true }} resultTabLabel="确认内容"
+    render(<DocumentComparisonViewer reader={{ hasResult: true, showPaneTitles: false }} resultTabLabel="确认内容" resultTitle="确认内容"
       original={<div>原文件证据</div>} result={<div>完整确认内容</div>} />);
 
     expect(screen.getByText('完整确认内容')).toBeVisible();
@@ -42,6 +42,8 @@ describe('DocumentComparisonViewer', () => {
     const source = screen.getByText('原文件证据');
     expect(source).toBeVisible();
     expect(screen.getByRole('separator')).toBeVisible();
+    expect(screen.getByRole('region', { name: '原文件' }).querySelector('header')).toBeNull();
+    expect(screen.getByRole('region', { name: '确认内容' }).querySelector('header')).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: '确认内容' }));
     expect(source).not.toBeVisible();
     fireEvent.click(screen.getByRole('radio', { name: '原文件' }));
@@ -62,6 +64,24 @@ describe('DocumentComparisonViewer', () => {
     expect(screen.getByRole('radio', { name: '译文' })).toBeChecked();
     expect(screen.getByText('Source page')).not.toBeVisible();
     expect(screen.getByText('Translated page')).toBeVisible();
+  });
+
+  it('keeps a resizable split in a narrow embedded reader', () => {
+    const onViewChange = vi.fn();
+    render(<DocumentComparisonViewer reader={{ hasResult: true, compact: true, view: 'compare', onViewChange }}
+      original={<div>Source page</div>} result={<div>Translated page</div>} />);
+
+    act(() => resizeContainer(390));
+
+    const divider = screen.getByRole('separator');
+    expect(divider).toBeVisible();
+    expect(divider.parentElement).not.toHaveClass('knowledge-comparison--narrow');
+    expect(screen.getByText('Source page')).toBeVisible();
+    expect(screen.getByText('Translated page')).toBeVisible();
+    expect(onViewChange).not.toHaveBeenCalled();
+    expect(divider).toHaveAttribute('aria-valuenow', '50');
+    fireEvent.keyDown(divider, { key: 'ArrowRight' });
+    expect(divider).toHaveAttribute('aria-valuenow', '53');
   });
 
   it('switches panes instead of squeezing them when the comparison container is narrow', async () => {

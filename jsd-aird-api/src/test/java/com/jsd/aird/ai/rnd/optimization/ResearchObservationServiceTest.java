@@ -56,6 +56,15 @@ class ResearchObservationServiceTest {
         assertThat(ResearchObservationService.assess(json,request,row,inputs,prediction())
             .at("/metrics/changedConditions/process:substrate/actual").asText()).isEqualTo("PET");
     }
+    @Test void aProcessFieldSelectedAsTheTargetMayChange() {
+        var request = request().put("target", "process:yield");
+        request.withObject("comparisonContext").put("process:yield", 90);
+        var row = row();
+        row.withObject("values").put("process:yield", 95);
+        assertThat(ResearchObservationService.assess(json, request, row,
+                json.createObjectNode().put("resin", 71), prediction()).path("status").asText())
+                .isEqualTo("COMPARABLE");
+    }
     @Test void databaseNumericTypesAndRoundoffAreNotReportedAsRecipeOrConditionChanges() throws Exception {
         var request=request();request.withObject("comparisonContext").put("temperature",25.0);
         var row=row();row.withObject("values").put("temperature",new java.math.BigDecimal("25.0000000000000"))

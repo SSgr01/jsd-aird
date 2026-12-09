@@ -1,0 +1,18 @@
+import { CheckCircleFilled } from '@ant-design/icons'
+import './workbench-progress.css'
+
+export function WorkbenchSteps<T extends string | number>({ steps, current, label, onChange }: {
+  steps: ReadonlyArray<{ key: T; label: string; disabled?: boolean }>
+  current: T
+  label: string
+  onChange?: (step: T) => void
+}) {
+  const activeIndex = steps.findIndex(step => step.key === current)
+  return <nav className={steps.length > 3 ? 'workbench-steps workbench-steps-wrap' : 'workbench-steps'} aria-label={label}>
+    {steps.map(({ key, label: stepLabel, disabled }, index) => <button key={key} type="button" disabled={disabled}
+      aria-current={index === activeIndex ? 'step' : undefined} onClick={() => onChange?.(key)}>
+      <span className="workbench-step-number" aria-hidden="true">{index < activeIndex ? <CheckCircleFilled /> : index + 1}</span>
+      <span>{stepLabel}</span>
+    </button>)}
+  </nav>
+}

@@ -48,6 +48,10 @@ public interface TemplateDataImportFacade {
 
     ParsedTabularFile parse(UUID organizationId, UUID templateVersionId, UUID fileId);
 
+    default ParsedTabularFile parseSourceTable(java.io.InputStream input, String fileName) {
+        throw new UnsupportedOperationException("Source table parsing is unavailable");
+    }
+
     default void prepareExperimentXls(UUID organizationId, UUID fileId) {
         throw new UnsupportedOperationException("Experiment XLS conversion is unavailable");
     }

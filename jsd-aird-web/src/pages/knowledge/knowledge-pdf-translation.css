@@ -98,3 +98,48 @@
     height: 48px;
   }
 }
+.translation-embedded-reader {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.translation-embedded-reader > .knowledge-reader {
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.translation-embedded-reader .knowledge-reader-toolbar {
+  display: grid;
+  gap: 4px;
+  padding-inline: 8px;
+}
+
+@media (max-width: 280px) {
+  .translation-embedded-reader .knowledge-reader-toolbar > .knowledge-reader-tools {
+    grid-column: 1 / -1;
+  }
+}
+
+.translation-embedded-reader .knowledge-comparison-pane > header {
+  height: 30px;
+  min-height: 30px;
+  padding-inline: 10px;
+}
+
+.translation-embedded-reader .knowledge-docx-viewer {
+  padding: 10px;
+}
+
+.translation-embedded-reader .knowledge-docx-viewer .docx-wrapper > section.docx {
+  min-height: 0;
+  padding: clamp(12px, 5cqw, 32px) !important;
+  overflow-wrap: anywhere;
+}
+
+.translation-embedded-reader .knowledge-docx-viewer .docx-wrapper table {
+  max-width: 100%;
+}

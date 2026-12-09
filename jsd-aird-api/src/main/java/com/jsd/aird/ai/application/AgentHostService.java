@@ -99,13 +99,17 @@ public class AgentHostService {
                     throw new ApiException(ApiErrorCode.DATA_SCOPE_DENIED);
                 if (!"READY".equals(source.path("status").asText())) result.put("private_sources_ready", false);
                 privateIds.add(sourceId.asText());
-                privateDocuments.add(mapper.createObjectNode().put("document_id", sourceId.asText())
-                    .put("publication_id", source.path("version_id").asText()));
+                var entry = privateDocuments.addObject().put("document_id", sourceId.asText())
+                    .put("publication_id", source.path("version_id").asText());
+                if (PrivateResearchSourceService.isWorkbook(source.path("name").asText())) {
+                    entry.put("name", source.path("name").asText()).put("format", "WORKBOOK");
+                }
             }
         }
         var packs = result.putArray("pack_ids").add("core");
         {
-            packs.add("files").add("literature").add("private-literature").add("retrieval").add("business-data");
+            packs.add("files").add("literature").add("private-literature").add("retrieval").add("business-data")
+                .add("file-translation");
             if (projects.available()) packs.add("project-readonly");
             if (experiments != null && experiments.available()) packs.add("experiments");
         }

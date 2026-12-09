@@ -15,8 +15,6 @@ import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.security.Actor;
 import com.jsd.aird.shared.security.ActorContext;
-import com.jsd.aird.tpl.api.TemplateDataImportFacade;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,10 +42,10 @@ public class OptimizationService {
     private final OpsAsyncFacade jobs;
     private final AuditLogFacade audit;
     private final AuthorizationService authorization;
-    private final TemplateDataImportFacade templates;
     private final ObjectMapper json;
-    private final boolean inlineWorker;
     private ResearchObservationService loopObservations;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private ResearchSourceTables sourceTables;
     private com.jsd.aird.mdm.api.RawMaterialFacade rawMaterials;
     private final com.jsd.aird.rnd.api.ResearchExperimentFacade sourceAccess;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
@@ -59,27 +57,29 @@ public class OptimizationService {
 
     public OptimizationService(OptimizationRepository repository, ModelComputeClient compute,
                                 ConfigurationHashing hashing, OpsAsyncFacade jobs, AuditLogFacade audit,
-                                AuthorizationService authorization,
-                                TemplateDataImportFacade templates, ObjectMapper json,
-                                @Value("${JSD_AIRD_R09_INLINE_ACCEPTANCE_WORKER:false}") boolean inlineWorker,
+                                AuthorizationService authorization, ObjectMapper json,
                                 com.jsd.aird.rnd.api.ResearchExperimentFacade sourceAccess) {
         this.repository=repository;this.compute=compute;
         this.hashing=hashing;this.jobs=jobs;this.audit=audit;this.authorization=authorization;
-        this.templates=templates;
-        this.json=json;this.inlineWorker=inlineWorker;
+        this.json=json;
         this.sourceAccess=sourceAccess;
     }
 
     public JsonNode historyDatasets(String keyword) {
         var a=actor();require(a,"ai.experiment.optimize","AI_EXPERIMENT_OPTIMIZATION",null,"READ");
         require(a,"experiment.view","EXPERIMENT",null,"READ");
-        return historyDatasetList(a.organizationId(),keyword);
+        return withSourceTables(historyDatasetList(a.organizationId(),keyword), keyword);
     }
 
     public JsonNode modelingHistoryDatasets(String keyword) {
         var a=actor();require(a,"ai.modeling.read","AI_MODELING",null,"READ");
         require(a,"experiment.view","EXPERIMENT",null,"READ");
-        return historyDatasetList(repository.modelingDatasets(a.organizationId(),keyword));
+        return withSourceTables(historyDatasetList(repository.modelingDatasets(a.organizationId(),keyword)), keyword);
+    }
+
+    private JsonNode withSourceTables(JsonNode list, String keyword) {
+        if (sourceTables != null) sourceTables.addOptions((ObjectNode) list, keyword);
+        return list;
     }
 
     private JsonNode historyDatasetList(UUID organizationId,String keyword) {
@@ -176,6 +176,8 @@ public class OptimizationService {
     }
 
     private JsonNode mergeHistoryDatasets(List<JsonNode> sources) {
+        if (sources.size() > 1 && sources.stream().anyMatch(source -> "RESEARCH_TABLE".equals(source.path("sourceType").asText())))
+            throw validation("请单独选择导入或手填的来源表");
         if (sources.size() == 1) {
             var only = (ObjectNode) sources.getFirst().deepCopy();
             var sourceId = only.path("id").asText();
@@ -238,11 +240,17 @@ public class OptimizationService {
     }
 
     private JsonNode historyDatasetData(UUID organizationId,UUID templateVersionId) {
+        if (sourceTables != null) {
+            var table = sourceTables.find(templateVersionId);
+            if (table.isPresent()) return table.get();
+        }
         var name=repository.historyDatasetName(organizationId,templateVersionId)
                 .orElseThrow(()->new ApiException(ApiErrorCode.NOT_FOUND,"历史实验数据不存在或无权查看"));
         var records=repository.historyRecords(organizationId,templateVersionId);
         var fieldNames=repository.historyFieldNames(organizationId);
-        return new HistorySampleProjection(json).dataset(templateVersionId,name,records,fieldNames,repository.materialCatalog(organizationId));
+        var dataset = (ObjectNode) new HistorySampleProjection(json).dataset(templateVersionId,name,records,fieldNames,repository.materialCatalog(organizationId));
+        if (sourceTables != null) dataset.put("sourceVersion", com.jsd.aird.shared.business.BusinessViews.hash(dataset.toString()));
+        return dataset;
     }
 
     private CommonHistoryColumns commonHistoryColumns(List<JsonNode> sources) {
@@ -391,6 +399,11 @@ public class OptimizationService {
         var a=actor();require(a,"ai.experiment.optimize","AI_EXPERIMENT_OPTIMIZATION",null,"CREATE");
         if(idempotencyKey==null||idempotencyKey.isBlank())throw validation("必须提供幂等键");
         if(body==null||!body.isObject()||!"HISTORICAL_GP_BO".equals(body.path("mode").asText()))throw validation("请先选择实验数据和 X/Y");
+        if (body.has("algorithm") && !Set.of("GAUSSIAN_PROCESS_EI", "HISTORICAL_OLS").contains(body.path("algorithm").asText()))
+            throw validation("请选择有效的推荐方法");
+        if (isHistoricalSurrogate(body) && body.has("roundPolicy"))
+            throw validation("历史数据代理推荐只设置本次推荐组数");
+        BayesianRoundBudget.policy(body);
         return submitHistorical(body,idempotencyKey,a,List.of(),null,hashing.hash(hashing.canonical(body)));
     }
     private OptimizationAccepted submitHistorical(JsonNode body,String idempotencyKey,Actor actor,List<JsonNode> supplementalRows,OptimizationRepository.RunRow previous,String submissionFingerprint){
@@ -402,6 +415,10 @@ public class OptimizationService {
             if(!submissionFingerprint.equals(accepted.request().path("submissionFingerprint").asText()))throw new ApiException(ApiErrorCode.IDEMPOTENCY_CONFLICT);
             return accepted(accepted);
         }
+        var policy = BayesianRoundBudget.policy(body);
+        int candidateCount = previous == null
+                ? policy.batch(policy.totalGroups() == null ? Integer.MAX_VALUE : policy.totalGroups())
+                : body.path("candidateCount").asInt();
         require(actor,"experiment.view","EXPERIMENT",null,"READ");
         var datasetIds=requestedHistoryDatasetIds(body);var datasetId=datasetIds.getFirst();
         boolean useFrozenRows=previous!=null;
@@ -409,7 +426,7 @@ public class OptimizationService {
         if(sourceAccess!=null) {
             var checked=new HashSet<String>();
             for(var row:dataset.path("rows"))if(checked.add(row.path("sourceExperimentId").asText()+":"+row.path("versionId").asText()))
-                sourceAccess.requireReadableVersion(actor.organizationId(),UUID.fromString(row.path("sourceExperimentId").asText()),UUID.fromString(row.path("versionId").asText()));
+                authorizeDatasetRow(actor.organizationId(), row);
         }
         if(!dataset.path("rows").isArray())throw validation("本任务没有保存样品数据，请重新选择数据开始优化");
         var selectedRows=selectedHistoryRows(dataset,body);
@@ -528,23 +545,27 @@ public class OptimizationService {
         if(!adjustable)throw validation("当前范围与配方总量约束没有留下可调整空间，请调整因素范围");
 
         var rows=json.createArrayNode();
-        if(useFrozenRows){
-            supplementalRows.forEach(row->appendHistoryRow(rows,row,targetCode,featureNodes));
-        }else for(var source:selectedRows){
-            var value=source.path("values");var y=value.path(targetCode);if(!y.isNumber())continue;
-            var point=json.createObjectNode();value.fields().forEachRemaining(entry->point.set(entry.getKey(),entry.getValue().deepCopy()));
-            appendHistoryRow(rows,point,targetCode,featureNodes);
+        if (useFrozenRows) {
+            supplementalRows.forEach(row -> appendHistoryRow(rows, row, targetCode, featureNodes));
+        } else {
+            selectedRows.forEach(row -> appendHistoryRow(rows, row.path("values"), targetCode, featureNodes));
         }
-        if(!useFrozenRows)for(var supplemental:supplementalRows)appendHistoryRow(rows,supplemental,targetCode,featureNodes);
         if(rows.size()<4)throw validation("所选 X/Y 组合只有"+rows.size()+"条完整记录，至少需要4条");
         var outcomes=new HashSet<Double>();rows.forEach(row -> outcomes.add(row.path(targetCode).asDouble()));
         if(outcomes.size()<2)throw validation("所选记录的Y结果未变化，无法学习改进方向，请补充不同结果的记录");
-        var direction=body.path("direction").asText("MAXIMIZE");if(!List.of("MAXIMIZE","MINIMIZE").contains(direction))throw validation("请选择提高或降低的目标方向");
+        var direction=body.path("direction").asText("MAXIMIZE");
+        if(!List.of("MAXIMIZE","MINIMIZE","MATCH").contains(direction))throw validation("请选择目标方向");
+        var nominal = NominalTarget.from(body);
         OptimizationRepository.BaselineRow anchor;
         if(useFrozenRows)anchor=new OptimizationRepository.BaselineRow(previous.baselineType(),previous.baselineEntityId(),previous.baselineVersionId(),
-                previous.baseline().path("title").asText(),"历史实验数据",json.createObjectNode(),datasetId,
+                previous.baseline().path("title").asText(),"历史实验数据",json.createObjectNode(),
+                previous.baseline().hasNonNull("templateVersionId") ? UUID.fromString(previous.baseline().path("templateVersionId").asText()) : null,
                 previous.baseline().path("templateSnapshotHash").asText(),previous.baseline().path("templateSnapshot"),previous.updatedAt());
-        else {
+        else if ("RESEARCH_TABLE".equals(dataset.path("sourceType").asText())) {
+            anchor = new OptimizationRepository.BaselineRow("DATA_SAMPLE_REVISION", datasetId, datasetId,
+                    dataset.path("name").asText(), "来源数据表", json.createObjectNode(), null,
+                    null, json.createObjectNode(), java.time.Instant.EPOCH);
+        } else {
             var sample=selectedRows.stream().filter(row -> row.path("values").path(targetCode).isNumber() && featureCodes.stream().allMatch(code -> row.path("values").hasNonNull(code))).findFirst().orElseThrow();
             anchor=repository.historyBaseline(actor.organizationId(),UUID.fromString(sample.path("versionId").asText()))
                     .orElseThrow(()->new ApiException(ApiErrorCode.BASELINE_NOT_CURRENT));
@@ -560,7 +581,17 @@ public class OptimizationService {
         var request=json.createObjectNode().put("mode","HISTORICAL_GP_BO").put("datasetId",datasetId.toString())
                 .put("datasetName",dataset.path("name").asText()).put("target",targetCode)
                 .put("targetName",columns.get(targetCode).path("name").asText(targetCode)).put("direction",direction)
-                .put("candidateCount",4).put("selectedRowCount",selectedRows.size());
+                .put("candidateCount",candidateCount).put("selectedRowCount",selectedRows.size());
+        if (isHistoricalSurrogate(body)) request.put("algorithm", "HISTORICAL_OLS");
+        if (nominal != null) {
+            request.put("targetValue", nominal.value()).put("tolerance", nominal.tolerance());
+        }
+        if(body.has("roundPolicy")) {
+            request.set("roundPolicy",json.valueToTree(policy));
+            request.set("roundState",previous == null
+                    ? json.createObjectNode().put("number",1).put("allocatedBefore",0).put("consecutiveLowImprovement",0)
+                    : body.path("roundState").deepCopy());
+        }
         request.set("datasetIds",json.valueToTree(datasetIds));request.set("selectedRowIdsByDataset",selectedIdsByDataset);
         request.put("submissionFingerprint",submissionFingerprint);
         if(body.hasNonNull("trainingRunId"))request.set("sourceTrainingRunId",body.path("trainingRunId"));
@@ -571,6 +602,8 @@ public class OptimizationService {
         if(amountTotal!=null)request.put("formulaTotal",amountTotal);
         if(useFrozenRows) {
             request.put("parentRunId",previous.id().toString());
+            request.set("priorConditions", json.valueToTree(repository.priorHistoricalConditions(
+                    actor.organizationId(), actor.userId(), previous.id())));
             request.set("comparisonContext",previous.request().path("comparisonContext"));
             request.set("baseRows",previous.request().path("baseRows"));
             request.set("observationManifest",body.path("observationManifest"));
@@ -581,12 +614,15 @@ public class OptimizationService {
             var context=request.putObject("comparisonContext");
             var anchorSample=selectedRows.stream().filter(row->row.path("versionId").asText().equals(anchor.versionId().toString())
                 &&row.path("values").path(targetCode).isNumber()&&featureCodes.stream().allMatch(code->row.path("values").hasNonNull(code))).findFirst().orElseThrow();
-            anchorSample.path("values").properties().forEach(entry->{if(entry.getKey().startsWith("process:")&&!featureCodes.contains(entry.getKey()))context.set(entry.getKey(),entry.getValue());});
+            anchorSample.path("values").properties().forEach(entry->{
+                if(entry.getKey().startsWith("process:")&&!featureCodes.contains(entry.getKey())&&!targetCode.equals(entry.getKey()))
+                    context.set(entry.getKey(),entry.getValue());
+            });
             if(rawMaterials!=null)request.set("materialDossiers",rawMaterials.snapshot(dataset.path("columns")));
         }
         if(!compositionGroups.isEmpty())request.set("compositionGroups",compositionGroups);
         var normalized=hashing.canonical(request);var requestHash=hashing.hash(normalized);var requestId=RequestIdHolder.currentOrUnknown();var seed=seed(requestHash);var runId=UUID.randomUUID();
-        var config=json.createObjectNode().put("algorithm","GAUSSIAN_PROCESS_EI").put("candidateCount",4);
+        var config=json.createObjectNode().put("algorithm",request.path("algorithm").asText("GAUSSIAN_PROCESS_EI")).put("candidateCount",candidateCount);
         var optimization=json.createObjectNode().put("datasetId",datasetId.toString()).put("sourceDatasetCount",datasetIds.size())
                 .put("selectedRows",selectedRows.size()).put("trainingRows",rows.size()).put("target",targetCode);
         boolean inserted;
@@ -604,18 +640,16 @@ public class OptimizationService {
         var payload=json.createObjectNode().put("organizationId",actor.organizationId().toString()).put("actorId",actor.userId().toString()).put("runId",runId.toString()).put("requestId",requestId);
         var jobId=jobs.enqueue(actor.organizationId(),"AI_EXPERIMENT_OPTIMIZATION_V2",payload,"ai-experiment-optimization:"+runId,45,3);repository.attachJob(actor.organizationId(),runId,jobId);
         audit.append(actor.organizationId(),actor.userId(),"AI_EXPERIMENT_OPTIMIZATION_STARTED","AI_RESEARCH_RUN",runId,normalized);
-        if(inlineWorker)Thread.startVirtualThread(()->{try{execute(actor.organizationId(),runId);}catch(Exception ignored){}});
         return new OptimizationAccepted(runId,jobId,"QUEUED",Map.of(),1000);
     }
 
     private void appendHistoryRow(ArrayNode rows,JsonNode source,String targetCode,ArrayNode features){
-        var y=source.path(targetCode);if(!y.isNumber()||!Double.isFinite(y.asDouble()))return;
-        var point=rows.addObject().put(targetCode,y.asDouble());boolean complete=true;
-        for(var feature:features){var code=feature.path("code").asText();var x=source.path(code);
-            if(x.isMissingNode()||x.isNull()||x.isObject()||x.isArray()||x.isTextual()&&x.asText().isBlank()||("NUMERIC".equals(feature.path("kind").asText())&&(!x.isNumber()||!Double.isFinite(x.asDouble())))){complete=false;break;}
-            point.set(code,x.deepCopy());
+        if (!BayesianRoundBudget.complete(source, targetCode, features)) return;
+        var point = rows.addObject().put(targetCode, source.path(targetCode).asDouble());
+        for (var feature : features) {
+            var code = feature.path("code").asText();
+            point.set(code, source.path(code).deepCopy());
         }
-        if(!complete)rows.remove(rows.size()-1);
     }
 
     @Transactional
@@ -633,28 +667,37 @@ public class OptimizationService {
         }
         var previous=repository.byId(actor.organizationId(),actor.userId(),previousRunId).orElseThrow(()->new ApiException(ApiErrorCode.NOT_FOUND));
         if(!"HISTORICAL_GP_BO".equals(previous.request().path("mode").asText()))throw validation("只有历史数据优化任务可以继续下一轮");
+        if(isHistoricalSurrogate(previous.request()))throw validation("历史数据代理推荐按一次生成方案，请新建任务选择更新后的数据");
         if(!"SUCCEEDED".equals(previous.executionStatus()))throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,"请等待本轮候选方案生成完成");
+        var task = repository.bayesianTaskId(actor.organizationId(),actor.userId(),previousRunId);
+        repository.lockBayesianTask(actor.organizationId(),task);
+        if (repository.bayesianTaskEnded(actor.organizationId(),task))
+            throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,"任务已结束");
+        var child = repository.nextHistoricalRoundId(actor.organizationId(), actor.userId(), previousRunId);
+        if (child.isPresent()) throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT, "本轮已有下一轮，请刷新后打开该轮");
         if(loopObservations==null)throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,"实验关联服务暂不可用");
-        var manifest=loopObservations.trainingManifest(actor.organizationId(),previousRunId);
-        var priorSources=new HashSet<String>();previous.request().path("observationManifest").forEach(o->priorSources.add(o.path("experimentVersionId").asText()+":"+o.path("sampleKey").asText()));
-        if(manifest.stream().noneMatch(o->!priorSources.contains(o.path("experimentVersionId").asText()+":"+o.path("sampleKey").asText())))
+        if(!previous.request().path("baseRows").isArray())throw validation("该轮缺少样品来源快照，请重新选择实验数据");
+        var training = BayesianRoundBudget.trainingData(previous.request(),
+                loopObservations.trainingManifest(actor.organizationId(),previousRunId),
+                row -> loopObservations.currentSource(actor.organizationId(), row));
+        var round = BayesianRoundBudget.status(previous, training.readings());
+        if (round.stopReason() != null) throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT, BayesianRoundBudget.stopMessage(round.stopReason()));
+        if(round.newReadings()==0)
             throw validation("请先完成至少一个新增关联样品，再继续下一轮优化");
-        var supplemental=new ArrayList<JsonNode>();var seen=new HashSet<String>();
-        var baseRows=previous.request().path("baseRows");
-        if(!baseRows.isArray())throw validation("该轮缺少样品来源快照，请重新选择实验数据");
-        for(var row:baseRows)if(loopObservations.currentSource(actor.organizationId(),row)) {
-            var identity=row.path("sourceExperimentId").asText()+":"+row.path("sampleKey").asText();
-            if(seen.add(identity))supplemental.add(row.path("values").deepCopy());
-        }
-        for(var observation:manifest) {
-            var identity=observation.path("experimentId").asText()+":"+observation.path("sampleKey").asText();
-            if(!seen.add(identity))continue;
-            var values=(ObjectNode)observation.path("actualInputs").deepCopy();values.set(observation.path("fieldCode").asText(),observation.path("value"));supplemental.add(values);
-        }
+        var blocker = BayesianRoundBudget.trainingBlocker(previous.request(), training);
+        if (blocker != null) throw validation(blocker);
         var body=json.createObjectNode().put("mode","HISTORICAL_GP_BO").put("datasetId",previous.request().path("datasetId").asText())
                 .put("yColumn",previous.request().path("target").asText()).put("direction",previous.request().path("direction").asText())
-                .put("candidateCount",previous.request().path("candidateCount").asInt(4));
-        body.set("observationManifest",json.valueToTree(manifest));
+                .put("candidateCount",round.nextCandidateCount());
+        if ("MATCH".equals(body.path("direction").asText())) {
+            body.set("targetValue", previous.request().path("targetValue"));
+            body.set("tolerance", previous.request().path("tolerance"));
+        }
+        var policy = BayesianRoundBudget.policy(previous.request());
+        body.set("roundPolicy",json.valueToTree(policy));
+        body.putObject("roundState").put("number",round.round()+1).put("allocatedBefore",round.allocatedGroups())
+                .put("consecutiveLowImprovement",round.consecutiveLowImprovement());
+        body.set("observationManifest",json.valueToTree(training.readings()));
         if(previous.request().path("datasetIds").isArray())body.set("datasetIds",previous.request().path("datasetIds").deepCopy());
         if(previous.request().path("selectedRowIdsByDataset").isObject())body.set("selectedRowIdsByDataset",previous.request().path("selectedRowIdsByDataset").deepCopy());
         var x=body.putArray("xColumns");var bounds=body.putObject("bounds");
@@ -663,7 +706,7 @@ public class OptimizationService {
                 bounds.putObject(feature.path("code").asText()).put("minimum",feature.path("minimum").asDouble()).put("maximum",feature.path("maximum").asDouble());
             }
         }
-        return submitHistorical(body,idempotencyKey,actor,supplemental,previous,fingerprint);
+        return submitHistorical(body,idempotencyKey,actor,training.rows(),previous,fingerprint);
     }
 
     public OptimizationRun get(UUID runId){
@@ -675,7 +718,7 @@ public class OptimizationService {
             var seen=new HashSet<String>();
             for(var row:run.request().path("datasetSnapshot").path("rows")) {
                 var identity=row.path("sourceExperimentId").asText()+":"+row.path("versionId").asText();
-                if(seen.add(identity))sourceAccess.requireReadableVersion(a.organizationId(),UUID.fromString(row.path("sourceExperimentId").asText()),UUID.fromString(row.path("versionId").asText()));
+                if(seen.add(identity))authorizeDatasetRow(a.organizationId(), row);
             }
             for(var observation:run.request().path("observationManifest"))
                 if(seen.add(observation.path("experimentId").asText()+":"+observation.path("experimentVersionId").asText()))
@@ -684,36 +727,53 @@ public class OptimizationService {
         return view(a.organizationId(),run);
     }
 
+    private void authorizeDatasetRow(UUID organization, JsonNode row) {
+        if (row.hasNonNull("sourceTableId")) {
+            if (sourceTables == null) throw new ApiException(ApiErrorCode.NOT_FOUND);
+            sourceTables.verifyRow(row);
+        } else sourceAccess.requireReadableVersion(organization, UUID.fromString(row.path("sourceExperimentId").asText()),
+                UUID.fromString(row.path("versionId").asText()));
+    }
+
     public JsonNode execute(UUID org,UUID runId){
         var run=repository.any(org,runId).orElseThrow();if(!repository.markRunning(org,runId))return run.result();
         try{return executeHistorical(org,run);}
         catch(Exception e){repository.fail(org,runId,e instanceof ApiException a?a.errorCode().code():"COMPUTE_UNAVAILABLE",e.getMessage());throw e instanceof RuntimeException r?r:new IllegalStateException(e);}
     }
     private JsonNode executeHistorical(UUID org,OptimizationRepository.RunRow run){
-        repository.progress(org,run.id(),20,"FITTING_GAUSSIAN_PROCESS");
+        boolean surrogate = isHistoricalSurrogate(run.request());
+        repository.progress(org,run.id(),20,surrogate ? "FITTING_LINEAR_SURROGATE" : "FITTING_GAUSSIAN_PROCESS");
         var payload=(ObjectNode)run.request().deepCopy();payload.remove("submissionFingerprint");payload.put("seed",run.seed());
         var response=compute.recommendHistoricalOptimization(payload);repository.progress(org,run.id(),78,"SELECTING_EXPERIMENTS");
-        var saved=0;var targetCode=run.request().path("target").asText();var targetName=run.request().path("targetName").asText(targetCode);
+        var saved=0;var limit=run.request().path("candidateCount").asInt(4);
+        var targetCode=run.request().path("target").asText();var targetName=run.request().path("targetName").asText(targetCode);
         for(var proposal:response.path("candidates")){
+            if(saved >= limit) break;
             if(!proposal.isObject())continue;
             var values=proposal.path("values");if(!values.isObject()||values.isEmpty())continue;
-            var no=++saved;var formula=json.createObjectNode().put("type","HISTORICAL_XY");formula.set("values",values.deepCopy());
+            var no=saved+1;var formula=json.createObjectNode().put("type","HISTORICAL_XY");formula.set("values",values.deepCopy());
             var result=json.createObjectNode();var target=result.putArray("targets").addObject().put("targetId",targetCode).put("targetName",targetName).put("status","SUCCEEDED");
             var predicted=proposal.path("predictedValue").asDouble();var uncertainty=proposal.path("uncertainty").asDouble();
-            target.set("result",json.createObjectNode().put("resultType","CONTINUOUS").put("value",predicted)
-                    .put("lower",predicted-1.96*uncertainty).put("upper",predicted+1.96*uncertainty)
-                    .put("unit",targetUnit(run.request().path("columns"),targetCode)));
-            var quality=json.createObjectNode().put("expectedImprovement",proposal.path("expectedImprovement").asDouble());
-            var evidence=json.createObjectNode().put("algorithm","Gaussian Process + Expected Improvement")
+            var prediction=json.createObjectNode().put("resultType","CONTINUOUS").put("value",predicted)
+                    .put("unit",targetUnit(run.request().path("columns"),targetCode));
+            var quality=json.createObjectNode();
+            if (!surrogate) {
+                prediction.put("lower",predicted-1.96*uncertainty).put("upper",predicted+1.96*uncertainty);
+                quality.put("expectedImprovement",proposal.path("expectedImprovement").asDouble());
+            }
+            target.set("result",prediction);
+            var evidence=json.createObjectNode().put("algorithm",surrogate ? "Ordinary Least Squares" : "Gaussian Process + Expected Improvement")
                     .put("trainingRowCount",response.path("searchEvidence").path("trainingRowCount").asInt());
             var hash=hashing.hash(values);
-            repository.saveCandidate(org,run.id(),no,"HISTORICAL_BO","候选方案 "+no,formula,values,result,quality,
-                    json.createObjectNode(),json.createObjectNode(),evidence,proposal.path("expectedImprovement").asDouble(),hash,
-                    0,0,json.createObjectNode(),json.createObjectNode().put("expectedImprovement",proposal.path("expectedImprovement").asDouble()),json.createArrayNode());
+            var applicability = proposal.path("applicability");
+            var candidateId=repository.saveCandidate(org,run.id(),no,"HISTORICAL_BO","候选方案 "+no,formula,values,result,quality,
+                    applicability.isObject()?applicability:json.createObjectNode(),json.createObjectNode(),evidence,proposal.path("expectedImprovement").asDouble(),hash,
+                    0,0,json.createObjectNode(),quality.deepCopy(),json.createArrayNode());
+            if(candidateId!=null) saved++;
         }
         var summary=json.createObjectNode().put("requestedCandidateCount",run.request().path("candidateCount").asInt(4))
-                .put("actualCandidateCount",saved).put("simulation",false).put("searchEngine","GAUSSIAN_PROCESS_EI")
-                .put("searchStrategy","EXPECTED_IMPROVEMENT");
+                .put("actualCandidateCount",saved).put("simulation",false).put("searchEngine",surrogate ? "HISTORICAL_OLS" : "GAUSSIAN_PROCESS_EI")
+                .put("searchStrategy",surrogate ? "PREDICTED_TARGET" : "EXPECTED_IMPROVEMENT");
         summary.set("searchEvidence",response.path("searchEvidence").deepCopy());
         summary.put("missingStrategies",0);
         var outcome=saved==0?"BLOCKED":saved<run.request().path("candidateCount").asInt(4)?"PARTIAL":"SUCCEEDED";
@@ -721,6 +781,10 @@ public class OptimizationService {
     }
 
     private String targetUnit(JsonNode columns,String code){if(columns.isArray())for(var column:columns)if(code.equals(column.path("code").asText()))return column.path("unit").asText("");return "";}
+
+    static boolean isHistoricalSurrogate(JsonNode request) {
+        return "HISTORICAL_OLS".equals(request.path("algorithm").asText());
+    }
     private boolean isNonNegativeCountUnit(String raw){var unit=Normalizer.normalize(raw==null?"":raw,Normalizer.Form.NFKC).strip().toLowerCase(Locale.ROOT);return Set.of("次","cycle","cycles").contains(unit);}
 
     public void fail(UUID org,UUID run,String code,String message){repository.fail(org,run,code,message);}
@@ -737,5 +801,4 @@ public class OptimizationService {
     private Actor actor(){return ActorContext.required();}
     private ApiException validation(String m){return new ApiException(ApiErrorCode.VALIDATION_ERROR,m);}
     private record CommonHistoryColumns(List<JsonNode> columns, List<Map<String, String>> sourceCodes) {}
-    private JsonNode readJson(String raw){try{return raw==null?json.createObjectNode():json.readTree(raw);}catch(Exception error){throw new IllegalStateException("保存的优化实测值无法读取",error);}}
 }

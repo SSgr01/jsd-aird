@@ -32,9 +32,14 @@ def test_persisted_business_runs_activate_registered_readers_without_exposing_ot
     run = {"id": "run", "dsh_turn": 1, "epoch": 1, "pack_ids": ["core", "business-data"],
            "pack_versions": bindings.packs.pin(["core", "business-data"]),
            "active_tools": ["business_search", "removed_tool"]}
+    optimization_readers = {"get_compute_context", "list_optimization_tasks", "get_optimization_task"}
+    assert optimization_readers <= set(bindings.initial_tools(run))
     projected = binding_projection(service, run, {}, "{}")
-    assert {"business_search", "business_read", "business_read_many"} <= set(projected["active_tools"])
-    assert "removed_tool" not in projected["active_tools"]
+    active = set(projected["active_tools"])
+    assert {"business_search", "business_read", "business_read_many"} | optimization_readers <= active
+    assert not {"removed_tool", "run_experiment_optimization", "bind_optimization_task_research_basis"} & active
+    background = binding_projection(service, {**run, "automation": {"builtin_id": "research-weekly"}}, {}, "{}")
+    assert not optimization_readers & set(background["active_tools"])
 
 
 @pytest.mark.parametrize("selected", [

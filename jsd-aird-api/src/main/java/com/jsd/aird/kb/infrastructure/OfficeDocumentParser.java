@@ -120,6 +120,7 @@ public class OfficeDocumentParser implements DocumentParser {
         var blocks = new ArrayList<TextBlock>();
         var sourceTables = new ArrayList<SourceTable>();
         var formatter = new DataFormatter();
+        formatter.setUseCachedValuesForFormulaCells(true);
         var workbookNonEmpty = 0;
         try (var workbook = WorkbookFactory.create(source)) {
             for (var sheetIndex = 0; sheetIndex < workbook.getNumberOfSheets(); sheetIndex++) {

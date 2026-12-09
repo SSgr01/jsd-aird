@@ -1,5 +1,7 @@
 declare module 'docx-preview' {
   export interface DocxPreviewOptions {
+    ignoreWidth?: boolean;
+    ignoreHeight?: boolean;
     breakPages?: boolean;
     renderHeaders?: boolean;
     renderFooters?: boolean;

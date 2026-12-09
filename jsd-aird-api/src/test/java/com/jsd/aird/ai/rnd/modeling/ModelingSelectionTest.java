@@ -19,7 +19,7 @@ class ModelingSelectionTest {
     private final OptimizationRepository repository=mock(OptimizationRepository.class);
     private final AuthorizationService authorization=mock(AuthorizationService.class);
     private final ResearchExperimentFacade access=mock(ResearchExperimentFacade.class);
-    private final OptimizationService service=new OptimizationService(repository,null,null,null,null,authorization,null,json,false,access);
+    private final OptimizationService service=new OptimizationService(repository,null,null,null,null,authorization,json,access);
     @BeforeEach void setup(){ActorContext.set(new Actor(org,UUID.randomUUID(),"test"));}
     @AfterEach void clear(){ActorContext.clear();}
 

@@ -386,7 +386,12 @@ class JsdBindings(RuntimeBindings):
             "已有正确文件时直接补校验和下载登记。"
             if "files" in selected and not run.get("automation") else ""
         )
-        return instructions + "\n\n" + sandbox + "\n\n" + calendar + background + files + role_instructions(run.get("expert"))
+        workbook = (
+            "\n当前会话有已解析的 Excel 附件。按附件名称使用 private_document_outline 找工作表和行范围，"
+            "再用 private_document_read 读取相应的行。保留工作表与单元格位置，区分一组占一列或一行。"
+            if any(item.get("format") == "WORKBOOK" for item in run.get("private_documents", [])) else ""
+        )
+        return instructions + "\n\n" + sandbox + "\n\n" + calendar + background + files + workbook + role_instructions(run.get("expert"))
 
     async def authorize_history(self, principal, conversation):
         await self.authorize_conversation(principal, conversation)

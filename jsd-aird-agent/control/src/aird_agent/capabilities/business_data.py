@@ -20,7 +20,10 @@ READ_TYPES = [
     "MEETING_MINUTES", "PROJECT_DOCUMENT", "PROJECT_REFERENCE", "QUALITY_UPLOAD", "RESEARCH_TEST_UPLOAD",
 ]
 COMPUTATIONS = {"run_prediction", "run_formula_design", "run_experiment_optimization", "run_model_training", "activate_trained_model", "continue_experiment_optimization"}
+RESEARCH_BASIS_BIND = "bind_optimization_task_research_basis"
 KINDS = {"type": "string", "enum": ["PREDICTION", "FORMULA_DESIGN", "EXPERIMENT_OPTIMIZATION", "MODEL_TRAINING"]}
+OPTIMIZATION_METHOD = {"type": "string", "enum": ["ORTHOGONAL", "TAGUCHI", "BAYESIAN", "HISTORICAL_SURROGATE"]}
+OPTIMIZATION_OFFSET = {"type": "integer", "minimum": 0}
 REFERENCE = {"type": "object", "properties": {
     "type": {"type": "string", "enum": READ_TYPES}, "id": STRING, "revision": STRING,
     "version_id": STRING, "version_hash": STRING, "project_id": STRING, "customer_id": STRING,
@@ -51,7 +54,9 @@ RESEARCH_BASIS = {"type": "array", "maxItems": 50, "items": {"type": "object", "
     **{key: STRING for key in ("conclusion", "applicability", "project_differences")},
 }, "required": ["source_ref", "variables", "conditions", "metrics", "pending_measurements",
                 "conclusion", "applicability", "project_differences"], "additionalProperties": False}}
-INSTRUCTIONS = """业务读取按查找→完整读取→真实关联展开。business_search不传type只返回可用类型及筛选字段，不执行名称查询；按required_filters补齐筛选。目录不含正文，不能把取得目录说成查到了记录。产品型号不一定是原料编号：先并行查EXPERIMENT、RESEARCH_TEST与QUALITY_STANDARD，必要时查STRUCTURED_DATA及库存；RAW_MATERIAL零命中不能据此断言系统没有产品或实验资料。MATERIAL是项目资料，须先取得项目ID并传filters.project_id，不是按型号搜索的物料库。已标明不可用的模块不逐项重试，不绕过权限读取。
+INSTRUCTIONS = """用户提到实验优化里上传的配方表、已有优化任务、配方推荐或下一批做哪组时，优先查实验优化。只有表名时，直接用get_compute_context(kind=EXPERIMENT_OPTIMIZATION,query=表名)查授权数据表，用返回的dataset_id读取所需列；不要要求用户提供内部编号。要找已有方案时，用list_optimization_tasks按任务名查找；若只知道表名，可用表名作为关键词搜索历史推荐。两项都需要时并行查询。
+按列表返回的id和method读取get_optimization_task。要结合表和方案时，核对任务结果里的来源表标识或来源版本；名称相似只能作为线索。有多个匹配且无法确定时，用名称和页面链接让用户选择。找不到表或方案时说明缺项；通用实验搜索中的相似记录不可代替。审查已生成的方案直接读候选与已有读数，结合相关文献说明工艺条件与适用边界；只在用户要求生成新方案时发起计算。
+业务读取按查找→完整读取→真实关联展开。business_search不传type只返回可用类型及筛选字段，不执行名称查询；按required_filters补齐筛选。目录不含正文，不能把取得目录说成查到了记录。产品型号不一定是原料编号：先并行查EXPERIMENT、RESEARCH_TEST与QUALITY_STANDARD，必要时查STRUCTURED_DATA及库存；RAW_MATERIAL零命中不能据此断言系统没有产品或实验资料。MATERIAL是项目资料，须先取得项目ID并传filters.project_id，不是按型号搜索的物料库。已标明不可用的模块不逐项重试，不绕过权限读取。
 查找命中不超过4条时会直接补齐授权正文；candidates中已有reading的正文直接使用。多条明确记录使用business_read_many批量传搜索返回的ref，不再用名称反复搜索。每项错误独立返回，失败不表示没有记录。读取相同固定版本或相同文献分页时复用本轮结果；需要最新状态时用refresh=true。
 参数错误按repair或公开schema修正一次；相同参数的明确拒绝不能原样重试。工具不存在时立即用tool_search按准确工具名重新发现一次，仍不可用就说明具体阻断，不改用反复搜索代替正文读取。权限拒绝、版本冲突、未知执行回执分别处理；用户确认不能替代系统回执。生成文件后直接present交付，成功登记前不能声称已有下载入口。
 query按连续文本匹配，使用一个明确编号或关键词，不把客户、型号和资料名称拼成一串。filters.business_no是单据编号的精确匹配，不是产品型号：查FR-318等产品型号用query，取得JC/COA/STD等完整业务编号后再精确匹配。按型号对相关类型查询均无资料时说明查过的范围与缺口，不继续拼接同义词、空格或更长词组尝试碰撞。搜索或关联返回files目录后，可沿ref用business_read获取指定file_id的原件；未请求原件时不能据此声称没有原件。
@@ -71,8 +76,11 @@ query按连续文本匹配，使用一个明确编号或关键词，不把客户
 建模先用MODEL_TRAINING上下文选择授权样品和X/Y。调用run_model_training后解释样本覆盖、效果和适用域；只有用户明确说启用具体建模结果时，才调用activate_trained_model，并带上该原话。训练完成不会自动启用。
 get_compute_context按offset/limit分页返回样品，按next_offset继续；rowCount为总行数，rows只是本页。可用column_codes只取所需X/Y值。原料概览只含身份与用途，物性、组成及出处按RAW_MATERIAL读取，不依赖本机命令读取落盘输出。
 用户明确要求沿用已完成建模中的样品与X/Y进行推荐时，get_compute_context(kind=EXPERIMENT_OPTIMIZATION,training_run_id=真实建模运行身份)返回含trainingRunId的request_draft；直接据此提交并补充方向、bounds、formulaTotal。平台恢复选中行和X/Y，无须复制样品身份或重读全部样品。不重新训练。旧选择失效时须重新选择。
-用get_experiment_loop读取推荐、实际实验版本、偏差和下一步。下一轮只调用continue_experiment_optimization，使用已完成关联样品的实际X/Y；不把候选手填值或预测值当作正式读数。
-写复盘时，按实验、版本和样品对齐。以observations中COMPARABLE记录的actualInputs、value和metrics.residual列正式读数与偏差；metrics.inputChanges区分原推荐和实际投料。候选明细只用于说明原推荐或后续计划。用frozenData.rowCount写本轮实际学习条数，区分起始选择数。只统计已有正式读数的轮次，不用推荐轮数代替制样轮数。
+实验优化任务用list_optimization_tasks按方法、名称或状态查找，再将实际返回的id和method传给get_optimization_task。用FIELDS读取因素、水平、目标和单位，用READINESS检查是否可排组、可做主效应分析或可继续下一轮，用SUMMARY直接读取服务端汇总和分析页链接。需要解释主效应、候选或读数来源时再读RESULTS或GROUPS。报告正交组数时区分plannedGroups、measuredGroups和comparableGroups。最优值和均值使用measuredPerformance，它统计页面上的全部已填实测；主效应只采用符合原排组的读数。按目标方向称为最高或最低，可按需要把均值保留四位小数。田口仅报告已有统计，覆盖完整的组合才能参与推荐；缺失统计保持空白。新建正交或田口、为其回填或管理状态时，提供实验优化任务页或已选任务的链接执行。
+贝叶斯按用户给出的组数、总预算、轮次上限或连续改善阈值填写roundPolicy。用get_experiment_loop读取推荐、实际实验版本、偏差和下一步。下一轮只调用continue_experiment_optimization，使用已完成关联样品的实际X/Y；不把候选手填值或预测值当作正式读数。
+历史数据代理推荐先读EXPERIMENT_OPTIMIZATION上下文，确认授权样品、X/Y、方向和推荐组数；也可沿用一个已完成的建模任务。提交run_experiment_optimization时沿用mode=HISTORICAL_GP_BO，并在request中明确填写algorithm=HISTORICAL_OLS和candidateCount（1至8），不传roundPolicy。保留真实运行id，依次读取get_compute_result及get_optimization_task(method=HISTORICAL_SURROGATE,section=SUMMARY)，向用户说明同条件合并、留一预测误差、候选边界及原任务链接。
+为正交或田口任务保存文献时，先查实际任务并读取相关文献，在用户明确要求保存后调用bind_optimization_task_research_basis。一次提交本次要保留的出处和依据，调用前可用get_optimization_task的EVIDENCE查看已有绑定。以返回的任务链接供用户查阅，保存状态不明时先查EVIDENCE。
+写复盘时，按实验、版本和样品对齐。以observations中COMPARABLE记录的actualInputs和value列正式读数。只有metrics.inputChanges为空且存在数值metrics.residual时，才报告同条件的预测误差。候选明细只用于说明原推荐或后续计划。用frozenData.rowCount写本轮实际学习条数，区分起始选择数。只统计已有正式读数的轮次，不用推荐轮数代替制样轮数。
 结合文献与原料资料提出建议时，明确变量、条件、指标、适用边界、本项目差异与待实测事项。source_refs传已读取结果的[{evidence_id:真实证据身份}]，平台恢复原始出处。不可用business_read的{type,id}代替或虚构STRUCTURED_DATA引用。数据集与实验行由计算服务自行冻结；没有额外出处时省略source_refs。项目已明确时传project_id。
 research_basis.source_ref使用source_refs中相同的{evidence_id:真实证据身份}，列明variables、conditions、metrics、结论conclusion、适用范围applicability、本项目差异project_differences和pending_measurements；该依据随运行和后续轮次保留。
 本业务链正文、提示、工具说明和报告采用“实测、测定、评估、研发参考”等业务用词，避免“验收、测试、模拟、验证”；交叉折叠指标称“交叉评估”。仅两份标准模板的原名及原始证据保留原文。日报、周报和复盘全文留在当前对话，不另存项目文档。"""
@@ -293,7 +301,7 @@ def handler(name):
                 if not snapshot.get("frozen"):
                     raise HTTPException(409, "BACKGROUND_REPORT_SCOPE_REQUIRED: read get_research_briefing_context first")
                 payload["report_project_ids"] = report_project_ids(snapshot)
-        if name in COMPUTATIONS:
+        if name in COMPUTATIONS or name == RESEARCH_BASIS_BIND:
             if not context.call_id:
                 raise HTTPException(409, "BUSINESS_CALL_ID_REQUIRED")
             payload["operation_key"] = digest([context.run["id"], context.call_id])
@@ -408,7 +416,7 @@ def business_pack():
                 "as": STRING}, "required": ["op"], "additionalProperties": False}},
             "output": {"type": "string", "enum": ["rows", "file"]}, **PAGE,
         }, ["type"]),
-        tool("get_compute_context", "读取建模、预测、配方与优化上下文，包括授权样品、X/Y、原料档案和模型版本。", {
+        tool("get_compute_context", "读取建模、预测、配方与优化上下文。查实验优化中上传或选用的数据表时，kind传EXPERIMENT_OPTIMIZATION，query传表名；用返回的数据表id读取授权字段和样品。", {
             "kind": KINDS, "target_ids": {"type": "array", "maxItems": 20, "items": STRING},
             "dataset_id": STRING, "query": STRING, "training_run_id": STRING,
             "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 40},
@@ -420,7 +428,7 @@ def business_pack():
           for name, description in (
               ("run_prediction", "按get_compute_context的当前契约执行真实预测；不训练或发布模型。"),
               ("run_formula_design", "按用户目标调用现有配方搜索；返回权威运行id后查询结果。"),
-              ("run_experiment_optimization", "调用已有HISTORICAL_GP_BO；需明确数据集、选中行、X/Y和边界。"),
+              ("run_experiment_optimization", "发起贝叶斯或历史数据代理推荐。request.mode为HISTORICAL_GP_BO；历史代理须设置algorithm=HISTORICAL_OLS，只计算一批。可提交已选样品与X/Y，或沿用已完成建模。"),
               ("run_model_training", "按用户选择的授权样品、X/Y发起建模，返回训练任务；启用需另有明确指令。"),
           )),
         tool("activate_trained_model", "收到用户明确启用指令后，注册并启用指定的成功建模结果。", {
@@ -432,9 +440,32 @@ def business_pack():
         tool("get_experiment_loop", "读取当前轮次、推荐方案、关联样品、正式结果、预测偏差及下一步，支持按项目汇总。", {
             "run_id": STRING, "project_id": STRING,
         }),
+        tool("list_optimization_tasks", "按任务名或历史推荐的来源表名查找已有配方推荐、正交、田口、贝叶斯和历史数据代理任务，返回任务身份、方法和页面入口。", {
+            "keyword": {"type": "string", "maxLength": 120},
+            "method": OPTIMIZATION_METHOD,
+            "status": {"type": "string", "enum": ["DRAFT", "GENERATED", "IN_PROGRESS", "COMPLETED",
+                                                    "QUEUED", "RUNNING", "FAILED", "CANCELLED", "BLOCKED"]},
+            "archived": {"type": "boolean"}, "offset": OPTIMIZATION_OFFSET,
+        }),
+        tool("get_optimization_task", "读取共享实验优化任务的字段、就绪状态、结果摘要及原任务链接。", {
+            "task_id": STRING, "method": OPTIMIZATION_METHOD,
+            "section": {"type": "string", "enum": ["RESULTS", "FIELDS", "READINESS", "SUMMARY", "GROUPS", "HISTORY", "ROUNDS", "EVIDENCE"],
+                        "description": "RESULTS 为完整详情，FIELDS 为字段配置，READINESS 为方法就绪检查，SUMMARY 为页面统计摘要，EVIDENCE 为已保存的文献依据。GROUPS 与 HISTORY 用于正交及田口，ROUNDS 用于贝叶斯轮次。"},
+            "offset": OPTIMIZATION_OFFSET,
+        }, ["task_id", "method"]),
+        tool(RESEARCH_BASIS_BIND, "将已读取的文献依据绑定到用户指定的正交或田口任务，返回任务依据页。", {
+            "task_id": STRING, "project_id": STRING,
+            "source_refs": {"type": "array", "minItems": 1, "maxItems": 100, "items": EVIDENCE_REF},
+            "research_basis": {**RESEARCH_BASIS, "minItems": 1},
+        }, ["task_id", "source_refs", "research_basis"]),
         tool("get_compute_result", "按真实运行id读取状态、候选和模型绑定；结果未知时先查原操作回执。", {
             "kind": KINDS, "run_id": STRING,
         }, ["kind", "run_id"]),
     )
-    return CapabilityPack("business-data", "9", INSTRUCTIONS, specs, ("business_search", "business_read", "business_read_many", "business_export_records", "business_links", "business_query"),
-                          {spec["name"]: handler(spec["name"]) for spec in specs}, mutations=frozenset(COMPUTATIONS | {"experiment_conversion"}))
+    return CapabilityPack(
+        "business-data", "13", INSTRUCTIONS, specs,
+        ("business_search", "business_read", "business_read_many", "business_export_records", "business_links",
+         "business_query", "get_compute_context", "list_optimization_tasks", "get_optimization_task"),
+        {spec["name"]: handler(spec["name"]) for spec in specs},
+        mutations=frozenset(COMPUTATIONS | {"experiment_conversion", RESEARCH_BASIS_BIND}),
+    )

@@ -247,6 +247,7 @@ public class KnowledgeFileTranslationService implements AsyncJobHandler {
                 source.languages().sourceLanguage(), source.languages().targetLanguage());
         if (source.document() == null) key += ":private:" + source.user();
         if ("audio".equals(input.format().kind())) key += ":transcript-text";
+        if ("xlsx".equals(input.format().extension())) key += ":inline-cell-write";
         try {
             return "kb-file-translation:" + HexFormat.of().formatHex(
                     MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8))) + ":";

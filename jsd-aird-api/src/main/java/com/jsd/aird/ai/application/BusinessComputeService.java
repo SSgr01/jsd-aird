@@ -36,8 +36,11 @@ public class BusinessComputeService {
     private final com.jsd.aird.iam.api.AuthorizationService authorization;
     private final com.jsd.aird.ops.application.port.AuditLogFacade audit;
     private com.jsd.aird.rnd.api.ResearchExperimentFacade sourceAccess;
+    private ResearchSourceTables sourceTables;
     @org.springframework.beans.factory.annotation.Autowired
     void experimentAccess(com.jsd.aird.rnd.api.ResearchExperimentFacade sourceAccess) { this.sourceAccess=sourceAccess; }
+    @org.springframework.beans.factory.annotation.Autowired
+    void researchSourceTables(ResearchSourceTables sourceTables) { this.sourceTables = sourceTables; }
     public BusinessComputeService(BusinessDataService data, BusinessExistingData existing, PredictionService predictions,
             FormulaDesignService formulas, OptimizationService optimizations, PredictionRepository predictionRecords,
             FormulaDesignRepository formulaRecords, OptimizationRepository optimizationRecords, ObjectMapper json,
@@ -59,11 +62,14 @@ public class BusinessComputeService {
         };
         var type = TYPES.get(kind); if (type == null) throw new ApiException(ApiErrorCode.BAD_REQUEST, "未知计算类型");
         UUID runId = optionalId(args, "run_id");
-        data.require(type, runId, action.startsWith("run_") ? "EXECUTE" : "READ", args);
         if ("get_compute_context".equals(action)) {
+            // Optimization data-table readers enforce the page and source permissions themselves.
+            if (!"EXPERIMENT_OPTIMIZATION".equals(kind) || args.hasNonNull("training_run_id"))
+                data.require(type, runId, "READ", args);
             var response = context(kind, args); response.set("request_contract", contract(kind)); return response;
         }
         if ("get_compute_result".equals(action)) return result(kind, uuid(args, "run_id"));
+        data.require(type, runId, action.startsWith("run_") ? "EXECUTE" : "READ", args);
         String key = args.path("operation_key").asText();
         if (!key.matches("[a-f0-9]{64}")) throw new ApiException(ApiErrorCode.BAD_REQUEST, "计算调用缺少服务端操作身份");
         if(jdbc!=null) {
@@ -99,7 +105,8 @@ public class BusinessComputeService {
         if (!(args.path("request") instanceof ObjectNode request)) throw new ApiException(ApiErrorCode.BAD_REQUEST, "需要按计算上下文填写 request");
         if("EXPERIMENT_OPTIMIZATION".equals(kind)&&request.hasNonNull("trainingRunId")) {
             var resolved=trainingSelection(uuid(request,"trainingRunId"),args);
-            for(var field:List.of("bounds","formulaTotal","direction"))if(request.has(field))resolved.set(field,request.path(field).deepCopy());
+            for(var field:List.of("algorithm","bounds","formulaTotal","direction","targetValue","tolerance","candidateCount","roundPolicy"))
+                if(request.has(field))resolved.set(field,request.path(field).deepCopy());
             request=resolved;
         }
         if(activities!=null)activities.check(args);
@@ -179,6 +186,13 @@ public class BusinessComputeService {
                     .put("formulaTotal", "按g记录且选中完整配方时的候选总克数；不提供时沿用历史一致的总量。服务端保持配方总量约束，固定原料通过bounds.minimum=maximum指定")
                     .put("direction", "MAXIMIZE或MINIMIZE")
                     .put("access_note", "当前底层服务会冻结整张数据集，包含未授权样品时阻止提交");
+                if ("EXPERIMENT_OPTIMIZATION".equals(kind)) fields
+                    .put("algorithm", "HISTORICAL_OLS 表示历史数据代理推荐，按预测目标排序且只生成一次；GAUSSIAN_PROCESS_EI 表示贝叶斯优化，省略时默认贝叶斯")
+                    .put("direction", "MAXIMIZE、MINIMIZE 或 MATCH")
+                    .put("targetValue", "MATCH 时必填，单目标标称值，沿用目标单位")
+                    .put("tolerance", "MATCH 时必填，大于 0 的对称绝对容差，沿用目标单位")
+                    .put("candidateCount", "推荐 1 至 8 组，历史数据代理请使用此字段；贝叶斯提供 roundPolicy 时采用 groupsPerRound")
+                    .put("roundPolicy", "仅用于贝叶斯：{groupsPerRound, totalGroups?, maxRounds?, patience?, minimumImprovementPercent?}；连续改善不足的两个参数须一起提供");
             }
         }
         return contract;
@@ -250,15 +264,23 @@ public class BusinessComputeService {
     }
     private ObjectNode authorizeDataset(JsonNode raw, boolean allRequired) {
         var result = json.createObjectNode();
-        for (var field : List.of("id", "name", "projectionVersion", "sourceDatasetIds")) if (raw.has(field)) result.set(field, raw.path(field).deepCopy());
+        for (var field : List.of("id", "name", "projectionVersion", "sourceDatasetIds",
+                "sourceType", "sourceVersion", "entryType", "sheetName")) {
+            if (raw.has(field)) result.set(field, raw.path(field).deepCopy());
+        }
         var rows = result.putArray("rows"); var checked = new HashMap<String,Boolean>();
         for (var row : raw.path("rows")) {
-            String id = row.path("sourceExperimentId").asText(); String version = row.path("versionId").asText();
-            String key = id + ":" + version;
+            boolean table = row.hasNonNull("sourceTableId");
+            String id = row.path(table ? "sourceTableId" : "sourceExperimentId").asText();
+            String version = row.path("versionId").asText();
+            String key = (table ? "table:" : "experiment:") + id + ":" + version;
             boolean permitted = checked.computeIfAbsent(key, ignored -> {
                 if (id.isBlank() || version.isBlank()) return false;
                 try {
-                    if(sourceAccess!=null)sourceAccess.requireReadableVersion(ActorContext.required().organizationId(),UUID.fromString(id),UUID.fromString(version));
+                    if (table) {
+                        if (sourceTables == null) return false;
+                        sourceTables.verifyRow(row);
+                    } else if(sourceAccess!=null)sourceAccess.requireReadableVersion(ActorContext.required().organizationId(),UUID.fromString(id),UUID.fromString(version));
                     else {
                         var ref = json.createObjectNode().put("type", "EXPERIMENT").put("id", id).put("version_id", version);
                         existing.invoke("business_read", json.createObjectNode().set("ref", ref));
@@ -293,7 +315,9 @@ public class BusinessComputeService {
     }
     public ObjectNode result(String kind, UUID id) {
         String type = TYPES.get(kind); if (type == null) throw new ApiException(ApiErrorCode.BAD_REQUEST);
-        data.require(type, id, "READ", json.createObjectNode().put("run_id", id.toString()));
+        // OptimizationService.get enforces run ownership and frozen-source access.
+        if (!"EXPERIMENT_OPTIMIZATION".equals(kind))
+            data.require(type, id, "READ", json.createObjectNode().put("run_id", id.toString()));
         ObjectNode body = switch (kind) {
             case "MODEL_TRAINING" -> {
                 var run=(ObjectNode)modeling.run(id).deepCopy();authorizeDataset(run.path("datasetSnapshot"),true);
@@ -306,13 +330,26 @@ public class BusinessComputeService {
             default -> throw new ApiException(ApiErrorCode.BAD_REQUEST);
         };
         if(activities!=null)body.set("activity",activities.authorizedContext(kind,id));
-        if (body.path("frozenRequest").path("datasetSnapshot").isObject()) authorizeDataset(body.path("frozenRequest").path("datasetSnapshot"), true);
-        if(rawMaterials!=null)rawMaterials.authorizeSnapshot(body.path("frozenRequest").path("materialDossiers"));
+        if (!"EXPERIMENT_OPTIMIZATION".equals(kind)) {
+            if (body.path("frozenRequest").path("datasetSnapshot").isObject())
+                authorizeDataset(body.path("frozenRequest").path("datasetSnapshot"), true);
+            if (rawMaterials != null) rawMaterials.authorizeSnapshot(body.path("frozenRequest").path("materialDossiers"));
+        }
         // Workbook/editor and model weight snapshots stay with the authoritative service.
         var lineage = json.createObjectNode();
         var frozen = body.path("frozenRequest");
-        for (var key : List.of("datasetId", "datasetIds", "datasetName", "target", "targetName", "features", "selectedRowIdsByDataset", "projectionVersion", "parentRunId", "materialDossiers", "observationManifest"))
+        for (var key : List.of("datasetId", "datasetIds", "datasetName", "target", "targetName", "features", "selectedRowIdsByDataset", "projectionVersion", "parentRunId", "materialDossiers", "observationManifest", "roundPolicy", "roundState"))
             if (frozen.has(key)) lineage.set(key, frozen.path(key));
+        if ("EXPERIMENT_OPTIMIZATION".equals(kind)) {
+            lineage.set("direction", frozen.path("direction"));
+            for (var field : List.of("targetValue", "tolerance", "algorithm"))
+                if (frozen.has(field)) lineage.set(field, frozen.path(field));
+            for (var column : frozen.path("columns"))
+                if (frozen.path("target").asText().equals(column.path("code").asText())) {
+                    lineage.set("targetField", column);
+                    break;
+                }
+        }
         body = (ObjectNode)clean(body); body.remove(List.of("frozenRequest", "frozenBaseline", "frozenEvidence"));
         if (!lineage.isEmpty()) body.set("data_lineage", lineage);
         body.put("id", id.toString()).put("kind", kind).put("result_semantics", "模型估计与候选方案，实测值另行记录");

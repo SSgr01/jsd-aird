@@ -312,7 +312,7 @@ def create_app(settings=None, store=None, service=None):
             result = await delete_session(store, user, body)
             await service.memory.forget_session(user, body["session_id"])
             return result
-        if body.get("session_id") and action in {"register", "admit", "admission-state", "admission-renew", "admission-release", "run-state", "run-diagnostics", "ownership", "restore", "auxiliary-admit", "gate", "tool", "native-tool"}:
+        if body.get("session_id") and action in {"register", "admit", "admission-state", "admission-renew", "admission-release", "run-state", "run-diagnostics", "run-translations", "ownership", "restore", "auxiliary-admit", "gate", "tool", "native-tool"}:
             from aird_agent.core.session_deletion import require_session_available
             await require_session_available(store, user, body["session_id"])
         if user.scope == "folder-conversion":
@@ -401,6 +401,16 @@ def create_app(settings=None, store=None, service=None):
                 raise HTTPException(403,"SESSION_NOT_OWNED")
             return await (service.cancel(user,run["id"]) if action=="run-cancel"
                           else service.resume(user,run["id"],expected_turn=body.get("turn")))
+        if action == "run-translations":
+            conversation = await service.session_conversation(user, body["session_id"])
+            if not conversation:
+                return {"files": []}
+            turn = body.get("turn")
+            if type(turn) is not int or turn < 0:
+                raise HTTPException(422, "INVALID_TURN")
+            await service.authorize_conversation(user, conversation)
+            from aird_agent.capabilities.file_translation import translation_receipts
+            return {"files": await translation_receipts(store, user, conversation["id"], turn)}
         if action in {"run-state", "run-diagnostics"}:
             conversation = await service.session_conversation(user, body["session_id"])
             if not conversation:

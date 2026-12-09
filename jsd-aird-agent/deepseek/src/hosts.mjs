@@ -197,6 +197,7 @@ export class Hosts {
       GIT_CEILING_DIRECTORIES: dirname(executionRoot).replaceAll('\\','/'),
       JSD_DSH_IDENTITY: JSON.stringify(identity),
       JSD_DSH_INTERNAL_KEY: internalKey, JSD_DSH_CONTROL_URL: config.controlUrl,
+      JSD_DSH_JAVA_URL: config.javaUrl,
       JSD_DSH_RUNTIME_SECRET: config.secret, JSD_DSH_EXECUTION_ROOT: executionRoot,
       JSD_DSH_STAGE_TIMING: process.env.JSD_AIRD_HARNESS_STAGE_TIMING || 'false',
       JSD_DSH_BOOT_TIMING: config.entryTiming ? 'true' : 'false',

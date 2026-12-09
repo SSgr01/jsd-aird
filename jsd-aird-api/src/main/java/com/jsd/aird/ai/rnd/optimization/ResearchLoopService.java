@@ -28,6 +28,8 @@ public class ResearchLoopService {
     private final ObjectMapper json;
     private final ConfigurationHashing hashing;
     private final com.jsd.aird.mdm.api.RawMaterialFacade rawMaterials;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private ResearchSourceTables sourceTables;
     public ResearchLoopService(OptimizationRepository runs,AgentExperimentFacade drafts,ResearchExperimentFacade experiments,
             ResearchObservationService observations,ResearchActivityService activities,AuthorizationService authorization,
             JdbcTemplate jdbc,ObjectMapper json,ConfigurationHashing hashing,com.jsd.aird.mdm.api.RawMaterialFacade rawMaterials) {
@@ -42,8 +44,13 @@ public class ResearchLoopService {
         activities.authorizedContext("EXPERIMENT_OPTIMIZATION",id);
         if(rawMaterials!=null)rawMaterials.authorizeSnapshot(run.request().path("materialDossiers"));
         var checked=new HashSet<String>();
-        for(var row:run.request().path("datasetSnapshot").path("rows"))if(checked.add(row.path("sourceExperimentId").asText()+":"+row.path("versionId").asText()))
-            experiments.requireReadableVersion(actor.organizationId(),UUID.fromString(row.path("sourceExperimentId").asText()),UUID.fromString(row.path("versionId").asText()));
+        for(var row:run.request().path("datasetSnapshot").path("rows"))if(checked.add(row.path("sourceExperimentId").asText()+":"+row.path("versionId").asText())) {
+            if (row.hasNonNull("sourceTableId")) {
+                if (sourceTables == null) throw new ApiException(ApiErrorCode.NOT_FOUND);
+                sourceTables.verifyRow(row);
+            } else experiments.requireReadableVersion(actor.organizationId(),UUID.fromString(row.path("sourceExperimentId").asText()),
+                    UUID.fromString(row.path("versionId").asText()));
+        }
         return run;
     }
 
@@ -69,10 +76,23 @@ public class ResearchLoopService {
         }
         var request=normalizedRequest(args,run);
         var activity=activities.authorizedContext("EXPERIMENT_OPTIMIZATION",id);
+        boolean historical = "HISTORICAL_GP_BO".equals(run.request().path("mode").asText());
+        var taskId = historical ? runs.bayesianTaskId(actor.organizationId(), actor.userId(), id) : null;
+        if (historical) runs.lockBayesianTask(actor.organizationId(), taskId);
         var prior=drafts.receipt(args.path("operation_key").asText());
         if("SUCCEEDED".equals(prior.path("status").asText())) {
             // RND compares the complete normalized request before returning the existing draft.
             return drafts.createDraft(request,null);
+        }
+        if (historical && runs.bayesianTaskEnded(actor.organizationId(), taskId))
+            throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT, "任务已结束");
+        if (historical && runs.skippedBayesianGroups(actor.organizationId(), id).stream().anyMatch(seen::contains))
+            throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT, "所选方案包含已跳过的实验组");
+        if ((run.request().has("roundPolicy") || OptimizationService.isHistoricalSurrogate(run.request())) && jdbc.queryForList("""
+                SELECT research_candidate_id FROM ai.research_experiment_link_v2
+                WHERE organization_id=? AND research_run_id=?
+                """, UUID.class, actor.organizationId(), id).stream().anyMatch(seen::contains)) {
+            throw invalid("所选方案已关联实验，请打开原实验记录");
         }
         var workbook=ResearchDraftWorkbook.build(json,run.baseline(),run.request(),candidates);
         var result=drafts.createDraft(request,workbook);
@@ -127,10 +147,20 @@ public class ResearchLoopService {
     }
 
     public ObjectNode context(ObjectNode args) {
+        return context(args, true);
+    }
+
+    ObjectNode resultContext(UUID runId) {
+        return (ObjectNode) context(json.createObjectNode().put("run_id", runId.toString()), false).path("runs").get(0);
+    }
+
+    private ObjectNode context(ObjectNode args, boolean includeDraftOptions) {
         var actor=ActorContext.required();var out=json.createObjectNode();var items=out.putArray("runs");
         UUID project=args.hasNonNull("project_id")?UUID.fromString(args.path("project_id").asText()):null;
-        activities.requireProject(project);out.set("activities",activities.projectActivities(project));
-        var categories=drafts.read("draft_options",json.createObjectNode()).path("categories");
+        if (includeDraftOptions) {
+            activities.requireProject(project);out.set("activities",activities.projectActivities(project));
+        }
+        JsonNode categories = null;
         List<UUID> ids=args.hasNonNull("run_id")?List.of(UUID.fromString(args.path("run_id").asText())):
             jdbc.queryForList("""
                 SELECT DISTINCT r.id,r.created_at FROM ai.research_run_v2 r
@@ -175,15 +205,76 @@ public class ResearchLoopService {
             }
             var actual=observations.observations(actor.organizationId(),id);item.set("observations",json.valueToTree(actual));
             long eligible=actual.stream().filter(o->"COMPARABLE".equals(o.path("comparisonStatus").asText())).count();
-            item.put("comparableCount",eligible).put("nextAction",eligible>0?"可继续下一轮优化":links.isEmpty()?"选择推荐方案并生成实验草稿":"在关联实验中填写读数并完成现有流程");
+            boolean surrogate = OptimizationService.isHistoricalSurrogate(run.request());
+            item.put("comparableCount",eligible).put("nextAction",eligible>0
+                    ? (surrogate ? "比较模型预测与正式读数" : "可继续下一轮优化")
+                    : links.isEmpty() ? "选择推荐方案并生成实验草稿" : "在关联实验中填写读数并完成现有流程");
+            var nextRoundId = surrogate ? null : runs.nextHistoricalRoundId(actor.organizationId(), actor.userId(), id).orElse(null);
+            if (nextRoundId != null) item.put("nextRoundId", nextRoundId.toString());
+            if (!surrogate && "HISTORICAL_GP_BO".equals(run.request().path("mode").asText())) {
+                var task = runs.bayesianTaskId(actor.organizationId(), actor.userId(), id);
+                if (runs.bayesianTaskEnded(actor.organizationId(), task)) {
+                    item.put("taskEnded", true).put("nextAction", "任务已结束");
+                }
+            }
+            if (!surrogate && "HISTORICAL_GP_BO".equals(run.request().path("mode").asText())
+                    && run.request().path("baseRows").isArray() && "SUCCEEDED".equals(run.executionStatus())) {
+                var training = BayesianRoundBudget.trainingData(run.request(), observations.trainingManifest(actor.organizationId(), id),
+                        row -> observations.currentSource(actor.organizationId(), row));
+                var budget = BayesianRoundBudget.status(run, training.readings());
+                item.set("budget", json.valueToTree(budget));
+                if (budget.newReadings() > 0 && budget.stopReason() == null) {
+                    var blocker = BayesianRoundBudget.trainingBlocker(run.request(), training);
+                    if (blocker != null) item.put("continuationBlocker", blocker);
+                }
+                var frozen = run.request().path("observationManifest");
+                item.set("includedReadings", authorizedReadings(actor.organizationId(), frozen));
+                var used = new HashSet<String>();
+                frozen.forEach(source -> used.add(BayesianRoundBudget.identity(source)));
+                var pending = item.putArray("eligibleReadings");
+                for (var source : training.readings()) {
+                    if (!used.contains(BayesianRoundBudget.identity(source))) reading(pending, source);
+                }
+                if (nextRoundId != null) {
+                    var next = requireRun(nextRoundId, "READ");
+                    item.put("nextRoundStatus", next.executionStatus());
+                    if ("SUCCEEDED".equals(next.executionStatus())) {
+                        item.set("nextIncludedReadings", authorizedReadings(actor.organizationId(),
+                                next.request().path("observationManifest")));
+                    }
+                }
+            }
+            if ("DATA_SAMPLE_REVISION".equals(run.baselineType())) {
+                item.put("standaloneSource", true).put("nextAction", "查看推荐方案");
+                continue;
+            }
+            if (!includeDraftOptions) continue;
             var baseline=experiments.record(actor.organizationId(),run.baselineEntityId(),run.baselineVersionId());
             var defaults=item.putObject("draftDefaults").put("title",ResearchWording.business(run.request().path("targetName").asText())+" · 配方优化")
                 .put("templateVersionId",run.baseline().path("templateVersionId").asText());
             if(baseline.hasNonNull("categoryId"))defaults.set("categoryId",baseline.path("categoryId"));
+            if (categories == null) categories = drafts.read("draft_options", json.createObjectNode()).path("categories");
             item.set("draftCategories",categories);
             if(baseline.hasNonNull("projectId"))defaults.set("projectId",baseline.path("projectId"));
         }
         return out;
+    }
+
+    private JsonNode authorizedReadings(UUID org, JsonNode manifest) {
+        var readings = json.createArrayNode();
+        for (var source : manifest) {
+            experiments.requireReadableVersion(org, UUID.fromString(source.path("experimentId").asText()),
+                    UUID.fromString(source.path("experimentVersionId").asText()));
+            reading(readings, source);
+        }
+        return readings;
+    }
+
+    private void reading(com.fasterxml.jackson.databind.node.ArrayNode output, JsonNode source) {
+        var item = output.addObject();
+        for (var field : List.of("experimentId", "experimentVersionId", "sampleKey", "candidateId", "value")) {
+            if (source.has(field)) item.set(field, source.path(field));
+        }
     }
     private ApiException invalid(String message){return new ApiException(ApiErrorCode.VALIDATION_ERROR,message);}
 }

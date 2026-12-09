@@ -1,6 +1,7 @@
 package com.jsd.aird.kb.application;
 
 import java.io.InputStream;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.jsd.aird.iam.api.AuthorizationService;
@@ -13,6 +14,7 @@ import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.security.ActorContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class TranslationUploads implements FileReadPolicy {
@@ -38,6 +40,26 @@ public class TranslationUploads implements FileReadPolicy {
                 """, file.fileId(), actor.organizationId(), actor.userId(), file.originalName(), file.contentType(),
                 file.size(), file.sha256());
         return file.fileId();
+    }
+
+    public Optional<UUID> find(String name, String sha256) {
+        var actor = ActorContext.required();
+        requireAi(actor.organizationId(), actor.userId());
+        return jdbc.queryForList("""
+                SELECT u.id FROM kb.translation_upload u JOIN ops.file_object f ON f.id=u.id
+                WHERE u.organization_id=? AND u.user_id=? AND u.sha256=? AND u.original_name=?
+                  AND f.status<>'DELETED'
+                ORDER BY f.created_at, u.id LIMIT 1
+                """, UUID.class, actor.organizationId(), actor.userId(), sha256, name).stream().findFirst();
+    }
+
+    @Transactional
+    public UUID stageOnce(FileStorageFacade.StoredFile source) {
+        var actor = ActorContext.required();
+        jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", String.class,
+                "translation:" + actor.organizationId() + ":" + actor.userId() + ":" + source.sha256());
+        return find(source.originalName(), source.sha256()).orElseGet(() ->
+                stage(source.originalName(), source.contentType(), source.stream()));
     }
 
     VersionRow version(UUID organization, UUID user, UUID id) {

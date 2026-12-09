@@ -830,23 +830,7 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
         [originalPdfSlot]:{kind:'keyed',scope:'session',inject:{hooks:{tabInfo:(_standard,info)=>info}}},
       },
     },OriginalBody));
-    // Each child slot has one owner. Reuse the native registration in our own
-    // seat, including its viewing store, locale and tab lifetime injection.
-    // Subscribe because the native lazy renderer may register after this entry.
-    scope.slots.inject(originalPdfSlot, () => {
-      let current, dispose;
-      const sync = () => {
-        const entry = scope.slots.entriesOfSlot('sidebar.right.tab.document')
-          .find(item => item.options.key === nativePdfKey);
-        if (entry === current) return;
-        dispose?.(); current = entry;
-        dispose = entry && scope.slots.register({name:originalPdfSlot,key:nativePdfKey,
-          store:entry.store,inject:entry.inject,locale:entry.locale},entry.component);
-      };
-      const unsubscribe = scope.slots.subscribe('sidebar.right.tab.document',sync);
-      sync();
-      return () => {unsubscribe();dispose?.();};
-    });
+    registerNativePdfSlot(scope, originalPdfSlot);
     scope.effect(() => {
       const open = event => {
         if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -876,6 +860,25 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       return () => document.removeEventListener('click',open,true);
     });
   }
+  function registerNativePdfSlot(scope, slot) {
+    // Each child slot has one owner. Reuse the native registration in our own
+    // seat, including its viewing store, locale and tab lifetime injection.
+    // Subscribe because the native lazy renderer may register after this entry.
+    scope.slots.inject(slot, () => {
+      let current, dispose;
+      const sync = () => {
+        const entry = scope.slots.entriesOfSlot('sidebar.right.tab.document')
+          .find(item => item.options.key === nativePdfKey);
+        if (entry === current) return;
+        dispose?.(); current = entry;
+        dispose = entry && scope.slots.register({name:slot,key:nativePdfKey,
+          store:entry.store,inject:entry.inject,locale:entry.locale},entry.component);
+      };
+      const unsubscribe = scope.slots.subscribe('sidebar.right.tab.document',sync);
+      sync();
+      return () => {unsubscribe();dispose?.();};
+    });
+  }
   function ResourceBody({ useTabInfo }) {
     const {tab} = useTabInfo();
     const token = tab.navigation.address.split('/').at(-1);
@@ -903,7 +906,159 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
   function knowledgePdfPath(path) {
     return /^\/api\/v1\/knowledge\/documents\/[a-f0-9-]{36}\/versions\/[a-f0-9-]{36}\/content$/.test(path);
   }
+  function translationReaderQuery(href) {
+    const address = new URL(href, location.origin);
+    if (address.origin !== location.origin || address.pathname !== '/render/translation' || address.hash) return '';
+    const query = address.searchParams;
+    const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+    if (query.get('watch') !== '1' || !uuid.test(query.get('uploadId') || '')) return '';
+    if (!['true','false'].includes(query.get('pdf')) ||
+        (query.get('pdf') === 'true' && !uuid.test(query.get('batchId') || ''))) return '';
+    const parameters = new Set(['uploadId','name','pdf','sourceLanguage','targetLanguage','watch','batchId','firstPage','lastPage']);
+    for (const key of query.keys()) if (!parameters.has(key) || query.getAll(key).length !== 1) return '';
+    return query.toString();
+  }
+  function openTranslationResult(scope, query) {
+    return scope.sidebarRight.openResource('dsh-resource://enterprise-translation/'+encode(query));
+  }
   function registerTranslationCommands(scope) {
+    const tabKey = '@jsd-aird/translation-result';
+    const officePdfSlot = '@jsd-aird/translation.pdf';
+    const {IconCompareSplitOutlineRegular, IconDownloadOutlineRegular} = require('@deepseek-ai/dsh-client-ui-primitives');
+    function translationQueryOf(address) {
+      const token = address.split('/').at(-1);
+      try {
+        const query = decode(token);
+        return typeof query === 'string' ? query : '';
+      } catch {
+        return '';
+      }
+    }
+    function PresentationPane({query, side, label, hidden, useTabInfo, renderSlot}) {
+      const {tab} = useTabInfo();
+      const signal = React.useMemo(()=>AbortSignal.any([tab.signal]),[tab.signal]);
+      const paneTabInfo = React.useCallback(() => {
+        const info = useTabInfo();
+        return {...info, tab:{...info.tab, id:info.tab.id+'-translation-'+side, signal}};
+      }, [useTabInfo, side, signal]);
+      const [bytes, setBytes] = useState();
+      const [status, setStatus] = useState('正在生成预览…');
+      const [attempt, setAttempt] = useState(0);
+      const [failed, setFailed] = useState(false);
+      useEffect(()=>{
+        const controller = new AbortController();
+        const requestSignal = AbortSignal.any([controller.signal, signal]);
+        let timer;
+        async function load() {
+          try {
+            if (side === 'content') {
+              const job = await fetch('/api/v1/translations/jobs?'+query,{signal:requestSignal});
+              if (!job.ok) throw new Error('无法读取翻译进度');
+              const value = (await job.json()).data;
+              if (['READY','QUEUED','RUNNING','RETRY_WAIT'].includes(value.status)) {
+                setStatus(value.status === 'RUNNING' ? '翻译中 '+value.progress+'%' : '等待翻译…');
+                timer = setTimeout(load, 2000);
+                return;
+              }
+              if (value.status !== 'SUCCEEDED') throw new Error('翻译未完成');
+            }
+            setStatus('正在生成预览…');
+            const response = await fetch(base+'business/translation-preview/'+side+'?'+query,{signal:requestSignal});
+            if (!response.ok) throw new Error('暂时无法预览此演示文稿');
+            const data = new Uint8Array(await response.arrayBuffer());
+            if (!requestSignal.aborted) setBytes(data);
+          } catch (error) {
+            if (requestSignal.aborted) return;
+            setStatus(error.message);
+            setFailed(true);
+          }
+        }
+        void load();
+        return ()=>{controller.abort();clearTimeout(timer);};
+      }, [attempt, query, side, signal]);
+      return h('section',{hidden,'aria-label':label,className:'jsd-presentation-pane'},
+        bytes ? renderSlot(officePdfSlot,{
+          resourceAddress:tab.navigation.address+'/'+side,content:{kind:'bytes',data:bytes},wrap:false,
+          scrollportRef:()=>{},addResource:()=>{},setResources:()=>{},
+        },{entryKey:nativePdfKey,hookContext:paneTabInfo}) : h('div',{className:'jsd-presentation-status'},
+          h('p',{role:failed ? 'alert' : 'status'},status),
+          failed && button('重试',()=>{setFailed(false);setAttempt(value=>value+1);})));
+    }
+    function PresentationTranslation({query,useTabInfo,renderSlot}) {
+      const [view,setView] = useState('content');
+      const [showOriginal,setShowOriginal] = useState(false);
+      const params = new URLSearchParams(query);
+      const label = (key,fallback) => {
+        const language = params.get(key) || fallback;
+        return Object.hasOwn(pdfLanguages,language) ? pdfLanguages[language].code : language.toUpperCase();
+      };
+      const sourceLabel = label('sourceLanguage','en'), targetLabel = label('targetLanguage','zh-CN');
+      const downloadLabel = {original:'下载原文件',content:'下载译文',comparison:'下载对照'}[view];
+      const switchView = next => {
+        setView(next);
+        if (next !== 'content') setShowOriginal(true);
+      };
+      return h('div',{className:'jsd-presentation-preview'},
+        h('div',{className:'jsd-presentation-toolbar'},
+          h('div',{className:'jsd-translation-modes',role:'group','aria-label':'阅读模式'},
+            ...[['original',sourceLabel],['content',targetLabel],['comparison','双栏对照']].map(([mode,title])=>
+              button(mode === 'comparison' ? h(IconCompareSplitOutlineRegular,{size:15}) : title,()=>switchView(mode),
+                {key:mode,title,'aria-label':title,'aria-pressed':view === mode,className:'jsd-pdf-mode-button'}))),
+          h('a',{href:'/api/v1/translations/'+view+'?'+query,download:'',className:'jsd-presentation-download'},
+            h(IconDownloadOutlineRegular,{size:15}),downloadLabel)),
+        h('div',{className:'jsd-presentation-panes','data-view':view},
+          showOriginal && h(PresentationPane,{query,side:'original',label:sourceLabel,hidden:view === 'content',useTabInfo,renderSlot}),
+          h(PresentationPane,{query,side:'content',label:targetLabel,hidden:view === 'original',useTabInfo,renderSlot})));
+    }
+    function TranslationResultTab({useTabInfo,renderSlot}) {
+      const {tab} = useTabInfo();
+      const query = translationQueryOf(tab.navigation.address);
+      if (!query) return h('p',{role:'alert',className:'jsd-resource'},'译文地址无效');
+      const name = new URLSearchParams(query).get('name');
+      if (/\.pptx?$/i.test(name || '')) return h(PresentationTranslation,{key:query,query,useTabInfo,renderSlot});
+      return h('iframe',{
+        className:'jsd-translation-reader-frame',title:name ? '译文 · '+name : '译文',
+        src:'/render/translation?'+query,
+      });
+    }
+    scope.effect(()=>scope.sidebarRightTabs.register({id:tabKey,kind:'enterprise-translation',
+      patterns:['dsh-resource://enterprise-translation/**'],
+      title:address=>{
+        const query = translationQueryOf(address);
+        return new URLSearchParams(query).get('name') || '译文';
+      }}));
+    scope.slots.inject('sidebar.right.pane.tab',()=>scope.slots.register({
+      name:'sidebar.right.pane.tab',key:tabKey,children:{
+        [officePdfSlot]:{kind:'keyed',scope:'session',inject:{hooks:{tabInfo:(_standard,info)=>info}}},
+      },
+    },TranslationResultTab));
+    registerNativePdfSlot(scope, officePdfSlot);
+    function TranslationLinks({turn,sessionId}) {
+      const [links,setLinks] = useState([]);
+      const number = turn.turn;
+      React.useEffect(()=>{
+        const controller = new AbortController();
+        api('run-translations',{session_id:sessionId,turn:number},controller.signal).then(value=>{
+          if (controller.signal.aborted) return;
+          setLinks(value.files.flatMap(file=>{
+            const query = translationReaderQuery(file.url);
+            return query ? [[query,file.name]] : [];
+          }));
+        }).catch(()=>{});
+        return ()=>controller.abort();
+      },[sessionId,number]);
+      if (!links.length) return null;
+      return h('ul',{'aria-label':'译文',className:'jsd-translation-links'},links.map(([query,name])=>
+        h('li',{key:query},h('a',{href:'/render/translation?'+query,className:'jsd-source-link',onClick:event=>{
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          void openTranslationResult(scope,query);
+        }},name))));
+    }
+    scope.slots.inject('conversation.chat.turnTail',()=>scope.slots.register({
+      name:'conversation.chat.turnTail',id:'enterprise-translation-links',
+      inject:sessionId=>({sessionId}),
+    },TranslationLinks));
     const eventName = 'jsd-translation-task';
     const tasksBySession = new Map();
     const emptyTasks = [];
@@ -930,15 +1085,22 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       }));
       return [...new Map(choices.filter(Boolean).reverse().map(choice=>[choice.path,choice])).values()].reverse();
     }
-    function parse(line) {
+    function parse(line, hasAttachments = false) {
       const command = /^\/翻译(?:\s|$)/.test(line);
-      if (!command && !/^(?:请(?:帮我)?\s*)?(?:(?:把|将).{0,100}?(?:论文|文献|PDF).{0,30}?翻(?:译)?(?:成|为)|翻译(?:一下)?(?:刚才|上面|这)?(?:那篇|这篇)?(?:论文|文献|PDF))/i.test(line)) return;
+      const citation = /^(?:请\s*)?(?:帮我\s*)?(?:(?:把|将).{0,100}?(?:论文|文献|PDF).{0,30}?翻(?:译)?(?:成|为)|翻译(?:一下)?(?:刚才|上面|这)?(?:那篇|这篇)?(?:论文|文献|PDF))/i.test(line);
+      const direct = /^(?:请\s*)?(?:帮我\s*)?(?:(?:把|将)[^，。；！？\n,;]{1,80}?翻(?:译)?|翻译(?:一下)?(?:这些|这几个|这个|所有|全部|附件|文件|文档|\s){0,6})(?:(?:成|为)\s*(?:简体中文|繁体中文|中文|英文|英语|日文|日语|韩文|韩语|法文|法语|德文|德语|俄文|俄语))?(?:\s*[，,]?\s*保留原(?:有)?格式)?[。！!\s]*$/i.test(line);
+      if (!command && !(hasAttachments ? direct : citation)) return;
       const names = Object.entries(pdfLanguages).sort(([,a],[,b])=>b.name.length-a.name.length);
-      const targetText = line.split(/翻(?:译)?(?:成|为)/).at(-1);
+      const [sourceText, ...target] = line.split(/翻(?:译)?(?:成|为)|译(?:成|为)/);
+      const targetText = target.at(-1) ?? line;
       const language = names.find(([,item])=>targetText.includes(item.name))?.[0] ??
-        (/繁体/.test(targetText) ? 'zh-TW' : /日语/.test(targetText) ? 'ja' : /韩语/.test(targetText) ? 'ko' : 'zh-CN');
+        (/繁体/.test(targetText) ? 'zh-TW' : /日语/.test(targetText) ? 'ja' : /韩语/.test(targetText) ? 'ko' :
+          /英语/.test(targetText) ? 'en' : 'zh-CN');
+      const namedSource = target.length && /(?:从|由)([^，。]+)$/.exec(sourceText)?.[1];
+      const sourceLanguage = namedSource && names.find(([,item])=>namedSource.includes(item.name))?.[0]
+        || (language==='en' ? 'zh-CN' : 'en');
       const page = line.match(/第\s*(\d+)\s*(?:[-–—至到]\s*(?:第\s*)?(\d+)\s*)?页/);
-      return {initialSourceLanguage:language==='en' ? 'zh-CN' : 'en',initialTargetLanguage:language,
+      return {initialSourceLanguage:sourceLanguage,initialTargetLanguage:language,
         initialRange:page ? {firstPage:Number(page[1]),lastPage:Number(page[2] || page[1])} : undefined};
     }
     async function start(sessionId, line, draftFiles) {
@@ -951,7 +1113,8 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
         }),
       ];
       if (!sources.length) return {kind:'error',text:'当前对话没有可翻译的论文引用或附件。'};
-      const task = {id:browserCrypto.generateBrowserUUID(),sources,settings:parse(line),state:translationUI.createTranslationSession()};
+      const task = {id:browserCrypto.generateBrowserUUID(),sources,settings:parse(line,draftFiles.length>0),
+        autoSubmit:draftFiles.length>0 || choices.length===1,state:translationUI.createTranslationSession()};
       publish(sessionId,[...tasksFor(sessionId),task]);
       return {kind:'success'};
     }
@@ -961,14 +1124,15 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       submitFiles:(args,files)=>start(sessionId,line ?? '/翻译 '+args,files),
     });
     scope.effect(()=>scope.inputTriggers.registerSource({
-      trigger:'/',name:'论文翻译',matchPlainEnter:true,
+      trigger:'/',name:'论文翻译',
+      matchPlainEnter:(line,envelope)=>Boolean(parse(line,envelope.attachments>0)),
       async candidates(_session,{query}) {
         return '翻译'.startsWith(query) ? [{name:'翻译',label:'翻译',value:'翻译',description:'翻译引用或附件'}] : [];
       },
       onPick({session}) {return {claim:claim(session.sessionId)};},
       async matchClaim({sessionId},token) {return token==='/翻译' ? claim(sessionId) : undefined;},
-      async matchEnter({sessionId},line) {
-        if (parse(line)) return {claim:claim(sessionId,line)};
+      async matchEnter({sessionId},line,_signal,envelope) {
+        if (parse(line,envelope?.attachments>0)) return {claim:claim(sessionId,line)};
       },
     }));
     function TranslationTasks({sessionId}) {
@@ -976,14 +1140,30 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
         window.addEventListener(eventName,callback);
         return ()=>window.removeEventListener(eventName,callback);
       },()=>tasksFor(sessionId));
-      const [hidden,setHidden] = useState([]);
+      const dock = useRef(null);
+      const [transcript,setTranscript] = useState(null);
+      const hasTasks = tasks.length > 0;
+      React.useLayoutEffect(()=>{
+        if (!hasTasks) return;
+        const composer = dock.current?.closest('[data-conversation-region="composer"]');
+        const scroll = composer?.parentElement;
+        if (!scroll?.matches('[data-conversation-scroll]')) return;
+        const host = document.createElement('div');
+        host.className = 'jsd-translation-transcript';
+        scroll.insertBefore(host,composer);
+        setTranscript(host);
+        return ()=>{
+          host.remove();
+          setTranscript(null);
+        };
+      },[sessionId,hasTasks]);
       if (!tasks.length) return null;
-      return h('section',{'aria-label':'翻译文件'},
-        hidden.some(id=>tasks.some(task=>task.id===id)) &&
-          button('翻译进度',()=>setHidden([])),
-        tasks.map(task=>h('div',{key:task.id,className:'jsd-chat-translation-panel',hidden:hidden.includes(task.id)},
-          h(translationUI.MultiFileTranslation,{sources:task.sources,retainedSession:task.state,...task.settings,
-            onClose:()=>setHidden(previous=>[...previous,task.id])}))));
+      const receipts = tasks.map(task=>h(translationUI.MultiFileTranslation,
+        {key:task.id,sources:task.sources,retainedSession:task.state,...task.settings,
+          inConversation:true,autoSubmit:task.autoSubmit,
+          onOpenResult:query=>openTranslationResult(scope,query)}));
+      return h('span',{ref:dock,className:'jsd-translation-dock-marker'},
+        transcript?.isConnected ? require('react-dom').createPortal(receipts,transcript) : null);
     }
     scope.slots.inject('conversation.input.dock',()=>scope.slots.register({
       name:'conversation.input.dock',id:'enterprise-pdf-translation',
@@ -1049,6 +1229,8 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       get_compute_context:'读取计算上下文',run_model_training:'建立模型',activate_trained_model:'启用模型',
       get_compute_result:'读取计算结果',get_compute_receipt:'查询操作回执',
       run_prediction:'预测配方表现',run_formula_design:'推荐配方',run_experiment_optimization:'推荐实验方案',
+      list_optimization_tasks:'查找实验优化任务',get_optimization_task:'读取实验优化结果',
+      bind_optimization_task_research_basis:'绑定优化任务文献依据',
       save_experiment_measurements:'保存实测草稿',get_experiment_loop:'读取实验进展',
       continue_experiment_optimization:'继续优化',get_research_briefing_context:'读取项目进展',
       report_check:'核查正式报告',report_save:'保存正式报告',artifact_save:'登记成果',
@@ -1061,12 +1243,19 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       try {value = JSON.parse(block.content?.filter(part=>part.type==='text').map(part=>part.text).join('') || '{}');}
       catch {value = {};}
       const rows = value.candidates || value.hits || value.entries || [];
+      const taskList = toolName === 'list_optimization_tasks';
+      const taskResult = toolName === 'get_optimization_task' || toolName === 'bind_optimization_task_research_basis';
+      const taskMethods = {ORTHOGONAL:'正交实验',TAGUCHI:'田口稳健设计',BAYESIAN:'贝叶斯优化',HISTORICAL_SURROGATE:'历史数据代理推荐'};
+      const optimizationLink = (path, label) =>
+        typeof path === 'string' && /^\/assistant\/experiment-optimization(?:\?(?:task=[a-f0-9-]{36}(?:&view=(?:analysis|evidence))?|runId=[a-f0-9-]{36}))?$/.test(path)
+          ? h('a',{href:path,target:'_blank',rel:'noopener',className:'jsd-source-link'},label) : null;
       const businessText = text => String(text || '').replace(/测试实验|验收|测试|模拟|验证/g,
         word => ({验收:'完成检查',测试:'测定',模拟:'研发参考',验证:'评估'})[word] || word);
       const query = businessText(block.args?.text('query'));
       const failed = block.isError || meta.failed || Boolean(value.error);
       const summary = failed ? '操作未完成' : phase !== 'result' ? query || '处理中' :
         toolName==='memory_manage' ? value.summary || '结果待核对' : toolName==='memory_search' ? rows.length+' 条记忆' :
+        taskList && Array.isArray(value.items) ? value.items.length+' 项任务' :
         meta.count !== undefined ? meta.count+' 条结果' : businessText(meta.summary) || '已完成';
       const content = rows.slice(0,8).map((row,index)=>h('section',{key:index},
         h('strong',null,row.title || row.name || row.source?.title || '结果 '+(index+1)),
@@ -1085,7 +1274,11 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
         open:expanded,expandable:phase==='result',onToggle:toggle,expandOnRowClick:true,
         running:phase!=='result',collapsedContent:h('span',{className:'jsd-tool-summary',title:summary},' · '+summary)},
         h('div',{className:'jsd-tool-content'},
-          failed ? h('p',{role:'status'},errorText) : content.length ? content : h('p',null,
+          failed ? h('p',{role:'status'},errorText) : taskList ? h(React.Fragment,null,
+            Array.isArray(value.items) && value.items.map(item => h('p',{key:item.id},
+              optimizationLink(item.path,item.title),taskMethods[item.method] && ' · '+taskMethods[item.method])),
+            h('p',null,optimizationLink(value.path,'打开任务列表'))) : taskResult ? h('p',null,
+            optimizationLink(value.path,value.title || '打开原任务')) : content.length ? content : h('p',null,
             toolName.startsWith('memory_') ? value.summary || meta.summary || '业务结果已返回' : businessText(value.summary || meta.summary) || '业务结果已返回'),
           sourceError && h('p',{role:'alert'},sourceError),
           (meta.sources || []).map((source,index)=>h('p',{key:'source-'+index},h('a',{href:source.url,className:'jsd-source-link',title:source.label},

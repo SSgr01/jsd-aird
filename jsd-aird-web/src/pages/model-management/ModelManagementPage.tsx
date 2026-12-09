@@ -74,12 +74,11 @@ function algorithmName(value: string) {
 }
 
 type ModelManagementPageProps = {
-  embedded?: boolean
   focusModelId?: string
   focusTargetId?: string
 }
 
-export function ModelManagementPage({ embedded = false, focusTargetId, focusModelId }: ModelManagementPageProps = {}) {
+export function ModelManagementPage({ focusTargetId, focusModelId }: ModelManagementPageProps = {}) {
   const { message } = App.useApp()
   const canPublish = useAuthStore((state) => state.can('ai.model.publish'))
   const [models, setModels] = useState<ModelVersion[]>([])
@@ -100,12 +99,12 @@ export function ModelManagementPage({ embedded = false, focusTargetId, focusMode
   }, [models, showHistory, status])
 
   const report = useCallback((error: unknown) => { void message.error(aiActionFeedback(error, '操作未完成，请重试')) }, [message])
-  const load = useCallback(async (quiet = false) => {
-    if (!quiet) setLoading(true)
+  const load = useCallback(async () => {
+    setLoading(true)
     try {
       const modelPage = await modelRegistryApi.models({ status, category, keyword: keyword || undefined, page: 1, size: 100 })
       setModels(modelPage.items)
-    } catch (error) { report(error) } finally { if (!quiet) setLoading(false) }
+    } catch (error) { report(error) } finally { setLoading(false) }
   }, [category, keyword, report, status])
 
   useEffect(() => { void load() }, [load])
@@ -147,9 +146,7 @@ export function ModelManagementPage({ embedded = false, focusTargetId, focusMode
     { title: '操作', fixed: 'right' as const, key: 'action', width: 110, render: (_: unknown, row: ModelVersion) => <Button type="link" onClick={() => void openModel(row)}>{modelActionLabel(row.status)}</Button> },
   ]
 
-  return <main className={`model-management-page${embedded ? ' model-management-panel' : ''}`}>
-    {!embedded && <header className="model-management-header"><Typography.Title level={2}>模型中心</Typography.Title></header>}
-
+  return <div className="model-management-panel">
     <section className="model-summary-strip">
       <div><CheckCircleOutlined /><span>使用中</span><strong>{activeCount}</strong></div>
       <div><ClockCircleOutlined /><span>已暂停</span><strong>{models.filter(model => model.status === 'PAUSED').length}</strong></div>
@@ -174,5 +171,5 @@ export function ModelManagementPage({ embedded = false, focusTargetId, focusMode
     </Drawer>
 
     <FormModal form={actionForm} open={Boolean(action)} title={action?.type === 'pause' ? '暂停模型' : '回退模型'} okText="确认" cancelText="取消" onCancel={() => setAction(undefined)} onOk={() => submitAction()}><Form form={actionForm} layout="vertical"><Form.Item name="reason" label="操作原因" rules={[{ required: true, message: '请填写操作原因' }]}><Input.TextArea rows={3} maxLength={300} /></Form.Item></Form></FormModal>
-  </main>
+  </div>
 }

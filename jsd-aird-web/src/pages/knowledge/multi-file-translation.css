@@ -66,9 +66,3 @@
 }
 .translation-multi-primary:disabled { opacity: .5; cursor: default; }
 .translation-multi-run { width: min(360px, 100%); margin-bottom: 12px; }
-.jsd-chat-translation-panel {
-  margin: 8px 0;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
-  border-radius: 7px;
-}

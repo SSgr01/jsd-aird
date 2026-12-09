@@ -1,18 +1,31 @@
 diff --git a/packages/client/ui-input-trigger/src/client/controller.ts b/packages/client/ui-input-trigger/src/client/controller.ts
-index d2f1b444c1..bda64d2c8f 100644
+index d2f1b444c1..e58e26b213 100644
 --- a/packages/client/ui-input-trigger/src/client/controller.ts
 +++ b/packages/client/ui-input-trigger/src/client/controller.ts
-@@ -389,7 +389,7 @@ export class InputTriggerController {
+@@ -383,13 +383,20 @@ export class InputTriggerController {
+    * polled source's warmup fails or the winning source refuses the envelope —
+    * the caller must not silently downgrade.
+    */
++  shouldAdjudicatePlain(line: string, envelope: SubmitEnvelope): boolean {
++    return this.deps.roster.all().some(src => src.matchEnter !== undefined &&
++      (typeof src.matchPlainEnter === 'function' ? src.matchPlainEnter(line, envelope) : src.matchPlainEnter === true))
++  }
++
+   async adjudicate(line: string, signal: AbortSignal, envelope: SubmitEnvelope): Promise<PickOutcome> {
+     const projection = this.project()
+     for (const src of this.deps.roster.all()) {
        if (signal.aborted) {
          throw signal.reason instanceof Error ? signal.reason : new Error('slash adjudication aborted')
        }
 -      if (src.matchEnter === undefined || !line.startsWith(src.trigger)) continue
-+      if (src.matchEnter === undefined || (!src.matchPlainEnter && !line.startsWith(src.trigger))) continue
++      if (src.matchEnter === undefined) continue
++      const plain = typeof src.matchPlainEnter === 'function' ? src.matchPlainEnter(line, envelope) : src.matchPlainEnter
++      if (!plain && !line.startsWith(src.trigger)) continue
        const outcome = await src.matchEnter(projection, line, signal, envelope)
        if (outcome !== undefined) return outcome
      }
 diff --git a/packages/client/ui-input-trigger/src/types.ts b/packages/client/ui-input-trigger/src/types.ts
-index cd3f6bc54c..2e365639c0 100644
+index cd3f6bc54c..cbe9ca0023 100644
 --- a/packages/client/ui-input-trigger/src/types.ts
 +++ b/packages/client/ui-input-trigger/src/types.ts
 @@ -198,6 +198,8 @@ export interface InputTriggerSource {
@@ -20,7 +33,7 @@ index cd3f6bc54c..2e365639c0 100644
      envelope: SubmitEnvelope,
    ): Promise<PickOutcome>
 +  /** Opt in to checking ordinary text submissions for a command. */
-+  readonly matchPlainEnter?: boolean
++  readonly matchPlainEnter?: boolean | ((line: string, envelope: SubmitEnvelope) => boolean)
    /**
     * Restore-time claim resolution for a persisted command chip. Answers the
     * claim `matchSpace` would make for `token` (e.g. '/goal') after awaiting

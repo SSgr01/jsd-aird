@@ -70,7 +70,7 @@ const completedRun = {
   searchStrategy: 'EXPECTED_IMPROVEMENT', searchEvidence: { trainingRowCount: 8 },
 }
 
-const chooseXYButton = () => screen.getAllByRole('button', { name: /选择 X 和 Y/ }).find(element => element.tagName === 'BUTTON')!
+const chooseXYButton = () => screen.getByRole('button', { name: /下一步：选择字段/ })
 
 describe('HistoricalOptimizationWorkbench', () => {
   beforeEach(() => {
@@ -89,13 +89,57 @@ describe('HistoricalOptimizationWorkbench', () => {
     api.loop.mockResolvedValue({runs: []})
   })
 
+  it('shows boundary factors and evaluates prediction error only on current same-condition readings', async () => {
+    const first = { ...completedRun.candidates[0], applicability: {
+      nearSearchBoundary: ['input:time'], outsideObservedRange: ['input:temperature'],
+    } }
+    const second = { ...first, id: 'candidate-2', title: '候选方案 2', applicability: {} }
+    api.run.mockResolvedValue({ ...completedRun, candidates: [first, second] })
+    api.loop.mockResolvedValue({ runs: [{
+      runId: completedRun.id, comparableCount: 2, experiments: [],
+      observations: [
+        { candidateId: first.id, value: 51.1, comparisonStatus: 'COMPARABLE', metrics: { residual: 2, inputChanges: {} } },
+        { candidateId: second.id, value: 44.1, comparisonStatus: 'COMPARABLE', metrics: { residual: -5, inputChanges: { 'input:time': {} } } },
+        { candidateId: first.id, value: 31.1, comparisonStatus: 'NOT_CURRENT', metrics: { residual: -18, inputChanges: {} } },
+      ],
+    }] })
+
+    window.history.replaceState({}, '', '/assistant/experiment-optimization?runId=run-1')
+    render(<App><MemoryRouter><HistoricalOptimizationWorkbench /></MemoryRouter></App>)
+    fireEvent.click(await screen.findByRole('button', { name: '刷新实验关联' }))
+    expect((await screen.findAllByText('实测 − 预测 +2 GU')).length).toBeGreaterThan(0)
+    expect(screen.getByText('2 GU')).toBeInTheDocument()
+    expect(screen.getByText(/1 条同条件正式读数/)).toBeInTheDocument()
+    expect(screen.getAllByText('执行条件已调整').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('接近搜索边界').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('超出历史实测范围').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/实测 − 预测 [-−](5|18) GU/)).not.toBeInTheDocument()
+  })
+
+  it('submits a one-time historical surrogate recommendation and shows its diagnostics', async () => {
+    api.run.mockResolvedValue({ ...completedRun, requestedCandidateCount: 3,
+      frozenRequest: { ...completedRun.frozenRequest, algorithm: 'HISTORICAL_OLS' },
+      searchEvidence: { trainingConditionCount: 6, duplicateTrainingRowCount: 2, crossValidationMae: 0.74 },
+    })
+    render(<App><MemoryRouter><HistoricalOptimizationWorkbench startNew startSurrogate initialSetup={{
+      handoffId: 'surrogate-setup', datasetIds: [dataset.id], xColumns: ['input:temperature'],
+      yColumn: 'result:gloss', direction: 'MAXIMIZE', nominalTarget: {}, roundPolicy: { groupsPerRound: 4 }, recommendationCount: 3,
+    }} /></MemoryRouter></App>)
+    const generate = await screen.findByRole('button', { name: '生成推荐方案' })
+    await waitFor(() => expect(generate).toBeEnabled())
+    fireEvent.click(generate)
+    expect(await screen.findByText('0.74 GU')).toBeInTheDocument()
+    expect(screen.getByText('合并的同条件记录')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '用正式结果优化下一轮' })).not.toBeInTheDocument()
+    expect(api.submit.mock.calls[0]?.[0]).toMatchObject({ algorithm: 'HISTORICAL_OLS', candidateCount: 3 })
+    expect(api.submit.mock.calls[0]?.[0]).not.toHaveProperty('roundPolicy')
+  })
+
   it('keeps a failed selection visible and retries only the unread table', async () => {
     const second = { ...dataset, id: 'second-table', name: '耐水性记录' }
     api.historyDatasets.mockResolvedValue({ items: [dataset, second] })
-    api.historyDataset.mockImplementation(async (id: string) => {
-      if (id === second.id) throw new Error('读取失败')
-      return dataset
-    })
+    api.historyDataset.mockImplementation((id: string) =>
+      id === second.id ? Promise.reject(new Error('读取失败')) : Promise.resolve(dataset))
     render(<App><MemoryRouter><HistoricalOptimizationWorkbench /></MemoryRouter></App>)
     fireEvent.click(await screen.findByText(dataset.name))
     await waitFor(() => expect(chooseXYButton()).toBeEnabled())
@@ -121,7 +165,7 @@ describe('HistoricalOptimizationWorkbench', () => {
     reject(new Error('读取失败'))
     await waitFor(() => expect(screen.queryByText('正在读取所选实验数据…')).not.toBeInTheDocument())
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByText('勾选左侧一张或多张数据表后查看记录')).toBeInTheDocument()
+    expect(screen.getByText('选好数据后在这里预览')).toBeInTheDocument()
   })
 
   it('selects arbitrary measured X/Y columns and submits a direct historical GP optimization', async () => {
@@ -134,7 +178,7 @@ describe('HistoricalOptimizationWorkbench', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /烘烤温度/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /烘烤时间/ }))
     fireEvent.click(screen.getByRole('radio', { name: /60°光泽/ }))
-    const setRangeButton = screen.getAllByRole('button', { name: /设置范围/ }).find(element => element.tagName === 'BUTTON')
+    const setRangeButton = screen.getByRole('button', { name: /下一步：设置范围/ })
     expect(setRangeButton).toBeDefined()
     fireEvent.click(setRangeButton!)
     fireEvent.click(screen.getByRole('button', { name: '开始优化' }))
@@ -186,7 +230,7 @@ describe('HistoricalOptimizationWorkbench', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /烘烤温度/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /烘烤时间/ }))
     fireEvent.click(screen.getByRole('radio', { name: /60°光泽/ }))
-    fireEvent.click(screen.getAllByRole('button', { name: /设置范围/ }).find(element => element.tagName === 'BUTTON')!)
+    fireEvent.click(screen.getByRole('button', { name: /下一步：设置范围/ }))
     fireEvent.click(screen.getByRole('button', { name: '开始优化' }))
 
     await waitFor(() => expect(api.submit).toHaveBeenCalledOnce())
@@ -210,11 +254,11 @@ describe('HistoricalOptimizationWorkbench', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /助剂比例/ }))
     fireEvent.click(screen.getByRole('radio', { name: /耐磨次数/ }))
     expect(await screen.findByText(/配方还缺少材料/)).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: /设置范围/ }).find(element => element.tagName === 'BUTTON')).toBeDisabled()
+    expect(screen.getByRole('button', { name: /下一步：设置范围/ })).toBeDisabled()
 
     fireEvent.click(screen.getByRole('checkbox', { name: /树脂 A 比例/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /树脂 B 比例/ }))
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /设置范围/ }).find(element => element.tagName === 'BUTTON')).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: /下一步：设置范围/ })).toBeEnabled())
     expect(screen.queryByText('请同时选择所有材料比例列')).not.toBeInTheDocument()
   })
 
@@ -236,7 +280,7 @@ describe('HistoricalOptimizationWorkbench', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /树脂 A 比例/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /树脂 B 比例/ }))
     fireEvent.click(screen.getByRole('radio', { name: /耐磨次数/ }))
-    fireEvent.click(screen.getAllByRole('button', { name: /设置范围/ }).find(element => element.tagName === 'BUTTON')!)
+    fireEvent.click(screen.getByRole('button', { name: /下一步：设置范围/ }))
     fireEvent.change(screen.getByRole('spinbutton', { name: '助剂比例最小值' }), { target: { value: '90' } })
     fireEvent.change(screen.getByRole('spinbutton', { name: '助剂比例最大值' }), { target: { value: '95' } })
     expect(screen.getByText(/当前材料比例范围无法合计为 100%/)).toBeInTheDocument()
@@ -255,7 +299,7 @@ describe('HistoricalOptimizationWorkbench', () => {
     fireEvent.click(chooseXYButton())
     for (const material of ['助剂比例', '树脂 A 比例', '树脂 B 比例']) fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(material) }))
     fireEvent.click(screen.getByRole('radio', { name: /耐磨次数/ }))
-    fireEvent.click(screen.getAllByRole('button', { name: /设置范围/ }).find(element => element.tagName === 'BUTTON')!)
+    fireEvent.click(screen.getByRole('button', { name: /下一步：设置范围/ }))
     expect(screen.getByText(/计量基准不是质量百分比/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '开始优化' })).toBeDisabled()
     expect(api.submit).not.toHaveBeenCalled()
@@ -272,7 +316,7 @@ describe('HistoricalOptimizationWorkbench', () => {
     fireEvent.click(chooseXYButton())
     for (const material of ['助剂比例', '树脂 A 比例', '树脂 B 比例']) fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(material) }))
     fireEvent.click(screen.getByRole('radio', { name: /耐磨次数/ }))
-    fireEvent.click(screen.getAllByRole('button', { name: /设置范围/ }).find(element => element.tagName === 'BUTTON')!)
+    fireEvent.click(screen.getByRole('button', { name: /下一步：设置范围/ }))
     fireEvent.change(screen.getByRole('spinbutton', { name: '助剂比例最小值' }), { target: { value: '110' } })
     fireEvent.change(screen.getByRole('spinbutton', { name: '助剂比例最大值' }), { target: { value: '150' } })
     const start = screen.getByRole('button', { name: '开始优化' })
@@ -355,7 +399,7 @@ describe('HistoricalOptimizationWorkbench', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /烘烤温度/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /烘烤时间/ }))
     fireEvent.click(screen.getByRole('radio', { name: /60°光泽/ }))
-    fireEvent.click(screen.getAllByRole('button', { name: /设置范围/ }).find(element => element.tagName === 'BUTTON')!)
+    fireEvent.click(screen.getByRole('button', { name: /下一步：设置范围/ }))
     fireEvent.click(screen.getByRole('button', { name: '开始优化' }))
 
     expect(await screen.findByText('符合条件的完整实验记录不足，请补齐记录或调整 X/Y。')).toBeInTheDocument()

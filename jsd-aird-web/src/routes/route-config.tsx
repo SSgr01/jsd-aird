@@ -12,7 +12,7 @@ const BasicLayout = routePage(async () => ({ default: (await import('@/layouts/B
 const AssistantPage = routePage(async () => ({ default: (await import('@/pages/agents/DeepSeekEntry')).DeepSeekEntry }));
 const EnterpriseResultPage = routePage(async () => ({default:(await import('@/pages/agents/EnterpriseResultPage')).EnterpriseResultPage}));
 const FormulaPredictionPage = routePage(async () => ({ default: (await import('@/pages/formula-research/FormulaPredictionPage')).FormulaPredictionPage }));
-const ExperimentOptimizationPage = routePage(async () => ({ default: (await import('@/pages/formula-research/HistoricalOptimizationWorkbench')).HistoricalOptimizationWorkbench }));
+const ExperimentOptimizationPage = routePage(() => import('@/pages/formula-research/ExperimentOptimizationPage'));
 const ModelCenterPage = routePage(async () => ({ default: (await import('@/pages/model-center/ModelCenterPage')).ModelCenterPage }));
 const PerformancePredictionPage = routePage(async () => ({ default: (await import('@/pages/performance-prediction/PerformancePredictionPage')).PerformancePredictionPage }));
 const DashboardPage = routePage(async () => ({ default: (await import('@/pages/dashboard/DashboardPage')).DashboardPage }));
@@ -76,6 +76,7 @@ const StandardDictionaryPage = routePage(async () => ({ default: (await import('
 const applicationRoutes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   { path: '/change-password', element: <AuthGate><ChangePasswordPage /></AuthGate> },
+  { path: '/render/translation', element: <AuthGate><TranslationResultPage embedded /></AuthGate> },
   {
     path: '/render/import/:importJobId',
     element: <AuthGate><PagePermissionGate permission="template.view"><TemplateImportRenderPage /></PagePermissionGate></AuthGate>,

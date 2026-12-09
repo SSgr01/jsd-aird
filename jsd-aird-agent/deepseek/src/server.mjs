@@ -99,6 +99,12 @@ export function gateway(config) {
       // The host plugin also checks RPC dispatch; sensitive host remotes are not composed.
       const headers = { ...req.headers, cookie: host.cookie, host: new URL(config.origin).host };
       delete headers.authorization; delete headers['x-jsd-agent-ticket'];
+      const preview = /^\/business\/translation-preview\/(original|content)$/.test(target.split('?', 1)[0]);
+      if (preview) {
+        if (req.method !== 'GET') return json(res, 405, { error: 'METHOD_NOT_ALLOWED' });
+        headers.authorization = 'Bearer ' + host.internalKey;
+        headers.cookie = req.headers.cookie;
+      }
       const cacheableAsset = req.method === 'GET' && !headers.range && entryAsset(target);
       if (staticBrandingTarget(target) || cacheableAsset) {
         headers['accept-encoding'] = 'identity';
@@ -128,7 +134,8 @@ export function gateway(config) {
         rpcBody = JSON.stringify(envelope);
         delete headers['transfer-encoding']; headers['content-length'] = Buffer.byteLength(rpcBody);
       }
-      const upstream = httpRequest({ hostname: '127.0.0.1', port: host.port, path: target, method: req.method, headers }, reply => {
+      const upstreamPath = preview ? target.replace('/business/', '/enterprise/') : target;
+      const upstream = httpRequest({ hostname: '127.0.0.1', port: host.port, path: upstreamPath, method: req.method, headers }, reply => {
         const forwarded = { ...reply.headers, 'cache-control': 'no-store', 'referrer-policy': 'same-origin' };
         delete forwarded['set-cookie'];
         if (forwarded.location) {
@@ -166,6 +173,7 @@ export function gateway(config) {
       });
       upstream.on('error', () => { requestError(req, res, {status:503,message:'DEEPSEEK_UNAVAILABLE'}, config.origin); });
       req.on('aborted', () => upstream.destroy());
+      if (preview) res.once('close', () => upstream.destroy());
       if (rpcBody !== undefined) upstream.end(rpcBody); else req.pipe(upstream);
     } catch (error) { requestError(req, res, error, config.origin); }
   });

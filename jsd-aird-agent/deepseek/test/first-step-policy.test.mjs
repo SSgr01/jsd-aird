@@ -25,7 +25,7 @@ test('native tool resolution binds the claimed batch before the first prompt and
   const attachmentContext = new Context();
   t.after(()=>attachmentContext.fiber.dispose());
   const attachments = new LocalAttachmentStore(attachmentContext,{dshHome:attachmentRoot});
-  const attachment = await attachments.saveFile({name:'sample.txt',data:Buffer.from('native document')});
+  const attachment = await attachments.saveFile({name:'配方.xlsx',data:Buffer.from('workbook bytes')});
   Object.assign(process.env, {JSD_DSH_IDENTITY:JSON.stringify({ticket:'test'}),
     JSD_DSH_CONTROL_URL:'http://control.invalid', JSD_DSH_RUNTIME_SECRET:'test', JSD_DSH_INTERNAL_KEY:'internal', JSD_DSH_EXECUTION_ROOT:tmpdir()});
   t.after(()=>{for(const key of Object.keys(process.env))if(!Object.hasOwn(previous,key))delete process.env[key];Object.assign(process.env,previous);});
@@ -65,7 +65,7 @@ test('native tool resolution binds the claimed batch before the first prompt and
     attachments,
     schedule:{catalog:async()=>[]},
     webServer:{register:route=>{if(route.path==='/enterprise')enterpriseRoute=route.handler;return ()=>{};}},connection:{},logger:{warn:()=>{}},
-    effect:fn=>fn(),on:(name,fn)=>events.set(name,fn)};
+    effect:fn=>fn(),inject:()=>{},on:(name,fn)=>events.set(name,fn)};
   await apply(ctx);
   const background=Readable.from([Buffer.from(JSON.stringify({identity:{ticket:'background',automation_grant_id:'grant',expires_at:Date.now()/1000+3600}}))]);
   Object.assign(background,{url:'/enterprise/background-identity',headers:{authorization:'Bearer internal'}});
@@ -98,9 +98,9 @@ test('native tool resolution binds the claimed batch before the first prompt and
     assert.equal(calls.filter(c=>c.action==='register'&&c.body.session_id===id&&c.body.turn===turn).length,1);
     assert.equal(calls.filter(c=>c.action==='register').at(-1).body.request,text);
     assert.deepEqual(calls.filter(c=>c.action==='register').at(-1).body.attachments,
-      id==='research'&&turn===1?[{attachment_id:attachment.attachmentId,name:'sample.txt',base64:Buffer.from('native document').toString('base64')}]:[]);
+      id==='research'&&turn===1?[{attachment_id:attachment.attachmentId,name:'配方.xlsx',base64:Buffer.from('workbook bytes').toString('base64')}]:[]);
     assert.equal(exposed.length,1);
-    assert.deepEqual(exposed[0],[attachment,Buffer.from('native document'),tmpdir(),attachments.fileHostPath(attachment)]);
+    assert.deepEqual(exposed[0],[attachment,Buffer.from('workbook bytes'),tmpdir(),attachments.fileHostPath(attachment)]);
     // A subsequent native step retains the admitted input but sees newly
     // confirmed outputs instead of restoring the entire stale snapshot.
     await definitions[0].options.when({agent,signal});

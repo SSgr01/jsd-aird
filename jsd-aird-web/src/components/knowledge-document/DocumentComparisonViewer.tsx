@@ -16,6 +16,8 @@ export type DocumentReadingView = Pane | 'compare';
 
 type ReaderOptions = {
   hasResult: boolean;
+  showPaneTitles?: boolean;
+  compact?: boolean;
   context?: ReactNode;
   actions?: ReactNode;
   labels?: Record<Pane, string>;
@@ -31,7 +33,9 @@ export function DocumentComparisonViewer({ original, result, originalTitle = '�
   const [narrow, setNarrow] = useState(false);
   const [active, setActive] = useState<Pane>(preferOriginal ? 'source' : 'result');
   const [containerWidth, setContainerWidth] = useState(0);
-  const [sourceRatio, setSourceRatio] = useState(DEFAULT_SOURCE_RATIO);
+  const compact = Boolean(reader?.compact);
+  const defaultSourceRatio = compact ? 50 : DEFAULT_SOURCE_RATIO;
+  const [sourceRatio, setSourceRatio] = useState(defaultSourceRatio);
   const [focusedPane, setFocusedPane] = useState<Pane>();
   const [dragging, setDragging] = useState(false);
   const [readingView, setReadingView] = useState<DocumentReadingView>(active);
@@ -39,6 +43,7 @@ export function DocumentComparisonViewer({ original, result, originalTitle = '�
   const [openedOriginal, setOpenedOriginal] = useState(preferOriginal || reader?.hasResult === false);
   const showSource = Boolean(reader && (!reader.hasResult || view !== 'result'));
   const onViewChange = reader?.onViewChange;
+  const singlePaneLayout = narrow && !compact;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -61,11 +66,11 @@ export function DocumentComparisonViewer({ original, result, originalTitle = '�
     return () => observer.disconnect();
   }, []);
 
-  const ratioBounds = getRatioBounds(containerWidth);
+  const ratioBounds = getRatioBounds(containerWidth, compact);
   useEffect(() => {
-    if (!containerWidth || narrow) return;
+    if (!containerWidth || singlePaneLayout) return;
     setSourceRatio((current) => clamp(current, ratioBounds.min, ratioBounds.max));
-  }, [containerWidth, narrow, ratioBounds.max, ratioBounds.min]);
+  }, [containerWidth, singlePaneLayout, ratioBounds.max, ratioBounds.min]);
 
   useEffect(() => {
     if (narrow) setFocusedPane(undefined);
@@ -76,8 +81,8 @@ export function DocumentComparisonViewer({ original, result, originalTitle = '�
   }, [showSource]);
 
   useEffect(() => {
-    if (narrow && view === 'compare' && onViewChange) onViewChange('result');
-  }, [narrow, onViewChange, view]);
+    if (singlePaneLayout && view === 'compare' && onViewChange) onViewChange('result');
+  }, [singlePaneLayout, onViewChange, view]);
 
   const resizeAt = useCallback((clientX: number) => {
     const bounds = containerRef.current?.getBoundingClientRect();
@@ -85,9 +90,9 @@ export function DocumentComparisonViewer({ original, result, originalTitle = '�
     const usableWidth = bounds.width - DIVIDER_WIDTH;
     if (usableWidth <= 0) return;
     const next = ((clientX - bounds.left) / usableWidth) * 100;
-    const limits = getRatioBounds(bounds.width);
+    const limits = getRatioBounds(bounds.width, compact);
     setSourceRatio(clamp(next, limits.min, limits.max));
-  }, []);
+  }, [compact]);
 
   const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -99,7 +104,7 @@ export function DocumentComparisonViewer({ original, result, originalTitle = '�
   const handleResizeKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Home') {
       event.preventDefault();
-      setSourceRatio(clamp(DEFAULT_SOURCE_RATIO, ratioBounds.min, ratioBounds.max));
+      setSourceRatio(clamp(defaultSourceRatio, ratioBounds.min, ratioBounds.max));
       return;
     }
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
@@ -112,20 +117,20 @@ export function DocumentComparisonViewer({ original, result, originalTitle = '�
     '--knowledge-source-fr': `${sourceRatio}fr`,
     '--knowledge-result-fr': `${100 - sourceRatio}fr`,
   } as CSSProperties;
-  const comparing = Boolean(reader?.hasResult && view === 'compare' && !narrow);
+  const comparing = Boolean(reader?.hasResult && view === 'compare' && !singlePaneLayout);
   const singlePane = view === 'compare' ? (reader?.view ? 'result' : active) : view;
   const readerPane = reader?.hasResult ? singlePane : 'source';
   const soloPane = reader ? (comparing ? undefined : readerPane) : focusedPane;
   const rootClassName = [
     'knowledge-comparison',
-    narrow ? 'knowledge-comparison--narrow' : '',
+    singlePaneLayout ? 'knowledge-comparison--narrow' : '',
+    compact ? 'knowledge-comparison--compact' : '',
     soloPane ? `knowledge-comparison--solo-${soloPane}` : '',
     reader ? 'knowledge-comparison--reader' : '',
     dragging ? 'knowledge-comparison--dragging' : '',
   ].filter(Boolean).join(' ');
   const restoreAction = <Button size="small" type="text" onClick={() => setFocusedPane(undefined)}>恢复双栏</Button>;
 
-  const bounds = getRatioBounds(containerWidth);
   const comparison = <div ref={containerRef} className={rootClassName} style={style}>
     {!reader && <div className="knowledge-comparison-switch" hidden={!narrow}>
       <Segmented block value={active} onChange={(value) => setActive(value as Pane)} options={[{ value: 'source', label: '原文件', icon: <FileTextOutlined /> }, { value: 'result', label: resultTabLabel, icon: <FormOutlined /> }]} />
@@ -134,17 +139,18 @@ export function DocumentComparisonViewer({ original, result, originalTitle = '�
       id="knowledge-comparison-source"
       title={originalTitle}
       icon={<FileTextOutlined />}
+      showTitle={reader?.showPaneTitles}
       hidden={narrow && !reader ? active !== 'source' : soloPane === 'result'}
       focusAction={narrow || reader ? undefined : focusedPane ? restoreAction : <Tooltip title="仅看原文件"><Button size="small" type="text" aria-label="仅看原文件" icon={<LeftOutlined />} onClick={() => setFocusedPane('source')} /></Tooltip>}
     >{(!reader || showSource || openedOriginal) && original}</ComparisonPane>
     <div
       className="knowledge-comparison-divider"
-      hidden={narrow || Boolean(soloPane)}
+      hidden={singlePaneLayout || Boolean(soloPane)}
       role="separator"
       aria-label={reader ? `调整${originalTitle}与${resultTabLabel}的宽度` : '调整原文件与解析结果的宽度'}
       aria-orientation="vertical"
-      aria-valuemin={Math.round(bounds.min)}
-      aria-valuemax={Math.round(bounds.max)}
+      aria-valuemin={Math.round(ratioBounds.min)}
+      aria-valuemax={Math.round(ratioBounds.max)}
       aria-valuenow={Math.round(sourceRatio)}
       aria-valuetext={`${originalTitle} ${Math.round(sourceRatio)}%`}
       aria-controls="knowledge-comparison-source knowledge-comparison-result"
@@ -154,13 +160,14 @@ export function DocumentComparisonViewer({ original, result, originalTitle = '�
       onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); setDragging(false); }}
       onPointerCancel={() => setDragging(false)}
       onLostPointerCapture={() => setDragging(false)}
-      onDoubleClick={() => setSourceRatio(clamp(DEFAULT_SOURCE_RATIO, bounds.min, bounds.max))}
+      onDoubleClick={() => setSourceRatio(clamp(defaultSourceRatio, ratioBounds.min, ratioBounds.max))}
       onKeyDown={handleResizeKey}
     />
     <ComparisonPane
       id="knowledge-comparison-result"
       title={resultTitle}
       icon={<FormOutlined />}
+      showTitle={reader?.showPaneTitles}
       extra={resultExtra}
       hidden={narrow && !reader ? active !== 'result' : soloPane === 'source'}
       focusAction={narrow || reader ? undefined : focusedPane ? restoreAction : <Tooltip title="仅看解析结果"><Button size="small" type="text" aria-label="仅看解析结果" icon={<RightOutlined />} onClick={() => setFocusedPane('result')} /></Tooltip>}
@@ -176,7 +183,7 @@ export function DocumentComparisonViewer({ original, result, originalTitle = '�
       {reader.context && <span className="knowledge-reader-version knowledge-reader-context">{reader.context}</span>}
       {reader.hasResult && <Segmented<DocumentReadingView> size="small" className="knowledge-reader-modes" aria-label="阅读视图" value={comparing ? 'compare' : readerPane} options={[
         ...(preferOriginal ? [sourceOption, resultOption] : [resultOption, sourceOption]),
-        ...(!narrow ? [compareOption] : []),
+        ...(!singlePaneLayout ? [compareOption] : []),
       ]} onChange={(value) => {
         if (value !== 'compare') setActive(value);
         setReadingView(value);
@@ -195,18 +202,21 @@ function readingOption(value: DocumentReadingView, title: string, visual?: React
   </> };
 }
 
-function ComparisonPane({ id, title, icon, extra, focusAction, hidden, children }: { id?: string; title: string; icon: ReactNode; extra?: ReactNode; focusAction?: ReactNode; hidden?: boolean; children: ReactNode }) {
-  return <section id={id} className="knowledge-comparison-pane" hidden={hidden}>
-    <header>
-      <Typography.Text strong ellipsis={{ tooltip: title }}>{icon} {title}</Typography.Text>
+function ComparisonPane({ id, title, icon, showTitle = true, extra, focusAction, hidden, children }: {
+  id?: string; title: string; icon: ReactNode; showTitle?: boolean; extra?: ReactNode;
+  focusAction?: ReactNode; hidden?: boolean; children: ReactNode;
+}) {
+  return <section id={id} className="knowledge-comparison-pane" aria-label={showTitle ? undefined : title} hidden={hidden}>
+    {(showTitle || extra || focusAction) && <header>
+      {showTitle && <Typography.Text strong ellipsis={{ tooltip: title }}>{icon} {title}</Typography.Text>}
       <div className="knowledge-comparison-pane-actions">{extra}{focusAction}</div>
-    </header>
+    </header>}
     <div className="knowledge-comparison-body">{children}</div>
   </section>;
 }
 
-function getRatioBounds(width: number) {
-  if (!width) return { min: MIN_SOURCE_RATIO, max: MAX_SOURCE_RATIO };
+function getRatioBounds(width: number, compact: boolean) {
+  if (!width || compact) return { min: MIN_SOURCE_RATIO, max: MAX_SOURCE_RATIO };
   const usableWidth = Math.max(1, width - DIVIDER_WIDTH);
   return {
     min: Math.max(MIN_SOURCE_RATIO, (SOURCE_MIN_WIDTH / usableWidth) * 100),

@@ -85,17 +85,23 @@ async def test_discovery_and_preview_do_not_create_or_mutate_conversation(princi
 
 
 @pytest.mark.asyncio
-async def test_native_document_ownership_does_not_activate_past_attachments(principal, store):
+@pytest.mark.parametrize(("name", "media"), [
+    ("sample.txt", "text/plain"),
+    ("配方.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ("配方.XLS", "application/vnd.ms-excel"),
+])
+async def test_native_document_ownership_does_not_activate_past_attachments(principal, store, name, media):
     async with store.transaction(principal, "native-attachment-test") as conn:
         conversations = [await store.create(principal, "conversation", {"profile": "agent", "private_source_ids": []}, conn) for _ in range(2)]
     ids = [str(uuid4()), str(uuid4())]
     host = AsyncMock(side_effect=[{"id": sid, "status": "READY"} for sid in ids])
     service = SimpleNamespace(store=store, host_call=host)
     data = b"test document"
-    attachment = {"name": "sample.txt", "base64": base64.b64encode(data).decode(), "attachment_id": "sha256:" + hashlib.sha256(data).hexdigest()}
+    attachment = {"name": name, "base64": base64.b64encode(data).decode(), "attachment_id": "sha256:" + hashlib.sha256(data).hexdigest()}
     for conversation, sid in zip(conversations, ids):
         assert await native_documents(service, principal, conversation, [attachment]) == [sid]
     keys = [call.args[2]["key"] for call in host.await_args_list]
+    assert all(call.args[2]["content_type"] == media for call in host.await_args_list)
     assert keys[0] != keys[1]  # identical bytes in another session cannot alias ownership
     current = await store.get(principal, "conversation", conversations[0]["id"])
     assert current["private_source_ids"] == [ids[0]]

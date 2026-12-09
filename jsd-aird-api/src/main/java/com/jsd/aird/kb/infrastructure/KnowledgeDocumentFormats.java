@@ -89,7 +89,10 @@ public class KnowledgeDocumentFormats {
                                 if (cell.getCellType() != CellType.STRING) continue;
                                 var value = cell.getRichStringCellValue();
                                 if (value.numFormattingRuns() == 0) {
-                                    segments.add(value.getString(), text -> cell.setCellValue(text));
+                                    segments.add(value.getString(), text -> {
+                                        clearInlineValue(cell);
+                                        cell.setCellValue(text);
+                                    });
                                 } else {
                                     String original = value.getString();
                                     var replacements = new String[value.numFormattingRuns() + 1];
@@ -126,6 +129,13 @@ public class KnowledgeDocumentFormats {
         return output;
     }
 
+    private static void clearInlineValue(org.apache.poi.ss.usermodel.Cell cell) {
+        // POI keeps the old inline string when replacing a cell value.
+        if (cell instanceof org.apache.poi.xssf.usermodel.XSSFCell xssf && xssf.getCTCell().isSetIs()) {
+            cell.setBlank();
+        }
+    }
+
     private record WorkbookRichText(org.apache.poi.ss.usermodel.Cell cell, org.apache.poi.ss.usermodel.RichTextString original,
                                     String[] parts, org.apache.poi.ss.usermodel.CreationHelper factory) {
         void write() {
@@ -144,6 +154,7 @@ public class KnowledgeDocumentFormats {
                 }
                 start = end;
             }
+            clearInlineValue(cell);
             cell.setCellValue(text);
         }
     }

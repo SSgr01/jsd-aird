@@ -13,6 +13,30 @@ from aird_agent.core.contracts import digest
 
 MARKER = re.compile(r"\[([^\]\n]{1,240})\]\(jsd-resource:([A-Za-z0-9_-]{1,2048})\)")
 
+PARSED_ATTACHMENTS = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".txt": "text/plain",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".xls": "application/vnd.ms-excel",
+}
+ORIGINAL_ATTACHMENTS = {
+    ".doc": "application/msword",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".csv": "text/csv",
+    ".md": "text/markdown",
+    ".markdown": "text/markdown",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
+}
+
 def request_inputs(text):
     refs, documents = [], []
     def resolve(match):
@@ -46,14 +70,14 @@ def request_inputs(text):
             "retrieval_scope": {"knowledge_documents": documents} if documents else {}}
 
 async def native_documents(service, principal, conversation, attachments):
-    """Parse document attachments from exact native bytes; general files stay with dsh."""
+    """Register immutable originals and enrich formats already supported by native parsing."""
     if len(attachments) > 20:
         raise HTTPException(413, "ATTACHMENT_COUNT_EXCEEDED")
     documents, records = [], []
     for attachment in attachments:
         name = attachment["name"]
-        media = {".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                 ".txt": "text/plain"}.get(PurePath(name).suffix.lower())
+        extension = PurePath(name).suffix.lower()
+        media = PARSED_ATTACHMENTS.get(extension) or ORIGINAL_ATTACHMENTS.get(extension)
         if media is None:
             continue
         data = base64.b64decode(attachment["base64"], validate=True)
@@ -62,7 +86,8 @@ async def native_documents(service, principal, conversation, attachments):
             raise HTTPException(422, "NATIVE_ATTACHMENT_MISMATCH")
         # Java owns parsing reuse, audit and idempotency. No upload-panel scope mutation.
         try:
-            result = await service.host_call(principal, "private_source_upload", {
+            action = "private_source_upload" if extension in PARSED_ATTACHMENTS else "private_source_original"
+            result = await service.host_call(principal, action, {
                 "conversation_id": conversation["id"], "name": name, "content_type": media,
                 "base64": attachment["base64"], "key": "native:" + digest([conversation["id"], fingerprint, name, media])})
         except (HTTPException, httpx.HTTPError) as error:

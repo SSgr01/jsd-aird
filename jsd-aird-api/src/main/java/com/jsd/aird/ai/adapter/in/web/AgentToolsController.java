@@ -42,6 +42,7 @@ public class AgentToolsController {
     private org.springframework.beans.factory.ObjectProvider<com.jsd.aird.ai.application.BusinessDataService> businessData;
     private org.springframework.beans.factory.ObjectProvider<com.jsd.aird.ai.application.BusinessComputeService> businessCompute;
     @org.springframework.beans.factory.annotation.Autowired private com.jsd.aird.ai.rnd.optimization.ResearchLoopService loops;
+    @org.springframework.beans.factory.annotation.Autowired private com.jsd.aird.ai.rnd.optimization.OptimizationTaskAgentTools optimizationTasks;
     private final com.jsd.aird.rnd.api.ResearchExperimentFacade measurements;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -75,6 +76,9 @@ public class AgentToolsController {
 
     @org.springframework.beans.factory.annotation.Autowired
     private com.jsd.aird.ai.application.ExperimentConversionTools conversions;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.jsd.aird.ai.application.AgentFileTranslationService fileTranslations;
 
     @org.springframework.beans.factory.annotation.Autowired
     private com.jsd.aird.ops.application.port.TemplateOfficeNormalizationFacade officeNormalization;
@@ -152,6 +156,9 @@ public class AgentToolsController {
                 case "retrieval_context" -> retrieval.retrieve(args);
                 case "query_structured_data" -> retrieval.structured(args);
                 case "private_source_upload" -> privateSources.upload(args);
+                case "private_source_original" -> privateSources.uploadOriginal(args);
+                case "file_translation_submit", "file_translation_status", "file_translation_read" ->
+                    fileTranslations.invoke(command.action(), args);
                 case "private_source_get" -> privateSources.metadata(UUID.fromString(args.path("document_id").asText()));
                 case "private_source_read" -> privateSources.read(args);
                 case "private_source_search" -> retrieval.privateDocuments(host.context(args), args);
@@ -164,6 +171,9 @@ public class AgentToolsController {
                 case "business_search", "business_read", "business_links", "business_query" -> businessData.getObject().invoke(command.action(), args);
                 case "get_compute_context", "get_compute_result", "run_prediction", "run_formula_design", "run_experiment_optimization", "run_model_training", "activate_trained_model", "continue_experiment_optimization" -> businessCompute.getObject().invoke(command.action(), args);
                 case "get_experiment_loop" -> loops.context(args);
+                case "list_optimization_tasks" -> optimizationTasks.list(args);
+                case "get_optimization_task" -> optimizationTasks.get(args);
+                case "bind_optimization_task_research_basis" -> optimizationTasks.bindResearchBasis(args);
                 case "save_experiment_measurements" -> measurements.saveMeasurements(args);
                 case "operation_receipt" -> "save_experiment_measurements".equals(args.path("tool").asText())?measurements.measurementReceipt(args.path("operation_key").asText()):Set.of("run_prediction", "run_formula_design", "run_experiment_optimization", "run_model_training", "activate_trained_model", "continue_experiment_optimization").contains(args.path("tool").asText())
                     ? businessCompute.getObject().receipt(args) : "create_experiment_draft".equals(args.path("tool").asText())

@@ -34,6 +34,7 @@ import { installTaskDirectories, ensureTaskDirectory } from './task-directories.
 import { installExperts } from './experts.mjs';
 import { ensureDefaultWorkspace, reconcileDefaultWorkspace } from './default-workspace.mjs';
 import { installAdmission, inputSignature, previewTurnInput } from './admission.mjs';
+import { serveTranslationPreview } from './translation-preview.mjs';
 import { createUserMessage, createAssistantMessage, BlockAssembler } from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 
 export const name = 'jsd-enterprise';
@@ -408,6 +409,13 @@ export async function apply(ctx) {
   async function inputFiles(messages, signal) {
     const attachments = [], files = [];
     for (const message of messages.filter(message => message.source?.kind === 'user')) {
+      for (const part of message.content.filter(part => part.type === 'image' && part.attachment)) {
+        const {ref, data} = await ctx.attachments.readImage(part.attachment, signal);
+        const extension = {'image/png':'png','image/jpeg':'jpg','image/gif':'gif','image/webp':'webp'}[ref.mediaType];
+        if (!extension || data.byteLength > 10 * 1024 * 1024) continue;
+        const name = ref.name?.toLowerCase().endsWith('.'+extension) ? ref.name : (ref.name || '图片')+'.'+extension;
+        attachments.push({attachment_id:ref.attachmentId,name,base64:Buffer.from(data).toString('base64')});
+      }
       for (const part of message.content.filter(part => part.type === 'file')) {
         if (part.attachment.bytes > 10 * 1024 * 1024) throw new Error('DOCUMENT_PARSE_LIMIT');
         const chunks = []; let bytes = 0;
@@ -420,7 +428,7 @@ export async function apply(ctx) {
         if (file.length !== part.attachment.bytes || 'sha256:' + createHash('sha256').update(file).digest('hex') !== part.attachment.attachmentId)
           throw new Error('NATIVE_ATTACHMENT_MISMATCH');
         files.push({ref:part.attachment,bytes:file});
-        if (/\.(pdf|docx|txt)$/i.test(part.attachment.name))
+        if (/\.(pdf|docx?|txt|xlsx?|pptx?|csv|md|markdown|png|jpe?g|gif|webp|bmp|tiff?)$/i.test(part.attachment.name))
           attachments.push({attachment_id:part.attachment.attachmentId,name:part.attachment.name,base64:file.toString('base64')});
       }
     }
@@ -589,11 +597,20 @@ export async function apply(ctx) {
       res.writeHead(200,{'content-type':types[file],'x-content-type-options':'nosniff','cache-control':'no-cache'});res.end(data);
     } catch {res.writeHead(503);res.end('Chemistry assets unavailable');}
   }}));
+  let translationOffice;
+  ctx.inject(['officeToPdf'], scope => {
+    translationOffice = scope.officeToPdf;
+    scope.effect(() => () => { translationOffice = undefined; });
+  });
   ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: '/enterprise', async handler(req, res) {
     const provided = Buffer.from(req.headers.authorization || '');
     const expected = Buffer.from('Bearer ' + internalKey);
     if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) { res.writeHead(401); res.end(); return; }
     const action = new URL(req.url, 'http://local').pathname.slice('/enterprise/'.length);
+    if (action.startsWith('translation-preview/')) {
+      await serveTranslationPreview(req, res, translationOffice, process.env.JSD_DSH_JAVA_URL);
+      return;
+    }
     try {
       const body = await readBody(req);
       if (body.ticket) interactiveIdentity = {...(interactiveIdentity || identity), ticket:body.ticket};
@@ -733,7 +750,7 @@ export async function apply(ctx) {
     const denied = ctx.connection.requestRejection({ method: req.method, headers: req.headers });
     if (denied) { res.writeHead(denied); res.end(); return; }
     const action = new URL(req.url, 'http://local').pathname.slice('/business/'.length);
-    if (!['context','resource','citation-original','inbox','run-state','run-diagnostics','run-cancel','run-retry','memory','briefing-open','experts','conversion-start'].includes(action)) {res.writeHead(404);res.end();return;}
+    if (!['context','resource','citation-original','inbox','run-state','run-diagnostics','run-translations','run-cancel','run-retry','memory','briefing-open','experts','conversion-start'].includes(action)) {res.writeHead(404);res.end();return;}
     try {
       const body = await readBody(req);
       let value;

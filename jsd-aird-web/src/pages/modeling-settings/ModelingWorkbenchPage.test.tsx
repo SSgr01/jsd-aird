@@ -1,9 +1,10 @@
 /* eslint-disable @typescript-eslint/unbound-method */
 import { act, fireEvent, render as rawRender, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { AppProviders } from '@/app/providers/AppProviders'
 import { modelingWorkbenchApi } from '@/services/ai-rnd/modeling-workbench-api'
+import { researchSourceTableApi } from '@/services/ai-rnd/optimization-api'
 import { HttpError } from '@/services/http/errors'
 import { useAuthStore } from '@/stores/auth-store'
 import { ModelingWorkbenchPage } from './ModelingWorkbenchPage'
@@ -85,7 +86,7 @@ async function render(element: ReactElement) {
   if (saved.datasetId && !saved.runId) {
     await loadChosenExperiments()
     if (saved.activeStep === 1) {
-      fireEvent.click(screen.getByRole('button', { name: /下一步：选择 X \/ Y/ }))
+      fireEvent.click(screen.getByRole('button', { name: /下一步：选择字段/ }))
       const data = await modelingWorkbenchApi.dataset(saved.datasetId)
       for (const code of saved.xColumns ?? []) {
         const name = data.columns.find(column => column.code === code)?.name
@@ -111,12 +112,63 @@ describe('ModelingWorkbenchPage', () => {
 
   afterEach(() => { vi.clearAllMocks(); window.localStorage.clear() })
 
+  it.each(['上传表格', '手填数据'] as const)('trains from %s using the selected rows and columns', async mode => {
+    const source = {
+      ...dataset,
+      id: 'research-source',
+      name: mode === '上传表格' ? '涂层工艺.csv' : '涂层工艺登记',
+      sourceType: 'RESEARCH_TABLE' as const,
+      sourceVersion: 'version-001',
+      rows: dataset.rows.map(row => ({
+        ...row, sourceExperimentId: undefined, sourceDatasetId: 'research-source', sourceTableId: 'research-source',
+      })),
+    }
+    const upload = vi.spyOn(researchSourceTableApi, 'upload').mockResolvedValue(source)
+    const manual = vi.spyOn(researchSourceTableApi, 'manual').mockResolvedValue(source)
+    onTestFinished(() => { upload.mockRestore(); manual.mockRestore() })
+    const selectedIds = source.rows.slice(1).map(row => row.id)
+    vi.mocked(modelingWorkbenchApi.run).mockResolvedValue({
+      ...trainedRun, datasetName: source.name, datasetSnapshot: { ...source, sourceDatasetIds: [source.id] },
+      rowCount: 7, selectedRowCount: 7, selectedRowIdsByDataset: { [source.id]: selectedIds },
+      xColumns: [source.columns[0]!], result: { ...trainedRun.result, rowCount: 7 },
+    })
+    const { container } = await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
+    fireEvent.click(screen.getByText(mode, { exact: true }))
+    if (mode === '上传表格') {
+      const file = new File(['温度,光泽\n20,60'], source.name, { type: 'text/csv' })
+      fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
+      await waitFor(() => expect(upload).toHaveBeenCalledWith('modeling', file))
+    } else {
+      fireEvent.change(screen.getByRole('textbox', { name: '表格名称' }), { target: { value: source.name } })
+      fireEvent.change(screen.getByRole('textbox', { name: '第 1 列表头' }), { target: { value: '温度' } })
+      fireEvent.change(screen.getByRole('textbox', { name: '第 2 列表头' }), { target: { value: '光泽' } })
+      fireEvent.change(screen.getByRole('textbox', { name: '第 1 行第 1 列' }), { target: { value: '20' } })
+      fireEvent.change(screen.getByRole('textbox', { name: '第 1 行第 2 列' }), { target: { value: '60' } })
+      fireEvent.click(screen.getByRole('button', { name: '预览手填数据' }))
+      await waitFor(() => expect(manual).toHaveBeenCalledWith('modeling', expect.objectContaining({ name: source.name })))
+    }
+    expect(await screen.findByText('8 行 × 3 列')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择实验记录 EXP-1' }))
+    fireEvent.click(screen.getByRole('button', { name: /下一步：选择字段/ }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: /温度/ }))
+    fireEvent.click(screen.getByRole('radio', { name: /60°光泽度/ }))
+    fireEvent.click(screen.getByRole('button', { name: /开始训练/ }))
+
+    expect(await screen.findByText('训练完成')).toBeInTheDocument()
+    expect(modelingWorkbenchApi.train).toHaveBeenCalledWith({
+      datasetIds: [source.id], selectedRowIdsByDataset: { [source.id]: selectedIds },
+      xColumns: ['temperature'], yColumn: 'gloss',
+    }, expect.any(String))
+    expect(modelingWorkbenchApi.selection).not.toHaveBeenCalled()
+    expect(screen.getByText(source.name)).toBeInTheDocument()
+  })
+
   it('keeps training blocked until a Y result is selected', async () => {
     await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
 
     fireEvent.click(await screen.findByRole('button', { name: /UV涂层实验/ }))
     await loadChosenExperiments()
-    fireEvent.click(await screen.findByRole('button', { name: /下一步：选择 X \/ Y/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /下一步：选择字段/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /温度/ }))
     expect(screen.getByRole('button', { name: /开始训练/ })).toBeDisabled()
     expect(modelingWorkbenchApi.train).not.toHaveBeenCalled()
@@ -167,7 +219,7 @@ describe('ModelingWorkbenchPage', () => {
     await loadChosenExperiments()
     expect(await screen.findByText('原表预览')).toBeInTheDocument()
     expect(await screen.findByText('EXP-1')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /下一步：选择 X \/ Y/ }))
+    fireEvent.click(screen.getByRole('button', { name: /下一步：选择字段/ }))
 
     fireEvent.click(screen.getByRole('checkbox', { name: /温度/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /基材/ }))
@@ -206,13 +258,13 @@ describe('ModelingWorkbenchPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /UV涂层实验/ }))
     await loadChosenExperiments()
     expect(await screen.findByText('EXP-1')).toBeInTheDocument()
-    const previewCard = screen.getByText('原表预览').closest('.workbench-preview-card')
+    const previewCard = screen.getByText('原表预览').closest('.research-source-preview')
     expect(previewCard).not.toBeNull()
     const firstRowCheckbox = screen.getByRole('checkbox', { name: '选择实验记录 EXP-1' })
     fireEvent.click(firstRowCheckbox)
     expect(await screen.findByText('已选 7 条')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /下一步：选择 X \/ Y/ }))
+    fireEvent.click(screen.getByRole('button', { name: /下一步：选择字段/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /温度/ }))
     fireEvent.click(await screen.findByRole('radio', { name: /60°光泽度/ }))
     fireEvent.click(screen.getByRole('button', { name: /开始训练/ }))
@@ -267,9 +319,9 @@ describe('ModelingWorkbenchPage', () => {
     await loadChosenExperiments()
     fireEvent.click(await screen.findByRole('button', { name: /UV涂层补充实验/ }))
     await loadChosenExperiments()
-    expect(await screen.findByText('2 张表')).toBeInTheDocument()
+    expect(await screen.findByText('已选 2 张')).toBeInTheDocument()
     expect(screen.getByText('已选 11 条')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /下一步：选择 X \/ Y/ }))
+    fireEvent.click(screen.getByRole('button', { name: /下一步：选择字段/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /温度/ }))
     fireEvent.click(await screen.findByRole('radio', { name: /60°光泽度/ }))
     fireEvent.click(screen.getByRole('button', { name: /开始训练/ }))
@@ -290,7 +342,7 @@ describe('ModelingWorkbenchPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /UV涂层实验/ }))
     await loadChosenExperiments()
     expect(await screen.findByText(/还差 1 条/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /下一步：选择 X \/ Y/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /下一步：选择字段/ })).toBeDisabled()
   })
 
   it('restores the last visited step and keeps saved result metrics when the draft Y changes', async () => {
@@ -344,7 +396,7 @@ describe('ModelingWorkbenchPage', () => {
     await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
     expect(await screen.findByText('这条训练任务已不存在，已保留建模设置。')).toBeInTheDocument()
     expect(screen.queryByText('训练任务已提交')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '选择实验数据并预览原表' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '选择数据' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /UV涂层实验/ })).toBeInTheDocument()
   })
 
@@ -385,7 +437,7 @@ describe('ModelingWorkbenchPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /UV涂层实验/ }))
     await loadChosenExperiments()
     expect(await screen.findByText('EXP-1')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /下一步：选择 X \/ Y/ }))
+    fireEvent.click(screen.getByRole('button', { name: /下一步：选择字段/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /温度/ }))
     fireEvent.click(await screen.findByRole('radio', { name: /60°光泽度/ }))
     const train = await screen.findByRole('button', { name: /开始训练/ })
@@ -394,7 +446,7 @@ describe('ModelingWorkbenchPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /返回原表/ }))
     expect(await screen.findByRole('button', { name: dataset.name })).toBeDisabled()
     await act(async () => { finish?.(); await Promise.resolve() })
-    expect(screen.getByRole('heading', { name: '选择实验数据并预览原表' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '选择数据' })).toBeInTheDocument()
     await waitFor(() => expect(window.localStorage.getItem(workbenchDraftKey)).toContain('run-2'))
   })
 

@@ -28,6 +28,7 @@ import org.springframework.util.StringUtils;
 @Service
 public class ProductionUploadService {
     @org.springframework.beans.factory.annotation.Autowired(required=false) private com.jsd.aird.ops.api.ProjectMaterialActivity materialActivity;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private com.jsd.aird.shared.review.WorkspaceReviewService reviews;
 
     private final ProductionUploadRepository repository;
     private final FileObjectRepository files;
@@ -96,6 +97,7 @@ public class ProductionUploadService {
             if (!existing.get().id().equals(command.replacementId()) || command.replacementVersion() == null) {
                 throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "替换必须提供原生产单及版本");
             }
+            requireEditable(existing.get().id());
             claimVersion(existing.get().id(), command.replacementVersion());
             if ("PUBLISHED".equals(existing.get().status())) {
                 throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,
@@ -148,6 +150,7 @@ public class ProductionUploadService {
     @Transactional
     public ProductionUploadRepository.UploadView selectTemplate(UUID id, UUID templateVersionId,long expectedVersion) {
         var actor = ActorContext.required();
+        requireEditable(id);
         claimVersion(id,expectedVersion);
         var current = get(id);
         if (!Set.of("REVIEW_REQUIRED", "SAVED").contains(current.status())) {
@@ -192,8 +195,13 @@ public class ProductionUploadService {
     @Transactional
     public ProductionUploadRepository.UploadView retry(UUID id,long expectedVersion) {
         var actor = ActorContext.required();
-        claimVersion(id,expectedVersion);
         var current = get(id);
+        if ("PUBLISHED".equals(current.status())) {
+            throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT, "已发布的生产单不能重新识别");
+        }
+        requireEditable(id);
+        claimVersion(id,expectedVersion);
+        current = get(id);
         if (Set.of("QUEUED", "PARSING", "MATCHING_TEMPLATE", "EXTRACTING").contains(current.status())) {
             // Commit cancellation before queueing the replacement job. This
             // prevents the old worker from publishing a result after a retry
@@ -218,6 +226,7 @@ public class ProductionUploadService {
     @Transactional
     public ProductionUploadRepository.UploadView convertToWorkbook(UUID id,long expectedVersion) {
         var actor = ActorContext.required();
+        requireEditable(id);
         claimVersion(id,expectedVersion);
         var current = getViewable(id);
         if ("XLSX".equalsIgnoreCase(current.sourceType())) {
@@ -252,6 +261,7 @@ public class ProductionUploadService {
                     && current.selectedTemplateVersionId() != null))
                 || current.recognitionResult() == null
                 || current.recognitionResult().path("recognitionReview").isObject()) return current;
+        requireEditable(id);
         var result = (ObjectNode) current.recognitionResult().deepCopy();
         var mapping = result.path("mapping");
         JsonNode schema = objectMapper.createObjectNode();
@@ -291,6 +301,7 @@ public class ProductionUploadService {
     @Transactional
     public ProductionUploadRepository.UploadView confirmFields(UUID id, List<FieldConfirmation> confirmations,long expectedVersion) {
         var actor = ActorContext.required();
+        requireEditable(id);
         claimVersion(id,expectedVersion);
         var current = getViewable(id);
         var stored = repository.listRecognitionFields(actor.organizationId(), id);
@@ -304,10 +315,13 @@ public class ProductionUploadService {
         }
 
         var reviewed = new java.util.ArrayList<ProductionUploadRepository.RecognitionField>();
-        var data = objectMapper.createObjectNode();
+        var originalData = current.recognitionResult() == null ? null : current.recognitionResult().path("data");
+        var data = originalData != null && originalData.isObject()
+                ? (ObjectNode) originalData.deepCopy() : objectMapper.createObjectNode();
+        var changedValues = false;
         for (var field : stored) {
             var decision = decisionFor(field, decisions);
-            var submitted = decision == null ? null : blankToNull(decision.value());
+            var submitted = decision == null ? null : decision.value();
             var value = submitted != null ? submitted : textOf(field.normalizedValue(), field.rawValue());
             // An untouched field keeps the status recognition gave it; a value the
             // reviewer submitted (or confirmed) is recorded as confirmed.
@@ -318,10 +332,11 @@ public class ProductionUploadService {
             reviewed.add(new ProductionUploadRepository.RecognitionField(field.id(), field.itemKey(),
                     field.itemKind(), field.bindingId(), field.fieldCode(), field.dataPath(),
                     field.recordIndex(), field.rawValue(),
-                    value == null ? field.normalizedValue() : objectMapper.getNodeFactory().textNode(value),
+                    submitted == null ? field.normalizedValue() : objectMapper.getNodeFactory().textNode(submitted),
                     field.sourceLocator(), field.confidence(), status));
-            if (value != null && !value.isBlank() && field.dataPath() != null && !field.dataPath().contains("*")) {
-                putValue(data, field.dataPath(), value);
+            if (submitted != null && field.dataPath() != null && !field.dataPath().contains("*")) {
+                putValue(data, field.dataPath(), submitted);
+                changedValues = true;
             }
         }
 
@@ -329,13 +344,21 @@ public class ProductionUploadService {
         var mapping = current.recognitionResult() == null
                 ? null : current.recognitionResult().path("mapping");
         if (snapshot != null && snapshot.isObject() && mapping != null && mapping.isArray()
-                && !mapping.isEmpty() && !data.isEmpty()) {
+                && !mapping.isEmpty() && !data.isEmpty() && changedValues) {
             repository.saveGeneratedWorkbook(id, workbookBuilder.fill(snapshot, mapping, data));
         }
         repository.replaceRecognitionFields(id, reviewed);
         var reviewedResult = updateRecognitionReview(current.recognitionResult(), decisions);
         if (reviewedResult != current.recognitionResult()) {
             repository.updateRecognitionResult(id, reviewedResult);
+        }
+        if (changedValues && reviewedResult instanceof ObjectNode result) {
+            result.set("data", data);
+            repository.updateRecognitionResult(id, result);
+        } else if (changedValues && current.recognitionResult() instanceof ObjectNode result) {
+            var updated = result.deepCopy();
+            updated.set("data", data);
+            repository.updateRecognitionResult(id, updated);
         }
         repository.updateRecognizedMetadata(id,
                 reviewedValue(reviewed, "PRODUCTION.ORDER_NO"),
@@ -466,11 +489,29 @@ public class ProductionUploadService {
             if (!segment.isBlank()) segments.add(segment);
         }
         if (segments.isEmpty()) return;
-        var node = data;
+        JsonNode node = data;
         for (var index = 0; index < segments.size() - 1; index++) {
-            node = node.withObject(segments.get(index));
+            var segment = segments.get(index);
+            var next = segments.get(index + 1);
+            var child = node.isArray() ? node.path(Integer.parseInt(segment)) : node.path(segment);
+            if (child.isMissingNode() || child.isNull()) {
+                child = next.matches("[0-9]+") ? objectMapper.createArrayNode() : objectMapper.createObjectNode();
+                if (node instanceof ObjectNode object) object.set(segment, child);
+                else if (node instanceof com.fasterxml.jackson.databind.node.ArrayNode array) {
+                    var position = Integer.parseInt(segment);
+                    while (array.size() <= position) array.addNull();
+                    array.set(position, child);
+                }
+            }
+            node = child;
         }
-        node.put(segments.get(segments.size() - 1), value);
+        var last = segments.get(segments.size() - 1);
+        if (node instanceof ObjectNode object) object.put(last, value);
+        else if (node instanceof com.fasterxml.jackson.databind.node.ArrayNode array) {
+            var position = Integer.parseInt(last);
+            while (array.size() <= position) array.addNull();
+            array.set(position, objectMapper.getNodeFactory().textNode(value));
+        }
     }
 
     private String reviewedValue(List<ProductionUploadRepository.RecognitionField> fields, String fieldCode) {
@@ -521,6 +562,7 @@ public class ProductionUploadService {
     @Transactional
     public ProductionUploadRepository.UploadView rename(UUID id, RenameCommand command) {
         var actor = ActorContext.required();
+        requireEditable(id);
         getViewable(id);
         if (!StringUtils.hasText(command.productionName())) {
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "生产单名称不能为空");
@@ -534,6 +576,7 @@ public class ProductionUploadService {
     @Transactional
     public ProductionUploadRepository.UploadView saveDraft(UUID id, JsonNode workbookSnapshot,
                                                             long lockVersion) {
+        requireEditable(id);
         validateWorkbookSnapshot(get(id), workbookSnapshot);
         var actor = ActorContext.required();
         return repository.saveDraft(actor.organizationId(), actor.userId(), id,
@@ -545,6 +588,7 @@ public class ProductionUploadService {
     public void saveBatch(java.util.List<SaveDraftCommand> records) {
         var actor = ActorContext.required();
         for (var record : records) {
+            requireEditable(record.id());
             if (record.workbookSnapshot() != null) {
                 validateWorkbookSnapshot(get(record.id()), record.workbookSnapshot());
                 repository.saveDraft(actor.organizationId(), actor.userId(), record.id(),
@@ -594,6 +638,7 @@ public class ProductionUploadService {
     @Transactional
     public void delete(UUID id,long expectedVersion) {
         var actor = ActorContext.required();
+        requireEditable(id);
         claimVersion(id,expectedVersion);
         var current = repository.find(actor.organizationId(), id)
                 .filter(item -> !"DELETED".equals(item.status()))
@@ -609,6 +654,10 @@ public class ProductionUploadService {
         var actor=ActorContext.required();
         if(expected<0)throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"数据版本不能为负数");
         repository.claimVersion(actor.organizationId(),id,expected);
+    }
+
+    private void requireEditable(UUID id) {
+        if (reviews != null) reviews.requireEditable("PRODUCTION_UPLOAD", id);
     }
 
     private void cancelAsyncJob(UUID organizationId, UUID uploadId) {

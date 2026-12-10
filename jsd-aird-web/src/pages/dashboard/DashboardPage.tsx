@@ -216,7 +216,7 @@ export function DashboardPage() {
   const pendingReviews = pendingQuery.data?.items ?? []; const pendingReviewTotal = pendingQuery.data?.total ?? 0;
   const returnedExperiments = returnedQuery.data?.items ?? []; const returnedTotal = returnedQuery.data?.total ?? 0;
   const inventoryAlertTotal = inventoryQuery.data ? inventoryQuery.data.summary.lowStockCount + inventoryQuery.data.summary.outOfStockCount : 0;
-  const inventoryReminders = useMemo(() => (inventoryQuery.data?.items ?? []).filter(item=>item.alertStatus!=='NORMAL').slice(0,6).map(item=>({key:item.scope+'-'+item.productId,title:item.productName+' · '+(item.alertStatus==='LOW_STOCK'?'低库存':'无库存'),meta:item.productCode+' / '+item.quantityKg+' KG',badge:'库存提醒',to:'/inventory/query'})), [inventoryQuery.data]);
+  const inventoryReminders = useMemo(() => (inventoryQuery.data?.items ?? []).filter(item=>item.alertStatus!=='NORMAL').slice(0,6).map(item=>({key:item.scope+'-'+item.productId,title:item.productName+' · '+(item.alertStatus==='NEGATIVE_STOCK'?'负库存':item.alertStatus==='LOW_STOCK'?'低库存':'无库存'),meta:item.productCode+' / '+item.quantityKg+' KG',badge:'库存提醒',to:'/inventory/query'})), [inventoryQuery.data]);
 
   const dashboardStats = useMemo(() => DASHBOARD_STATS.map((metric) => ({
     ...metric,

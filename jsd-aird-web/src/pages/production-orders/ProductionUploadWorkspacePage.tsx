@@ -19,7 +19,7 @@ import {
   Typography,
   message,
 } from 'antd';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { SaveStateBadge, type SaveState } from '@/components/SaveStateBadge';
@@ -40,6 +40,10 @@ import type { RecognitionReviewItem } from '@/services/templates/template-api';
 import { WordNativePreview } from '@/features/template-workspace/WordNativePreview';
 import { ProductionUploadFieldManagerPanel } from './ProductionUploadFieldManagerPanel';
 import { ProductionUploadRecognitionStatusBar } from './ProductionUploadRecognitionStatusBar';
+import { ProductionUploadDataPanel } from './ProductionUploadDataPanel';
+import { ProductionReturnSlipPanel } from './ProductionReturnSlipPanel';
+import { withUnambiguousManufactureDate } from './production-date-display';
+import { applyWorkbookClears } from './production-workbook-clears';
 import type { FieldManagerTab } from '@/pages/template-workspace/TemplateFieldManager';
 import {
   ProductionBusinessPanel,
@@ -191,6 +195,8 @@ export function ProductionUploadWorkspacePage() {
   const [fieldTab, setFieldTab] = useState<FieldManagerTab>('recognition');
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewRefreshToken, setReviewRefreshToken] = useState(0);
+  const [cellValues, setCellValues] = useState<Record<string, string>>({});
+  const clearedCellsRef = useRef(new Set<string>());
   const [editorReady, setEditorReady] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -222,6 +228,8 @@ export function ProductionUploadWorkspacePage() {
     const isCurrent = () => session.active && saveSession.current === session;
     setLoading(true);
     setDirty(false);
+    setCellValues({});
+    clearedCellsRef.current.clear();
     setSelectedVersion(undefined);
     setEditorReady(false);
     try {
@@ -229,8 +237,7 @@ export function ProductionUploadWorkspacePage() {
         productionOrderRecordApi.get(uploadId),
         productionOrderRecordApi.versions(uploadId).catch(() => []),
       ]);
-      const detail = (formatOf(loadedDetail.originalName) === 'XLSX'
-        || (formatOf(loadedDetail.originalName) === 'PHOTO' && !!loadedDetail.selectedTemplateVersionId))
+      const detail = (formatOf(loadedDetail.originalName) === 'PHOTO' && !!loadedDetail.selectedTemplateVersionId)
         && !loadedDetail.recognitionResult?.recognitionReview
         ? await productionUploadApi.ensureFieldReview(uploadId,loadedDetail.lockVersion).catch(() => loadedDetail)
         : loadedDetail;
@@ -345,7 +352,8 @@ export function ProductionUploadWorkspacePage() {
         msg.error('工作簿尚未加载完成，为避免覆盖原数据，本次未保存，请稍后重试');
         return false;
       }
-      const nextSnapshot = withBusinessSnapshot(current, businessOverride);
+      const clearedAtSave = new Set(clearedCellsRef.current);
+      const nextSnapshot = withBusinessSnapshot(applyWorkbookClears(current, clearedAtSave), businessOverride);
       await productionOrderRecordApi.saveBatch({
         records: [
           { id: record.id, workbookSnapshot: nextSnapshot, lockVersion: record.lockVersion },
@@ -356,6 +364,12 @@ export function ProductionUploadWorkspacePage() {
       // A later writer may commit between our batch acknowledgement and this GET.
       // Never adopt their newer version as the base of our still-local workbook.
       if (saved.lockVersion !== record.lockVersion + 1) throw new Error('生产单已在其他位置更新，本地内容仍然保留');
+      for (const key of clearedAtSave) {
+        const expected = applyWorkbookClears(saved.workbookSnapshot ?? {}, new Set([key]));
+        if (JSON.stringify(expected) !== JSON.stringify(saved.workbookSnapshot)) {
+          throw new Error('清空的单元格未保存成功，请重试');
+        }
+      }
       savedGenerationRef.current = generation; savedEditorRef.current = { editor, revision };
       setRecord(saved);
       setBusiness(current => current === business ? businessOverride : current);
@@ -388,10 +402,6 @@ export function ProductionUploadWorkspacePage() {
       msg.warning('请先完成审核');
       return;
     }
-    if (!record.productionName?.trim() || !record.orderNo?.trim()) {
-      msg.error('发布前请先填写生产单名称和订单号');
-      return;
-    }
     setPublishing(true);
     const session = saveSession.current, editor = editorRef.current;
     const isCurrent = () => session.active && saveSession.current === session && editorRef.current === editor;
@@ -399,8 +409,7 @@ export function ProductionUploadWorkspacePage() {
     flushEditorChanges(editor);
     const generation = editGenerationRef.current, revision = editor?.getContentRevision?.();
     try {
-      if (formatOf(record.originalName) === 'XLSX'
-        || (formatOf(record.originalName) === 'PHOTO' && !!record.selectedTemplateVersionId)) {
+      if (formatOf(record.originalName) === 'PHOTO' && !!record.selectedTemplateVersionId) {
         const fields = await productionUploadApi.fields(record.id);
         if (!isCurrent()) return;
         if (fields.some((field) => !['CONFIRMED', 'IGNORED'].includes(field.reviewStatus))) {
@@ -466,18 +475,18 @@ export function ProductionUploadWorkspacePage() {
     setSelectingTemplate(templateVersionId);
     try {
       await productionUploadApi.selectTemplate(uploadId, templateVersionId,record!.lockVersion);
-      msg.loading({ content: '正在识别图片字段，请稍候…', duration: 0, key: 'photo-recognition' });
+      msg.loading({ content: '正在读取生产单数据，请稍候…', duration: 0, key: 'photo-recognition' });
       const finished = await waitForRecognition();
       msg.destroy('photo-recognition');
       if (!finished) {
-        msg.warning('字段识别仍在进行，可稍后刷新本页查看识别结果');
+        msg.warning('数据读取仍在进行，可稍后刷新本页查看结果');
         return;
       }
       if (finished.status === 'FAILED') {
         msg.error(finished.failureMessage || '字段识别失败，请重新选择模板后再试');
         return;
       }
-      msg.success('模板已选择，字段识别完成');
+      msg.success('模板已选择，数据读取完成');
       await load();
     } catch (reason) {
       msg.destroy('photo-recognition');
@@ -534,7 +543,7 @@ export function ProductionUploadWorkspacePage() {
         msg.error(settled.failureMessage || '重新识别失败，请稍后重试');
         return;
       }
-      msg.success('重新识别完成，请核对新的字段识别结果');
+      msg.success('重新读取完成，请核对数据');
       await load();
     } catch (reason) {
       msg.error(reason instanceof Error ? reason.message : '重新识别失败');
@@ -549,7 +558,7 @@ export function ProductionUploadWorkspacePage() {
     if (!record) return;
     Modal.confirm({
       title: `重新识别这份${productionOrderKindLabel(record.originalName)}？`,
-      content: '系统会重新读取上传的原文件并生成字段候选，当前草稿中的编辑内容会被识别结果替换。识别期间本页会显示进度，无需离开。',
+      content: '系统会重新读取上传的原文件，当前草稿中的编辑内容会被读取结果替换。读取期间本页会显示进度，无需离开。',
       okText: '重新识别',
       cancelText: '取消',
       // Return nothing on purpose: antd keeps a dialog open while `onOk` returns a
@@ -690,6 +699,11 @@ export function ProductionUploadWorkspacePage() {
     if (current?.recognitionReview) setRetainedResult(current);
   }, [record]);
 
+  const displayedSnapshot = selectedVersion?.workbookSnapshot ?? snapshot;
+  const editorSnapshot = useMemo(() => displayedSnapshot
+    ? withUnambiguousManufactureDate(displayedSnapshot, record?.recognitionResult)
+    : undefined, [displayedSnapshot, record?.recognitionResult]);
+
   if (loading)
     return (
       <div className="workspace-shell">
@@ -710,7 +724,6 @@ export function ProductionUploadWorkspacePage() {
   const format = formatOf(record.originalName);
   const isExcel = format === 'XLSX';
   const isPhoto = format === 'PHOTO';
-  const displayedSnapshot = selectedVersion?.workbookSnapshot ?? snapshot;
   const isWorkbook = isExcel || (isPhoto && isWorkbookSnapshot(displayedSnapshot));
   const storedRecognitionResult = (isExcel || (isPhoto && !!record.selectedTemplateVersionId))
     ? record.recognitionResult
@@ -726,7 +739,7 @@ export function ProductionUploadWorkspacePage() {
   // Field review only needs the selected template the values were extracted
   // against; editing additionally needs the generated workbook.  A photo whose
   // workbook generation failed can therefore still confirm its fields.
-  const hasFieldReview = isExcel || (isPhoto && !!record.selectedTemplateVersionId);
+  const hasFieldReview = isPhoto && !!record.selectedTemplateVersionId;
   // The preview is what a reviewer checks the recognized values against, so the
   // field review belongs next to it as well: on a photo upload the workbook only
   // exists on the edit view, which used to hide the panel exactly where the
@@ -914,7 +927,7 @@ export function ProductionUploadWorkspacePage() {
             onRestart={requestRestartRecognition}
           />
         )}
-        <div className={showFieldReview && review ? 'template-workspace-grid production-review-grid' : 'production-workspace-content'}>
+        <div className={(showFieldReview && review) || (isExcel && !selectedVersion && (view === 'preview' || view === 'edit')) ? 'template-workspace-grid production-review-grid' : 'production-workspace-content'}>
         <main
           className={`workspace-canvas ${view === 'preview' ? 'is-preview' : ''} ${['material', 'attachments'].includes(view) ? 'production-business-panel-standalone' : ''}`}
         >
@@ -990,22 +1003,27 @@ export function ProductionUploadWorkspacePage() {
               onSelect={setSelectedVersion}
               getLabel={() => '发布版本'}
             />
-          ) : view === 'material' || view === 'attachments' ? (
+          ) : view === 'material' ? (
+            <section className="quality-record-editor production-business-panel-shell">
+              <div className="quality-record-editor-title">
+                <Typography.Title level={4} style={{ margin: 0 }}>实际投料单</Typography.Title>
+              </div>
+              <ProductionReturnSlipPanel uploadId={record.id} published={record.status === 'PUBLISHED'} canEdit={canUpdate} />
+            </section>
+          ) : view === 'attachments' ? (
             <section className="quality-record-editor production-business-panel-shell">
               <div className="quality-record-editor-title">
                 <Typography.Title level={4} style={{ margin: 0 }}>
-                  {view === 'material' ? '实际投料单' : '工艺附件'}
+                  工艺附件
                 </Typography.Title>
                 <Typography.Text type="secondary">
-                  {view === 'material'
-                    ? '上传并查看实际投料单图片'
-                    : '上传、下载并管理生产工艺文件'}
+                  上传、下载并管理生产工艺文件
                 </Typography.Text>
               </div>
               <ProductionBusinessPanel
                 value={business}
                 editable={editable}
-                section={view === 'material' ? 'material' : 'attachments'}
+                section="attachments"
                 onAttachmentsChange={async (next) => Boolean(await saveDraft(next, true))}
                 onChange={(next) => {
                   setBusiness(next);
@@ -1048,12 +1066,21 @@ export function ProductionUploadWorkspacePage() {
                   >
                     <SheetsEditor
                       ref={editorRef}
-                      snapshot={displayedSnapshot}
+                      snapshot={editorSnapshot ?? displayedSnapshot}
                       bindings={[]}
                       editable={editable}
                       onReady={() => setEditorReady(true)}
                       onDirty={() => {
                         if (editorReady) markDirty();
+                      }}
+                      onCellChange={(change) => {
+                        const key = `${change.sheetId}|${change.address}`;
+                        if (change.value == null || change.value === '') clearedCellsRef.current.add(key);
+                        else clearedCellsRef.current.delete(key);
+                        setCellValues((current) => ({
+                          ...current,
+                          [key]: change.value == null ? '' : String(change.value),
+                        }));
                       }}
                       onEditorValue={() => undefined}
                     />
@@ -1116,6 +1143,24 @@ export function ProductionUploadWorkspacePage() {
               onFocusItem={focusRecognitionItem}
               refreshToken={reviewRefreshToken}
               onSaved={() => void productionOrderRecordApi.get(record.id).then(setRecord)}
+            />
+          </aside>
+        )}
+        {isExcel && !selectedVersion && (view === 'preview' || view === 'edit') && (
+          <aside className="business-field-panel">
+            <ProductionUploadDataPanel
+              record={record}
+              editable={canUpdate && !recognizing && !dirty}
+              onChooseTemplate={chooseTemplate}
+              onRestart={requestRestartRecognition}
+              selectingTemplate={selectingTemplate}
+              cellValues={cellValues}
+              onChanged={(updated) => {
+                setRecord(updated);
+                if (updated.workbookSnapshot) setSnapshot(updated.workbookSnapshot);
+              }}
+              onFocus={(locator) => editorRef.current?.focusCell?.(
+                String(locator.sheetId ?? ''), String(locator.address ?? locator.valueRange ?? locator.logicalInputRange ?? ''))}
             />
           </aside>
         )}

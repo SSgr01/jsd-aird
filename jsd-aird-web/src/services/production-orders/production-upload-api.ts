@@ -73,7 +73,7 @@ export interface ProductionUpload {
     model?: string;
     message?: string;
     recognitionWarning?: string;
-    recognitionMode?: 'FULL' | 'RULE';
+    recognitionMode?: 'FULL' | 'RULE' | 'TEMPLATE_DATA';
     data?: Record<string, unknown>;
     items?: Array<Record<string, unknown>>;
     issues?: Array<Record<string, unknown>>;
@@ -221,12 +221,26 @@ export const productionUploadApi = {
     status?: string;
     format?: 'XLSX' | 'PHOTO';
     projectId?: string;
-    viewableOnly?: boolean;
     page: number;
     size: number;
   }, signal?: AbortSignal) {
     const response = await httpClient.get<ApiResponse<ProductionUploadPage>>(
       '/api/v1/production-uploads',
+      { params, signal },
+    );
+    return response.data.data;
+  },
+
+  async listViewable(params: {
+    keyword?: string;
+    status?: string;
+    format?: 'XLSX' | 'PHOTO';
+    projectId?: string;
+    page: number;
+    size: number;
+  }, signal?: AbortSignal) {
+    const response = await httpClient.get<ApiResponse<ProductionUploadPage>>(
+      '/api/v1/production-orders/records',
       { params, signal },
     );
     return response.data.data;
@@ -363,6 +377,45 @@ export const productionOrderRecordApi = {
     const response = await httpClient.post<ApiResponse<ProductionUploadVersion>>(
       `/api/v1/production-orders/records/${id}/publish`, { lockVersion },
     );
+    return response.data.data;
+  },
+};
+
+export interface ProductionReturnSlip {
+  uploadId: string;
+  fileId?: string;
+  status: 'EMPTY' | 'RECOGNIZING' | 'REVIEW' | 'CONFIRMED' | 'SUBMITTED' | 'REJECTED' | 'APPROVED';
+  revision: number;
+  rows: Array<{ key: string; name: string; batch: string; recognizedBatch?: string; productId?: string; planned: number; posted?: number; actual?: number; issue: string; source?: unknown }>;
+  outputs: Array<{ quantity?: number | string }>;
+  recognition: Record<string, unknown>;
+  audit: Array<{ action: string; actorId: string; at: string; detail?: { oldFileId?: string; newFileId?: string } }>;
+  updatedAt?: string;
+}
+
+export const productionReturnSlipApi = {
+  async get(uploadId: string) {
+    const response = await httpClient.get<ApiResponse<ProductionReturnSlip>>(`/api/v1/production-uploads/${uploadId}/return-slip`);
+    return response.data.data;
+  },
+  async recognize(uploadId: string, fileId: string) {
+    const response = await httpClient.post<ApiResponse<ProductionReturnSlip>>(`/api/v1/production-uploads/${uploadId}/return-slip/recognize`, { fileId });
+    return response.data.data;
+  },
+  async saveDraft(uploadId: string, rows: Array<{ key: string; recognizedBatch?: string; actual?: number; productId?: string; name?: string }>, outputs: ProductionReturnSlip['outputs']) {
+    const response = await httpClient.put<ApiResponse<ProductionReturnSlip>>(`/api/v1/production-uploads/${uploadId}/return-slip/draft`, { rows, outputs });
+    return response.data.data;
+  },
+  async confirm(uploadId: string, rows: Array<{ key: string; recognizedBatch?: string; actual: number; productId?: string }>, outputs: ProductionReturnSlip['outputs']) {
+    const response = await httpClient.put<ApiResponse<ProductionReturnSlip>>(`/api/v1/production-uploads/${uploadId}/return-slip/confirm`, { rows, outputs });
+    return response.data.data;
+  },
+  async submit(uploadId: string, rows: Array<{ key: string; recognizedBatch?: string; actual: number; productId?: string; name?: string }>, outputs: ProductionReturnSlip['outputs']) {
+    const response = await httpClient.post<ApiResponse<ProductionReturnSlip>>(`/api/v1/production-uploads/${uploadId}/return-slip/submit`, { rows, outputs });
+    return response.data.data;
+  },
+  async action(uploadId: string, action: 'approve' | 'revise' | 'reject', reason?: string) {
+    const response = await httpClient.post<ApiResponse<ProductionReturnSlip>>(`/api/v1/production-uploads/${uploadId}/return-slip/${action}`, reason ? { reason } : {});
     return response.data.data;
   },
 };

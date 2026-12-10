@@ -70,7 +70,8 @@ public class OpenAiInstanceDocumentRecognitionClient implements InstanceDocument
         body.put("temperature", 0d);
         body.set("response_format", objectMapper.createObjectNode().put("type", "json_object"));
         var messages = body.putArray("messages");
-        messages.addObject().put("role", "system").put("content", systemPrompt(recognizedText != null));
+        messages.addObject().put("role", "system").put("content",
+                systemPrompt(recognizedText != null, schema.path("dataOnly").asBoolean(false)));
         var content = messages.addObject().put("role", "user").putArray("content");
         content.addObject().put("type", "text").put("text", userPrompt(schema, mapping));
         if (recognizedText != null) content.addObject().put("type", "text")
@@ -94,7 +95,8 @@ public class OpenAiInstanceDocumentRecognitionClient implements InstanceDocument
             var itemKeys = new HashSet<String>();
             var repairedPaths = 0;
             for (var item : root.path("items")) {
-                var checked = validateItem(item, bindings, itemKeys, images.size(), recognizedText != null);
+                var checked = validateItem(item, bindings, itemKeys, images.size(), recognizedText != null,
+                        schema.path("sourceLocatorOptional").asBoolean(false));
                 if (checked.repairedPath()) repairedPaths++;
                 items.add(new ValueItem(
                         item.path("itemKey").asText(), item.path("itemKind").asText("SCALAR"),
@@ -102,7 +104,7 @@ public class OpenAiInstanceDocumentRecognitionClient implements InstanceDocument
                         checked.dataPath(), item.path("recordKey").asText(null),
                         checked.recordIndex(),
                         item.path("rawValue").deepCopy(), item.path("normalizedValue").deepCopy(),
-                        item.path("sourceLocator").deepCopy(), item.path("confidence").asDouble(0d),
+                        checked.sourceLocator(), item.path("confidence").asDouble(0d),
                         item.path("handwritten").asBoolean(false)));
             }
             if (repairedPaths > 0) {
@@ -122,7 +124,7 @@ public class OpenAiInstanceDocumentRecognitionClient implements InstanceDocument
             JsonNode item,
             HashMap<String, JsonNode> bindings,
             HashSet<String> itemKeys,
-            int imageCount, boolean textSource
+            int imageCount, boolean textSource, boolean sourceLocatorOptional
     ) {
         var itemKey = item.path("itemKey").asText("");
         if (itemKey.isBlank() || !itemKeys.add(itemKey)) {
@@ -135,14 +137,18 @@ public class OpenAiInstanceDocumentRecognitionClient implements InstanceDocument
         var source = item.path("sourceLocator");
         var imageIndex = source.path("imageIndex").asInt(-1);
         var bbox = source.path("bbox");
-        if (!textSource && (imageIndex < 0 || imageIndex >= imageCount || !bbox.isArray() || bbox.size() != 4)) {
+        boolean invalidSource = !textSource && (imageIndex < 0 || imageIndex >= imageCount
+                || !bbox.isArray() || bbox.size() != 4);
+        if (invalidSource && !sourceLocatorOptional) {
             throw new IllegalArgumentException("source evidence is missing");
         }
         for (var coordinate : textSource ? List.<JsonNode>of() : bbox) {
             if (!coordinate.isNumber() || coordinate.asDouble() < 0d || coordinate.asDouble() > 1d) {
-                throw new IllegalArgumentException("source bbox is invalid");
+                if (!sourceLocatorOptional) throw new IllegalArgumentException("source bbox is invalid");
+                invalidSource = true;
             }
         }
+        var validatedSource = invalidSource ? com.fasterxml.jackson.databind.node.NullNode.instance : source.deepCopy();
         // The binding owns the location: a repeat field is addressed by the
         // template's own path (with its * segment) plus a record index.  A model
         // that echoes a concrete index or a reshaped path is corrected here rather
@@ -153,14 +159,14 @@ public class OpenAiInstanceDocumentRecognitionClient implements InstanceDocument
         var recordIndex = item.has("recordIndex") && !item.path("recordIndex").isNull()
                 ? item.path("recordIndex").asInt() : null;
         if (expectedPath.equals(actualPath)) {
-            return new CheckedItem(expectedPath, recordIndex, false);
+            return new CheckedItem(expectedPath, recordIndex, false, validatedSource);
         }
         if (recordIndex == null && wildcardPathMatches(expectedPath, actualPath)) {
             // A concrete index in the answer identifies the repeat record, so keep
             // it instead of dropping the record the value was read from.
             recordIndex = firstConcreteIndex(expectedPath, actualPath);
         }
-        return new CheckedItem(expectedPath, recordIndex, true);
+        return new CheckedItem(expectedPath, recordIndex, true, validatedSource);
     }
 
     /**
@@ -196,10 +202,17 @@ public class OpenAiInstanceDocumentRecognitionClient implements InstanceDocument
     }
 
     /** One validated item, addressed the way the template addresses it. */
-    record CheckedItem(String dataPath, Integer recordIndex, boolean repairedPath) {
+    record CheckedItem(String dataPath, Integer recordIndex, boolean repairedPath, JsonNode sourceLocator) {
     }
 
-    private String systemPrompt(boolean textSource) {
+    String systemPrompt(boolean textSource, boolean dataOnly) {
+        if (dataOnly) return """
+                你是库存盘点表识别器。只输出一个紧凑 JSON 对象，格式为
+                {"data":{"month":"YYYY-MM","scope":"生产或研发","rows":[{"lineNo":1,"actualKg":12.5,"confidence":0.95}]},"items":[]}。
+                rows 仅包含实盘数量格中清晰填写的行。空白格不输出，数字 0 必须保留。
+                只能读取实盘数量列，不得复制账面数量列，不得猜测。confidence 为 0 到 1 的数字。
+                不输出物料、批号、库位、说明文字或 Markdown。
+                """;
         return """
                 你是生产单实例数据抽取器，只抽取图片中已填写的真实数据，不分析或修改模板结构。
                 必须只输出 JSON 对象：data 为按 dataPath 组装的对象；items 为逐值证据数组。
@@ -214,6 +227,8 @@ public class OpenAiInstanceDocumentRecognitionClient implements InstanceDocument
     }
 
     private String userPrompt(JsonNode schema, JsonNode mapping) {
+        if (schema.path("dataOnly").asBoolean(false))
+            return "识别要求=" + schema.path("instruction").asText() + "\n字段 Mapping=" + mapping;
         return "协议=" + PROMPT_VERSION + "\n已选择模板 Schema=" + schema
                 + "\n已选择模板 Mapping=" + mapping
                 + "\n请对齐这些字段，抽取普通字段、明细记录和矩阵成员记录。";

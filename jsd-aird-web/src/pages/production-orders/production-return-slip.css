@@ -1,0 +1,20 @@
+.production-return-slip { width: 100%; min-width: 0; }
+.production-return-slip-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.production-return-slip-body { display: grid; grid-template-columns: minmax(260px, 34%) minmax(0, 1fr); gap: 18px; align-items: start; }
+.production-return-slip-image { border: 1px solid var(--app-border); min-height: 280px; padding: 12px; }
+.production-return-slip-image.is-recognizing { position: relative; overflow: hidden; }
+.production-return-slip-image img { max-width: 100%; max-height: 72vh; object-fit: contain; }
+.production-return-slip-recognizing { position: relative; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 10px 14px 14px; margin-bottom: 12px; border: 1px solid #91caff; background: #f0f8ff; overflow: hidden; }
+.production-return-slip-recognizing .anticon { color: #1677b8; font-size: 17px; }
+.production-return-slip-recognizing .ant-typography:last-of-type { margin-left: auto; font-variant-numeric: tabular-nums; }
+.production-return-slip-activity { position: absolute; inset: auto 0 0; height: 3px; background: #d8e8f2; }
+.production-return-slip-activity span { display: block; width: 32%; height: 100%; background: #1677b8; animation: return-slip-activity 1.8s ease-in-out infinite; }
+.production-return-slip-scan { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.production-return-slip-scan::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: #1677b8; box-shadow: 0 0 12px 3px #1677b866; animation: return-slip-scan 3s ease-in-out infinite alternate; }
+@keyframes return-slip-activity { from { transform: translateX(-110%); } to { transform: translateX(320%); } }
+@keyframes return-slip-scan { from { top: 0; } to { top: calc(100% - 2px); } }
+@media (prefers-reduced-motion: reduce) { .production-return-slip-activity span, .production-return-slip-scan::after { animation: none; } }
+.production-return-slip-data { min-width: 0; }
+.production-return-slip-row-issue { display: block; font-size: 12px; line-height: 1.35; margin-top: 3px; }
+.production-return-slip-outputs { margin-top: 20px; }
+@media (max-width: 900px) { .production-return-slip-body { grid-template-columns: minmax(0, 1fr); } }

@@ -61,6 +61,7 @@ public class FileObjectService implements FileStorageFacade {
         case "KNOWLEDGE"->Math.min(capacity.fileBytes(),MAX_KNOWLEDGE_UPLOAD_BYTES);
         case "PROJECT_DOCUMENT","EXPERIMENT_SOURCE","QUOTATION_SOURCE"->Math.min(capacity.fileBytes(),MAX_DOCUMENT_UPLOAD_BYTES);
         case "SPC_CHART"->Math.min(capacity.fileBytes(),MAX_SPC_UPLOAD_BYTES);
+        case "STOCKTAKE_IMPORT"->Math.min(capacity.fileBytes(),10L*1024*1024);
         default->capacity.fileBytes();
     };}
 
@@ -274,6 +275,13 @@ public class FileObjectService implements FileStorageFacade {
         }
         if ("DATA_SOURCE".equalsIgnoreCase(kind)) {
             validateDataSource(file, originalName);
+            return;
+        }
+        if ("STOCKTAKE_IMPORT".equalsIgnoreCase(kind)) {
+            var lowerName = originalName.toLowerCase(Locale.ROOT);
+            if (lowerName.endsWith(".xlsx")) validateOoxmlPackage(file, true, false);
+            else if (lowerName.endsWith(".xls")) validateOleFile(file, "XLS");
+            else throw new ApiException(ApiErrorCode.BAD_REQUEST, "盘点导入仅支持 XLS 或 XLSX 文件");
             return;
         }
         if ("AI_MODELING_CATALOG".equalsIgnoreCase(kind)) {

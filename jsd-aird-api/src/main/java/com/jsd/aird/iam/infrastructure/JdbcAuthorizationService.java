@@ -237,6 +237,8 @@ public class JdbcAuthorizationService implements AuthorizationService {
             Map.entry("data.update", List.of("data.view.update")),
             Map.entry("data.submit", List.of("data.view.submit")),
             Map.entry("data.approve", List.of("data.view.approve")),
+            Map.entry("inventory.create", List.of("inventory.production.create")),
+            Map.entry("inventory.update", List.of("inventory.rnd.update", "inventory.production.update")),
             Map.entry("production.view.publish", List.of("production.submit")),
             // 库存冲销与库存表「编辑」同权：只授予研发/生产库存表编辑权限时也允许冲销流水。
             Map.entry("inventory.reverse", List.of("inventory.rnd.reverse", "inventory.production.reverse",

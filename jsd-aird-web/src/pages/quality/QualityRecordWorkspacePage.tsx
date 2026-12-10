@@ -35,6 +35,7 @@ import {
 } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { downloadBlob, fetchFileBlob } from '@/services/files';
+import { PdfCanvasPreview } from '@/components/file-preview/PdfCanvasPreview';
 import type { EditorHandle } from '@/features/template-workspace/types';
 import {
   qualityApi,
@@ -209,6 +210,7 @@ export function QualityRecordWorkspacePage() {
   const [downloadingSource, setDownloadingSource] = useState(false);
   const [error, setError] = useState<string>();
   const [workbook, setWorkbook] = useState<Record<string, unknown>>();
+  const loadedRecordId = useRef<string>();
   const editorRef = useRef<EditorHandle>(null);
   const [msg, holder] = message.useMessage();
   const [modal, modalHolder] = Modal.useModal();
@@ -222,9 +224,12 @@ export function QualityRecordWorkspacePage() {
         qualityApi.types(),
       ]);
       setRecord(detail);
-      if (detail.workflowStatus === 'PUBLISHED') setView('preview');
+      if (detail.workflowStatus === 'PUBLISHED' || (loadedRecordId.current !== detail.id
+        && /\.pdf$/i.test(detail.sourceFileName || ''))) setView('preview');
+      loadedRecordId.current = detail.id;
       setDraft({ ...detail.data });
-      let initialWorkbook = detail.workbookSnapshot && Object.keys(detail.workbookSnapshot).length
+      const pdfSource = /\.pdf$/i.test(detail.sourceFileName || '');
+      let initialWorkbook = !pdfSource && detail.workbookSnapshot && Object.keys(detail.workbookSnapshot).length
         ? detail.workbookSnapshot
         : undefined;
       if (wordDocumentTypes.has(detail.businessType) && detail.sourceFileId
@@ -247,7 +252,7 @@ export function QualityRecordWorkspacePage() {
           /* structured fallback remains available */
         }
       }
-      if (!initialWorkbook && !sourceWorkbook && !wordDocumentTypes.has(detail.businessType)) {
+      if (!initialWorkbook && !sourceWorkbook && !wordDocumentTypes.has(detail.businessType) && !pdfSource) {
         initialWorkbook = buildQualityWorkbookSnapshot(
           detail,
           definitions.find((item) => item.id === detail.businessType) ?? {
@@ -398,7 +403,7 @@ export function QualityRecordWorkspacePage() {
           await qualityApi.createRevision(record.id, record.lockVersion);
           setReviewStatus(undefined);
           await load();
-          setView(canUpdate && isDesktop ? 'edit' : 'preview');
+          setView(/\.pdf$/i.test(record.sourceFileName || '') ? 'preview' : canUpdate && isDesktop ? 'edit' : 'preview');
           msg.success('修订草稿已创建');
         } catch (e) {
           msg.error(e instanceof Error ? e.message : '创建修订失败');
@@ -409,7 +414,8 @@ export function QualityRecordWorkspacePage() {
     });
   };
   const switchView = (next: ViewMode) => {
-    if (next === 'edit' && (!canUpdate || !isDesktop || record?.workflowStatus === 'PUBLISHED')) return;
+    if (next === 'edit' && (!canUpdate || !isDesktop || record?.workflowStatus === 'PUBLISHED'
+      || /\.pdf$/i.test(record?.sourceFileName || ''))) return;
     if (next === 'versions' && dirty) {
       msg.warning('当前内容尚未保存，请先保存后再查看版本记录');
       return;
@@ -437,11 +443,12 @@ export function QualityRecordWorkspacePage() {
   const displayedWorkbook =
     selectedVersion?.workbookSnapshot ?? (selectedVersion ? undefined : workbook);
   const isWordDocument = wordDocumentTypes.has(record.businessType);
+  const isPdfDocument = Boolean(record.sourceFileId && /\.pdf$/i.test(record.sourceFileName || ''));
   const wordSnapshot = isWordDocument && displayedWorkbook?.editorMode === 'UNIVER_DOCS';
   const currentReviewStatus = record.workflowStatus === 'PUBLISHED' ? 'PUBLISHED' : reviewStatus ?? record.workflowStatus;
   const reviewLocked = currentReviewStatus === 'SUBMITTED' || currentReviewStatus === 'APPROVED' || currentReviewStatus === 'PUBLISHED';
   const readonly = view !== 'edit' || Boolean(selectedVersion) || reviewLocked;
-  const editable = canUpdate && isDesktop && !readonly;
+  const editable = canUpdate && isDesktop && !readonly && !isPdfDocument;
   const saveState: SaveState = saving ? 'SAVING' : dirty ? 'DIRTY' : 'SAVED';
 
   return (
@@ -471,7 +478,7 @@ export function QualityRecordWorkspacePage() {
         </div>
         <Space wrap>
           <SaveStateBadge state={saveState} />
-          {canExport && !isWordDocument && <Button icon={<DownloadOutlined />} onClick={() => void exportRecord()}>
+          {canExport && !isWordDocument && !isPdfDocument && <Button icon={<DownloadOutlined />} onClick={() => void exportRecord()}>
             导出
           </Button>}
           {canDownload && record.sourceFileId && (
@@ -491,7 +498,7 @@ export function QualityRecordWorkspacePage() {
                 refreshKey={record.lockVersion}
                 onStatusChange={setReviewStatus} />
               {canUpdate && record.workflowStatus === 'PUBLISHED' && <Button loading={revising} onClick={revise}>创建修订</Button>}
-              {canUpdate && <Button
+              {canUpdate && !isPdfDocument && <Button
                 type="primary"
                 icon={<SaveOutlined />}
                 loading={saving}
@@ -503,7 +510,7 @@ export function QualityRecordWorkspacePage() {
               {canPublish && record.workflowStatus !== 'PUBLISHED' && <Button
                 type="primary"
                 loading={publishing}
-                disabled={view !== 'edit' || Boolean(selectedVersion) || dirty || saving || reviewStatus !== 'APPROVED'}
+                disabled={(!isPdfDocument && view !== 'edit') || Boolean(selectedVersion) || dirty || saving || reviewStatus !== 'APPROVED'}
                 onClick={() => void publish()}
               >
                 发布
@@ -525,7 +532,7 @@ export function QualityRecordWorkspacePage() {
                 </>
               ),
             },
-            ...(canUpdate ? [{ key: 'edit', label: '编辑', disabled: !isDesktop || record.workflowStatus === 'PUBLISHED' }] : []),
+            ...(canUpdate && !isPdfDocument ? [{ key: 'edit', label: '编辑', disabled: !isDesktop || record.workflowStatus === 'PUBLISHED' }] : []),
             {
               key: 'versions',
               label: (
@@ -561,7 +568,7 @@ export function QualityRecordWorkspacePage() {
                         ? `版本 V${selectedVersion.versionNo}`
                         : view === 'edit'
                           ? '编辑数据'
-                          : '数据预览'}
+                          : isPdfDocument ? 'PDF 预览' : '数据预览'}
                     </Typography.Title>
                   </Space>
                   {selectedVersion && (
@@ -574,7 +581,10 @@ export function QualityRecordWorkspacePage() {
                     <Typography.Text type="secondary">当前为预览状态，不可编辑</Typography.Text>
                   )}
                 </div>
-                {wordSnapshot ? (
+                {isPdfDocument ? (
+                  <QualityPdfPreview fileId={record.sourceFileId!} />
+                ) : null}
+                {!isPdfDocument && wordSnapshot ? (
                   <div className="quality-word-canvas">
                     <Suspense fallback={<Spin tip="正在加载 Word 文档" />}>
                       <DocsEditor
@@ -587,7 +597,7 @@ export function QualityRecordWorkspacePage() {
                     </Suspense>
                   </div>
                 ) : null}
-                {!isWordDocument && displayedWorkbook ? (
+                {!isPdfDocument && !isWordDocument && displayedWorkbook ? (
                   <div
                     className="quality-excel-canvas"
                     key={selectedVersion?.id ?? 'current'}
@@ -611,7 +621,7 @@ export function QualityRecordWorkspacePage() {
                     </Suspense>
                   </div>
                 ) : null}
-                {!displayedWorkbook || (isWordDocument && !wordSnapshot) ? (
+                {!isPdfDocument && (!displayedWorkbook || (isWordDocument && !wordSnapshot)) ? (
                   <div className="quality-record-fields">
                     {fields.map((field) => (
                       <label key={field.key}>
@@ -664,6 +674,27 @@ export function QualityRecordWorkspacePage() {
       </div>
     </section>
   );
+}
+
+function QualityPdfPreview({ fileId }: { fileId: string }) {
+  const [blob, setBlob] = useState<Blob>();
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    let active = true;
+    setBlob(undefined);
+    setError(undefined);
+    void fetchFileBlob(fileId).then((file) => {
+      if (active) setBlob(file);
+    }).catch((reason) => {
+      if (active) setError(reason instanceof Error ? reason.message : 'PDF 加载失败');
+    });
+    return () => { active = false; };
+  }, [fileId]);
+
+  if (error) return <Alert type="error" showIcon message={error} />;
+  if (!blob) return <Spin tip="正在加载 PDF" />;
+  return <div className="quality-pdf-canvas"><PdfCanvasPreview blob={blob} /></div>;
 }
 
 function useDesktopEditing() {

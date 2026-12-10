@@ -165,6 +165,22 @@ class WorkspaceReviewContentIT {
         jdbc.update("UPDATE quality.data_record SET updated_at=updated_at+interval '1 hour' WHERE id=?",id);
         assertThat(reviews.get("QUALITY_RECORD",id)).isEqualTo(rejected);
     }
+    @Test void productionUploadLifecycleRunsOncePerReviewTransition() {
+        seed("PRODUCTION_UPLOAD");
+        var submitted = new java.util.concurrent.atomic.AtomicInteger();
+        var rejected = new java.util.concurrent.atomic.AtomicInteger();
+        reviews.setLifecycles(java.util.List.of(new WorkspaceReviewLifecycle() {
+            public String resourceType() { return "PRODUCTION_UPLOAD"; }
+            public void onSubmit(UUID resourceId) { assertThat(resourceId).isEqualTo(id); submitted.incrementAndGet(); }
+            public void onReject(UUID resourceId) { assertThat(resourceId).isEqualTo(id); rejected.incrementAndGet(); }
+        }));
+        reviews.submit("PRODUCTION_UPLOAD", id);
+        assertThatThrownBy(() -> reviews.submit("PRODUCTION_UPLOAD", id)).isInstanceOf(ApiException.class);
+        reviews.reject("PRODUCTION_UPLOAD", id, "需修改投料量");
+        reviews.submit("PRODUCTION_UPLOAD", id);
+        assertThat(submitted).hasValue(2);
+        assertThat(rejected).hasValue(1);
+    }
     @ParameterizedTest @ValueSource(strings={"QUALITY_RECORD","PRODUCTION_UPLOAD"})
     void realListQueriesAgreeWithDetailAfterBackgroundAndContentUpdates(String type) throws Exception {
         seed(type); reviews.submit(type,id); reviews.approve(type,id);

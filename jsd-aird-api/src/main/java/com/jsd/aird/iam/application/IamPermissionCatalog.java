@@ -264,6 +264,8 @@ public final class IamPermissionCatalog {
 
                 p("inventory.view", "inventory", "查看库存", "LOW", "ALL"),
                 p("inventory.create", "inventory", "新增库存业务", "MEDIUM", "ALL"),
+                p("inventory.stocktake.confirm", "inventory", "确认月度盘点实盘数", "HIGH", "ALL"),
+                p("inventory.stocktake.review", "inventory", "审核月度盘点差额", "HIGH", "ALL"),
                 p("inventory.update", "inventory", "维护库存策略", "MEDIUM", "ALL"),
                 p("inventory.reverse", "inventory", "冲销库存流水", "HIGH", "ALL"),
                 p("inventory.query.update", "inventory", "维护库存查询策略", "MEDIUM", "ALL"),

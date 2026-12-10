@@ -114,7 +114,8 @@ public class IamBootstrapService {
                 "quotation.view", "quotation.create", "quotation.edit", "quotation.submit",
                 "quotation.review", "quotation.delete",
                 "ops.file.view", "ops.file.upload", "ops.file.download");
-        var inventory = List.of("inventory.view", "inventory.create", "inventory.update", "inventory.reverse");
+        var inventory = List.of("inventory.view", "inventory.create", "inventory.update", "inventory.reverse",
+                "inventory.stocktake.confirm", "inventory.stocktake.review");
         var production = List.of("production.view", "production.create", "production.update", "production.submit", "production.view.approve",
                 "production.cancel", "template.view", "data.view", "ops.file.view", "ops.file.upload", "ops.file.download");
         var quality = List.of("quality.view", "quality.upload", "quality.create", "quality.update", "quality.delete",
@@ -138,11 +139,11 @@ public class IamBootstrapService {
                         "quotation.view", "quotation.create", "quotation.edit", "quotation.submit",
                         "ops.file.view", "ops.file.upload").contains(code))
                 .forEach(code -> store.ensureRoleBinding(organizationId, roles.get("RND_ENGINEER").id(), new Binding(code, "ALLOW", defaultRoleScope(), List.of())));
-        inventory.stream().filter(code -> Set.of("inventory.view", "inventory.create", "inventory.update").contains(code))
+        inventory.stream().filter(code -> Set.of("inventory.view", "inventory.create", "inventory.update", "inventory.stocktake.confirm").contains(code))
                 .forEach(code -> store.ensureRoleBinding(organizationId, roles.get("RND_ENGINEER").id(), new Binding(code, "ALLOW", defaultRoleScope(), List.of())));
         quality.forEach(code -> store.ensureRoleBinding(organizationId, roles.get("QUALITY_MANAGER").id(), new Binding(code, "ALLOW", defaultRoleScope(), List.of())));
         production.forEach(code -> store.ensureRoleBinding(organizationId, roles.get("PRODUCTION_OPERATOR").id(), new Binding(code, "ALLOW", defaultRoleScope(), List.of())));
-        inventory.stream().filter(code -> Set.of("inventory.view", "inventory.create", "inventory.update").contains(code))
+        inventory.stream().filter(code -> Set.of("inventory.view", "inventory.create", "inventory.update", "inventory.stocktake.confirm").contains(code))
                 .forEach(code -> store.ensureRoleBinding(organizationId, roles.get("PRODUCTION_OPERATOR").id(), new Binding(code, "ALLOW", defaultRoleScope(), List.of())));
     }
 

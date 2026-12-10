@@ -288,11 +288,12 @@ export function ProductionOrderUploadPage() {
     setUploading(true);
     try {
       let failed = 0;
+      let duplicates = 0;
       for (const file of sourceFiles) {
         try {
           const staged = await stageFile(file, 'PRODUCTION_SOURCE');
           const metadata = await readProductionMetadata(file);
-          await productionUploadApi.create({
+          const created = await productionUploadApi.create({
             fileId: staged.fileId,
             sourceType: /\.xlsx?$/i.test(file.name) ? 'XLSX' : 'PHOTO',
             templateVersionId,
@@ -300,6 +301,10 @@ export function ProductionOrderUploadPage() {
             ...relation,
             visibility,
           });
+          if (created.fileId !== staged.fileId) {
+            duplicates += 1;
+            void message.warning(`“${file.name}”与已有生产单“${created.productionName || created.originalName}”内容相同，未新增记录`);
+          }
         } catch (error) {
           failed += 1;
           void message.error(
@@ -310,11 +315,9 @@ export function ProductionOrderUploadPage() {
       setFiles([]);
       setPage((current) => ({ ...current, current: 1 }));
       await loadUploads();
-      if (failed) {
-        void message.warning(`${sourceFiles.length - failed} 个文件已上传，${failed} 个文件上传失败`);
-      } else {
-        void message.success(`已上传 ${sourceFiles.length} 个生产单文件`);
-      }
+      const createdCount = sourceFiles.length - failed - duplicates;
+      if (createdCount) void message.success(`已上传 ${createdCount} 个生产单文件`);
+      if (failed) void message.warning(`${failed} 个文件上传失败`);
     } catch (error) {
       void message.error(error instanceof Error ? error.message : '生产单上传失败');
     } finally {
@@ -323,6 +326,7 @@ export function ProductionOrderUploadPage() {
   };
 
   const retry = async (upload: ProductionUpload) => {
+    if (upload.status === 'PUBLISHED') return;
     setRetryingId(upload.id);
     try {
       await productionUploadApi.retry(upload.id,upload.lockVersion);
@@ -395,7 +399,7 @@ export function ProductionOrderUploadPage() {
           disabled={!isViewableUpload(upload)}
           onClick={() => navigate(`/production-orders/uploads/${upload.id}/workspace`)}
         >
-          {/\.xlsx?$/i.test(upload.originalName) ? '确认字段' : '查看'}
+          {upload.status !== 'PUBLISHED' && /\.xlsx?$/i.test(upload.originalName) ? '确认字段' : '查看'}
         </Button>
         {canDownload && <Button
           type="link"
@@ -413,7 +417,7 @@ export function ProductionOrderUploadPage() {
         >
           下载
         </Button>}
-        {canRetry && (
+        {canRetry && upload.status !== 'PUBLISHED' && (
           <Button
             type="link"
             icon={<ReloadOutlined />}

@@ -4,7 +4,10 @@ import { httpClient } from '@/services/http/client';
 import { saveExperiment } from './experiments/experiment-api';
 import { productionOrderRecordApi } from './production-orders/production-upload-api';
 
-vi.mock('@/services/http/client', () => ({ httpClient: { post: vi.fn(), put: vi.fn() } }));
+vi.mock('@/services/http/client', async importOriginal => ({
+  ...await importOriginal<typeof import('@/services/http/client')>(),
+  httpClient: { post: vi.fn(), put: vi.fn() },
+}));
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(httpClient.post).mockResolvedValue({ data: { data: {} } }); vi.mocked(httpClient.put).mockResolvedValue({ data: { data: {} } }); });
 describe('workspace JSON writes capture immutable bodies before HTTP interceptors', () => {
   it('serializes the experiment document once and preserves the captured revision', async () => {

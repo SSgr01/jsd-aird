@@ -83,7 +83,9 @@ public class BayesianTaskService {
             if (target.equals(column.path("code").asText())) unit = column.path("unit").asText();
         var targetName = root.request().path("targetName").asText(target);
         var dataset = root.request().path("datasetName").asText("");
-        return new Overview(taskId, current.id(), dataset.isBlank() ? targetName : dataset + " · " + targetName, targetName,
+        var title = root.request().path("taskTitle").asText("");
+        if (title.isBlank()) title = dataset.isBlank() ? targetName : dataset + " · " + targetName;
+        return new Overview(taskId, current.id(), title, targetName,
                 unit, direction, policy.totalGroups() == null ? null : Math.max(0, policy.totalGroups() - allocated),
                 stop, message, ending == null ? null : ending.at(), List.copyOf(rows));
     }

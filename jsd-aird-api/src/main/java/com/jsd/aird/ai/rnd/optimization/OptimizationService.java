@@ -98,21 +98,21 @@ public class OptimizationService {
     public JsonNode historyDataset(UUID templateVersionId) {
         var a=actor();require(a,"ai.experiment.optimize","AI_EXPERIMENT_OPTIMIZATION",templateVersionId,"READ");
         require(a,"experiment.view","EXPERIMENT",null,"READ");
-        return historyDatasetData(a.organizationId(),templateVersionId);
+        return historyDatasetData(a.organizationId(),templateVersionId,true);
     }
 
     @Transactional(readOnly = true)
     public JsonNode modelingHistoryDataset(UUID templateVersionId) {
         var a=actor();require(a,"ai.modeling.read","AI_MODELING",templateVersionId,"READ");
         require(a,"experiment.view","EXPERIMENT",null,"READ");
-        return historyDatasetData(a.organizationId(),templateVersionId);
+        return historyDatasetData(a.organizationId(),templateVersionId,false);
     }
 
     @Transactional(readOnly = true)
     public JsonNode modelingHistoryDatasetForTraining(UUID templateVersionId) {
         var a=actor();require(a,"ai.training.operate","AI_TRAINING",templateVersionId,"OPERATE");
         require(a,"experiment.view","EXPERIMENT",null,"READ");
-        return historyDatasetData(a.organizationId(),templateVersionId);
+        return historyDatasetData(a.organizationId(),templateVersionId,false);
     }
 
     public JsonNode modelingHistoryDatasetSetForTraining(List<UUID> templateVersionIds) {
@@ -219,7 +219,8 @@ public class OptimizationService {
                 rowCount++;
             }
         }
-        root.put("name", String.join("、", names)).put("rowCount", rowCount).put("projectionVersion",HistorySampleProjection.VERSION);
+        root.put("name", String.join("、", names)).put("rowCount", rowCount)
+                .put("projectionVersion",first.path("projectionVersion").asInt(HistorySampleProjection.VERSION));
         var issues=root.putArray("issues");
         for(int index=0;index<sources.size();index++)for(var issue:sources.get(index).path("issues")) {
             var copy=(ObjectNode)issue.deepCopy();
@@ -239,7 +240,7 @@ public class OptimizationService {
         return root;
     }
 
-    private JsonNode historyDatasetData(UUID organizationId,UUID templateVersionId) {
+    private JsonNode historyDatasetData(UUID organizationId,UUID templateVersionId,boolean optimization) {
         if (sourceTables != null) {
             var table = sourceTables.find(templateVersionId);
             if (table.isPresent()) return table.get();
@@ -248,7 +249,10 @@ public class OptimizationService {
                 .orElseThrow(()->new ApiException(ApiErrorCode.NOT_FOUND,"历史实验数据不存在或无权查看"));
         var records=repository.historyRecords(organizationId,templateVersionId);
         var fieldNames=repository.historyFieldNames(organizationId);
-        var dataset = (ObjectNode) new HistorySampleProjection(json).dataset(templateVersionId,name,records,fieldNames,repository.materialCatalog(organizationId));
+        var projection = new HistorySampleProjection(json);
+        var catalog = repository.materialCatalog(organizationId);
+        var dataset = optimization ? projection.optimizationDataset(templateVersionId,name,records,fieldNames,catalog)
+                : projection.dataset(templateVersionId,name,records,fieldNames,catalog);
         if (sourceTables != null) dataset.put("sourceVersion", com.jsd.aird.shared.business.BusinessViews.hash(dataset.toString()));
         return dataset;
     }
@@ -407,6 +411,9 @@ public class OptimizationService {
         return submitHistorical(body,idempotencyKey,a,List.of(),null,hashing.hash(hashing.canonical(body)));
     }
     private OptimizationAccepted submitHistorical(JsonNode body,String idempotencyKey,Actor actor,List<JsonNode> supplementalRows,OptimizationRepository.RunRow previous,String submissionFingerprint){
+        var title = (previous == null ? body : previous.request()).path("taskTitle");
+        if (!title.isMissingNode() && !title.isNull() && !title.isTextual()) throw validation("任务名称必须为文本");
+        var taskTitle = OrthogonalDesign.bounded(title.asText(null), 120, false, "任务名称");
         var key=idempotencyKey.strip();
         repository.jdbc().queryForObject("SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(?, 0))) AS optimization_lock", Integer.class,
                 actor.organizationId()+":"+actor.userId()+":optimization:"+key);
@@ -582,6 +589,7 @@ public class OptimizationService {
                 .put("datasetName",dataset.path("name").asText()).put("target",targetCode)
                 .put("targetName",columns.get(targetCode).path("name").asText(targetCode)).put("direction",direction)
                 .put("candidateCount",candidateCount).put("selectedRowCount",selectedRows.size());
+        if (!taskTitle.isEmpty()) request.put("taskTitle", taskTitle);
         if (isHistoricalSurrogate(body)) request.put("algorithm", "HISTORICAL_OLS");
         if (nominal != null) {
             request.put("targetValue", nominal.value()).put("tolerance", nominal.tolerance());
@@ -597,7 +605,8 @@ public class OptimizationService {
         if(body.hasNonNull("trainingRunId"))request.set("sourceTrainingRunId",body.path("trainingRunId"));
         if (isNonNegativeCountUnit(targetUnit(dataset.path("columns"), targetCode)))
             request.putObject("resultConstraints").put("nonNegative", true);
-        request.set("datasetSnapshot",dataset.deepCopy());request.put("projectionVersion",HistorySampleProjection.VERSION);
+        request.set("datasetSnapshot",dataset.deepCopy());
+        request.put("projectionVersion",dataset.path("projectionVersion").asInt(HistorySampleProjection.VERSION));
         request.set("features",featureNodes);request.set("rows",rows);request.set("columns",dataset.path("columns").deepCopy());
         if(amountTotal!=null)request.put("formulaTotal",amountTotal);
         if(useFrozenRows) {

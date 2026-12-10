@@ -1,7 +1,12 @@
 package com.jsd.aird.kb.infrastructure;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -403,18 +408,61 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
 
     @Override
     public Optional<ChunkAnchorRow> findChunkAnchor(UUID organizationId, UUID chunkId) {
-        return jdbc.query("""
-                SELECT c.page_no, c.sheet_name, c.cell_range, c.paragraph_id, c.bbox_jsonb,
+        if (chunkId == null) return Optional.empty();
+        return Optional.ofNullable(findChunkAnchors(organizationId, List.of(chunkId)).get(chunkId));
+    }
+
+    @Override
+    public Map<UUID, ChunkAnchorRow> findChunkAnchors(UUID organizationId, List<UUID> chunkIds) {
+        if (chunkIds.isEmpty()) return Map.of();
+        var anchors = new HashMap<UUID, ChunkAnchorRow>();
+        jdbc.query("""
+                SELECT c.id, c.page_no, c.sheet_name, c.cell_range, c.paragraph_id, c.bbox_jsonb,
                        c.start_time_ms, c.end_time_ms, c.section, c.source_anchor_jsonb,
                        c.source_anchors_jsonb, c.review_node_ids_jsonb, c.source_node_keys_jsonb
                 FROM kb.document_chunk c JOIN kb.document d ON d.id = c.document_id
-                WHERE d.organization_id = ? AND c.id = ?
-                """, (rs, ignored) -> new ChunkAnchorRow((Integer) rs.getObject("page_no"), rs.getString("sheet_name"),
+                WHERE d.organization_id = ? AND c.id = ANY(?::uuid[])
+                """, rs -> {
+            anchors.put(rs.getObject("id", UUID.class), mapChunkAnchor(rs));
+        }, organizationId, chunkIds.toArray(UUID[]::new));
+        return anchors;
+    }
+
+    private ChunkAnchorRow mapChunkAnchor(ResultSet rs) throws SQLException {
+        return new ChunkAnchorRow((Integer) rs.getObject("page_no"), rs.getString("sheet_name"),
                 rs.getString("cell_range"), rs.getString("paragraph_id"), parseDoubles(rs.getString("bbox_jsonb")),
                 (Long) rs.getObject("start_time_ms"), (Long) rs.getObject("end_time_ms"), rs.getString("section"),
                 rs.getString("source_anchor_jsonb"), rs.getString("source_anchors_jsonb"),
-                parseUuids(rs.getString("review_node_ids_jsonb")), parseUuids(rs.getString("source_node_keys_jsonb"))),
-                organizationId, chunkId).stream().findFirst();
+                parseUuids(rs.getString("review_node_ids_jsonb")), parseUuids(rs.getString("source_node_keys_jsonb")));
+    }
+
+    @Override
+    public Map<UUID, PublishedFileVersion> findPublishedFileVersions(UUID organizationId, List<UUID> versionIds) {
+        if (versionIds.isEmpty()) return Map.of();
+        var versions = new HashMap<UUID, PublishedFileVersion>();
+        jdbc.query("""
+                SELECT v.id, d.id AS document_id, v.file_object_id, v.original_name, v.content_type,
+                       v.size_bytes, v.version_no, p.published_at,
+                       ARRAY(SELECT value #>> '{}' AS display_name FROM jsonb_array_elements(
+                             coalesce(p.metadata_snapshot_jsonb->'tags', '[]'::jsonb)) value ORDER BY display_name) AS tags
+                FROM kb.document_version v
+                JOIN kb.document d ON d.id = v.document_id
+                JOIN kb.publication p ON p.id = d.current_publication_id AND p.document_id = d.id
+                    AND p.document_version_id = v.id AND p.organization_id = d.organization_id AND p.status = 'CURRENT'
+                WHERE d.organization_id = ? AND d.lifecycle_status = 'ACTIVE' AND v.id = ANY(?::uuid[])
+                """, rs -> {
+            var tags = rs.getArray("tags");
+            try {
+                versions.put(rs.getObject("id", UUID.class), new PublishedFileVersion(
+                        rs.getObject("document_id", UUID.class), rs.getObject("file_object_id", UUID.class),
+                        rs.getString("original_name"), rs.getString("content_type"), rs.getLong("size_bytes"),
+                        rs.getInt("version_no"), rs.getTimestamp("published_at").toInstant(),
+                        Arrays.asList((String[]) tags.getArray())));
+            } finally {
+                tags.free();
+            }
+        }, organizationId, versionIds.toArray(UUID[]::new));
+        return versions;
     }
 
     @Override

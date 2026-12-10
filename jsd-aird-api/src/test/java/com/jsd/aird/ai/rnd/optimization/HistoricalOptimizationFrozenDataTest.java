@@ -28,6 +28,9 @@ class HistoricalOptimizationFrozenDataTest {
         var org=UUID.randomUUID();var dataset=UUID.randomUUID();var experiment=UUID.randomUUID();var version=UUID.randomUUID();
         when(repository.historyDatasetName(org,dataset)).thenReturn(Optional.of("水性丙烯酸记录"));
         var model=json.createObjectNode();model.putObject("dynamicValues").put("固含量",45);
+        var materials = model.putArray("formulaItems");
+        materials.addObject().put("materialName", "树脂").put("unit", "g").put("compositionBasis", "MASS_AMOUNT").put("actualQty", 80);
+        materials.addObject().put("materialName", "助剂").put("unit", "g").put("compositionBasis", "MASS_AMOUNT").put("actualQty", 120);
         when(repository.historyRecords(org,dataset)).thenReturn(List.of(new OptimizationRepository.HistoryRecordRow(experiment,version,"B-3616","水性丙烯酸",model,Instant.EPOCH)));
         when(repository.historyFieldNames(org)).thenReturn(Map.of());
         when(repository.materialCatalog(org)).thenReturn(MaterialCatalogSnapshot.empty());
@@ -37,7 +40,14 @@ class HistoricalOptimizationFrozenDataTest {
             var result=service.historyDataset(dataset);
             assertThat(result.path("rowCount").asInt()).isEqualTo(1);
             assertThat(result.path("rows").get(0).path("sourceExperimentId").asText()).isEqualTo(experiment.toString());
-            assertThat(result.path("rows").get(0).path("values").elements().next().asInt()).isEqualTo(45);
+            assertThat(result.at("/rows/0/values").path("input:固含量").asInt()).isEqualTo(45);
+            var optimizationColumn = result.at("/columns/0");
+            assertThat(optimizationColumn.path("unit").asText()).isEqualTo("%");
+            assertThat(result.at("/rows/0/values").path(optimizationColumn.path("code").asText()).asInt()).isEqualTo(40);
+            var modeling = service.modelingHistoryDataset(dataset);
+            var modelingColumn = modeling.at("/columns/0");
+            assertThat(modelingColumn.path("unit").asText()).isEqualTo("g");
+            assertThat(modeling.at("/rows/0/values").path(modelingColumn.path("code").asText()).asInt()).isEqualTo(80);
             verify(repository,never()).historyDatasets(any(),any());
         } finally {ActorContext.clear();}
     }
@@ -102,7 +112,7 @@ class HistoricalOptimizationFrozenDataTest {
         var jobs=mock(OpsAsyncFacade.class,call->call.getMethod().getName().equals("enqueue")?UUID.randomUUID():RETURNS_DEFAULTS.answer(call));
         var org=UUID.randomUUID();var user=UUID.randomUUID();var run=UUID.randomUUID();var dataset=UUID.randomUUID();
         var request=json.createObjectNode().put("mode","HISTORICAL_GP_BO").put("datasetId",dataset.toString())
-                .put("datasetName","涂层配方").put("target","gloss").put("direction","MAXIMIZE").put("candidateCount",4);
+                .put("datasetName","涂层配方").put("taskTitle","涂层配方筛选").put("target","gloss").put("direction","MAXIMIZE").put("candidateCount",4);
         request.putObject("roundPolicy").put("groupsPerRound",4).put("totalGroups",5);
         request.putObject("roundState").put("number",1).put("allocatedBefore",0);
         request.putArray("datasetIds").add(dataset.toString());
@@ -139,6 +149,7 @@ class HistoricalOptimizationFrozenDataTest {
         ActorContext.set(new Actor(org,user,"researcher"));
         try {
             service.continueHistorical(run,"next-round");
+            assertThat(captured.get().path("taskTitle").asText()).isEqualTo("涂层配方筛选");
             assertThat(captured.get().path("candidateCount").asInt()).isEqualTo(1);
             assertThat(captured.get().path("observationManifest")).hasSize(1);
             assertThat(captured.get().path("roundState").path("allocatedBefore").asInt()).isEqualTo(4);

@@ -1,5 +1,5 @@
 import { DownloadOutlined } from '@ant-design/icons';
-import { Alert, Button, Spin } from 'antd';
+import { Alert, Button, Spin, Tooltip } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
@@ -35,6 +35,7 @@ export function TranslationResultPage({ embedded = false }: { embedded?: boolean
   };
   const query = translationQuery({
     documentId, versionId, uploadId, pdf, name, batchId: params.get('batchId'),
+    firstPage: params.get('firstPage'), lastPage: params.get('lastPage'),
     ...languages,
   });
   const originalUrl = `${endpoint}/original?${query}`;
@@ -110,12 +111,12 @@ export function TranslationResultPage({ embedded = false }: { embedded?: boolean
   const original = pdf ? <PdfViewer source={appEnv.apiBaseUrl + originalUrl} sourceNodes={[]} followPage={page}
     onPageChange={(next) => { if (next >= first && next <= last) setPage(next); }} />
     : presentation.test(name) || /\.doc$/i.test(name)
-      ? <Button onClick={() => download(originalUrl)}>下载原文件</Button>
+      ? <div className="knowledge-viewer-state">此格式暂不支持预览</div>
       : <OriginalDocumentViewer fileName={transcript ? '转写.txt' : name} contentType="" load={loadOriginal} fitWidth={embedded} sourceNodes={[]} />;
   const result = pdf ? <PdfViewer source={appEnv.apiBaseUrl + resultUrl} sourceNodes={[]} followPage={page - first + 1}
     onPageChange={view === 'result' ? (next) => setPage(next + first - 1) : undefined} />
     : translated ? presentation.test(name) || resultType === 'application/zip'
-      ? <Button onClick={() => download(resultUrl)}>下载译文</Button>
+      ? <div className="knowledge-viewer-state">此格式暂不支持预览</div>
       : <OriginalDocumentViewer fileName={resultName} contentType={resultType} load={loadResult} fitWidth={embedded} sourceNodes={[]} />
       : error ? <Alert type="error" message={error} /> : <Spin />;
   const downloadLabel = view === 'compare' ? '下载对照' : view === 'source' ? '下载原文件' : '下载译文';
@@ -128,7 +129,9 @@ export function TranslationResultPage({ embedded = false }: { embedded?: boolean
       original={original} result={result}
       reader={{hasResult: true, view, onViewChange: setView, compact: embedded,
         labels, actions:
-        <Button type="text" icon={<DownloadOutlined />} onClick={() =>
-          download(view === 'compare' ? compareUrl : view === 'source' ? originalUrl : resultUrl)}>{downloadLabel}</Button>}} />
+        <Tooltip title={downloadLabel}>
+          <Button type="text" icon={<DownloadOutlined />} aria-label={downloadLabel} onClick={() =>
+            download(view === 'compare' ? compareUrl : view === 'source' ? originalUrl : resultUrl)} />
+        </Tooltip>}} />
   </div>;
 }

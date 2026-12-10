@@ -350,7 +350,7 @@ describe('ModelingWorkbenchPage', () => {
     await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
     expect(await screen.findByText('训练完成')).toBeInTheDocument()
     await waitFor(() => expect(modelingWorkbenchApi.run).toHaveBeenCalled())
-    fireEvent.click(screen.getByRole('button', { name: '3 训练结果' }))
+    fireEvent.click(screen.getByRole('button', { name: '训练结果' }))
     expect(await screen.findByText('训练完成')).toBeInTheDocument()
     expect(screen.getAllByText('平均绝对误差（MAE）').length).toBeGreaterThan(0)
     expect(screen.getAllByText('0.84').length).toBeGreaterThan(0)

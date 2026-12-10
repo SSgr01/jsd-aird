@@ -62,7 +62,7 @@ class JdbcDataSourceFileSearchRepositoryTest {
                 .contains("p.data_category_id IN (?)")
                 .contains("p.experiment_category_id IN (?)")
                 .contains("p.experiment_title")
-                .contains("p.experiment_purpose")
+                .contains("experiment_purposes AS MATERIALIZED", "purpose.experiment_purpose")
                 .contains("p.project_name")
                 .doesNotContain("staging_row", "raw_values_jsonb");
     }
@@ -280,8 +280,8 @@ class JdbcDataSourceFileSearchRepositoryTest {
         verify(jdbc).query(sql.capture(), any(RowMapper.class), any(Object[].class));
         assertThat(sql.getValue()).contains("p.source_owner = 'DATA_CENTER' AND (1 = 0)")
                 .contains("p.source_owner = 'EXPERIMENT'")
-                .contains("p.experiment_created_by = ? OR p.experiment_owner_id = ?")
-                .doesNotContain("rnd.experiment_import_job");
+                .contains("p.experiment_created_by = ?")
+                .doesNotContain("p.experiment_owner_id = ?", "p.import_created_by = ?", "rnd.experiment_import_job");
     }
 
     @Test

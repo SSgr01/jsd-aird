@@ -73,6 +73,61 @@ class HistorySampleProjectionTest {
             """,catalog(Map.of("RESIN",material)));
         assertThat(data.path("rows").get(0).path("values").has("formula:"+material)).isFalse();
     }
+
+    @Test void optimizationConvertsEachFullSampleToMassPercentAfterSummingRepeatedFeeds() throws Exception {
+        var resin = UUID.randomUUID().toString();
+        var additive = UUID.randomUUID().toString();
+        var model = """
+            {"sourceGroups":[{"sampleKey":"small"},{"sampleKey":"large"},{"sampleKey":"existing"}],"formulaItems":[
+             {"sampleKey":"small","materialName":"RESIN","materialCode":"RESIN","actualQty":95,"unit":"g","compositionBasis":"MASS_AMOUNT"},
+             {"sampleKey":"small","materialName":"ADD","materialCode":"ADD","actualQty":2,"unit":"g","compositionBasis":"MASS_AMOUNT"},
+             {"sampleKey":"small","materialName":"ADD","materialCode":"ADD","actualQty":3,"unit":"g","compositionBasis":"MASS_AMOUNT"},
+             {"sampleKey":"large","materialName":"RESIN","materialCode":"RESIN","actualQty":0.19,"unit":"kg","compositionBasis":"MASS_AMOUNT"},
+             {"sampleKey":"large","materialName":"ADD","materialCode":"ADD","ratio":10000,"unit":"mg",
+              "sourceRefs":[{"valuePath":"/x-jsd-list-projections/sheet2.formula-materials/1/actual_qty"}]},
+             {"sampleKey":"existing","materialName":"RESIN","materialCode":"RESIN","ratio":95,"unit":"%","compositionBasis":"MASS_PERCENT"},
+             {"sampleKey":"existing","materialName":"ADD","materialCode":"ADD","ratio":5,"unit":"%","compositionBasis":"MASS_PERCENT"}],
+             "processSteps":[{"sampleKey":"small","operation":"温度","value":23,"unit":"°C"}]}
+            """;
+        var data = projectOptimization(model, catalog(Map.of("RESIN", resin, "ADD", additive)));
+        assertThat(data.path("projectionVersion").asInt()).isEqualTo(HistorySampleProjection.OPTIMIZATION_VERSION);
+        assertThat(data.path("columns").findValuesAsText("code")).contains("formula:" + resin, "formula:" + additive)
+                .noneMatch(code -> code.contains("mass_amount"));
+        assertThat(data.path("columns").get(0).path("name").asText()).isEqualTo("RESIN质量百分比");
+        for (var row : data.path("rows")) {
+            var values = row.path("values");
+            assertThat(values.path("formula:" + resin).decimalValue()).isEqualByComparingTo("95");
+            assertThat(values.path("formula:" + additive).decimalValue()).isEqualByComparingTo("5");
+        }
+        var temperature = columnCode(data, "温度");
+        assertThat(data.at("/rows/0/values").path(temperature).asInt()).isEqualTo(23);
+    }
+
+    @Test void optimizationSkipsInvalidRecipesWithoutLosingOtherMeasurements() throws Exception {
+        var resin = UUID.randomUUID().toString();
+        var additive = UUID.randomUUID().toString();
+        var data = projectOptimization("""
+            {"sourceGroups":[{"sampleKey":"blank"},{"sampleKey":"mixed"},{"sampleKey":"negative"},{"sampleKey":"valid"}],"formulaItems":[
+             {"sampleKey":"blank","materialName":"RESIN","materialCode":"RESIN","actualQty":95,"unit":"g","compositionBasis":"MASS_AMOUNT"},
+             {"sampleKey":"blank","materialName":"ADD","materialCode":"ADD","actualQty":null,"unit":"g","compositionBasis":"MASS_AMOUNT"},
+             {"sampleKey":"mixed","materialName":"RESIN","materialCode":"RESIN","actualQty":95,"unit":"g","compositionBasis":"MASS_AMOUNT"},
+             {"sampleKey":"mixed","materialName":"ADD","materialCode":"ADD","ratio":5,"unit":"%","compositionBasis":"MASS_PERCENT"},
+             {"sampleKey":"negative","materialName":"RESIN","materialCode":"RESIN","actualQty":95,"unit":"g","compositionBasis":"MASS_AMOUNT"},
+             {"sampleKey":"negative","materialName":"ADD","materialCode":"ADD","actualQty":-1,"unit":"g","compositionBasis":"MASS_AMOUNT"},
+             {"sampleKey":"valid","materialName":"RESIN","materialCode":"RESIN","actualQty":95,"unit":"g","compositionBasis":"MASS_AMOUNT"},
+             {"sampleKey":"valid","materialName":"ADD","materialCode":"ADD","actualQty":0,"unit":"g","compositionBasis":"MASS_AMOUNT"}],
+             "testResults":[{"sampleKey":"blank","testItem":"光泽","value":80,"unit":"GU"}]}
+            """, catalog(Map.of("RESIN", resin, "ADD", additive)));
+        for (int index = 0; index < 3; index++) {
+            var values = data.path("rows").get(index).path("values");
+            assertThat(values.has("formula:" + resin)).isFalse();
+            assertThat(values.has("formula:" + additive)).isFalse();
+        }
+        assertThat(data.at("/rows/3/values").path("formula:" + resin).decimalValue()).isEqualByComparingTo("100");
+        assertThat(data.at("/rows/3/values").path("formula:" + additive).decimalValue()).isZero();
+        assertThat(data.at("/rows/0/values").path(columnCode(data, "光泽")).asInt()).isEqualTo(80);
+        assertThat(data.path("issues")).hasSize(3);
+    }
     @Test void unifiedMassesAggregateRepeatedFeedsAndUseCanonicalMeasurements()throws Exception {
         var materialId=UUID.randomUUID().toString();
         var data=project("""
@@ -110,6 +165,11 @@ class HistorySampleProjectionTest {
     private com.fasterxml.jackson.databind.JsonNode project(String value,MaterialCatalogSnapshot catalog) throws Exception {
         return new HistorySampleProjection(json).dataset(dataset,"实验数据",List.of(
             new OptimizationRepository.HistoryRecordRow(UUID.randomUUID(),UUID.randomUUID(),"REPORT","实验",json.readTree(value),Instant.EPOCH)),Map.of(),catalog);
+    }
+    private com.fasterxml.jackson.databind.JsonNode projectOptimization(String value, MaterialCatalogSnapshot catalog) throws Exception {
+        var record = new OptimizationRepository.HistoryRecordRow(UUID.randomUUID(), UUID.randomUUID(), "REPORT", "实验",
+                json.readTree(value), Instant.EPOCH);
+        return new HistorySampleProjection(json).optimizationDataset(dataset, "实验数据", List.of(record), Map.of(), catalog);
     }
     private MaterialCatalogSnapshot catalog(Map<String,String> codeToId) {
         var identities=new java.util.LinkedHashMap<String,String>();var codes=new java.util.LinkedHashMap<String,String>();

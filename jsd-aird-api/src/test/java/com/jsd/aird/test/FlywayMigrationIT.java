@@ -3,6 +3,7 @@ package com.jsd.aird.test;
 import java.sql.SQLException;
 import java.sql.DriverManager;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -68,6 +69,7 @@ class FlywayMigrationIT {
             Flyway.configure()
                     .dataSource(jdbcUrl, username, password)
                     .locations("classpath:db/migration")
+                    .configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
                     .load()
                     .migrate();
 
@@ -116,11 +118,13 @@ class FlywayMigrationIT {
                 }
 
                 try (var statement = connection.prepareStatement(
-                        "select max(version::integer), count(*) filter (where version='60') from flyway_schema_history where success"
+                        "select version from flyway_schema_history where success and version in ('60', '63', '144')"
                 ); var resultSet = statement.executeQuery()) {
-                    assertThat(resultSet.next()).isTrue();
-                        assertThat(resultSet.getInt(1)).isEqualTo(63);
-                        assertThat(resultSet.getInt(2)).isEqualTo(1);
+                    var versions = new java.util.ArrayList<String>();
+                    while (resultSet.next()) {
+                        versions.add(resultSet.getString(1));
+                    }
+                    assertThat(versions).containsExactlyInAnyOrder("60", "63", "144");
                 }
 
                 try (var statement = connection.prepareStatement("""

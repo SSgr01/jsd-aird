@@ -14,7 +14,9 @@ import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.security.ActorContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -64,6 +66,7 @@ public class OptimizationTaskService {
     private final ResearchActivityService activities;
     @org.springframework.beans.factory.annotation.Autowired
     private OptimizationService optimization;
+    private TransactionTemplate writes;
 
     public OptimizationTaskService(JdbcTemplate jdbc, ObjectMapper json, AuthorizationService authorization,
                                    AgentExperimentFacade drafts, ResearchActivityService activities) {
@@ -72,6 +75,11 @@ public class OptimizationTaskService {
         this.authorization = authorization;
         this.drafts = drafts;
         this.activities = activities;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void configureTransactions(PlatformTransactionManager manager) {
+        writes = new TransactionTemplate(manager);
     }
 
     Page list(String keyword, Method method, Status status, boolean archived, int offset) {
@@ -92,8 +100,9 @@ public class OptimizationTaskService {
                       FROM ai.orthogonal_optimization_task
                      WHERE organization_id = ? AND created_by = ? AND archived = ?
                     UNION ALL
-                    SELECT root.id, concat_ws(' · ', nullif(root.request_jsonb->>'datasetName',''),
-                               coalesce(nullif(root.request_jsonb->>'targetName',''), '贝叶斯优化')),
+                    SELECT root.id, coalesce(nullif(root.request_jsonb->>'taskTitle',''),
+                               concat_ws(' · ', nullif(root.request_jsonb->>'datasetName',''),
+                                   coalesce(nullif(root.request_jsonb->>'targetName',''), '贝叶斯优化'))),
                            CASE WHEN root.request_jsonb->>'algorithm' = 'HISTORICAL_OLS'
                                 THEN 'HISTORICAL_SURROGATE' ELSE 'BAYESIAN' END,
                            CASE WHEN ending.ended_at IS NOT NULL THEN 'COMPLETED'
@@ -199,34 +208,47 @@ public class OptimizationTaskService {
                 entries.size() > PAGE_SIZE ? offset + PAGE_SIZE : null);
     }
 
-    @Transactional
     public Task saveDefinition(UUID id, SaveDefinition request) {
-        var task = editable(id, request.revision());
-        if (task.status() != Status.DRAFT) throw conflict("方案已生成，原始排组已锁定");
         var title = bounded(request.title(), 120, true, "任务名称");
         var definition = normalize(request.definition(), request.generate());
-        if (definition.source() != null && !definition.source().equals(task.definition().source())) {
-            var source = definition.source();
-            if (source.datasetId() == null || source.targetCode() == null || source.factorCodes() == null
-                    || source.factorCodes().isEmpty() || source.factorCodes().size() > 8)
-                throw invalid("请选择来源表、因素列和目标列");
-            var dataset = optimization.historyDataset(source.datasetId());
-            if (source.sourceVersion() != null && !source.sourceVersion().equals(dataset.path("sourceVersion").asText()))
-                throw new ApiException(ApiErrorCode.VERSION_CONFLICT, "来源表已变化，请重新预览并选择");
-            var fields = new java.util.HashSet<String>();
-            dataset.path("columns").forEach(column -> fields.add(column.path("code").asText()));
-            if (!fields.contains(source.targetCode()) || !fields.containsAll(source.factorCodes())
-                    || source.factorCodes().contains(source.targetCode()))
-                throw invalid("表格字段已变化，请重新预览并选择");
-            var versions = new java.util.LinkedHashSet<String>();
-            dataset.path("rows").forEach(row -> {
-                if (row.hasNonNull("sourceExperimentId") && row.hasNonNull("versionId"))
-                    versions.add(row.path("versionId").asText());
-            });
-            var pinned = new SourceSelection(source.datasetId(), dataset.path("sourceVersion").asText(BusinessViews.hash(dataset.toString())),
-                    dataset.path("name").asText(), source.factorCodes(), source.targetCode(), List.copyOf(versions));
-            definition = new Definition(definition.arrayType(), definition.factors(), definition.target(), definition.repetitions(), pinned);
+        if (definition.source() == null) {
+            return writes.execute(status -> writeDefinition(id, request, title, definition));
         }
+        var task = editable(id, request.revision(), false);
+        checkDefinitionEditable(task);
+        // Project and verify the historical data before taking the task's write lock.
+        var pinned = definition.source().equals(task.definition().source()) ? definition : pinDefinitionSource(definition);
+        return writes.execute(status -> writeDefinition(id, request, title, pinned));
+    }
+
+    private Definition pinDefinitionSource(Definition definition) {
+        var source = definition.source();
+        if (source.datasetId() == null || source.targetCode() == null || source.factorCodes() == null
+                || source.factorCodes().isEmpty() || source.factorCodes().size() > 8)
+            throw invalid("请选择来源表、因素列和目标列");
+        var dataset = optimization.historyDataset(source.datasetId());
+        if (source.sourceVersion() != null && !source.sourceVersion().equals(dataset.path("sourceVersion").asText()))
+            throw new ApiException(ApiErrorCode.VERSION_CONFLICT, "来源表已变化，请重新预览并选择");
+        var fields = new java.util.HashSet<String>();
+        dataset.path("columns").forEach(column -> fields.add(column.path("code").asText()));
+        if (!fields.contains(source.targetCode()) || !fields.containsAll(source.factorCodes())
+                || source.factorCodes().contains(source.targetCode()))
+            throw invalid("表格字段已变化，请重新预览并选择");
+        var versions = new java.util.LinkedHashSet<String>();
+        dataset.path("rows").forEach(row -> {
+            if (row.hasNonNull("sourceExperimentId") && row.hasNonNull("versionId"))
+                versions.add(row.path("versionId").asText());
+        });
+        var sourceVersion = dataset.hasNonNull("sourceVersion")
+                ? dataset.path("sourceVersion").asText() : BusinessViews.hash(dataset.toString());
+        var pinned = new SourceSelection(source.datasetId(), sourceVersion,
+                dataset.path("name").asText(), source.factorCodes(), source.targetCode(), List.copyOf(versions));
+        return new Definition(definition.arrayType(), definition.factors(), definition.target(), definition.repetitions(), pinned);
+    }
+
+    private Task writeDefinition(UUID id, SaveDefinition request, String title, Definition definition) {
+        var task = editable(id, request.revision(), true);
+        checkDefinitionEditable(task);
         if ((definition.repetitions() != null) != (task.method() == Method.TAGUCHI)) {
             throw invalid("任务的实验方法已确定");
         }
@@ -246,9 +268,13 @@ public class OptimizationTaskService {
         return load(id, false);
     }
 
+    private void checkDefinitionEditable(Task task) {
+        if (task.status() != Status.DRAFT) throw conflict("方案已生成，原始排组已锁定");
+    }
+
     @Transactional
     public Task saveObservations(UUID id, SaveObservations request) {
-        var task = editable(id, request.revision());
+        var task = editable(id, request.revision(), true);
         if (task.status() == Status.DRAFT || task.status() == Status.COMPLETED) {
             throw conflict("当前任务状态无法保存实测");
         }
@@ -428,9 +454,9 @@ public class OptimizationTaskService {
         return activities.authorizedContext(ACTIVITY_KIND, id);
     }
 
-    private Task editable(UUID id, long expectedRevision) {
+    private Task editable(UUID id, long expectedRevision, boolean lock) {
         require(id, "UPDATE");
-        var task = load(id, true);
+        var task = load(id, lock);
         revision(task, expectedRevision);
         if (task.archived()) throw conflict("请先恢复已归档任务");
         return task;

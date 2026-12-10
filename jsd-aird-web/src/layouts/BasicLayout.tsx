@@ -262,10 +262,11 @@ function AppHeaderTools({ permissions, menuKeys }: { permissions: string[]; menu
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      const searchInput = searchRef.current;
+      if (searchInput && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        searchRef.current?.focus();
-        searchRef.current?.select();
+        searchInput.focus();
+        searchInput.select();
       }
     };
     window.addEventListener('keydown', onKeyDown);

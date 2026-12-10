@@ -17,6 +17,8 @@ import com.jsd.aird.data.api.DataSourceFileSearchFacade;
 import com.jsd.aird.kb.api.KnowledgeFileSearchFacade;
 import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
+import com.jsd.aird.shared.observability.OperationTiming;
+import com.jsd.aird.shared.resource.OperationBudget;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import com.jsd.aird.shared.security.Actor;
@@ -48,26 +50,35 @@ public class FileSearchService {
 
     public FileSearchResponse search(Actor actor, SearchCommand command) {
         if (!StringUtils.hasText(command.query())) throw new ApiException(ApiErrorCode.BAD_REQUEST, "检索关键词不能为空");
+        try (var timing = new OperationTiming("file-search")) {
+            return search(actor, command, timing);
+        }
+    }
+
+    private FileSearchResponse search(Actor actor, SearchCommand command, OperationTiming timing) {
         var query = command.query().trim();
         var identifierQuery = isIdentifier(query);
         var limit = Math.min(50, Math.max(1, command.limit()));
         var candidates = new ArrayList<FileResult>();
         Set<UUID> allowedKnowledge = command.projectId() == null ? null
-                : projectResources.resourceIdsForProject(actor, ResourceType.KNOWLEDGE_DOCUMENT, command.projectId());
+                : timing.phase("projectScope", () ->
+                        projectResources.resourceIdsForProject(actor, ResourceType.KNOWLEDGE_DOCUMENT, command.projectId()));
         Set<UUID> allowedData = command.projectId() == null ? null
-                : projectResources.resourceIdsForProject(actor, ResourceType.DATA_IMPORT_JOB, command.projectId());
+                : timing.phase("projectScope", () ->
+                        projectResources.resourceIdsForProject(actor, ResourceType.DATA_IMPORT_JOB, command.projectId()));
         var dataEnabled = !safe(command.dataCategoryIds()).isEmpty();
         var retrievalAccessScope = !dataEnabled ? DataSourceFileSearchFacade.RetrievalAccessScope.denied()
                 : dataAuthorization == null
                 ? DataSourceFileSearchFacade.RetrievalAccessScope.all()
-                : dataAuthorization.requireRetrievalScopes(actor);
-        var analyzedCoreTerms = knowledge.discriminativeTerms(actor.organizationId(), query,
-                safe(command.knowledgeCategoryIds()), allowedKnowledge);
+                : timing.phase("dataAuthorization", () -> dataAuthorization.requireRetrievalScopes(actor));
+        var analyzedCoreTerms = timing.phase("queryTerms", () -> knowledge.discriminativeTerms(actor.organizationId(),
+                query, safe(command.knowledgeCategoryIds()), allowedKnowledge));
         var explicitCoreTerms = identifierQuery ? List.<String>of() : explicitQueryTerms(query);
         var coreTerms = explicitCoreTerms.size() > 1 && explicitCoreTerms.size() <= 3
                 ? explicitCoreTerms.stream().limit(3).toList()
                 : analyzedCoreTerms;
-        knowledge.searchFiles(actor.organizationId(), query, safe(command.knowledgeCategoryIds()), allowedKnowledge, limit)
+        timing.phase("knowledge", () -> knowledge.searchFiles(actor.organizationId(), query,
+                safe(command.knowledgeCategoryIds()), allowedKnowledge, limit))
                 .stream().map(file -> knowledgeFile(file, query, coreTerms)).filter(Objects::nonNull).forEach(candidates::add);
         var dataFilesById = new LinkedHashMap<UUID, DataSourceFileSearchFacade.SourceFileMatch>();
         var dataTerms = new LinkedHashSet<String>();
@@ -75,8 +86,13 @@ public class FileSearchService {
         if (!identifierQuery && coreTerms != null) dataTerms.addAll(coreTerms);
         dataTerms.addAll(searchTerms(query, identifierQuery));
         for (var term : dataEnabled ? dataTerms.stream().limit(12).toList() : List.<String>of()) {
-            dataSources.searchSourceFiles(actor.organizationId(), term, safe(command.dataCategoryIds()),
-                            retrievalAccessScope, limit).stream()
+            var matches = timing.phase("data", () -> {
+                try (var budget = OperationBudget.heavyDatabaseWork(60_000, 65_000)) {
+                    return dataSources.searchSourceFiles(actor.organizationId(), term,
+                            safe(command.dataCategoryIds()), retrievalAccessScope, limit);
+                }
+            });
+            matches.stream()
                     .filter(file -> allowedData == null || allowedData.contains(file.importJobId()))
                     .forEach(file -> dataFilesById.merge(file.fileObjectId(), file, this::mergeDataFile));
         }
@@ -88,8 +104,10 @@ public class FileSearchService {
                 .map(FileResult::resourceId).toList();
         var dataIds = selectedCandidates.stream().filter(file -> ResourceType.DATA_IMPORT_JOB.name().equals(file.resourceType()))
                 .map(FileResult::resourceId).toList();
-        var knowledgeProjects = projectResources.links(actor, ResourceType.KNOWLEDGE_DOCUMENT, knowledgeIds);
-        var dataProjects = projectResources.links(actor, ResourceType.DATA_IMPORT_JOB, dataIds);
+        var knowledgeProjects = timing.phase("projectLinks", () ->
+                projectResources.links(actor, ResourceType.KNOWLEDGE_DOCUMENT, knowledgeIds));
+        var dataProjects = timing.phase("projectLinks", () ->
+                projectResources.links(actor, ResourceType.DATA_IMPORT_JOB, dataIds));
         var files = selectedCandidates.stream()
                 .filter(file -> !identifierQuery || Set.of("EXACT_FILENAME", "EXACT_IDENTIFIER").contains(file.matchType()))
                 .map(file -> withProjects(file, ResourceType.KNOWLEDGE_DOCUMENT.name().equals(file.resourceType())
@@ -112,7 +130,7 @@ public class FileSearchService {
                 ResourceType.KNOWLEDGE_DOCUMENT.name(), file.logicalDocumentId(), "KNOWLEDGE",
                 file.title(), file.originalName(), file.contentType(), file.size(), file.version(), file.tags(),
                 file.updatedAt(), hits, classification.type(), classification.fields(), classification.terms(), List.of(),
-                null, null, null, null);
+                null, null, null, null, List.of());
     }
 
     private FileResult dataFile(DataSourceFileSearchFacade.SourceFileMatch file, String query, List<String> coreTerms) {
@@ -126,7 +144,7 @@ public class FileSearchService {
                 file.importJobId(), "DATA_CENTER", file.originalName(),
                 file.originalName(), file.contentType(), file.size(), 1, List.of(), file.updatedAt(), hits,
                 classification.type(), classification.fields(), classification.terms(), List.of(),
-                file.sourceOwner(), file.recognitionMode(), file.experimentId(), file.experimentVersionId());
+                file.sourceOwner(), file.recognitionMode(), file.experimentId(), file.experimentVersionId(), List.of());
     }
 
     private double bestScore(FileResult file) {
@@ -229,7 +247,7 @@ public class FileSearchService {
                 file.resourceId(), file.sourceModule(), file.title(), file.originalName(), file.contentType(), file.size(),
                 file.version(), file.tags(), file.updatedAt(), file.hits(), file.matchType(), file.matchedFields(),
                 file.matchedTerms(), projects, file.sourceOwner(), file.recognitionMode(), file.experimentId(),
-                file.experimentVersionId());
+                file.experimentVersionId(), file.sources());
     }
 
     private String normalize(String value) {
@@ -255,7 +273,8 @@ public class FileSearchService {
                              List<String> matchedTerms,
                              List<ProjectResourceFacade.RelatedProjectView> relatedProjects,
                              String sourceOwner, String recognitionMode, UUID experimentId,
-                             UUID experimentVersionId) { }
+                             UUID experimentVersionId, List<SourceLocation> sources) { }
+    public record SourceLocation(String module, String title, String businessNo, String path) { }
     private record MatchClassification(String type, List<String> fields, List<String> terms) { }
     public record Hit(UUID id, String snippet, double score, SourceAnchor anchor) { }
     public record SourceAnchor(Integer pageNo, String sheetName, String cellRange, String paragraphId,

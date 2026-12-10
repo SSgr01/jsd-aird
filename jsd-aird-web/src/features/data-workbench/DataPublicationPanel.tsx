@@ -39,7 +39,9 @@ export function DataPublicationPanel({ jobId, refreshKey, canConfirm = false, di
     setState(undefined); setError(undefined); setBusy(false); running.current = false;
     setOpen(false); setSubmitOpen(false); setRejectOpen(false); setReviewHistoryOpen(false); setSnapshot(undefined);
   }, [jobId]);
-  const canUpdate = usePermission(`${permissionPrefix}.update`);
+  const canUpdateSource = usePermission('data.view.update');
+  const canUpdateData = usePermission('data.update');
+  const canUpdate = canUpdateSource || canUpdateData;
   const canSubmit = usePermission(`${permissionPrefix}.submit`);
   const canReview = usePermission(`${permissionPrefix}.approve`);
   const canPublish = usePermission(`${permissionPrefix}.publish`);

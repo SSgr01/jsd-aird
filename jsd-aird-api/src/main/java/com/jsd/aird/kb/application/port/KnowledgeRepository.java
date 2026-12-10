@@ -1,6 +1,8 @@
 package com.jsd.aird.kb.application.port;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -69,6 +71,12 @@ public interface KnowledgeRepository {
 
     Optional<VersionRow> findVersion(UUID organizationId, UUID versionId);
     Optional<ChunkAnchorRow> findChunkAnchor(UUID organizationId, UUID chunkId);
+    Map<UUID, PublishedFileVersion> findPublishedFileVersions(UUID organizationId, List<UUID> versionIds);
+    Map<UUID, ChunkAnchorRow> findChunkAnchors(UUID organizationId, List<UUID> chunkIds);
+
+    record PublishedFileVersion(UUID documentId, UUID fileObjectId, String originalName, String contentType,
+                                long size, int versionNo, Instant publishedAt, List<String> tags) { }
+
     List<VersionRow> listVersions(UUID organizationId, UUID documentId);
     void updateCurrentVersion(UUID organizationId, UUID documentId, int versionNo);
     void updateVersionParsingPolicy(UUID organizationId, UUID versionId, String ocrMode,

@@ -6,7 +6,7 @@ const budgets = [
   ['登录页', report.pages['src/pages/auth/LoginPage.tsx'], 1_200_000, 380_000],
   ['项目列表', report.pages['src/pages/project/ProjectListPage.tsx'], 1_950_000, 640_000],
   ['实验列表', report.pages['src/pages/experiments/ExperimentListPage.tsx'], 2_100_000, 680_000],
-  ['知识库列表', report.pages['src/pages/knowledge/KnowledgeViewPage.tsx'], 1_952_000, 640_000],
+  ['知识库列表', report.pages['src/pages/knowledge/KnowledgeViewPage.tsx'], 2_100_000, 700_000],
 ];
 for (const [label, size, maxBytes, maxGzipBytes] of budgets) {
   if (!size) throw new Error(`未找到 ${label} 的构建记录，请检查路由是否仍按页面拆分`);

@@ -23,7 +23,7 @@ import { SpectrumChartEditor } from './SpectrumChartEditor';
 const formatSize = (size: number) => size < 1024 * 1024 ? `${Math.ceil(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
 
 export function SpectrumViewPage() {
-  const permissions = useAuthStore((state) => state.user?.permissions ?? []);
+  const permissions = useAuthStore((state) => state.user?.permissions) ?? [];
   const can = (action: string) => permissions.includes(`spectrum.view.${action}`);
   // 删除图谱既可能来自“图谱查看-删除”，也可能是旧的删除图谱原子权限。
   const canDeleteChart = permissions.includes('spectrum.view.delete') || permissions.includes('spectrum.delete');

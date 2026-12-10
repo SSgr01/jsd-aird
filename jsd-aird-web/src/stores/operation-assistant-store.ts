@@ -61,7 +61,7 @@ function persist() {
         owner: state.owner,
         open: state.open,
         draft: state.draft,
-        messages: state.messages,
+        messages: state.messages.filter((message) => !message.response?.assistant),
         launcherPosition: state.launcherPosition,
         panelPosition: state.panelPosition,
       }),

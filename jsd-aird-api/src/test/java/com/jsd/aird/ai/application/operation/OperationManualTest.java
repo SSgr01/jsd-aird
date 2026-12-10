@@ -37,6 +37,29 @@ class OperationManualTest {
     }
 
     @Test
+    void assistantUsesTheStructuredRouteToShowHandoff() {
+        var factory = new StaticListableBeanFactory();
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var authorization = grants(Set.of());
+            var service = new OperationAssistantService(manual, null, authorization, factory.getBeanProvider(ChatClient.Builder.class),
+                    new ModelCircuitBreaker(3, 30), executor, "", "", "");
+            var access = manual.authorized(actor, authorization);
+            var evidence = new Retrieval(List.of(), "KEYWORD", "");
+            var citations = new ObjectMapper().createArrayNode();
+            var explanation = "需要对照任务依赖和实验记录，才能查清延期原因。";
+            var answer = service.assistantAnswer(explanation, citations, evidence, access, "req", "handoff");
+            assertThat(answer.workbench()).isTrue();
+            assertThat(answer.answer()).isEqualTo(explanation);
+
+            var lookup = service.assistantAnswer("已有报告可在 AI 工作台查看。\n[[WORKBENCH]]", citations, evidence, access, "req", "answer");
+            assertThat(lookup.workbench()).isFalse();
+            assertThat(lookup.answer()).isEqualTo("已有报告可在 AI 工作台查看。");
+            assertThat(service.assistantAnswer("你要查哪个项目？", citations, evidence, access, "req", "clarify").workbench())
+                    .isFalse();
+        }
+    }
+
+    @Test
     void packagedHandbookAndNavigationAreCompleteAndLinked() {
         assertThat(manual.sections()).hasSizeGreaterThan(40);
         assertThat(manual.chunks()).allSatisfy(chunk -> {
@@ -163,6 +186,10 @@ class OperationManualTest {
             var answer = service.result("选择实验数据模板，点击开始上传。[[H1]] [恶意链接](//evil.example)", found, access, "req");
             assertThat(answer.links()).extracting(OperationAssistantService.PageLink::path).containsExactly("/experiments/upload");
             assertThat(answer.answer()).doesNotContain("[[H1]]", "//evil.example");
+            var assistant = service.assistantAnswer("选择实验数据模板，点击开始上传。[H1]",
+                    new ObjectMapper().createArrayNode(), found, access, "req", "answer");
+            assertThat(assistant.links()).extracting(OperationAssistantService.PageLink::path).containsExactly("/experiments/upload");
+            assertThat(assistant.answer()).isEqualTo("选择实验数据模板，点击开始上传。");
             assertThat(service.result("点击虚构按钮 [[H9]]", found, access, "req").links()).isEmpty();
             assertThat(service.result("操作已经完成。", found, access, "req").sources()).isEmpty();
             assertThat(service.result("你想导入哪类文件？[[CLARIFY]]", found, access, "req").links()).isEmpty();

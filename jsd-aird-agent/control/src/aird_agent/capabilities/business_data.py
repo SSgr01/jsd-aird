@@ -137,6 +137,8 @@ def named_experiment_search(request, payload):
 
 async def read_record(context, args, *, paginate=True):
     payload = {key: value for key, value in args.items() if key != "refresh"}
+    if context.run.get("profile") == "assistant":
+        payload["_assistant"] = True
     automatic_focus = False
     if isinstance(payload.get("sample_key"), str):
         payload["sample_key"] = payload["sample_key"].strip()
@@ -292,6 +294,8 @@ def handler(name):
         if name == "business_read":
             return await read_record(context, args)
         payload = {key: value for key, value in args.items() if key not in {"refresh", "read_records"}}
+        if context.run.get("profile") == "assistant":
+            payload["_assistant"] = True
         if context.run.get("automation") and name in {"business_read", "business_search", "business_links"}:
             kind = args.get("type", args.get("ref", {}).get("type"))
             scoped = {"MEETING_MINUTES", "PROJECT_DOCUMENT", "PROJECT_REFERENCE", "QUALITY_UPLOAD", "PRODUCTION_UPLOAD", "RESEARCH_TEST", "RESEARCH_TEST_UPLOAD",
@@ -408,7 +412,7 @@ def business_pack():
         }, ["ref"]),
         tool("business_query", "查询已接入业务表格。字段采用返回schema的名称；统计仅支持类型明确的数值。output=file将完整授权结果交给原生文件分析。", {
             "type": {"type": "string", "enum": [name for name in READ_TYPES if name not in {
-                "PROJECT", "STAGE", "TASK", "REQUIREMENT", "MATERIAL", "EXPERIMENT", "STRUCTURED_DATA"}]},
+                "REQUIREMENT", "MATERIAL", "STRUCTURED_DATA"}]},
             "filters": FILTERS, "fields": {"type": "array", "maxItems": 60, "items": STRING},
             "group_by": {"type": "array", "maxItems": 8, "items": STRING},
             "metrics": {"type": "array", "maxItems": 20, "items": {"type": "object", "properties": {

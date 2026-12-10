@@ -42,6 +42,35 @@ class BusinessExistingDataTest {
         assertThatThrownBy(()->service.invoke("business_query",object("{\"type\":\"PROJECT\"}"))).isInstanceOf(ApiException.class);
         verifyNoInteractions(projects,experiments,retrieval);
     }
+
+    @Test void projectStatisticsReadAllAuthorizedPagesAndUseShanghaiDateBoundaries() throws Exception {
+        when(projects.read(eq("search_projects"), any())).thenAnswer(call -> {
+            ObjectNode request = call.getArgument(1);
+            int offset = request.path("offset").asInt();
+            var page = json.createObjectNode();
+            var rows = page.putArray("candidates");
+            for (int i = offset; i < Math.min(21, offset + 20); i++) {
+                var item = candidate(i + 1);
+                item.putObject("query_fields").put("status", i == 20 ? "COMPLETED" : "IN_PROGRESS")
+                        .put("createdAt", i == 0 ? "2026-11-30T15:59:59Z" : "2026-11-30T16:00:00Z");
+                rows.add(item);
+            }
+            if (offset == 0) page.put("next_offset", 20);
+            return page;
+        });
+        var query = object("""
+                {"type":"PROJECT","filters":{"date_field":"createdAt","date_from":"2026-12-01",
+                "date_to":"2026-12-02","status":"进行中"}}
+                """);
+        var rows = service.tableRows("PROJECT", query, 50);
+        assertThat(rows).hasSize(19);
+        assertThat(rows.getFirst().ref().path("id").asText()).isEqualTo(id(2).toString());
+        assertThatThrownBy(() -> service.tableRows("PROJECT", query, 20)).hasMessageContaining("范围过大");
+        ((ObjectNode) query.path("filters")).put("status", "已完成");
+        assertThat(service.tableRows("PROJECT", query, 50)).hasSize(1);
+        ((ObjectNode) query.path("filters")).put("status", "未定义状态");
+        assertThatThrownBy(() -> service.tableRows("PROJECT", query, 50)).hasMessageContaining("无法识别该项目状态");
+    }
     @Test void projectMaterialsReturnRequiredAndAllowedFiltersWithoutReadingRecords() throws Exception {
         for (String request : List.of("{\"type\":\"MATERIAL\",\"query\":\"UA-1117\"}", "{\"type\":\"MATERIAL\"}")) {
             assertThatThrownBy(() -> service.invoke("business_search", object(request)))

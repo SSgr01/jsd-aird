@@ -736,13 +736,7 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
   }
   function registerSourceMarkdown(scope) {
     const {MarkdownDelegateProvider,useMarkdownDelegate}=require('@deepseek-ai/dsh-client-ui-primitives');
-    const sourceTitles=new Map();
-    const sourceTitleAtPage=(title,address)=>{
-      const page=new URLSearchParams(address.hash.slice(1)).get('page');
-      if(!/^[1-9]\d*$/.test(page||''))return title;
-      const pageSuffix=new RegExp('(?:\\s*[·・]\\s*)?(?:第\\s*'+page+'\\s*页|p\\s*'+page+')$','i');
-      return title.replace(pageSuffix,'').trimEnd()+' · 第 '+page+' 页';
-    };
+    const CitedAnswer=sourceLinks.createCitedAnswer(React);
     // Separate seats retain the native child components without redeclaring
     // slots owned by ui-chat. The wrapper only projects assistant text.
     const seats = {
@@ -759,71 +753,16 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
         function ReadableSources(props) {
           const markdownDelegate=useMarkdownDelegate();
           const data=props.node.data;
-          const [names,setNames]=React.useState(()=>new Map());
-          const {blocks,sources,links}=React.useMemo(()=>sourceLinks.projectSourceBlocks(data.blocks,location.origin,names),[data.blocks,names]);
-          const projectEndpoints=[...new Set(links.filter(link=>link.endpoint).map(link=>link.endpoint))].join(',');
-          React.useEffect(()=>{
-            let active=true;
-            for(const endpoint of projectEndpoints.split(',').filter(Boolean)) {
-              if(!sourceTitles.has(endpoint))sourceTitles.set(endpoint,fetch(endpoint,{credentials:'same-origin'})
-                .then(response=>response.ok ? response.json() : null)
-                .then(value=>typeof value?.data?.name==='string' ? value.data.name.replace(/\s+/g,' ').trim() : '')
-                .catch(()=>''));
-              void sourceTitles.get(endpoint).then(name=>{
-                if(active&&name)setNames(previous=>previous.get(endpoint)===name ? previous : new Map([...previous,[endpoint,name]]));
-              });
-            }
-            return ()=>{active=false;};
-          },[projectEndpoints]);
           const renderSlot=React.useCallback((name,owner,options)=>
             props.renderSlot(seats[name] || name,owner,options),[props.renderSlot]);
-          const native=h(entry.component,{...props,renderSlot,node:{...props.node,data:{...data,blocks}}});
-          if(!blocks.some(block=>block.kind==='text')) return native;
-          const showSourceTitle=event=>{
-            const link=event.target.closest?.('a[data-jsd-citation="paper"]');
-            if(!link)return;
-            const address=sourceLinks.originalAddress(link.href,location.origin);
-            const id=address?.pathname.match(/^\/api\/v1\/knowledge\/documents\/([a-f0-9-]{36})\/versions\//)?.[1];
-            if(!id)return;
-            if(!sourceTitles.has(id)) sourceTitles.set(id,fetch('/api/v1/knowledge/documents/'+id,{credentials:'same-origin'})
-              .then(response=>response.ok ? response.json() : null)
-              .then(value=>String(value?.data?.title||'').replace(/\.pdf$/i,'').replace(/^(?:PMC\d+|W\d+)[_\s-]+/i,'').replace(/[_\s]+/g,' ').trim())
-              .catch(()=>''));
-            void sourceTitles.get(id).then(title=>{
-              if(!title||!link.isConnected)return;
-              link.title=sourceTitleAtPage(title,address);
-              link.setAttribute('aria-label','查看 '+link.textContent.trim()+'：'+link.title);
-            });
-          };
-          return h('div',{className:'jsd-cited-answer',ref:node=>{
-            node?.querySelectorAll('a[data-dsh-markdown-link][href]:not([download])').forEach(link=>{
-              // Inline programs and linked images retain their native treatment.
-              if(link.closest('code,pre,[data-markdown-variant="compact"]')||link.querySelector('img'))return;
-              if(sourceLinks.legacyCitationId(link.href,location.origin)) {
-                link.setAttribute('data-jsd-citation','paper');
-                link.removeAttribute('target');
-                link.title=link.textContent.trim() || '论文原文';
-                link.setAttribute('aria-label','查看论文原文：'+link.title);
-                return;
-              }
-              const item=sources.find(candidate=>candidate.locations.some(place=>place.url===link.href));
-              const address=sourceLinks.originalAddress(link.href,location.origin);
-              const other=address ? null : links.find(candidate=>candidate.url===link.href)
-                ?? sourceLinks.describeSourceLink(link.textContent,link.href,location.origin,link.title,names);
-              if(other) {
-                link.title=other.title+'\n'+other.url;
-                link.setAttribute('aria-label','查看'+(other.kind==='project' ? '项目：' : other.kind==='business' ? '业务资料：' : '网页来源：')+other.title);
-                link.setAttribute('data-jsd-citation',other.kind);
-                return;
-              }
-              if(!address)return;
-              const title=sourceTitleAtPage(item?.title || link.textContent.trim() || '原文',address);
-              link.title=title;link.setAttribute('aria-label','查看 '+link.textContent.trim()+'：'+title);
-              link.setAttribute('data-jsd-citation','paper');
-            });
-          },onPointerOverCapture:showSourceTitle,onFocusCapture:showSourceTitle},
-            h(MarkdownDelegateProvider,{...markdownDelegate,resolveFileUrl:sourceLinks.workspaceFileDestination},native),
-            h('div',{'data-jsd-translation-receipt':''}));
+          return h(CitedAnswer,{
+            blocks:data.blocks,origin:location.origin,receipt:h('div',{'data-jsd-translation-receipt':''}),
+            render:blocks=>{
+              const native=h(entry.component,{...props,renderSlot,node:{...props.node,data:{...data,blocks}}});
+              return blocks.some(block=>block.kind==='text')
+                ? h(MarkdownDelegateProvider,{...markdownDelegate,resolveFileUrl:sourceLinks.workspaceFileDestination},native)
+                : native;
+            }});
         }
         dispose=scope.slots.register({name:'conversation.chat.node',key:'assistant-step',priority:-100,
           children:Object.fromEntries(Object.values(seats).map(name=>[name,{kind:'single',scope:'session'}])),
@@ -1506,7 +1445,7 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       memoryUI.registerMemoryUI(scope,{React,api,Switch,Modal,Toast});
     });
     ctx.inject(['contextMenus'],registerPluginMenuPolicy);
-    ctx.inject(['uiWorkspace','conversation','sessions','layout'],scope=>{
+    ctx.inject(['uiWorkspace','conversation','sessions','layout','workspaces'],scope=>{
       const {Modal,Menu,MenuItemButton,IconSearchOutlineRegular,IconChevronLeftOutlineRegular,
         IconChevronRightOutlineRegular,IconSlidersTwoOutlineRegular,
         IconRefreshOutlineRegular}=require('@deepseek-ai/dsh-client-ui-primitives');
@@ -1516,6 +1455,54 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       const {DisclosureRow}=require('@deepseek-ai/dsh-client-ui-primitives');
       const expertActions=expertsUI.registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,DisclosureRow,tasks});
       const {useExpert}=expertActions;
+      const entry = new URL(window.location.href);
+      if (entry.searchParams.get('assistantDraft') === '1') {
+        const key = 'jsd.ai-workbench.assistant-draft';
+        let draft;
+        try {
+          draft = JSON.parse(sessionStorage.getItem(key) || 'null');
+        } catch { /* An unavailable draft leaves the workbench ready for input. */ }
+        if (typeof draft?.question === 'string' && draft.question.trim()
+            && draft.question.length <= 3000 && draft.expiresAt >= Date.now()) {
+          const context = typeof draft.context === 'string' && draft.context.length <= 2400 ? draft.context : '';
+          const previous = typeof draft.previous === 'string' && draft.previous.length <= 1200 ? draft.previous : '';
+          const prompt = [draft.question, previous && '前序问题：\n' + previous,
+            context && '本轮已核验的资料与筛选：\n' + context].filter(Boolean).join('\n\n');
+          void api('experts', {action: 'assistant-workspace'}).then(async ({workspace_id}) => {
+            const list = scope.workspaces.list;
+            await new Promise((resolve, reject) => {
+              const sessions = scope.sessions.list;
+              const cleanup = () => {
+                clearTimeout(timeout);
+                stopWorkspaces();
+                stopSessions();
+              };
+              const check = () => {
+                const workspace = list.getSnapshot();
+                if (workspace.phase !== 'ready' || sessions.getSnapshot().phase !== 'ready'
+                    || !workspace.items.some(item => item.workspaceId === workspace_id)) return;
+                cleanup();
+                resolve();
+              };
+              const stopWorkspaces = list.subscribe(check);
+              const stopSessions = sessions.subscribe(check);
+              const timeout = setTimeout(() => {
+                cleanup();
+                reject(new Error('Assistant draft workspace did not load'));
+              }, 30000);
+              check();
+            });
+            await scope.uiWorkspace.openWorkspace(workspace_id, sessionId => {
+              const binding = scope.sessions.binding(sessionId);
+              if (!binding || scope.conversation.input.requestDraftInitialization(binding,
+                {prompt, whenDraftExists: 'append'}) !== 'applied') throw new Error('Unable to fill the workbench draft');
+              sessionStorage.removeItem(key);
+              entry.searchParams.delete('assistantDraft');
+              history.replaceState(history.state, '', entry);
+            });
+          }).catch(error => { console.warn('Assistant draft initialization failed:', error); });
+        }
+      }
       scope.inject(['commandUi','inputTriggers'],commandScope=>{
         const {IconDataOutlineRegular}=require('@deepseek-ai/dsh-client-ui-primitives');
         const pickerOptions={React,marker,icons,

@@ -96,6 +96,11 @@ class BusinessService:
         from jsonschema import ValidationError, validate
 
         run = await self.store.get(principal, "run", rid)
+        if run.get("profile") == "assistant":
+            from aird_agent.hosts.jsd.assistant_profile import TOOL_NAMES
+            if (native or delegated_expert_id is not None or name not in TOOL_NAMES
+                    or (run.get("assistant_route") or {}).get("route") != "answer"):
+                raise HTTPException(403, "CAPABILITY_NOT_AUTHORIZED")
         if principal.scope == "folder-conversion" and name not in {"tool_search", "folder_conversion", "dsh_execute"}:
             raise HTTPException(403, "FOLDER_BUSINESS_WRITE_DENIED")
         if native and run.get("automation"):
@@ -538,7 +543,8 @@ class BusinessService:
         # A known UUID lets the native request log deduplicate an uncertain prompt acceptance.
         if not run.get("dsh_session_id"):
             allocated = await self.dsh_command(principal, "create", {
-                "run_id": rid, "profile": run["profile"], "session_id": rid,
+                "run_id": rid, "profile": run["profile"],
+                "session_id": f"session-assistant-{rid}" if run["profile"] == "assistant" else rid,
             })
             await self.bind_session(principal, rid, allocated["sessionId"])
         run = await self.store.get(principal, "run", rid)
@@ -764,6 +770,21 @@ class BusinessService:
                     }, conn)
         return {"repair": run["output_repair"]}
 
+    async def record_assistant_route(self, principal, body):
+        from aird_agent.hosts.jsd.assistant_profile import validate_route
+
+        run = await self.session_run(principal, body)
+        if run.get("profile") != "assistant":
+            raise HTTPException(403, "ASSISTANT_PROFILE_REQUIRED")
+        decision = validate_route(body.get("decision"))
+        await self.authorized_topic(principal, run)
+        async with self.store.transaction(principal, run["id"]) as conn:
+            run = await self.active(principal, run["id"], run["epoch"], conn)
+            if run.get("assistant_route") is None:
+                run["assistant_route"] = decision
+                await self.store.update(principal, "run", run, conn)
+            return {"decision": run["assistant_route"]}
+
     async def gate_dsh(self, principal, body):
         run = await self.session_run(principal, body)
         try:
@@ -809,6 +830,12 @@ class BusinessService:
                 elif not unknown:
                     run.pop("conversion_recovery_calls", None)
             kind = body["kind"]
+            if run.get("profile") == "assistant":
+                route = (run.get("assistant_route") or {}).get("route")
+                if kind in {"tool", "native-tool"} and route != "answer":
+                    raise HTTPException(403, "CAPABILITY_NOT_AUTHORIZED")
+                if kind == "model" and body.get("purpose") != "assistant-routing" and route != "answer":
+                    raise HTTPException(409, "ASSISTANT_ROUTE_REQUIRED")
             name = body.get("native_name") or body.get("tool_name")
             delivery = file_run(run) and kind == "tool" and name in {"present", "artifact_save", "artifact_checkpoint"}
             phase = kind if kind in {"step", "model"} else tool_phase(name)
@@ -1098,8 +1125,11 @@ class BusinessService:
                 await self.briefings.finish(principal, run, conn)
             from aird_agent.evidence.links import public_answer, public_citations
             await self.store.event(principal, run["id"], "run." + run["status"].lower(), {
-                "text": public_answer(run["result"], run["evidence"], self.settings.public_url),
+                "text": run["result"] if run.get("profile") == "assistant"
+                        else public_answer(run["result"], run["evidence"], self.settings.public_url),
                 "citations": public_citations(run["result"], run["evidence"], self.settings.public_url),
+                **({"assistantRoute": (run.get("assistant_route") or {}).get("route")}
+                   if run.get("profile") == "assistant" else {}),
                 "error": run["error"]}, conn)
         return {"accepted": True, "status": run["status"], "completion": run["completion"]}
 

@@ -26,7 +26,7 @@ await writeFile(new URL('./lib/client.js', import.meta.url),
     .replace('/* @multi-file-translation */ null', () =>
       '(()=>{'+multiTranslation.replaceAll('export function ', 'function ')+';return {MultiFileTranslation:createMultiFileTranslation(React),createTranslationSession};})()')
     .replace('/* @onboarding-ui */ null', () => '(()=>{'+onboardingUI.replace('export function ','function ')+';return {registerEnterpriseOnboarding};})()')
-    .replace('/* @source-links */ null', () => '(()=>{'+sourceLinks.replaceAll('export function ', 'function ')+';return {normalizeOriginalLinks,sourceLinkLabel,shortSourceTitle,projectSourceBlocks,originalAddress,legacyCitationId,describeSourceLink,workspaceFileDestination};})()')
+    .replace('/* @source-links */ null', () => '(()=>{'+sourceLinks.replaceAll('export function ', 'function ')+';return {normalizeOriginalLinks,sourceLinkLabel,originalAddress,legacyCitationId,workspaceFileDestination,createCitedAnswer};})()')
     .replace('/* @browser-crypto */ null', () => '(()=>{'+browserCrypto.replaceAll('export function ','function ')+';return {sha256Hex,generateBrowserUUID};})()')
     .replace('/* @memory-ui */ null', () => '(()=>{'+memoryUI.replace("import {generateBrowserUUID} from './browser-crypto.mjs';", 'const {generateBrowserUUID}=browserCrypto;').replace('export function ','function ')+';return {registerMemoryUI};})()')
     .replace('/* @briefing-entry */ null', () => '(()=>{'+briefingEntry.replace('export function ','function ')+';return {readBriefingEntry};})()')

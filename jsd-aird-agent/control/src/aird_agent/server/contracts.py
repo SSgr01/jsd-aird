@@ -82,7 +82,7 @@ class RunRequest(Contract):
     request: str = Field(min_length=1, max_length=12000)
     conversation_id: UUID | None = None
     topic_id: UUID | None = None
-    profile: Literal["agent"] = "agent"
+    profile: Literal["agent", "assistant"] = "agent"
     pack_ids: list[str] | None = Field(default=None, min_length=1, max_length=16)
     context_refs: list[ContextRef] = Field(default_factory=list, max_length=100)
     retrieval_scope: RetrievalScope = Field(default_factory=RetrievalScope)

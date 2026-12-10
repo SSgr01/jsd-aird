@@ -280,3 +280,114 @@ export function projectSourceBlocks(blocks, origin='http://localhost', names=new
   });
   return {blocks:restored,sources,links};
 }
+
+/** Resolve only references included in the authorized answer payload. */
+export function withVerifiedCitations(text, citations, origin) {
+  const authorized = new Map(citations.map(citation => [citation.evidenceId, citation]));
+  return text.replace(/\[E:([a-zA-Z0-9_-]+)\]/g, (_, id) => {
+    const citation = authorized.get(id);
+    if (!citation) return '';
+    const source = originalAddress(citation.url, origin)
+      || describeSourceLink(citation.title, citation.url, origin);
+    const url = source instanceof URL ? source : source?.url && new URL(source.url, origin);
+    const title = labelText(citation.title).replace(/[\\*]/g, '');
+    if (!url || url.origin !== origin || !title) return title ? '（' + title + '）' : '';
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    fragment.set('evidence', id);
+    url.hash = fragment.toString();
+    return '[' + title + '](' + url.href.replace(/[()]/g, char => char === '(' ? '%28' : '%29') + ')';
+  });
+}
+
+export function createCitedAnswer(React) {
+  const h = React.createElement;
+  const sourceTitles = new Map();
+  const titleAtPage = (title, address) => {
+    const page = new URLSearchParams(address.hash.slice(1)).get('page');
+    if (!/^[1-9]\d*$/.test(page || '')) return title;
+    const suffix = new RegExp('(?:\\s*[·・]\\s*)?(?:第\\s*' + page + '\\s*页|p\\s*' + page + ')$', 'i');
+    return title.replace(suffix, '').trimEnd() + ' · 第 ' + page + ' 页';
+  };
+
+  return function CitedAnswer({blocks, origin, render, compact = false, receipt = null, additionalSources = []}) {
+    const [names, setNames] = React.useState(() => new Map());
+    const projection = React.useMemo(() => projectSourceBlocks(blocks, origin, names), [blocks, origin, names]);
+    const {sources, links} = projection;
+    const endpoints = [...new Set(links.filter(link => link.endpoint).map(link => link.endpoint))].join(',');
+    React.useEffect(() => {
+      let active = true;
+      for (const endpoint of endpoints.split(',').filter(Boolean)) {
+        if (!sourceTitles.has(endpoint)) sourceTitles.set(endpoint, fetch(endpoint, {credentials: 'same-origin'})
+          .then(response => response.ok ? response.json() : null)
+          .then(value => typeof value?.data?.name === 'string' ? value.data.name.replace(/\s+/g, ' ').trim() : '')
+          .catch(() => ''));
+        void sourceTitles.get(endpoint).then(name => {
+          if (active && name) setNames(previous => previous.get(endpoint) === name ? previous
+            : new Map([...previous, [endpoint, name]]));
+        });
+      }
+      return () => { active = false; };
+    }, [endpoints]);
+
+    const content = render(projection.blocks);
+    if (!blocks.some(block => block.kind === 'text') && !additionalSources.length) return content;
+    const showSourceTitle = event => {
+      const link = event.target.closest?.('a[data-jsd-citation="paper"]');
+      const address = link && originalAddress(link.href, origin);
+      const id = address?.pathname.match(/^\/api\/v1\/knowledge\/documents\/([a-f0-9-]{36})\/versions\//)?.[1];
+      if (!id) return;
+      if (!sourceTitles.has(id)) sourceTitles.set(id, fetch('/api/v1/knowledge/documents/' + id, {credentials: 'same-origin'})
+        .then(response => response.ok ? response.json() : null)
+        .then(value => value?.data?.title ? shortSourceTitle(value.data.title) : '')
+        .catch(() => ''));
+      void sourceTitles.get(id).then(title => {
+        if (!title || !link.isConnected) return;
+        link.title = titleAtPage(title, address);
+        link.setAttribute('aria-label', '查看 ' + link.textContent.trim() + '：' + link.title);
+      });
+    };
+    const annotate = node => {
+      const selector = compact ? 'a[href]:not([download])' : 'a[data-dsh-markdown-link][href]:not([download])';
+      node?.querySelectorAll(selector).forEach(link => {
+        if (link.closest('code,pre,[data-markdown-variant="compact"],.operation-assistant-sources') || link.querySelector('img')) return;
+        if (legacyCitationId(link.href, origin)) {
+          link.setAttribute('data-jsd-citation', 'paper');
+          link.removeAttribute('target');
+          link.title = link.textContent.trim() || '论文原文';
+          link.setAttribute('aria-label', '查看论文原文：' + link.title);
+          return;
+        }
+        const item = sources.find(candidate => candidate.locations.some(place => place.url === link.href));
+        const address = originalAddress(link.href, origin);
+        const other = address ? null : links.find(candidate => candidate.url === link.href)
+          ?? describeSourceLink(link.textContent, link.href, origin, link.title, names);
+        if (other) {
+          link.title = other.title + '\n' + other.url;
+          link.setAttribute('aria-label', '查看' + (other.kind === 'project' ? '项目：'
+            : other.kind === 'business' ? '业务资料：' : '网页来源：') + other.title);
+          link.setAttribute('data-jsd-citation', other.kind);
+        } else if (address) {
+          const title = titleAtPage(item?.title || link.textContent.trim() || '原文', address);
+          link.title = title;
+          link.setAttribute('aria-label', '查看 ' + link.textContent.trim() + '：' + title);
+          link.setAttribute('data-jsd-citation', 'paper');
+          if (compact) {
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+          }
+        }
+      });
+    };
+    const locations = compact ? [...new Map([
+      ...sources.flatMap(source => source.locations.map(location => [location.url, source.title])),
+      ...additionalSources.map(source => [source.url, source.title]),
+    ])] : [];
+    return h('div', {className: 'jsd-cited-answer', ref: annotate,
+      onPointerOverCapture: showSourceTitle, onFocusCapture: showSourceTitle},
+      content,
+      locations.length > 0 && h('ul', {className: 'operation-assistant-sources', 'aria-label': '知识库来源'},
+        locations.map(([href, title]) => h('li', {key: href},
+          h('a', {href, target: '_blank', rel: 'noopener noreferrer'}, titleAtPage(title, new URL(href, origin)))))),
+      receipt);
+  };
+}

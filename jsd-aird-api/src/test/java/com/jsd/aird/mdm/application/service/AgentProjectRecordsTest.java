@@ -98,4 +98,19 @@ class AgentProjectRecordsTest {
         assertThatThrownBy(() -> service.authorizeSource(source)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> service.validateSource(source, null)).isInstanceOf(ApiException.class);
     }
+
+    @Test void taskListingResolvesOnlyAnExactAuthorizedProjectCode() {
+        var code = "PRJ-TEST";
+        var organization = ActorContext.required().organizationId();
+        when(jdbc.queryForList(contains("project_code=?"), eq(UUID.class), eq(organization), eq(code)))
+            .thenReturn(List.of(project));
+        var args = json.createObjectNode().put("project_id", code);
+        assertThat(service.read("list_project_tasks", args).path("candidates").size()).isZero();
+        verify(work).searchTasks(any());
+        clearInvocations(work);
+        when(authorization.check(argThat(check -> check != null && project.equals(check.resourceId()))))
+            .thenReturn(PermissionDecision.denied("project.view"));
+        assertThatThrownBy(() -> service.read("list_project_tasks", args)).isInstanceOf(ApiException.class);
+        verifyNoInteractions(work);
+    }
 }

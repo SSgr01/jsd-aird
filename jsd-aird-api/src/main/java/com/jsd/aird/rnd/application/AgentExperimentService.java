@@ -221,7 +221,15 @@ public class AgentExperimentService implements AgentExperimentFacade {
         for (var key : List.of("section_counts", "next_offset", "total", "returned", "complete", "content_notice", "sheet", "cell_range",
                 "content_scope", "focus_terms"))
             if (content.has(key)) reading.set(key, content.get(key));
-        result.set("source", source); return result;
+        result.set("source", source);
+        JsonNode summaryFields = json.valueToTree(summary);
+        var queryFields = result.putObject("query_fields");
+        for (String field : List.of("title", "status", "sourceType")) {
+            if (summaryFields.has(field)) queryFields.set(field, summaryFields.path(field));
+        }
+        if (summary.updatedAt() != null) queryFields.put("updatedAt", summary.updatedAt().toString());
+        queryFields.set("experimentDate", registration.get("experiment_date"));
+        return result;
     }
 
     @Override public void validateSource(JsonNode source, String excerpt) {

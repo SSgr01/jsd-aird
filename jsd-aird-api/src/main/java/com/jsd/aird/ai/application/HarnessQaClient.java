@@ -27,8 +27,8 @@ import reactor.core.scheduler.Schedulers;
 /** Adapts the public HTTP stream to native dsh tasks without a separate model path. */
 @Component
 public class HarnessQaClient {
-    public record Chunk(String text, int inputTokens, int outputTokens, boolean reset, JsonNode citations) {
-        public Chunk(String text, int inputTokens, int outputTokens, boolean reset) { this(text, inputTokens, outputTokens, reset, null); }
+    public record Chunk(String text, int inputTokens, int outputTokens, boolean reset, JsonNode citations, String assistantRoute) {
+        public Chunk(String text, int inputTokens, int outputTokens, boolean reset) { this(text, inputTokens, outputTokens, reset, null, null); }
         public Chunk(String text, int inputTokens, int outputTokens) { this(text, inputTokens, outputTokens, false); }
     }
 
@@ -49,14 +49,26 @@ public class HarnessQaClient {
 
     public Flux<Chunk> stream(Actor actor, UUID conversationId, UUID userMessageId, String question,
             Collection<UUID> knowledgeCategories, Collection<UUID> dataCategories, boolean webSearch) {
-        if (!enabled) return Flux.error(unavailable());
-        // Issue while the request's identity is available; every downstream tool/gate rechecks it.
-        var ticket = delegation.issue(actor);
         var body = mapper.createObjectNode().put("canonical_conversation_id", conversationId.toString())
             .put("canonical_user_message_id", userMessageId.toString()).put("question", question);
         var scope = body.putObject("retrieval_scope").put("web_search_enabled", webSearch);
         scope.set("knowledge_category_ids", mapper.valueToTree(knowledgeCategories));
         scope.set("data_category_ids", mapper.valueToTree(dataCategories));
+        return streamTask(actor, userMessageId, body);
+    }
+
+    public Flux<Chunk> streamAssistant(Actor actor, String question) {
+        var messageId = UUID.randomUUID();
+        var body = mapper.createObjectNode().put("canonical_conversation_id", UUID.randomUUID().toString())
+                .put("canonical_user_message_id", messageId.toString())
+                .put("profile", "assistant").put("question", question);
+        return streamTask(actor, messageId, body);
+    }
+
+    private Flux<Chunk> streamTask(Actor actor, UUID userMessageId, ObjectNode body) {
+        if (!enabled) return Flux.error(unavailable());
+        // Issue while the request's identity is available; every downstream tool/gate rechecks it.
+        var ticket = delegation.issue(actor);
         return Flux.<Chunk>create(sink -> {
             var run = new AtomicReference<UUID>();
             var inputStream = new AtomicReference<InputStream>();
@@ -116,7 +128,7 @@ public class HarnessQaClient {
                                                 payload.path("usage").path("input").asInt(), payload.path("usage").path("output").asInt()));
                                             case "run.succeeded" -> {
                                                 var text = payload.path("text").asText();
-                                                sink.next(new Chunk(text, 0, 0, true, payload.path("citations")));
+                                                sink.next(new Chunk(text, 0, 0, true, payload.path("citations"), payload.path("assistantRoute").asText(null)));
                                                 sink.complete(); return;
                                             }
                                             case "run.failed", "run.cancelled" -> throw unavailable(payload);
@@ -136,7 +148,7 @@ public class HarnessQaClient {
                     var snapshot = exchange("GET", "/runs/" + id, null, ticket, null);
                     if ("SUCCEEDED".equals(snapshot.path("status").asText())) {
                         var text = snapshot.path("result").asText();
-                        sink.next(new Chunk(text, 0, 0, true, snapshot.path("citations")));
+                        sink.next(new Chunk(text, 0, 0, true, snapshot.path("citations"), snapshot.path("assistantRoute").asText(null)));
                         sink.complete(); return;
                     }
                     if (java.util.Set.of("FAILED", "CANCELLED").contains(snapshot.path("status").asText())) throw unavailable(snapshot);

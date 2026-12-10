@@ -198,6 +198,8 @@ def create_app(settings=None, store=None, service=None):
 
     @app.post(PREFIX + "/runs", status_code=202)
     async def create(body: RunRequest, user=Depends(principal), idempotency_key: str = Header()):
+        if body.profile != "agent":
+            raise HTTPException(403, "TASK_PROFILE_REQUIRED")
         run = await service.create_run(user, body, idempotency_key)
         return public_run(run)
 
@@ -312,7 +314,7 @@ def create_app(settings=None, store=None, service=None):
             result = await delete_session(store, user, body)
             await service.memory.forget_session(user, body["session_id"])
             return result
-        if body.get("session_id") and action in {"register", "admit", "admission-state", "admission-renew", "admission-release", "run-state", "run-diagnostics", "run-translations", "ownership", "restore", "auxiliary-admit", "gate", "tool", "native-tool"}:
+        if body.get("session_id") and action in {"register", "admit", "admission-state", "admission-renew", "admission-release", "run-state", "run-diagnostics", "run-translations", "ownership", "restore", "auxiliary-admit", "gate", "tool", "native-tool", "assistant-route"}:
             from aird_agent.core.session_deletion import require_session_available
             await require_session_available(store, user, body["session_id"])
         if user.scope == "folder-conversion":
@@ -377,7 +379,9 @@ def create_app(settings=None, store=None, service=None):
                 await service.memory.preferences(user, initialize=True)
             context = await service.java(user, "runtime_context", {"profile": body["profile"], "context_refs": []})
             packs = context["pack_ids"]
-            return {"tools": service.packs.tools(packs),
+            from aird_agent.hosts.jsd.assistant_profile import assistant_tools
+            tools = service.packs.tools(packs)
+            return {"tools": tools, "assistant_tools": assistant_tools(tools),
                 "instructions": "你是企业研发助手。只使用当前用户授权的资料。", "max_output_tokens": settings.model_output_tokens,
                 "max_tool_characters": service.tool_character_budget, "sandbox_enabled": settings.sandbox_enabled,
                 "web_search_available": (await service.host_call(user, "web_search_status")).get("available", False)}
@@ -436,6 +440,8 @@ def create_app(settings=None, store=None, service=None):
             return await service.register_step(user, body)
         if action == "output-repair":
             return await service.begin_output_repair(user, body)
+        if action == "assistant-route":
+            return await service.record_assistant_route(user, body)
         if action in {"restore", "ownership"}:
             conversation = await service.session_conversation(user, body["session_id"])
             if not conversation:
@@ -570,10 +576,12 @@ def public_run(run):
         **{
             k: v
             for k, v in run.items()
-            if k not in {"principal", "failure_diagnostic", "admission_resume"}
+            if k not in {"principal", "failure_diagnostic", "admission_resume", "assistant_route"}
         },
+        **({"assistantRoute": (run.get("assistant_route") or {}).get("route")} if run.get("profile") == "assistant" else {}),
         **{
-            key: public_answer(normalize_citations(run[key], run.get("evidence", {})), run.get("evidence", {}))
+            key: run[key] if run.get("profile") == "assistant"
+                 else public_answer(normalize_citations(run[key], run.get("evidence", {})), run.get("evidence", {}))
             for key in ("result", "last_text")
             if isinstance(run.get(key), str)
         },

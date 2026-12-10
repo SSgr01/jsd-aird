@@ -46,7 +46,7 @@ export function configuration(env = process.env) {
     },
     maxHosts: Number(env.JSD_AIRD_DSH_MAX_HOSTS || 32),
     fastHostStartup: env.JSD_AIRD_DSH_FAST_STARTUP !== 'false',
-    prewarmEnabled: env.JSD_AIRD_DSH_PREWARM_ENABLED === 'true',
+    prewarmEnabled: (env.JSD_AIRD_DSH_PREWARM_ENABLED ?? 'true') === 'true',
     sessionCookieName: env.JSD_AIRD_SESSION_COOKIE_NAME || 'JSD_AIRD_SESSION',
     entryTiming: env.JSD_AIRD_DSH_ENTRY_TIMING === 'true',
   };

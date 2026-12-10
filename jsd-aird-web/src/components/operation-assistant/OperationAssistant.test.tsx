@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { AppProviders } from '@/app/providers/AppProviders';
 import {
@@ -55,9 +55,9 @@ describe('operation assistant panel', () => {
 
   it('opens for a user without ai.use, supports keyboard close and never appears when logged out', async () => {
     mount();
-    fireEvent.click(screen.getByRole('button', { name: '打开 AI 操作助手' }));
-    expect(screen.getByRole('dialog', { name: 'AI 操作助手' })).toBeInTheDocument();
-    expect(screen.getByText('直接说你要做什么。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI 助手' }));
+    expect(screen.getByRole('dialog', { name: 'AI 助手' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '你想完成什么操作？' })).toBeInTheDocument();
     expect(screen.queryByText('操作步骤和页面入口，都在这里')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '输入操作问题' })).toHaveAttribute(
       'placeholder',
@@ -67,11 +67,11 @@ describe('operation assistant panel', () => {
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '打开 AI 操作助手' })).toHaveFocus(),
+      expect(screen.getByRole('button', { name: '打开 AI 助手' })).toHaveFocus(),
     );
     useAuthStore.setState({ user: null, status: 'anonymous' });
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: '打开 AI 操作助手' })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('button', { name: '打开 AI 助手' })).not.toBeInTheDocument(),
     );
   });
 
@@ -94,7 +94,7 @@ describe('operation assistant panel', () => {
       return Promise.resolve();
     });
     mount();
-    fireEvent.click(screen.getByRole('button', { name: '打开 AI 操作助手' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI 助手' }));
     const input = screen.getByRole('textbox', { name: '输入操作问题' });
     fireEvent.change(input, { target: { value: '怎样导入实验记录？' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -107,12 +107,44 @@ describe('operation assistant panel', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
+  it('shows the fixed document inline and in the source list without persisting the answer', async () => {
+    useAuthStore.setState({ user: operationTestUser(['ai.use']), status: 'authenticated' });
+    const path = '/api/v1/knowledge/documents/00000000-0000-0000-0000-000000000001/versions/00000000-0000-0000-0000-000000000002/content#page=3';
+    const evidenceId = 'e0123456789abcdef01234567';
+    vi.spyOn(operationAssistantApi, 'stream').mockImplementation((_input, _signal, receive) => {
+      receive({
+        event: 'done',
+        data: {
+          answer: `实验登记须填写日期和负责人。[E:${evidenceId}]`,
+          links: [],
+          sources: [],
+          citations: [{ evidenceId, title: '实验记录规范', url: path }],
+          assistant: true,
+          manualVersion: 'v1',
+          requestId: 'req',
+        },
+      });
+      return Promise.resolve();
+    });
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI 助手' }));
+    fireEvent.click(screen.getByRole('button', { name: '在知识库查找实验记录规范' }));
+    const answer = screen.getByRole('article', { name: '助手回答' });
+    const source = await within(answer).findByRole('link', { name: '实验记录规范 · 第 3 页' }, { timeout: 15000 });
+    expect(source.getAttribute('href')).toContain(path);
+    const inline = within(answer).getByRole('link', { name: /^查看 / });
+    expect(inline.getAttribute('href')).toBe(source.getAttribute('href'));
+    expect(inline).toHaveAttribute('data-jsd-citation', 'paper');
+    expect(screen.queryByText(/\[E:/)).not.toBeInTheDocument();
+    expect(Object.values(sessionStorage).join('')).not.toContain('实验登记须填写日期和负责人。');
+  });
+
   it('shows the request id when the API rejects the request before opening the stream', async () => {
     vi.spyOn(operationAssistantApi, 'stream').mockRejectedValue(
       new OperationRequestError('服务器内部错误', 'INTERNAL_ERROR', 'req-500'),
     );
     mount();
-    fireEvent.click(screen.getByRole('button', { name: '打开 AI 操作助手' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI 助手' }));
     const input = screen.getByRole('textbox', { name: '输入操作问题' });
     fireEvent.change(input, { target: { value: '怎样导入实验记录？' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -123,7 +155,7 @@ describe('operation assistant panel', () => {
   it('drags the launcher and expanded panel independently', async () => {
     mount();
     act(() => useOperationAssistantStore.getState().setPosition('launcher', { x: 100, y: 100 }, true));
-    const launcher = screen.getByRole('button', { name: '打开 AI 操作助手' });
+    const launcher = screen.getByRole('button', { name: '打开 AI 助手' });
     fireEvent.pointerDown(launcher, {
       pointerId: 1,
       pointerType: 'mouse',
@@ -143,7 +175,7 @@ describe('operation assistant panel', () => {
 
     await new Promise((resolve) => window.setTimeout(resolve, 1));
     fireEvent.click(launcher);
-    const panel = screen.getByRole('dialog', { name: 'AI 操作助手' });
+    const panel = screen.getByRole('dialog', { name: 'AI 助手' });
     act(() => useOperationAssistantStore.getState().setPosition('panel', { x: 200, y: 100 }, true));
     const header = panel.querySelector('.operation-assistant-header')!;
     fireEvent.pointerDown(header, {
@@ -174,7 +206,7 @@ describe('operation assistant panel', () => {
     try {
       resize(1440, 900);
       mount();
-      const launcher = screen.getByRole('button', { name: '打开 AI 操作助手' });
+      const launcher = screen.getByRole('button', { name: '打开 AI 助手' });
       vi.spyOn(launcher, 'getBoundingClientRect').mockImplementation(() => {
         const size = window.innerWidth <= 480 ? 44 : 48;
         return new DOMRect(0, 0, size, size);
@@ -195,7 +227,7 @@ describe('operation assistant panel', () => {
   it('keeps Shift+Enter and IME composition from submitting and enforces the question limit', () => {
     const api = vi.spyOn(operationAssistantApi, 'stream').mockResolvedValue();
     mount();
-    fireEvent.click(screen.getByRole('button', { name: '打开 AI 操作助手' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI 助手' }));
     const input = screen.getByRole('textbox', { name: '输入操作问题' });
     expect(input).toHaveAttribute('maxlength', '3000');
     fireEvent.change(input, { target: { value: '问题' } });

@@ -7,7 +7,7 @@ import { NativeMemory } from './memory.mjs';
 import { installNativeRuntime, installNativeToolGuard, nativeTools } from './native-runtime.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { timingSafeEqual } from 'node:crypto';
-import { isResearchChildSessionId, presetForProfile, profileForPreset } from '../../deepseek/src/session-policy.mjs';
+import { isAssistantSessionId, isResearchChildSessionId, presetForProfile, profileForPreset } from '../../deepseek/src/session-policy.mjs';
 import { executionDirectory } from '../../deepseek/src/paths.mjs';
 import { sameOwner } from '../../deepseek/src/security.mjs';
 import { installScheduling, requestText, scheduleTools } from './scheduling.mjs';
@@ -37,6 +37,7 @@ import { installAdmission, inputSignature, previewTurnInput } from './admission.
 import { serveTranslationPreview } from './translation-preview.mjs';
 import { installResearchDelegation, isResearchChild } from './research-delegation.mjs';
 import { routingPurpose } from './collaboration-routing.mjs';
+import { assistantRoutingPurpose, routeAssistant } from './assistant-routing.mjs';
 import { createUserMessage, createAssistantMessage, BlockAssembler } from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 
 export const name = 'jsd-enterprise';
@@ -94,12 +95,13 @@ export async function apply(ctx) {
   const secret = process.env.JSD_DSH_RUNTIME_SECRET;
   const internalKey = process.env.JSD_DSH_INTERNAL_KEY;
   const executionRoot = process.env.JSD_DSH_EXECUTION_ROOT;
-  const profileOf = agent => profileForPreset(ctx.agentPresets.presetForSession(agent.session));
+  const profileOf = agent => isAssistantSessionId(agent.id) ? 'assistant'
+    : profileForPreset(ctx.agentPresets.presetForSession(agent.session));
   async function sessionProfile(sessionId, signal) {
     if (isResearchChildSessionId(sessionId)) throw Object.assign(new Error('INTERNAL_SESSION'), { code: 'INTERNAL_SESSION' });
     const state = await ctx.sessionController.projections({ sessionId }, signal);
     if (!state) throw Object.assign(new Error('SESSION_NOT_FOUND'), {code:'SESSION_NOT_FOUND'});
-    return profileForPreset(state.values.agentPreset);
+    return isAssistantSessionId(sessionId) ? 'assistant' : profileForPreset(state.values.agentPreset);
   }
   const runs = new Map();
   const serial = new Map();
@@ -249,7 +251,8 @@ export async function apply(ctx) {
   ctx.on('agent/created', ({agent,source}) => {
     // Resume already restores and authorizes this snapshot below. A second
     // concurrent restore doubles all historical source checks.
-    if(source!=='resume' && !isResearchChild(agent.session) && !isFolderSession(agent.id) && !briefings.owns(agent.id))void memory.recover(agent);
+    if(source!=='resume' && !isResearchChild(agent.session) && !isAssistantSessionId(agent.id)
+      && !isFolderSession(agent.id) && !briefings.owns(agent.id))void memory.recover(agent);
   });
   let scheduleSync;
   ctx.on('schedule/changed', () => {
@@ -277,8 +280,8 @@ export async function apply(ctx) {
   const catalog = await readCatalog();
   const delegation = installResearchDelegation(ctx, {runs, business, prepareBinding, timing});
   const native = installNativeRuntime(ctx,{business,runs,profileOf,delegation,searchAvailable:catalog.web_search_available === true});
-  for (const spec of catalog.tools) {
-    ctx.effect(() => ctx.tools.register({
+  function registerBusinessTool(scope, spec) {
+    scope.effect(() => scope.tools.register({
       ...spec,
       ...readExecutionPolicy(spec.name),
       output: {
@@ -336,14 +339,20 @@ export async function apply(ctx) {
     }, { when: async ({ agent, signal }) => {
       if (isResearchChild(agent.session)) return Boolean(delegation.child(agent.id)?.tools.includes(spec.name));
       const bound = await prepareBinding(agent, signal);
-      return Boolean(bound?.tools.some(tool => tool.name === spec.name) && bound.active_tools?.includes(spec.name));
+      return Boolean(bound?.tools.some(tool => tool.name === spec.name) && bound.active_tools?.includes(spec.name)
+        && (bound.profile !== 'assistant' || (bound.assistant_route?.route === 'answer' && !bound.output_repair)));
     } }));
   }
+  for (const spec of catalog.tools) registerBusinessTool(ctx, spec);
   const alignNativeTools=installNativeToolGuard(ctx,{runs,delegation,sandboxEnabled:catalog.sandbox_enabled});
   ctx.effect(() => ctx.systemPrompt.section({ name: 'enterprise-policy', order: 0,
-    interpolate: false, text: ({ agent }) => (runs.get(agent?.id)?.instructions || catalog.instructions) + '\n化学式和反应式使用 $ 或 $$ 内的 \\ce{...}。已知且有依据的分子结构使用 smiles 代码块，反应结构使用 reaction-smiles 代码块（反应物>试剂>产物）。不得猜测文献结构对应的 SMILES；不确定时展示原图并说明。绘图成功仅表示语法可解析，不代表原文结构核验。' }));
+    interpolate: false, text: ({ agent }) => {
+      const bound = runs.get(agent?.id);
+      if (bound?.profile === 'assistant') return bound.instructions;
+      return (bound?.instructions || catalog.instructions) + '\n化学式和反应式使用 $ 或 $$ 内的 \\ce{...}。已知且有依据的分子结构使用 smiles 代码块，反应结构使用 reaction-smiles 代码块（反应物>试剂>产物）。不得猜测文献结构对应的 SMILES；不确定时展示原图并说明。绘图成功仅表示语法可解析，不代表原文结构核验。';
+    } }));
   ctx.effect(() => ctx.systemPrompt.section({ name: 'enterprise-research-delegation', order: 1,
-    interpolate: false, text: ({ agent }) => agent ? delegation.guidance(agent) : '' }));
+    interpolate: false, text: ({ agent }) => agent && !isAssistantSessionId(agent.id) ? delegation.guidance(agent) : '' }));
   ctx.effect(() => ctx.systemPrompt.context({ name: 'enterprise-business', order: 0, required: true,
     interpolate: false, text: ({ agent }) => runs.get(agent?.id)?.context || '' }));
   ctx.effect(() => ctx.systemPrompt.context({ name: 'enterprise-conversion', order: 1, required: true,
@@ -355,13 +364,17 @@ export async function apply(ctx) {
       delegation.restrict(agent);
       return;
     }
+    if (isAssistantSessionId(agent.id)) {
+      agent.ctx.effect(() => agent.ctx.tools.restrict({allow: []}));
+      for (const spec of catalog.assistant_tools) registerBusinessTool(agent.ctx, spec);
+    }
     await executionDirectory(executionRoot, ctx.fs.hostPath(ctx.workingDirectory.get(agent.session)));
     if (source === 'resume') {
       const profile = profileOf(agent);
       const restored = await business('restore', { session_id: agent.id, profile }, signal);
       if(restored.run?.automation)sessionAuthorities.set(agent.id,{background:true,turn:restored.run.dsh_turn});
       if (restored.run) {runs.set(agent.id, restored.run);alignNativeTools(agent,restored.run);}
-      if(restored.run?.status==='SUCCEEDED' && !restored.run.automation)await memory.capture(agent,restored.run);
+      if(profile === 'agent' && restored.run?.status==='SUCCEEDED' && !restored.run.automation)await memory.capture(agent,restored.run);
       if (profile === 'agent' && restored.run?.pack_ids.includes('files')) {
         const messages = agent.session.snapshotEvents().filter(event=>event.type==='user/message').map(event=>event.data.message||event.data);
         await exposeFiles(agent, (await inputFiles(messages, signal)).files, signal);
@@ -429,6 +442,12 @@ export async function apply(ctx) {
     pendingEvents.delete(agent.id);
     for (const event of waiting)projection.push(agent.id,event);
     await drainProjection(agent.id);
+    if (profile === 'assistant' && !bound.assistant_route) {
+      const decision = await routeAssistant(ctx, agent, text, signal);
+      const receipt = await business('assistant-route', { run_id: bound.id, session_id: agent.id,
+        turn: bound.dsh_turn, epoch: bound.epoch, decision }, signal);
+      bound.assistant_route = receipt.decision;
+    }
     cancelled.delete(agent.id);
     return bound;
   }
@@ -479,7 +498,8 @@ export async function apply(ctx) {
       if (decision.kind === 'enter' && profileOf(payload.agent) === 'agent'
         && !isFolderSession(payload.agent.id) && !conversionId(payload.agent.id))
         delegation.prepareRoute(payload, bound);
-      return isFolderSession(payload.agent.id) ? decision : await memory.prepare(payload,decision,bound);
+      return isAssistantSessionId(payload.agent.id) || isFolderSession(payload.agent.id)
+        ? decision : await memory.prepare(payload,decision,bound);
     } finally { preparedBindings.delete(payload.agent.id); }
   });
   // Workbench conversations share enterprise admission and metering. Spectrum
@@ -498,8 +518,19 @@ export async function apply(ctx) {
     if (child && title) throw new Error('DELEGATED_TITLE_NOT_ALLOWED');
     const bound = child?.bound ?? runs.get(options.sessionId);
     if (!title && !bound) throw new Error('UNBOUND_ENTERPRISE_SESSION');
+    const assistant = bound?.profile === 'assistant';
     if (title) await sessionProfile(options.sessionId, options.signal);
-    if (agent && !child && (!options.purpose || options.purpose === 'conversation')) {
+    const conversation = !options.purpose || options.purpose === 'conversation';
+    if (assistant && conversation) {
+      if (!bound.assistant_route) throw new Error('ASSISTANT_ROUTE_REQUIRED');
+      if (bound.assistant_route.route !== 'answer') {
+        yield {type:'block-start',index:0,blockType:'text'};
+        yield {type:'block-end',index:0,block:{type:'text',text:bound.assistant_route.message}};
+        yield {type:'finish',reason:{kind:'stop'}};
+        return;
+      }
+    }
+    if (agent && !child && !assistant && conversation) {
       const planned = await delegation.routeCall(agent, bound, options);
       if (planned) {
         // Enter the native tool loop so permissions, receipts, and UI state
@@ -515,7 +546,7 @@ export async function apply(ctx) {
       purpose: child ? 'subagent' : options.purpose || 'conversation', provider: options.provider, model: options.model };
     const signal = child ? AbortSignal.any([options.signal, child.signal].filter(Boolean)) : options.signal;
     await business(title ? 'auxiliary-admit' : 'gate', request, signal);
-    if(!child && !title && !isFolderSession(options.sessionId)) await memory.guardRequest(options);
+    if(!child && !title && !isAssistantSessionId(options.sessionId) && !isFolderSession(options.sessionId)) await memory.guardRequest(options);
     const assembler = new BlockAssembler();
     let contextTokens;
     if(timing.enabled) {
@@ -529,7 +560,7 @@ export async function apply(ctx) {
     let completed = false;
     try {
       const downstream=agent ? ctx.fs.scopedAttachments(ctx.workingDirectory.get(agent.session),next()) : next();
-      const stream = child || ['report-review', 'evidence-score', 'compaction', routingPurpose].includes(options.purpose) || title
+      const stream = assistant || child || ['report-review', 'evidence-score', 'compaction', routingPurpose, assistantRoutingPurpose].includes(options.purpose) || title
         ? downstream : nativeArgumentsStream(citationStream(researchWordingStream(downstream), bound.citation_links || {}));
       for await (const chunk of stream) {
         firstChunkMs ??= performance.now()-modelStarted;
@@ -597,7 +628,7 @@ export async function apply(ctx) {
       }
       const correctionSource = 'enterprise-citation-correction';
       if (checked.status === 'FAILED' && checked.completion?.gaps?.[0] === 'CITATION_INVALID'
-          && profileOf(agent) === 'agent') {
+          && ['agent', 'assistant'].includes(profileOf(agent))) {
         const {repair} = await business('output-repair', input, signal);
         bound.output_repair = repair;
         if (repair.model_calls < repair.max_model_calls) {
@@ -605,7 +636,10 @@ export async function apply(ctx) {
             && event.data.source?.kind === correctionSource && event.data.source.turn === turn
             && event.data.source.run_id === bound.id && event.data.source.model_calls === repair.model_calls);
           if (!alreadyQueued) agent.steer(createUserMessage({source:{kind:correctionSource,turn,
-            run_id:bound.id,model_calls:repair.model_calls},content:[{type:'text',text:repairInstruction(repair)}]}));
+            run_id:bound.id,model_calls:repair.model_calls},content:[{type:'text',text:repairInstruction(repair)
+              + (bound.profile === 'assistant'
+                ? '\n保留原任务的分流。若回答的是未找到相关知识库资料，仅输出 [[KNOWLEDGE_NO_MATCH]]。保留适用的手册编号和已有合法引用。'
+                : '')}]}));
           return;
         }
       }
@@ -617,7 +651,7 @@ export async function apply(ctx) {
           ctx.logger.warn('Conversion completion projection pending: %s',conversionError(error)));
       }
       if (result.status === 'FAILED') throw deliveryError(result);
-      if (result.status === 'SUCCEEDED' && !isFolderSession(agent.id)) await memory.capture(agent,bound);
+      if (result.status === 'SUCCEEDED' && !isAssistantSessionId(agent.id) && !isFolderSession(agent.id)) await memory.capture(agent,bound);
     }
   });
   ctx.on('agent/error', ({ agent, error }) => {
@@ -717,10 +751,12 @@ export async function apply(ctx) {
       }
       else if (action === 'create') {
         const profile = body.profile || 'agent';
+        if (isAssistantSessionId(body.session_id) !== (profile === 'assistant')) throw new Error('SESSION_PROFILE_CHANGED');
         const location = body.workspace_id ? { workspaceId: body.workspace_id } : { cwd: executionRoot };
         const directory = body.workspace_id ? ctx.workspaceRegistry.get(body.workspace_id)?.path : executionRoot;
         await executionDirectory(executionRoot, directory);
-        value = await ctx.sessionController.create({ ...location, agentPreset: presetForProfile(profile), sessionId: body.session_id });
+        value = await ctx.sessionController.create({ ...location,
+          agentPreset: presetForProfile(profile === 'assistant' ? 'agent' : profile), sessionId: body.session_id });
         await business('bind', { run_id: body.run_id, session_id: value.sessionId, profile });
       } else {
         const sessionId = body.session_id;

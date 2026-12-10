@@ -49,10 +49,7 @@ import { useAppStore } from '@/stores/app-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { ChangePasswordForm, type PasswordValues } from '@/pages/auth/ChangePasswordForm';
 import { HttpError } from '@/services/http/errors';
-import { getSessionEpoch } from '@/services/http/auth-events';
 import { canViewPathWithMenus, filterMenuRoute, firstAccessiblePath, firstAccessibleSystemPath, requiredPermissionForPath } from '@/routes/route-permissions';
-
-let prewarmRequestedFor = -1;
 
 const route = {
   path: '/',
@@ -327,24 +324,6 @@ export function BasicLayout() {
   const user = useAuthStore((state) => state.user);
   const permissions = user?.permissions ?? [];
   const menuKeys = user?.menuKeys;
-  const prewarmAvailable = Boolean(user && canViewPathWithMenus('/assistant', permissions, menuKeys));
-  const sessionEpoch = getSessionEpoch();
-  useEffect(() => {
-    if (!prewarmAvailable || isAssistant || prewarmRequestedFor === sessionEpoch) return;
-    const prewarm = () => {
-      if (getSessionEpoch() !== sessionEpoch || prewarmRequestedFor === sessionEpoch) return;
-      prewarmRequestedFor = sessionEpoch;
-      void fetch('/agent/_workbench/prewarm', {
-        method: 'POST', credentials: 'same-origin', cache: 'no-store',
-      }).catch(() => { /* the workbench starts on demand when prewarming is unavailable */ });
-    };
-    if (typeof window.requestIdleCallback === 'function') {
-      const handle = window.requestIdleCallback(prewarm);
-      return () => window.cancelIdleCallback(handle);
-    }
-    const handle = window.setTimeout(prewarm, 1500);
-    return () => window.clearTimeout(handle);
-  }, [prewarmAvailable, isAssistant, sessionEpoch]);
   const visibleRoute = useMemo(() => filterMenuRoute(route, permissions, menuKeys) ?? { path: '/', routes: [] }, [permissions, menuKeys]);
   const requiredPermission = requiredPermissionForPath(location.pathname);
   const framed = !isWorkspace && !isProjectDocumentWorkspace && !isKnowledgeWorkbench && !isAssistant;

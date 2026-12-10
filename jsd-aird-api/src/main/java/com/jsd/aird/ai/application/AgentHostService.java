@@ -44,6 +44,11 @@ public class AgentHostService {
         var actor = ActorContext.required();
         authorization.require(new PermissionCheck(actor.organizationId(), actor.userId(), "ai.use", "AI", null, "READ"));
         var profile = request.path("profile").asText("agent");
+        if ("assistant".equals(profile)) {
+            var assistant = mapper.createObjectNode().put("scope_mode", "AUTOMATIC").put("profile", profile);
+            assistant.putArray("pack_ids").add("core").add("business-data").add("literature");
+            return assistant;
+        }
         if (!"agent".equals(profile)) throw new ApiException(ApiErrorCode.BAD_REQUEST);
         var result = mapper.createObjectNode().put("scope_mode", "AUTOMATIC").put("profile", profile);
         result.put("conversation_id", request.path("conversation_id").asText());

@@ -27,7 +27,8 @@ def binding_projection(service, run, body, context):
                   "instructions": service.instructions_for(run), "context": context}
         versions = {key: digest(value) for key, value in values.items()}
         return {"binding_protocol": 2, "id": run["id"], "dsh_turn": run["dsh_turn"], "epoch":run["epoch"],
-                "pack_ids": run.get("pack_ids", []), "automation": run.get("automation"),
+                "pack_ids": run.get("pack_ids", []), "automation": run.get("automation"), "profile": run.get("profile"),
+                **({"assistant_route": run.get("assistant_route")} if run.get("profile") == "assistant" else {}),
                 "expert_id": (run.get("expert") or {}).get("id"),
                 "task_expert_id": (run.get("task_expert") or {}).get("id"),
                 "dsh_file_work": run.get("dsh_file_work", False),

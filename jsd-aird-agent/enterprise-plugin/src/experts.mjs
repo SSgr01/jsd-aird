@@ -48,6 +48,10 @@ export function installExperts(ctx, {business, executionRoot}) {
     });
   }
   return async body => {
+    if(body.action==='assistant-workspace') {
+      const workspace=await ensureDefaultWorkspace(ctx.workspaceRegistry,executionRoot);
+      return {workspace_id:workspace.id};
+    }
     if(body.action==='general') {
       const workspace=await ensureDefaultWorkspace(ctx.workspaceRegistry,executionRoot);
       const value=await ctx.sessionController.create({workspaceId:workspace.id,agentPreset:presetForProfile(),sessionId:'session-'+randomUUID()});

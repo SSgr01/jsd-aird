@@ -1,5 +1,6 @@
 import {relative, resolve, isAbsolute, sep, basename} from 'node:path';
 import {realpathSync} from 'node:fs';
+import {isAssistantSessionId} from './session-policy.mjs';
 
 // The same directory namespace used by the native tools in the Linux sandbox.
 export const workspacePath = '/workspaces';
@@ -50,10 +51,11 @@ export function hostDirectory(root, value) {
 /** Change native directory metadata, never message text, URLs or file bytes. */
 export function browserMetadata(value, root) {
   const mapPath = pathMapper(root);
+  const hidden = item => isAssistantSessionId(item) || isAssistantSessionId(item?.sessionId);
   function project(value) {
-    if (Array.isArray(value)) return value.map(project);
+    if (Array.isArray(value)) return value.filter(item => !hidden(item)).map(project);
     if (!value || typeof value !== 'object') return value;
-    const result = Object.fromEntries(Object.entries(value).map(([key, item]) => [key,
+    const result = Object.fromEntries(Object.entries(value).filter(([key]) => !isAssistantSessionId(key)).map(([key, item]) => [key,
       key === 'home' && typeof item === 'string' && isAbsolute(item) ? workspacePath
       : pathFields.has(key) && typeof item === 'string' ? mapPath(item) : project(item)]));
     if (result.path === workspacePath) {

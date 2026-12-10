@@ -1,22 +1,31 @@
 package com.jsd.aird.ai.application.operation;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.jsd.aird.ai.application.AgentSourceAuthorization;
+import com.jsd.aird.ai.application.HarnessQaClient;
 import com.jsd.aird.ai.application.ModelCircuitBreaker;
 import com.jsd.aird.ai.application.operation.OperationManual.Access;
 import com.jsd.aird.ai.application.operation.OperationManualRetrievalService.Evidence;
 import com.jsd.aird.ai.application.operation.OperationManualRetrievalService.HistoryMessage;
 import com.jsd.aird.ai.application.operation.OperationManualRetrievalService.Retrieval;
 import com.jsd.aird.iam.api.AuthorizationService;
+import com.jsd.aird.iam.api.PermissionCheck;
 import com.jsd.aird.platform.web.RequestIdHolder;
 import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.security.ActorContext;
+import com.jsd.aird.shared.security.Actor;
 import java.io.IOException;
 import java.time.Duration;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -26,6 +35,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -37,6 +47,7 @@ import reactor.core.Disposable;
 public class OperationAssistantService {
     private static final Logger log = LoggerFactory.getLogger(OperationAssistantService.class);
     private static final Pattern REF = Pattern.compile("\\[\\[\\s*(H[0-9]+)\\s*]]");
+    private static final Pattern SHORT_REF = Pattern.compile("(?<!\\[)\\[\\s*(H[0-9]+)\\s*](?!])");
     private static final String NO_ANSWER = "操作手册中没有找到可以确认的说明。请补充你要操作的模块、目标或当前页面。";
     private static final String SYSTEM_PROMPT = """
             你是杰事达研发系统的操作助手，帮助用户按系统操作手册完成页面操作。
@@ -59,6 +70,14 @@ public class OperationAssistantService {
     private final String baseUrl;
     private final String apiKey;
     private final String model;
+    private HarnessQaClient harness;
+    private AgentSourceAuthorization sourceAuthorization;
+
+    @Autowired
+    void setHarness(HarnessQaClient harness, AgentSourceAuthorization sourceAuthorization) {
+        this.harness = harness;
+        this.sourceAuthorization = sourceAuthorization;
+    }
 
     public OperationAssistantService(OperationManual manual, OperationManualRetrievalService retrieval,
             AuthorizationService authorization, ObjectProvider<ChatClient.Builder> clients, ModelCircuitBreaker breaker,
@@ -79,6 +98,8 @@ public class OperationAssistantService {
     public SseEmitter stream(AskCommand command) {
         validate(command);
         var actor = ActorContext.required();
+        var permission = new PermissionCheck(actor.organizationId(), actor.userId(), "ai.use", "AI", null, "READ");
+        boolean useHarness = harness != null && authorization.check(permission).allowed();
         var requestId = RequestIdHolder.currentOrUnknown();
         var emitter = new SseEmitter(120_000L);
         var subscription = new AtomicReference<Disposable>();
@@ -96,14 +117,33 @@ public class OperationAssistantService {
             emitter.complete();
         });
         send(emitter, "meta", Map.of("requestId", requestId, "manualVersion", manual.version()));
+        if (useHarness && command.question().codePoints().noneMatch(Character::isLetterOrDigit)) {
+            send(emitter, "done", new Answer("你想查哪项业务数据，或了解哪个系统操作？可以发我名称、编号或具体问题。",
+                    List.of(), List.of(), manual.version(), requestId, List.of(), false, true, ""));
+            emitter.complete();
+            return emitter;
+        }
         executor.submit(() -> {
             long started = System.nanoTime();
             Retrieval selected = null;
             Access access = null;
             try {
                 access = manual.authorized(actor, authorization);
-                selected = retrieval.retrieve(command.question(), command.currentPageId(), command.history(), access);
+                var recent = useHarness ? command.history().stream().filter(item -> "USER".equals(item.role())).toList()
+                        : command.history();
+                selected = retrieval.retrieve(command.question(), command.currentPageId(), recent, access);
                 if (closed.get()) return;
+                if (useHarness) {
+                    ActorContext.set(actor);
+                    try {
+                        var running = streamAssistant(actor, permission, command, selected, access, requestId, emitter, closed);
+                        subscription.set(running);
+                        if (closed.get()) running.dispose();
+                    } finally {
+                        ActorContext.clear();
+                    }
+                    return;
+                }
                 if (selected.evidence().isEmpty()) {
                     send(emitter, "done", new Answer(NO_ANSWER, List.of(), List.of(), manual.version(), requestId));
                     emitter.complete();
@@ -156,6 +196,108 @@ public class OperationAssistantService {
             }
         });
         return emitter;
+    }
+
+    private Disposable streamAssistant(Actor actor, PermissionCheck permission, AskCommand command,
+            Retrieval evidence, Access initialAccess, String requestId, SseEmitter emitter, AtomicBoolean closed) {
+        return harness.streamAssistant(actor, assistantPrompt(command, evidence, initialAccess))
+                .filter(chunk -> chunk.citations() != null)
+                .single().timeout(Duration.ofSeconds(105)).subscribe(chunk -> {
+                    if (closed.get()) return;
+                    ActorContext.set(actor);
+                    try {
+                        authorization.require(permission);
+                        sourceAuthorization.authorizeHistoryCitations(chunk.citations());
+                        var latestAccess = manual.authorized(actor, authorization);
+                        var answer = assistantAnswer(chunk.text(), chunk.citations(), evidence, latestAccess, requestId, chunk.assistantRoute());
+                        send(emitter, "done", answer);
+                        emitter.complete();
+                    } catch (Exception error) {
+                        fail(emitter, error, null, null, requestId);
+                    } finally {
+                        ActorContext.clear();
+                    }
+                }, error -> {
+                    if (!closed.get()) fail(emitter, error, null, null, requestId);
+                });
+    }
+
+    private String assistantPrompt(AskCommand command, Retrieval evidence, Access access) {
+        var prompt = JsonNodeFactory.instance.objectNode().put("question", command.question());
+        var page = access.pages().get(command.currentPageId() == null ? "" : command.currentPageId());
+        if (page != null) prompt.put("page", page.title());
+        var history = prompt.putArray("recentUserQuestions");
+        int historyLength = 0;
+        for (var message : command.history().stream().filter(item -> "USER".equals(item.role())).toList()) {
+            if (historyLength >= 2700) break;
+            var previous = shorten(message.content(), 450);
+            history.add(previous);
+            historyLength += previous.length();
+        }
+        var sections = prompt.putArray("operationManual");
+        for (var item : evidence.evidence()) {
+            sections.addObject().put("reference", "[[" + item.ref() + "]]").put("text", shorten(item.content(), 800));
+        }
+        return prompt.toString();
+    }
+
+    private static String shorten(String value, int limit) {
+        return value.length() <= limit ? value : value.substring(0, limit);
+    }
+
+    Answer assistantAnswer(String raw, JsonNode citations, Retrieval found, Access access, String requestId, String route) {
+        raw = SHORT_REF.matcher(raw).replaceAll("[[$1]]");
+        var refs = new java.util.LinkedHashSet<String>();
+        var matcher = REF.matcher(raw);
+        while (matcher.find()) refs.add(matcher.group(1));
+        var evidence = found.evidence().stream().filter(item -> refs.contains(item.ref())).toList();
+        if (evidence.size() != refs.size() || evidence.stream().anyMatch(item -> !access.sectionIds().contains(item.section().id()))) {
+            return new Answer("本轮手册依据未能确认，请重新提问。", List.of(), List.of(), manual.version(), requestId);
+        }
+        boolean workbench = "handoff".equals(route);
+        var text = stripModelLinks(raw)
+                .replaceAll("（\\h*）|\\(\\h*\\)|\\h+(?=[。，；、！？])", "").strip();
+        if (text.isBlank()) throw new ApiException(ApiErrorCode.AI_MODEL_EMPTY_RESPONSE, "AI 助手没有生成回答，请重试。");
+        var base = answer(text, evidence, access, requestId);
+        var references = new ArrayList<Citation>();
+        for (var citation : citations) {
+            String id = citation.path("evidenceId").asText();
+            if (id.matches("e[0-9a-f]{24}")) {
+                references.add(new Citation(id, citation.path("title").asText("原文"), citation.path("url").asText("")));
+            }
+        }
+        return new Answer(base.answer(), base.links(), base.sources(), base.manualVersion(), base.requestId(),
+                List.copyOf(references), workbench, true, workbench ? workbenchContext(citations) : "");
+    }
+
+    private static String workbenchContext(JsonNode citations) {
+        var lines = new java.util.LinkedHashSet<String>();
+        for (var citation : citations) {
+            var source = citation.path("source");
+            var kind = source.path("kind").asText();
+            var type = source.path("resource_type").asText();
+            var title = shorten(source.path("title").asText("来源记录").replaceAll("[\\[\\]\\r\\n]", " "), 100);
+            if (title.isBlank()) title = "来源记录";
+            var ref = JsonNodeFactory.instance.objectNode();
+            if ("KB_PUBLICATION".equals(kind)) {
+                ref.put("kind", kind).put("resource_id", source.path("document_id").asText())
+                        .put("publication_id", source.path("version_id").asText());
+            } else if ("BUSINESS_RECORD".equals(kind) && Set.of("PROJECT", "EXPERIMENT").contains(type)) {
+                ref.put("kind", type).put("resource_id", source.path("resource_id").asText())
+                        .put("version_id", source.path("version_id").asText());
+            } else if ("BUSINESS_QUERY".equals(type)) {
+                var query = source.path("anchor").path("query");
+                if (query.path("filters").isObject()) {
+                    lines.add("已确认的查询条件（" + query.path("type").asText() + "）：" + shorten(query.path("filters").toString(), 350));
+                }
+            }
+            if (!ref.isEmpty()) {
+                var token = Base64.getUrlEncoder().withoutPadding().encodeToString(ref.toString().getBytes(StandardCharsets.UTF_8));
+                lines.add("[" + title + "](jsd-resource:" + token + ")");
+            }
+            if (lines.size() >= 4) break;
+        }
+        return String.join("\n", lines);
     }
 
     static void validate(AskCommand command) {
@@ -235,7 +377,11 @@ public class OperationAssistantService {
     }
 
     public static String safeText(String text) {
-        return text.replaceAll("\\[\\[\\s*(?:H[0-9]+|NO_MATCH|CLARIFY)\\s*]]", "")
+        return stripModelLinks(text).replaceAll("\\[E:[a-zA-Z0-9_-]+]", "");
+    }
+
+    private static String stripModelLinks(String text) {
+        return text.replaceAll("\\[\\[\\s*(?:H[0-9]+|NO_MATCH|CLARIFY|WORKBENCH)\\s*]]", "")
                 .replaceAll("\\[\\[[^]\\n]*$", "")
                 .replaceAll("!?\\[([^]\\n]*)]\\([^\\n)]*\\)", "$1");
     }
@@ -253,6 +399,12 @@ public class OperationAssistantService {
     public record AskCommand(String question, String currentPageId, List<HistoryMessage> history) { }
     public record PageLink(String pageId, String label, String path) { }
     public record Source(String sectionId, String title) { }
-    public record Answer(String answer, List<PageLink> links, List<Source> sources, String manualVersion, String requestId) { }
+    public record Citation(String evidenceId, String title, String url) { }
+    public record Answer(String answer, List<PageLink> links, List<Source> sources, String manualVersion, String requestId,
+                         List<Citation> citations, boolean workbench, boolean assistant, String workbenchContext) {
+        public Answer(String answer, List<PageLink> links, List<Source> sources, String manualVersion, String requestId) {
+            this(answer, links, sources, manualVersion, requestId, List.of(), false, false, "");
+        }
+    }
     public record Failure(String code, String message, String requestId, Answer fallback) { }
 }

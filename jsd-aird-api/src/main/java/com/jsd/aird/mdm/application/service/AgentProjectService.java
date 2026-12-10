@@ -46,7 +46,19 @@ public class AgentProjectService implements AgentProjectFacade {
     }
 
     private UUID project(ObjectNode args) {
-        var id = UUID.fromString(args.path("project_id").asText());
+        var identifier = args.path("project_id").asText().strip();
+        if (identifier.isEmpty() || identifier.length() > 64)
+            throw new ApiException(ApiErrorCode.BAD_REQUEST, "请提供项目编号或项目 ID");
+        UUID id;
+        try {
+            id = UUID.fromString(identifier);
+        } catch (IllegalArgumentException invalidUuid) {
+            var matches = jdbc.queryForList("""
+                SELECT id FROM mdm.project WHERE organization_id=? AND project_code=? AND deleted=false
+                """, UUID.class, ActorContext.required().organizationId(), identifier);
+            id = matches.stream().filter(candidate -> authorization.check(check(candidate)).allowed()).findFirst()
+                .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "未找到可查看的项目"));
+        }
         authorization.require(check(id));
         projects.get(id); // Includes organization and soft-deletion checks.
         return id;
@@ -216,8 +228,14 @@ public class AgentProjectService implements AgentProjectFacade {
             .put("version_id", Long.toString(version)).put("source_node_key", type + ":" + id)
             .put("title", title).put("content_sha256", sha(text));
         source.putObject("anchor").put("projectId", pid.toString()).put("recordId", id.toString()).put("recordType", type).put("recordVersion", version);
-        return mapper.createObjectNode().put("text", text)
-            .put("model_text", com.jsd.aird.shared.business.BusinessViews.modelMarkdown(title, facts)).set("source", source);
+        var result = mapper.createObjectNode().put("text", text)
+            .put("model_text", com.jsd.aird.shared.business.BusinessViews.modelMarkdown(title, facts));
+        result.set("source", source);
+        var summary = result.putObject("query_fields");
+        for (String field : List.of("name", "status", "progress", "createdAt", "updatedAt", "startDate", "endDate")) {
+            if (facts.has(field)) summary.set(field, facts.path(field));
+        }
+        return result;
     }
 
     private void requireSection(UUID project,String type) {

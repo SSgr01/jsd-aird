@@ -1,5 +1,5 @@
 import { executionDirectory } from './paths.mjs';
-import { isResearchChildSessionId, profileForPreset } from './session-policy.mjs';
+import { isInternalSessionId, profileForPreset } from './session-policy.mjs';
 import { checkScheduleRequest, scheduleMethods } from './schedule-policy.mjs';
 
 const sessionMethods = new Set(['list', 'search', 'create', 'fork', 'prompt', 'updateQueue', 'cancel', 'rename',
@@ -21,7 +21,7 @@ function checkPublicSessionIds(value) {
     if (!entry || typeof entry !== 'object') continue;
     for (const [key, field] of Object.entries(entry)) {
       if (/[sS]ession(?:Ids?|_ids?)$/.test(key) || key === 'workspaceFileScopeId') {
-        if ([field].flat().some(isResearchChildSessionId)) deny('INTERNAL_SESSION');
+        if ([field].flat().some(isInternalSessionId)) deny('INTERNAL_SESSION');
       }
       if (field && typeof field === 'object') pending.push(field);
     }
@@ -190,7 +190,7 @@ export function checkStream(frame) {
 export function checkUpload(url, headers) {
   const sid = url.searchParams.get('sessionId');
   if (!sid || !/^[A-Za-z0-9_-]{1,200}$/.test(sid)) deny('SESSION_REQUIRED');
-  if (isResearchChildSessionId(sid)) deny('INTERNAL_SESSION');
+  if (isInternalSessionId(sid)) deny('INTERNAL_SESSION');
   if (headers['content-type']?.split(';')[0] !== 'application/octet-stream')
     throw Object.assign(new Error('UPLOAD_MEDIA_TYPE'), {status:415});
   const name = url.searchParams.get('name') || '';

@@ -2,6 +2,7 @@ import { appEnv } from '@/app/config/env';
 import { ensureCsrfToken, refreshCsrfToken } from '@/services/http/client';
 import { notifyAuthRequired } from '@/services/http/auth-events';
 import { generateUUID } from '@/utils/uuid';
+import type { AnswerCitation } from '../../../../jsd-aird-agent/enterprise-plugin/src/source-links.mjs';
 
 export interface OperationAnswer {
   answer: string;
@@ -9,6 +10,11 @@ export interface OperationAnswer {
   sources: Array<{ sectionId: string; title: string }>;
   manualVersion: string;
   requestId: string;
+  documents?: Array<{ title: string; location: string; path: string }>;
+  citations?: AnswerCitation[];
+  workbench?: boolean;
+  workbenchContext?: string;
+  assistant?: boolean;
 }
 
 export interface OperationQuestion {
@@ -43,6 +49,19 @@ export function isOperationAnswer(value: unknown): value is OperationAnswer {
     typeof answer.requestId === 'string' &&
     Array.isArray(answer.links) &&
     Array.isArray(answer.sources) &&
+    (answer.citations === undefined ||
+      (Array.isArray(answer.citations) && answer.citations.every((citation) =>
+        citation && typeof citation.evidenceId === 'string' && /^e[0-9a-f]{24}$/.test(citation.evidenceId) &&
+        typeof citation.title === 'string' && typeof citation.url === 'string'))) &&
+    (answer.documents === undefined ||
+      (Array.isArray(answer.documents) &&
+        answer.documents.every((source) =>
+          source && typeof source.title === 'string' && typeof source.location === 'string' &&
+          typeof source.path === 'string' &&
+          /^\/api\/v1\/knowledge\/documents\/[\da-f-]{36}\/versions\/[\da-f-]{36}\/content(?:#page=[1-9]\d*)?$/i.test(source.path)))) &&
+    (answer.workbench === undefined || typeof answer.workbench === 'boolean') &&
+    (answer.workbenchContext === undefined || typeof answer.workbenchContext === 'string') &&
+    (answer.assistant === undefined || typeof answer.assistant === 'boolean') &&
     answer.links.every(
       (link) =>
         link &&
@@ -126,7 +145,7 @@ export const operationAssistantApi = {
         credentials: 'include',
         signal: combined,
         headers: {
-          Accept: 'text/event-stream',
+          Accept: 'text/event-stream, application/json',
           'Content-Type': 'application/json',
           'X-XSRF-TOKEN': csrf,
           'X-Request-Id': generateUUID(),

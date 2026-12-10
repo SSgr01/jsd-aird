@@ -11,6 +11,7 @@ import {
   SendOutlined,
 } from '@ant-design/icons';
 import { App, Button, Input, Tooltip, theme } from 'antd';
+import * as React from 'react';
 import {
   lazy,
   Suspense,
@@ -24,6 +25,8 @@ import {
 import type { TextAreaRef } from 'antd/es/input/TextArea';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { uiLayers } from '@/app/config/layers';
+import { appEnv } from '@/app/config/env';
+import { canViewPathWithMenus, hasPermission } from '@/routes/route-permissions';
 import { useAuthStore } from '@/stores/auth-store';
 import {
   bindOperationAssistantIdentity,
@@ -38,7 +41,10 @@ import {
   operationSuggestionLabel,
   operationSuggestions,
 } from '@/services/operation-assistant/operation-manual';
+import { createCitedAnswer, withVerifiedCitations } from '../../../../jsd-aird-agent/enterprise-plugin/src/source-links.mjs';
 import './operation-assistant.css';
+
+const CitedAnswer = createCitedAnswer<React.ReactNode>(React);
 
 const MarkdownContent = lazy(async () => ({
   default: (await import('@/components/markdown/MarkdownContent')).MarkdownContent,
@@ -82,6 +88,8 @@ export function OperationAssistant() {
   const { token } = theme.useToken();
   const { message: notification } = App.useApp();
   const user = useAuthStore((state) => state.user);
+  const hasAssistantAccess = Boolean(user && hasPermission('ai.use', user.permissions));
+  const canOpenWorkbench = Boolean(user && canViewPathWithMenus('/assistant', user.permissions, user.menuKeys));
   const open = useOperationAssistantStore((state) => state.open);
   const draft = useOperationAssistantStore((state) => state.draft);
   const messages = useOperationAssistantStore((state) => state.messages);
@@ -107,7 +115,9 @@ export function OperationAssistant() {
   const previousViewport = useRef({ width: window.innerWidth, height: window.innerHeight });
   const [dragging, setDragging] = useState(false);
   const currentPage = currentOperationPage(location.pathname, location.search);
-  const suggestions = operationSuggestions(currentPage?.id, user);
+  const suggestions = hasAssistantAccess
+    ? ['查看最近更新的项目', '按状态统计可见项目', '在知识库查找实验记录规范']
+    : operationSuggestions(currentPage?.id, user);
 
   useEffect(bindOperationAssistantIdentity, []);
   useEffect(() => {
@@ -284,7 +294,7 @@ export function OperationAssistant() {
               <QuestionCircleOutlined />
             </span>
             <div className="operation-assistant-heading">
-              <h2 id="operation-assistant-title">AI 操作助手</h2>
+              <h2 id="operation-assistant-title">AI 助手</h2>
             </div>
             <HolderOutlined className="operation-assistant-drag-mark" aria-hidden="true" />
             <Tooltip title="清空对话">
@@ -331,8 +341,7 @@ export function OperationAssistant() {
           >
             {!messages.length ? (
               <div className="operation-assistant-welcome">
-                <h3>你想完成什么操作？</h3>
-                <p>直接说你要做什么。</p>
+                <h3>{hasAssistantAccess ? '你想查些什么？' : '你想完成什么操作？'}</h3>
                 <div className="operation-assistant-suggestions" aria-label="推荐问题">
                   {suggestions.map((question) => (
                     <button
@@ -367,25 +376,33 @@ export function OperationAssistant() {
                   >
                     {item.role === 'ASSISTANT' && (
                       <div className="operation-assistant-author">
-                        <BookOutlined aria-hidden="true" />
-                        操作指南
+                        <MessageOutlined aria-hidden="true" />
+                        AI 助手
                       </div>
                     )}
                     {item.content &&
                       (item.role === 'USER' ? (
                         <p className="operation-assistant-user-text">{item.content}</p>
                       ) : (
-                        <Suspense fallback={<p className="operation-assistant-answer">{operationAnswerText(item.content)}</p>}>
-                          <MarkdownContent
-                            value={operationAnswerText(item.content)}
-                            className="operation-assistant-answer"
+                        <Suspense fallback={<p className="operation-assistant-answer">{withVerifiedCitations(operationAnswerText(item.content), [], window.location.origin)}</p>}>
+                          <CitedAnswer
+                            compact
+                            origin={window.location.origin}
+                            blocks={[{kind: 'text', text: withVerifiedCitations(
+                              operationAnswerText(item.content), item.response?.citations ?? [], window.location.origin,
+                            )}]}
+                            additionalSources={item.response?.documents?.map(source => ({
+                              url: appEnv.apiBaseUrl + source.path,
+                              title: source.title,
+                            }))}
+                            render={blocks => <MarkdownContent value={blocks[0]?.text} className="operation-assistant-answer" />}
                           />
                         </Suspense>
                       ))}
                     {item.status === 'RUNNING' && (
                       <div className="operation-assistant-progress" role="status">
                         <LoadingOutlined spin aria-hidden="true" />
-                        <span>{item.content ? '正在继续回答…' : '正在整理操作步骤…'}</span>
+                        <span>{item.content ? '正在继续回答…' : '正在处理问题…'}</span>
                       </div>
                     )}
                     {!!links.length && (
@@ -416,6 +433,33 @@ export function OperationAssistant() {
                       <p className="operation-assistant-sources">
                         依据：{item.response.sources.map((source) => source.title).join('、')}
                       </p>
+                    )}
+                    {item.response?.workbench && canOpenWorkbench && messages[index - 1]?.role === 'USER' && (
+                      <Button size="small" onClick={() => {
+                        const question = messages[index - 1]?.content;
+                        if (!question) return;
+                        const workbench = window.open('about:blank', '_blank');
+                        if (!workbench) {
+                          void notification.warning('浏览器阻止了新标签页，请允许弹出式窗口后再试。');
+                          return;
+                        }
+                        try {
+                          workbench.sessionStorage.setItem('jsd.ai-workbench.assistant-draft', JSON.stringify({
+                            question,
+                            previous: messages.slice(0, index - 1).filter(message => message.role === 'USER')
+                              .slice(-3).map(message => message.content.slice(0, 380)).join('\n'),
+                            context: item.response?.workbenchContext,
+                            expiresAt: Date.now() + 600_000,
+                          }));
+                          workbench.opener = null;
+                          workbench.location.replace(new URL('/agent/?assistantDraft=1', window.location.origin).href);
+                        } catch {
+                          workbench.close();
+                          void notification.warning('无法带入问题。可复制问题后打开 AI 工作台。');
+                        }
+                      }}>
+                        带问题去 AI 工作台
+                      </Button>
                     )}
                     {item.error && (
                       <div className="operation-assistant-failure" role="alert">
@@ -464,7 +508,7 @@ export function OperationAssistant() {
               value={draft}
               maxLength={3000}
               autoSize={{ minRows: 2, maxRows: 4 }}
-              placeholder="例如：导入实验记录"
+              placeholder={hasAssistantAccess ? '例如：按状态统计可见项目' : '例如：导入实验记录'}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -495,7 +539,7 @@ export function OperationAssistant() {
           shape="circle"
           className="operation-assistant-launcher"
           icon={<MessageOutlined />}
-          aria-label="打开 AI 操作助手"
+          aria-label="打开 AI 助手"
           aria-expanded={false}
           onPointerDown={(event) => beginDrag(event, 'launcher')}
           onPointerMove={moveDrag}

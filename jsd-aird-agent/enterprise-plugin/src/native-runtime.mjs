@@ -17,6 +17,7 @@ export const nativeTools = new Set(['read','read_image','write','edit','apply_pa
 export function installNativeToolGuard(ctx, {runs, delegation, sandboxEnabled}) {
   const masks = new WeakMap();
   const allowed = (bound,name) => !(name === 'bash' && sandboxEnabled === false)
+    && !(bound?.profile === 'assistant' && nativeTools.has(name))
     && !(bound?.automation && nativeTools.has(name) && !backgroundNativeTools.has(name))
     && ((nativeTools.has(name) && bound && (scheduleTools.has(name) || bound.pack_ids?.includes('files')))
       || bound?.tools.some(tool => tool.name === name));
@@ -34,6 +35,7 @@ export function installNativeToolGuard(ctx, {runs, delegation, sandboxEnabled}) 
   // Restrict the agent's declarations and dispatch together. Business tools
   // keep their own step-time discovery conditions; never mask the global registry.
   return (agent,bound) => {
+    if(bound?.profile === 'assistant')return;
     masks.get(agent)?.();
     masks.delete(agent);
     const deny=ctx.tools.definitions(agent).map(tool=>tool.name)

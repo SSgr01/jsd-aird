@@ -28,7 +28,15 @@ vi.mock('@/features/template-workspace/editor-runtime', async () => {
   const Editor = React.forwardRef<EditorHandle, { onDirty: () => void; onReady?: () => void }>((props, ref) => {
     mocks.runtime.dirty = props.onDirty;
     React.useEffect(() => { mocks.runtime.mounts++; props.onReady?.(); }, []);
-    React.useImperativeHandle(ref, () => ({ getSnapshot: () => { mocks.runtime.reads(); return { id: 'doc', body: { dataStream: mocks.runtime.text + '\r\n' }, sheetOrder: ['s'], sheets: { s: { id: 's', cellData: {} } } }; }, flushChanges: () => {}, getContentRevision: () => mocks.runtime.revision, readBinding: () => undefined, writeBinding: async () => {}, focusBinding: () => {} }), []);
+    React.useImperativeHandle(ref, () => ({
+      getSnapshot: () => {
+        mocks.runtime.reads();
+        return { id: 'doc', body: { dataStream: mocks.runtime.text + '\r\n' }, sheetOrder: ['s'],
+          sheets: { s: { id: 's', cellData: { 0: { 0: { v: mocks.runtime.text } } } } } };
+      },
+      flushChanges: () => {}, getContentRevision: () => mocks.runtime.revision,
+      readBinding: () => undefined, writeBinding: async () => {}, focusBinding: () => {},
+    }), []);
     return <div data-testid="editor">{mocks.runtime.text}</div>;
   });
   return { SheetsEditor: Editor, DocsEditor: Editor };
@@ -56,16 +64,14 @@ beforeEach(() => {
   mocks.order.downloadSnapshot.mockResolvedValue(workbook); mocks.order.listRevisions.mockResolvedValue([]); mocks.order.stageSnapshot.mockResolvedValue({ fileId: 'staged', sha256: 'hash' }); mocks.order.saveDraft.mockResolvedValue({ lockVersion: 2 });
   mocks.record.get.mockImplementation((id: string) => Promise.resolve({ ...record(id), lockVersion: id === 'one' && mocks.record.saveBatch.mock.calls.length ? 2 : 1 })); mocks.record.versions.mockResolvedValue([]); mocks.record.saveBatch.mockResolvedValue({});
   mocks.experiment.getExperiment.mockImplementation((id: string) => Promise.resolve(experiment(id))); mocks.experiment.listVersions.mockResolvedValue([]); mocks.experiment.saveExperiment.mockResolvedValue(experiment());
-  mocks.experiment.actExperiment.mockResolvedValue(undefined);
 });
 
 it('experiment approval enters a locked pending-publication state with a separate publish action', async () => {
   const draft = experiment();
   const approved = { ...draft, summary: { ...draft.summary, status: 'APPROVED', revision: 2 } };
   mocks.experiment.getExperiment.mockResolvedValue({ ...draft, summary: { ...draft.summary, status: 'PENDING_REVIEW' } });
-  mocks.experiment.actExperiment.mockImplementation(async () => {
-    mocks.experiment.getExperiment.mockResolvedValue(approved);
-  });
+  mocks.experiment.actExperiment.mockResolvedValueOnce(approved)
+    .mockResolvedValueOnce({ ...approved, summary: { ...approved.summary, status: 'COMPLETED', revision: 3 } });
   open('experiment');
   const approve = await screen.findByRole('button', { name: '审核通过' });
   expect(screen.queryByRole('button', { name: /^发\s*布$/ })).not.toBeInTheDocument();
@@ -77,6 +83,8 @@ it('experiment approval enters a locked pending-publication state with a separat
   expect(screen.getByRole('tab', { name: '编辑' })).toHaveAttribute('aria-disabled', 'true');
   fireEvent.click(publish);
   await waitFor(() => expect(mocks.experiment.actExperiment).toHaveBeenCalledWith('one', 'publish', 2));
+  await screen.findByRole('button', { name: '创建修订' });
+  expect(mocks.experiment.getExperiment).toHaveBeenCalledTimes(1);
 });
 
 it('experiment approval permission alone does not display the separate publish button', async () => {
@@ -107,6 +115,7 @@ it('adopts data confirmation without reloading the workbook or resetting the edi
   await screen.findByTestId('editor');
   const confirm = await screen.findByRole('button', { name: '完成数据核对' });
   await waitFor(() => expect(confirm).toBeEnabled());
+  edit('复核后的样品');
   fireEvent.click(confirm);
   await waitFor(() => expect(mocks.experiment.confirmExperimentTemplateData).toHaveBeenCalledWith('one', 2));
   await waitFor(() => expect(screen.getAllByText('已核对').length).toBeGreaterThan(0));
@@ -139,6 +148,8 @@ it.each(['EXCEL_IMPORT', 'OCR_IMPORT'])('content-only %s keeps the editor withou
     },
   };
   mocks.experiment.getExperiment.mockResolvedValue(draft);
+  mocks.experiment.actExperiment.mockResolvedValueOnce({ ...draft,
+    summary: { ...draft.summary, status: 'PENDING_REVIEW', revision: 2 } });
   open('experiment');
   await screen.findByTestId('editor');
   const submit = await screen.findByRole('button', { name: '提交审核' });
@@ -151,6 +162,7 @@ it.each(['EXCEL_IMPORT', 'OCR_IMPORT'])('content-only %s keeps the editor withou
   expect(screen.getByTestId('editor').closest('.template-workspace-grid')).not.toHaveClass('has-field-bindings');
   fireEvent.click(submit);
   await waitFor(() => expect(mocks.experiment.actExperiment).toHaveBeenCalledWith('one', 'submit-review', 1));
+  await screen.findByText('待审核');
 });
 
 for (const kind of ['production', 'upload', 'experiment'] as const) describe(`${kind} save lifecycle`, () => {

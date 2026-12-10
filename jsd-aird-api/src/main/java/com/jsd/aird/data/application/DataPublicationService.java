@@ -77,10 +77,11 @@ public class DataPublicationService {
     public Workspace confirm(UUID jobId,String revision) {
         require(jobId,"data.update",true);
         requireRevision(jobId,revision);
-        return confirmCurrent(jobId);
+        confirmCurrent(jobId);
+        return workspace(jobId);
     }
 
-    private Workspace confirmCurrent(UUID jobId) {
+    private void confirmCurrent(UUID jobId) {
         var job = require(jobId, "data.update", true);
         ensure(jobId);
         var state = status(jobId);
@@ -95,8 +96,9 @@ public class DataPublicationService {
         var rows = repository.listRows(org(), jobId);
         check(rows.stream().anyMatch(row -> !row.excluded()), "没有可发布记录，请检查工作表选择和字段映射");
         check(rows.stream().noneMatch(row -> !row.excluded() && "BLOCKED".equals(row.status())), "仍有阻断记录未修正");
-        insertConfirmation(jobId, payload(jobId), null);
-        return workspace(jobId);
+        var snapshot = payload(jobId, false);
+        snapshot.set("rows", json.valueToTree(rows));
+        insertConfirmation(jobId, snapshot, null);
     }
 
     /** Called in the same transaction as free-recognition finalization. Parsing is unchanged. */

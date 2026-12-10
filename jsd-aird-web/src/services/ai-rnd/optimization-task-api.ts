@@ -109,7 +109,7 @@ export const optimizationTaskApi = {
     return unwrap(await httpClient.post<Response<MatrixRow[]>>(`${root}/preview`, definition))
   },
   async saveDefinition(id: string, revision: number, title: string, definition: Definition, generate: boolean) {
-    return unwrap(await httpClient.put<Response<OrthogonalTask>>(`${root}/${id}/definition`, { revision, title, definition, generate }))
+    return unwrap(await httpClient.put<Response<OrthogonalTask>>(`${root}/${id}/definition`, { revision, title, definition, generate }, { timeout: 0 }))
   },
   async saveObservations(id: string, revision: number, observations: Observation[]) {
     return unwrap(await httpClient.put<Response<OrthogonalTask>>(`${root}/${id}/observations`, { revision, observations }))

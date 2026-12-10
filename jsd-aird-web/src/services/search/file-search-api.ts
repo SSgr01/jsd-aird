@@ -1,14 +1,22 @@
 import type { ApiResponse } from '@/types/api';
 import { httpClient } from '@/services/http/client';
 
+export const fileSearchModules = {
+  KNOWLEDGE: '研发知识库', DATA_CENTER: '数据中心', EXPERIMENT: '电子实验记录本', PROJECT: '项目管理',
+  TEMPLATE: '模板中心', RESEARCH_TEST: '研发测试中心', QUALITY: '品管部数据', SPECTRUM: 'AI图谱中心',
+  PRODUCTION: '生产单管理', QUOTATION: '报价记录',
+} as const;
+export type FileSearchModule = keyof typeof fileSearchModules;
+
 export interface FileSearchResult {
   files: Array<{
     fileObjectId: string;
     logicalDocumentId?: string;
     fileVersionId: string;
-    resourceType: 'KNOWLEDGE_DOCUMENT' | 'DATA_IMPORT_JOB';
+    resourceType: string;
     resourceId: string;
-    sourceModule: 'KNOWLEDGE' | 'DATA_CENTER';
+    sourceModule: FileSearchModule;
+    sources?: Array<{ module: FileSearchModule; title: string; businessNo?: string; path: string }>;
     title: string;
     originalName: string;
     contentType: string;
@@ -60,10 +68,13 @@ export const fileSearchApi = {
     knowledgeCategoryIds?: string[];
     dataCategoryIds?: string[];
     projectId?: string;
-  }) {
+    modules?: FileSearchModule[];
+    fileType?: string;
+  }, signal?: AbortSignal) {
     const response = await httpClient.post<ApiResponse<FileSearchResult>>(
       '/api/v1/search/files',
       input,
+      { timeout: 0, signal },
     );
     return response.data.data;
   },

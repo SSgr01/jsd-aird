@@ -141,7 +141,7 @@
 .optimization-method-name, .optimization-method-use { display: block; overflow-wrap: anywhere; }
 .optimization-method-name { font-weight: 600; }
 .optimization-method-use { color: var(--app-text-secondary); font-size: 12px; margin-top: 4px; }
-.optimization-method-title-input { max-width: 460px; }
+.optimization-task-name-input { max-width: 460px; margin-bottom: 16px; }
 .optimization-method-details {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(220px, 2fr);

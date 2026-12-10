@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ResearchSourceEntry } from '@/components/ai-rnd/ResearchSourceEntry'
 import { WorkbenchSteps } from '@/components/ai-rnd/WorkbenchSteps'
+import { SelectedDataIssues } from '@/components/ai-rnd/XYColumnPicker'
 import { aiActionFeedback } from '@/services/ai-rnd/action-feedback'
 import { optimizationApi, type BayesianRoundPolicy, type HistoryDataset, type HistoryDatasetColumn, type HistoryDatasetOption } from '@/services/ai-rnd/optimization-api'
 import { optimizationMethodLabels, optimizationTaskApi, type ArrayTaskMethod, type Definition, type OptimizationDirection, type TaskMethod } from '@/services/ai-rnd/optimization-task-api'
@@ -16,6 +17,7 @@ const directions: Record<OptimizationDirection, string> = { MAXIMIZE: '最大化
 
 export type BayesianSetupHandoff = {
   handoffId: string
+  taskTitle?: string
   datasetIds: string[]
   xColumns: string[]
   yColumn: string
@@ -103,19 +105,26 @@ export function NewOptimizationTask({ base }: { base: string }) {
     setSourceError('')
   }
 
+  function hasTaskTitle() {
+    if (title.trim()) return true
+    setStep(0)
+    setError('请输入任务名称')
+    return false
+  }
+
   async function openMethod() {
     if (!target || !method || !ready || invalidMethod || saving) return
+    if (!hasTaskTitle()) return
+    const taskTitle = title.trim()
     setError('')
     if (method === 'BAYESIAN' || method === 'HISTORICAL_SURROGATE') {
       if (!dataset) return
-      const setup: BayesianSetupHandoff = { handoffId: generateUUID(), datasetIds: [dataset.id],
+      const setup: BayesianSetupHandoff = { handoffId: generateUUID(), taskTitle, datasetIds: [dataset.id],
         xColumns: factorCodes, yColumn: targetCode, direction, nominalTarget: nominal, roundPolicy: budget,
         ...(surrogate ? { recommendationCount } : {}) }
       navigate(`${base}?${surrogate ? 'surrogate' : 'bayesian'}=new`, { replace: true, state: { setup } })
       return
     }
-    const taskTitle = title.trim()
-    if (!taskTitle) { setError('请输入任务名称'); return }
     const request = creation?.title === taskTitle && creation.method === method
       ? creation : { id: generateUUID(), title: taskTitle, method }
     const definition: Definition = {
@@ -149,19 +158,25 @@ export function NewOptimizationTask({ base }: { base: string }) {
 
   return <main className="optimization-tasks">
     <header className="optimization-heading"><h1>新建优化任务</h1></header>
-    <WorkbenchSteps current={step} label="优化流程" onChange={setStep} steps={workflow.map((label, key) => ({
+    <WorkbenchSteps current={step} label="优化流程" onChange={next => { if (next === 0 || hasTaskTitle()) setStep(next) }} steps={workflow.map((label, key) => ({
       key, label, disabled: saving || key > 2 || (key > 0 && !dataset && !manual) || (key === 2 && !ready),
     }))} />
     {error && <Alert type="error" showIcon message={error} />}
     <section hidden={step !== 0} className="optimization-sheet">
+      <label className="optimization-input-label optimization-task-name-input">任务名称
+        <Input value={title} maxLength={120} disabled={saving} aria-required="true"
+          onChange={event => { setTitle(event.target.value); setError('') }} />
+      </label>
       <div className="optimization-section-title"><h2>选择数据</h2>
         <Button disabled={reading || saving} onClick={() => {
+          if (!hasTaskTitle()) return
           if (!manual) { setManual(true); setFactorCodes([]); setRoles({}); setArrayType(undefined) }
           setStep(1)
         }}>直接填写因素</Button>
       </div>
       <ResearchSourceEntry area="optimization" dataset={dataset} disabled={reading || saving} onSelect={chooseSource}
         onNext={() => {
+          if (!hasTaskTitle()) return
           if (manual && dataset) chooseSource(dataset)
           setStep(1)
         }} existing={<>
@@ -198,6 +213,7 @@ export function NewOptimizationTask({ base }: { base: string }) {
           options={Object.entries(directions).map(([value, label]) => ({ value, label }))} />
       </div>
       {direction === 'MATCH' && <NominalTargetFields value={nominal} unit={target?.unit} onChange={setNominal} />}
+      <SelectedDataIssues dataset={dataset} xColumns={factorCodes} yColumn={targetCode} />
       <div className="optimization-actions optimization-result-actions">
         <Button onClick={() => setStep(0)}>上一步</Button>
         <Button type="primary" disabled={!ready} onClick={() => setStep(2)}>下一步：方法设计</Button>
@@ -209,6 +225,7 @@ export function NewOptimizationTask({ base }: { base: string }) {
       <section className="optimization-method-card optimization-method-context" aria-labelledby="optimization-method-context-title">
         <h3 id="optimization-method-context-title">数据与目标</h3>
         <Descriptions column={1} size="small" items={[
+        { key: 'title', label: '任务名称', children: title.trim() },
         { key: 'source', label: '数据来源', children: manual ? '直接填写因素' : `${dataset?.name ?? '—'} · ${dataset?.rows.length ?? 0} 行` },
         { key: 'factors', label: `可调整因素与观测范围（${factors.length}）`, children: <span className="optimization-factor-values">{factors.map(factor => {
           const values = observed(factor.code, factor.kind === 'NUMERIC')
@@ -251,8 +268,6 @@ export function NewOptimizationTask({ base }: { base: string }) {
           { key: 'groups', label: surrogate ? '最多推荐' : '本轮预计', children: invalidMethod ? '—' : `${surrogate ? recommendationCount : taguchi ? innerGroups * outerGroups * repetitions : method === 'ORTHOGONAL' ? groupCount : Math.min(budget.groupsPerRound, budget.totalGroups ?? budget.groupsPerRound)} 组` },
         ]} /></section>
       </div>}
-      {method && !usesHistory && <label className="optimization-input-label optimization-method-title-input">任务名称
-        <Input value={title} maxLength={120} disabled={saving} onChange={event => { setTitle(event.target.value); setError('') }} /></label>}
       {invalidMethod && <Alert type="warning" showIcon message={invalidMethod} />}
       <div className="optimization-actions optimization-result-actions">
         <Button disabled={saving} onClick={() => setStep(1)}>上一步</Button>

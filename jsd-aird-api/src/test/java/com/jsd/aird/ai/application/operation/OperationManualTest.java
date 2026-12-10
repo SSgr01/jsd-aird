@@ -80,6 +80,11 @@ class OperationManualTest {
         var createOnly = manual.authorized(actor, grants(Set.of("experiment.create")));
         assertThat(createOnly.sectionIds()).contains("experiment-import", "experiment-new").doesNotContain("permissions", "template-publish");
         assertThat(createOnly.pages()).containsKey("experiment-upload").doesNotContainKey("research-qa");
+        var templateReader = manual.authorized(actor, grants(Set.of("template.upload.view")));
+        assertThat(templateReader.pages()).containsKey("template-upload");
+        assertThat(templateReader.sectionIds()).doesNotContain("template-import");
+        assertThat(manual.authorized(actor, grants(Set.of("template.upload.create"))).sectionIds())
+                .contains("template-import");
     }
 
     @Test

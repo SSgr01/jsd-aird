@@ -13,6 +13,8 @@ spring:
     enabled: false
     locations: classpath:db/migration
     validate-migration-naming: true
+    postgresql:
+      transactional-lock: false
   jackson:
     default-property-inclusion: non_null
     time-zone: UTC

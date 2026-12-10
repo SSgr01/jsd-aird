@@ -1,0 +1,88 @@
+.knowledge-file-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.knowledge-file-identity > .anticon {
+  flex: none;
+}
+
+.knowledge-file-identity-text,
+.knowledge-file-title-line > .ant-typography {
+  min-width: 0;
+}
+
+.knowledge-file-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.knowledge-file-identity-text > .binding-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.knowledge-translation-chips {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+}
+
+.knowledge-translation-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.knowledge-translation-chip--ready {
+  background: var(--app-action);
+  color: var(--app-on-action);
+}
+
+.knowledge-translation-chip--ready:hover,
+.knowledge-translation-chip--ready:focus-visible {
+  background: var(--app-action-hover);
+  color: var(--app-on-action);
+}
+
+.knowledge-translation-chip--pending,
+.knowledge-translation-chip--more {
+  background: var(--app-surface-active);
+  border-color: var(--app-border);
+  color: var(--app-text-secondary);
+}
+
+.knowledge-translation-chip--failed {
+  background: var(--app-danger-soft);
+  color: var(--app-danger);
+  cursor: pointer;
+}
+
+.knowledge-translation-chip--more {
+  cursor: pointer;
+}
+
+.knowledge-translation-chip--more:hover {
+  background: var(--app-surface-hover);
+  color: var(--app-text);
+}
+
+.knowledge-translation-chip-list {
+  display: grid;
+  gap: 6px;
+  max-height: min(40vh, 240px);
+  overflow-y: auto;
+}

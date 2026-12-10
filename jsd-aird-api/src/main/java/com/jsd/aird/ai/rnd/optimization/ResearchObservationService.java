@@ -52,8 +52,13 @@ public class ResearchObservationService implements OutboxEventHandler {
             var candidate=runs.candidate(org,run.id(),(UUID)link.get("research_candidate_id")).orElseThrow();
             var dataset=UUID.fromString(request.path("datasetId").asText());var target=request.path("target").asText();
             var savedVersion=UUID.fromString(record.path("versionId").asText());var sample=(String)link.get("sample_key");
-            var projection=new HistorySampleProjection(json).dataset(dataset,"实验结果",List.of(new OptimizationRepository.HistoryRecordRow(experiment,savedVersion,
-                record.path("experimentNo").asText(),record.path("title").asText(),record.path("editModel"),Instant.now())),Map.of(),runs.materialCatalog(org));
+            var projector = new HistorySampleProjection(json);
+            var records = List.of(new OptimizationRepository.HistoryRecordRow(experiment,savedVersion,
+                record.path("experimentNo").asText(),record.path("title").asText(),record.path("editModel"),Instant.now()));
+            var catalog = runs.materialCatalog(org);
+            var projection = request.path("projectionVersion").asInt() >= HistorySampleProjection.OPTIMIZATION_VERSION
+                    ? projector.optimizationDataset(dataset, "实验结果", records, Map.of(), catalog)
+                    : projector.dataset(dataset, "实验结果", records, Map.of(), catalog);
             JsonNode row=json.createObjectNode();
             for(var item:projection.path("rows"))if(sample.equals(item.path("sampleKey").asText()))row=item;
             var assessment=assess(json,request,row,candidate.inputs(),candidate.results());

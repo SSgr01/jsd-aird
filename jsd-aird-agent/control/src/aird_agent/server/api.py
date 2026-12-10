@@ -482,9 +482,6 @@ def create_app(settings=None, store=None, service=None):
             await service.authorized_topic(user, run)
             return {"verified": await service.bindings.files.verified_record_export(
                 user, run, storage_path(body.get("path", "")), body.get("sha256"), body.get("script_sha256"))}
-        if action == "literature-approval":
-            from aird_agent.capabilities.literature.approval import native_literature_approval
-            return await native_literature_approval(service, user, body)
         if action == "auxiliary-admit":
             return await service.admit_auxiliary(user, body)
         if action in {"model-result", "auxiliary-result"}:

@@ -29,6 +29,17 @@ export type StructuredDocument = { type: 'doc'; schemaVersion?: number; content?
 export type StructuredNode = { type: string; text?: string; attrs?: Record<string, unknown>; content?: StructuredNode[]; marks?: Array<{ type: string; attrs?: Record<string, unknown> }> };
 
 export interface RelatedProject { projectId: string; projectCode: string; projectName: string; stageId?: string; stageName?: string; taskId?: string; taskName?: string }
+export interface KnowledgeTranslationState {
+  versionId: string;
+  pdf: boolean;
+  sourceLanguage: string;
+  targetLanguage: string;
+  batchId?: string;
+  firstPage?: number;
+  lastPage?: number;
+  status: 'READY' | 'QUEUED' | 'RUNNING' | 'RETRY_WAIT' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
+  progress: number;
+}
 export interface KnowledgeDocument { revision: string; tags?: string[]; sourceInfo?: Record<string, unknown>; id: string; title: string; status: KnowledgeStatus; scanStatus: string; aiStatus: AiStatus; currentVersionNo: number; currentVersionId: string; originalName: string; contentType: string; size: number; sha256: string; parseError?: string; createdAt: string; updatedAt: string; libraryScope: 'INTERNAL' | 'EXTERNAL'; categoryId?: string; categoryName?: string; lifecycleStatus: 'ACTIVE' | 'DISABLED'; reviewStatus: 'PENDING_REVIEW' | 'REJECTED' | 'PUBLISHED' | 'SUPERSEDED'; reviewRevisionStatus?: ReviewRevisionStatus; reviewRevision: number; currentPublicationId?: string; currentPublicationNo?: number; relatedProjects: RelatedProject[]; allowedActions: string[] }
 export interface KnowledgeProcessing { documentId: string; versionId: string; documentStatus: KnowledgeStatus; documentError?: string; parseRunId?: string; parseRunStatus?: 'QUEUED' | 'PROCESSING' | 'SUCCEEDED' | 'FAILED'; parseRunError?: string; lastAttemptAt?: string; jobId?: string; jobStatus?: string; progress: number; currentStage?: string; attemptCount: number; maxAttempts: number; nextAttemptAt?: string; terminal: boolean; lastError?: string; providerTaskId?: string; providerState?: string }
 export interface KnowledgeCategory {
@@ -82,6 +93,12 @@ function loadContentBlob(path: string): Promise<Blob> {
 
 export const knowledgeApi = {
   async list(params: { keyword?: string; status?: string; scope?: string; categoryId?: string; lifecycleStatus?: string; reviewStatus?: string; projectId?: string; page?: number; size?: number } = {}, signal?: AbortSignal) { const response = await httpClient.get<ApiResponse<PageResponse<KnowledgeDocument>>>('/api/v1/knowledge/documents', { params, signal }); return response.data.data; },
+  async translationStates(versionIds: string[], signal?: AbortSignal) {
+    const response = await httpClient.get<ApiResponse<KnowledgeTranslationState[]>>('/api/v1/knowledge/documents/translation-states', {
+      params: { versionIds: versionIds.join(',') }, signal,
+    });
+    return response.data.data;
+  },
   async uploadTasks(params: { page: number; size: number; filter: KnowledgeUploadTaskFilter }, signal?: AbortSignal) {
     const response = await httpClient.get<ApiResponse<KnowledgeUploadTaskHistory>>('/api/v1/knowledge/upload-tasks', { params, signal });
     return response.data.data;

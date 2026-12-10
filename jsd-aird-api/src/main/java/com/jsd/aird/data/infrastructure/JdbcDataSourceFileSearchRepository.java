@@ -15,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class JdbcDataSourceFileSearchRepository implements DataSourceFileSearchFacade {
@@ -784,6 +785,7 @@ public class JdbcDataSourceFileSearchRepository implements DataSourceFileSearchF
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<SourceFileMatch> searchSourceFiles(UUID organizationId, String query,
                                                    List<UUID> categoryIds, RetrievalAccessScope accessScope,
                                                    int limit) {
@@ -793,16 +795,88 @@ public class JdbcDataSourceFileSearchRepository implements DataSourceFileSearchF
         if (normalizedQuery.isBlank()) return List.of();
         var categories = categoryClause(categoryIds);
         var permission = permissionClause(scope);
+        // Reject cells that cannot match before the projection resolves their mappings and source anchors.
+        // Final matches still come from the published, permission-filtered projection.
         var sql = """
-                WITH matched AS (
-                    SELECT p.*, coalesce(fo.content_type,
+                WITH search_input AS (SELECT ?::uuid AS organization_id, '%%' || ? || '%%' AS pattern),
+                latest_links AS MATERIALIZED (
+                    SELECT DISTINCT ON (l.import_job_id) l.import_job_id, l.experiment_id, l.experiment_version_id
+                    FROM data.import_experiment_link l
+                    JOIN search_input input ON input.organization_id = l.organization_id
+                    WHERE l.experiment_id IS NOT NULL
+                      AND l.status NOT IN ('BLOCKED', 'FAILED', 'SKIPPED')
+                    ORDER BY l.import_job_id, l.updated_at DESC, l.id DESC
+                ), linked_versions AS (
+                    SELECT DISTINCT e.id AS experiment_id, l.experiment_version_id AS linked_version_id,
+                           coalesce(l.experiment_version_id, e.current_version_id) AS version_id
+                    FROM latest_links l
+                    JOIN rnd.experiment e ON e.id = l.experiment_id AND NOT e.deleted
+                    JOIN search_input input ON input.organization_id = e.organization_id
+                ), experiment_purposes AS MATERIALIZED (
+                    SELECT l.experiment_id, l.linked_version_id,
+                           nullif(btrim(ev.edit_model_jsonb->>'purpose'), '') AS experiment_purpose
+                    FROM linked_versions l
+                    JOIN rnd.experiment_version ev ON ev.id = l.version_id AND ev.experiment_id = l.experiment_id
+                    JOIN search_input input ON input.organization_id = ev.organization_id
+                ), import_context AS MATERIALIZED (
+                    SELECT j.id, j.source_file_name, e.experiment_no, e.title, purpose.experiment_purpose,
+                           e.category_name, project.name AS project_name, stage.name AS stage_name, task.name AS task_name
+                    FROM data.import_job j
+                    JOIN search_input input ON input.organization_id = j.organization_id
+                    LEFT JOIN latest_links l ON l.import_job_id = j.id
+                    LEFT JOIN rnd.experiment e ON e.organization_id = j.organization_id
+                        AND e.id = l.experiment_id AND NOT e.deleted
+                    LEFT JOIN experiment_purposes purpose ON purpose.experiment_id = e.id
+                        AND purpose.linked_version_id IS NOT DISTINCT FROM l.experiment_version_id
+                    LEFT JOIN mdm.project project ON project.id = e.project_id AND NOT project.deleted
+                    LEFT JOIN mdm.project_stage stage ON stage.id = e.stage_id AND NOT stage.deleted
+                    LEFT JOIN mdm.project_task task ON task.id = e.task_id AND NOT task.deleted
+                ), matching_mappings AS MATERIALIZED (
+                    SELECT m.import_job_id, m.field_code, m.mapping_jsonb->>'dataPath' AS value_path,
+                           coalesce(m.mapping_jsonb->>'bindingId', m.field_code) AS binding_id
+                    FROM (
+                        SELECT import_job_id, field_code, field_name, source_header, mapping_jsonb FROM data.import_mapping
+                        UNION ALL
+                        SELECT import_job_id, field_code, field_name, source_header, mapping_jsonb FROM data.published_mapping
+                    ) m
+                    JOIN import_context context ON context.id = m.import_job_id
+                    CROSS JOIN search_input input
+                    WHERE coalesce(m.field_name, m.source_header, m.field_code) ILIKE input.pattern
+                       OR nullif(btrim(m.mapping_jsonb->>'labelPath'), '') ILIKE input.pattern
+                ), candidate_values AS MATERIALIZED (
+                    SELECT v.id
+                    FROM data.data_value v
+                    JOIN search_input input ON input.organization_id = v.organization_id
+                    JOIN data.data_record r ON r.id = v.record_id AND r.organization_id = v.organization_id
+                    JOIN import_context context ON context.id = r.import_job_id
+                    WHERE v.rag_eligible AND nullif(btrim(v.value_text), '') IS NOT NULL
+                      AND (context.source_file_name ILIKE input.pattern OR r.record_key ILIKE input.pattern
+                           OR v.field_code ILIKE input.pattern OR v.value_text ILIKE input.pattern
+                           OR concat_ws(' ', context.experiment_no, context.title, context.experiment_purpose,
+                                        context.category_name, context.project_name, context.stage_name,
+                                        context.task_name, r.sheet_name) ILIKE input.pattern
+                           OR EXISTS (SELECT 1 FROM matching_mappings m WHERE m.import_job_id = r.import_job_id
+                                      AND (m.value_path = v.value_path OR m.binding_id = v.binding_id
+                                           OR m.field_code = v.field_code)))
+                ), matched AS (
+                    SELECT p.organization_id, p.import_job_id, p.file_object_id, p.original_name,
+                           p.updated_at, p.source_owner, p.recognition_mode, p.experiment_id, p.experiment_version_id,
+                           p.record_key, p.sheet_name, p.source_row_number, p.column_name, p.cell_address,
+                           p.value_id, p.field_code, p.field_name, p.field_value, p.normalized_unit, p.value_type,
+                           p.experiment_no, p.experiment_title, purpose.experiment_purpose, p.experiment_category_name,
+                           p.project_name, p.experiment_stage_name, p.experiment_task_name, p.record_id, p.record_index,
+                           p.value_path, p.source_label, p.semantic_domain, p.semantic_field, p.experiment_status,
+                           coalesce(fo.content_type,
                                CASE p.source_format WHEN 'CSV' THEN 'text/csv'
                                WHEN 'XLS' THEN 'application/vnd.ms-excel'
                                ELSE 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' END) AS content_type,
                            coalesce(fo.size_bytes, 0) AS size_bytes
                     FROM ai.structured_retrieval_projection p
+                    JOIN candidate_values candidate ON candidate.id = p.value_id
                     LEFT JOIN ops.file_object fo ON fo.id = p.file_object_id
                         AND fo.organization_id = p.organization_id
+                    LEFT JOIN experiment_purposes purpose ON purpose.experiment_id = p.experiment_id
+                        AND purpose.linked_version_id IS NOT DISTINCT FROM p.experiment_version_id
                     WHERE p.organization_id = ?
                       %s
                       %s
@@ -812,7 +886,7 @@ public class JdbcDataSourceFileSearchRepository implements DataSourceFileSearchF
                             OR p.field_name ILIKE '%%' || ? || '%%'
                             OR p.source_label ILIKE '%%' || ? || '%%'
                             OR p.field_value ILIKE '%%' || ? || '%%'
-                            OR concat_ws(' ', p.experiment_no, p.experiment_title, p.experiment_purpose,
+                            OR concat_ws(' ', p.experiment_no, p.experiment_title, purpose.experiment_purpose,
                                          p.experiment_category_name, p.project_name, p.experiment_stage_name,
                                          p.experiment_task_name, p.sheet_name) ILIKE '%%' || ? || '%%')
                 )
@@ -854,6 +928,8 @@ public class JdbcDataSourceFileSearchRepository implements DataSourceFileSearchF
                 LIMIT ?
                 """.formatted(categories, permission.sql());
         var args = new ArrayList<Object>();
+        args.add(organizationId);
+        args.add(normalizedQuery);
         args.add(organizationId);
         args.addAll(categoryParameters(categoryIds));
         args.addAll(permission.parameters());

@@ -118,11 +118,11 @@ describe('HistoricalOptimizationWorkbench', () => {
 
   it('submits a one-time historical surrogate recommendation and shows its diagnostics', async () => {
     api.run.mockResolvedValue({ ...completedRun, requestedCandidateCount: 3,
-      frozenRequest: { ...completedRun.frozenRequest, algorithm: 'HISTORICAL_OLS' },
+      frozenRequest: { ...completedRun.frozenRequest, algorithm: 'HISTORICAL_OLS', taskTitle: '涂层配方筛选' },
       searchEvidence: { trainingConditionCount: 6, duplicateTrainingRowCount: 2, crossValidationMae: 0.74 },
     })
     render(<App><MemoryRouter><HistoricalOptimizationWorkbench startNew startSurrogate initialSetup={{
-      handoffId: 'surrogate-setup', datasetIds: [dataset.id], xColumns: ['input:temperature'],
+      handoffId: 'surrogate-setup', taskTitle: '涂层配方筛选', datasetIds: [dataset.id], xColumns: ['input:temperature'],
       yColumn: 'result:gloss', direction: 'MAXIMIZE', nominalTarget: {}, roundPolicy: { groupsPerRound: 4 }, recommendationCount: 3,
     }} /></MemoryRouter></App>)
     const generate = await screen.findByRole('button', { name: '生成推荐方案' })
@@ -131,7 +131,8 @@ describe('HistoricalOptimizationWorkbench', () => {
     expect(await screen.findByText('0.74 GU')).toBeInTheDocument()
     expect(screen.getByText('合并的同条件记录')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '用正式结果优化下一轮' })).not.toBeInTheDocument()
-    expect(api.submit.mock.calls[0]?.[0]).toMatchObject({ algorithm: 'HISTORICAL_OLS', candidateCount: 3 })
+    expect(screen.getByRole('heading', { name: '涂层配方筛选' })).toBeInTheDocument()
+    expect(api.submit.mock.calls[0]?.[0]).toMatchObject({ algorithm: 'HISTORICAL_OLS', candidateCount: 3, taskTitle: '涂层配方筛选' })
     expect(api.submit.mock.calls[0]?.[0]).not.toHaveProperty('roundPolicy')
   })
 

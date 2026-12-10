@@ -8,16 +8,16 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
+import java.util.Map;
 import java.util.UUID;
 
-import com.jsd.aird.kb.application.port.KnowledgeGovernanceRepository;
 import com.jsd.aird.kb.application.port.KnowledgeRepository;
 import com.jsd.aird.kb.domain.LexicalAnalyzer;
 import org.junit.jupiter.api.Test;
@@ -27,11 +27,9 @@ class KnowledgeFileSearchServiceTest {
     @Test
     void findsPublishedDocumentByExactTitleWhenNoBodySearchChannelMatches() {
         var documents = mock(KnowledgeRepository.class);
-        var governance = mock(KnowledgeGovernanceRepository.class);
         var organizationId = UUID.randomUUID();
         var documentId = UUID.randomUUID();
         var versionId = UUID.randomUUID();
-        var publicationId = UUID.randomUUID();
         var fileId = UUID.randomUUID();
         var metadataHit = new KnowledgeRepository.SearchRow(UUID.randomUUID(), documentId, versionId,
                 "火箭推进剂安全规范", "NASA-Spec-1009.pdf", null, "正文", "允许的推进剂储存条件。", 12.0);
@@ -39,22 +37,11 @@ class KnowledgeFileSearchServiceTest {
         when(documents.fullTextSearch(any(), any(), anyBoolean(), any(), any(), anyInt())).thenReturn(List.of());
         when(documents.searchPublishedMetadata(eq(organizationId), eq(List.of("NASA-Spec-1009.pdf")),
                 eq(false), anyList(), isNull(), anyInt())).thenReturn(List.of(metadataHit));
-        when(documents.findVersion(organizationId, versionId)).thenReturn(Optional.of(
-                new KnowledgeRepository.VersionRow(versionId, documentId, 3, fileId, "NASA-Spec-1009.pdf",
-                        "application/pdf", 1024, "b".repeat(64), "READY", "poi", null,
-                        "PUBLISHED", 2, "AUTO", false, null, "LOCAL", "{}")));
-        when(documents.findDocument(organizationId, documentId)).thenReturn(Optional.of(
-                new KnowledgeRepository.DocumentRow(documentId, organizationId, "草稿标题", "READY", "SAFE",
-                        "PENDING", 3, versionId, "NASA-Spec-1009.pdf", "application/pdf", 1024,
-                        "b".repeat(64), null, Instant.now(), Instant.now(), "INTERNAL", UUID.randomUUID(),
-                        "SPEC", "ACTIVE", "PUBLISHED", "PUBLISHED", 2, publicationId, 1)));
-        when(governance.currentPublication(organizationId, documentId)).thenReturn(Optional.of(
-                new KnowledgeGovernanceRepository.PublicationRow(publicationId, documentId, versionId,
-                        UUID.randomUUID(), UUID.randomUUID(), 3, "CURRENT", "APPROVED", Instant.now())));
-        when(governance.publicationTags(organizationId, publicationId)).thenReturn(List.of("NASA"));
-        when(documents.findChunkAnchor(any(), any())).thenReturn(Optional.empty());
+        when(documents.findPublishedFileVersions(organizationId, List.of(versionId))).thenReturn(Map.of(versionId,
+                new KnowledgeRepository.PublishedFileVersion(documentId, fileId, "NASA-Spec-1009.pdf",
+                        "application/pdf", 1024, 3, Instant.now(), List.of("NASA"))));
 
-        var files = new KnowledgeFileSearchService(documents, governance, testAnalyzer())
+        var files = new KnowledgeFileSearchService(documents, testAnalyzer())
                 .searchFiles(organizationId, "NASA-Spec-1009.pdf", List.of(), 10);
 
         assertThat(files).singleElement().satisfies(file -> {
@@ -69,11 +56,9 @@ class KnowledgeFileSearchServiceTest {
     @Test
     void groupsSeveralChunkHitsIntoCurrentPublishedSourceFile() {
         var documents = mock(KnowledgeRepository.class);
-        var governance = mock(KnowledgeGovernanceRepository.class);
         var organizationId = UUID.randomUUID();
         var documentId = UUID.randomUUID();
         var versionId = UUID.randomUUID();
-        var publicationId = UUID.randomUUID();
         var fileId = UUID.randomUUID();
         var first = new KnowledgeRepository.SearchRow(UUID.randomUUID(), documentId, versionId,
                 "已发布标题", "coa.xlsx", null, "Sheet1", "批号 LOT-1", 2.0);
@@ -83,22 +68,15 @@ class KnowledgeFileSearchServiceTest {
                 .thenReturn(List.of(first, second));
         when(documents.fullTextSearch(any(), any(), anyBoolean(), any(), any(), anyInt()))
                 .thenReturn(List.of(second));
-        when(documents.findVersion(organizationId, versionId)).thenReturn(Optional.of(
-                new KnowledgeRepository.VersionRow(versionId, documentId, 2, fileId, "coa.xlsx",
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", 1024, "a".repeat(64),
-                        "READY", "poi", null, "PUBLISHED", 3, "AUTO", false, null, "LOCAL", "{}")));
-        when(documents.findDocument(organizationId, documentId)).thenReturn(Optional.of(
-                new KnowledgeRepository.DocumentRow(documentId, organizationId, "草稿标题", "READY",
-                        "SAFE", "PENDING", 2, versionId, "coa.xlsx", "application/octet-stream", 1024,
-                        "a".repeat(64), null, Instant.now(), Instant.now(), "INTERNAL", UUID.randomUUID(),
-                        "COA", "ACTIVE", "PUBLISHED", "PUBLISHED", 3, publicationId, 2)));
-        when(governance.currentPublication(organizationId, documentId)).thenReturn(Optional.of(
-                new KnowledgeGovernanceRepository.PublicationRow(publicationId, documentId, versionId,
-                        UUID.randomUUID(), UUID.randomUUID(), 2, "CURRENT", "PENDING", Instant.now())));
-        when(governance.publicationTags(organizationId, publicationId)).thenReturn(List.of("COA", "放行"));
-        when(documents.findChunkAnchor(any(), any())).thenReturn(Optional.empty());
+        when(documents.findPublishedFileVersions(organizationId, List.of(versionId))).thenReturn(Map.of(versionId,
+                new KnowledgeRepository.PublishedFileVersion(documentId, fileId, "coa.xlsx",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", 1024,
+                        2, Instant.now(), List.of("COA", "放行"))));
+        when(documents.findChunkAnchors(eq(organizationId), anyList())).thenReturn(Map.of(first.chunkId(),
+                new KnowledgeRepository.ChunkAnchorRow(null, "Sheet1", "A1:B1", null, List.of(),
+                        null, null, "Sheet1", null, "[]", List.of(), List.of())));
 
-        var files = new KnowledgeFileSearchService(documents, governance, testAnalyzer())
+        var files = new KnowledgeFileSearchService(documents, testAnalyzer())
                 .searchFiles(organizationId, "LOT-1", List.of(), 20);
 
         assertThat(files).singleElement().satisfies(file -> {
@@ -106,13 +84,16 @@ class KnowledgeFileSearchServiceTest {
             assertThat(file.title()).isEqualTo("已发布标题");
             assertThat(file.hits()).hasSize(2);
             assertThat(file.tags()).containsExactly("COA", "放行");
+            assertThat(file.hits()).filteredOn(hit -> hit.hitId().equals(first.chunkId())).singleElement()
+                    .satisfies(hit -> assertThat(hit.cellRange()).isEqualTo("A1:B1"));
         });
+        verify(documents).findChunkAnchors(eq(organizationId), org.mockito.ArgumentMatchers.argThat(ids ->
+                ids.size() == 2 && ids.containsAll(List.of(first.chunkId(), second.chunkId()))));
     }
 
     @Test
     void selectsThreeTermsWithHighestCorpusInverseDocumentFrequency() {
         var documents = mock(KnowledgeRepository.class);
-        var governance = mock(KnowledgeGovernanceRepository.class);
         var analyzer = testAnalyzer();
         var query = "common rare valuable vital";
         var families = analyzer.analyzeCompatibleQuery(query);
@@ -122,7 +103,7 @@ class KnowledgeFileSearchServiceTest {
                 new KnowledgeRepository.TermDiscrimination(families.get(2).ordinal(), 5.0),
                 new KnowledgeRepository.TermDiscrimination(families.get(3).ordinal(), 4.0)));
 
-        var terms = new KnowledgeFileSearchService(documents, governance, analyzer)
+        var terms = new KnowledgeFileSearchService(documents, analyzer)
                 .discriminativeTerms(UUID.randomUUID(), query, List.of(), null);
 
         assertThat(terms).containsExactly(families.get(2).alternatives().getFirst().term(),

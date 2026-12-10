@@ -98,6 +98,7 @@ export function gateway(config) {
       }
       // The host plugin also checks RPC dispatch; sensitive host remotes are not composed.
       const headers = { ...req.headers, cookie: host.cookie, host: new URL(config.origin).host };
+      if (headers.origin) headers.origin = config.origin;
       delete headers.authorization; delete headers['x-jsd-agent-ticket'];
       const preview = /^\/business\/translation-preview\/(original|content)$/.test(target.split('?', 1)[0]);
       if (preview) {

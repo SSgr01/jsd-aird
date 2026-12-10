@@ -41,7 +41,7 @@ it('returns the owned revision for sequential corrections and preserves the rela
   await dataApi.saveMappings('j',saved.revision,[]);
   await dataApi.hideJob('j',revision);
   await projectResourceApi.replaceLinks('DATA_IMPORT_JOB','j',[{projectId:'new'}],[{projectId:'old'}]);
-  expect(mocks.put).toHaveBeenCalledWith('/api/v1/data/import-jobs/j/mappings',{revision:'b'.repeat(64),items:[]});
+  expect(mocks.put).toHaveBeenCalledWith('/api/v1/data/import-jobs/j/mappings',{revision:'b'.repeat(64),items:[]},{timeout:0});
   expect(mocks.delete).toHaveBeenCalledWith('/api/v1/data/import-jobs/j',{params:{revision}});
   expect(mocks.put).toHaveBeenCalledWith('/api/v1/project-resource-links/DATA_IMPORT_JOB/j',{targets:[{projectId:'new',stageId:undefined,taskId:undefined}],expectedTargets:[{projectId:'old',stageId:undefined,taskId:undefined}]});
 });

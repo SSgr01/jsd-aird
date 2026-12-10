@@ -1,16 +1,25 @@
 package com.jsd.aird.platform.web;
 
 import com.jsd.aird.bootstrap.configuration.CapacityConfiguration.*;
+import com.jsd.aird.kb.api.KnowledgeFileSearchFacade;
+import com.jsd.aird.kb.application.KnowledgeFileSearchService;
+import com.jsd.aird.kb.application.port.KnowledgeRepository;
+import com.jsd.aird.kb.domain.LexicalAnalyzer;
 import com.jsd.aird.shared.resource.*;
 import com.jsd.aird.shared.error.*;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.boot.context.properties.bind.*;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 @EnabledIfEnvironmentVariable(named="JSD_AIRD_CONSISTENCY_PG_TEST",matches="true")
 class CapacityPostgresTest {
@@ -47,6 +56,41 @@ class CapacityPostgresTest {
         }
         assertThat(jdbc.queryForObject("SELECT current_setting('statement_timeout')",String.class)).isEqualTo(before);
     }
+    @Test void fileSearchUsesItsHeavySqlBudgetOnAConnectionWithTheOrdinaryWriteDefault() {
+        var limits = CapacityProperties.defaults();
+        var config = new com.zaxxer.hikari.HikariConfig();
+        config.setJdbcUrl(System.getenv("JSD_AIRD_DATASOURCE_URL"));
+        config.setUsername(System.getenv("JSD_AIRD_DATASOURCE_USERNAME"));
+        config.setPassword(System.getenv("JSD_AIRD_DATASOURCE_PASSWORD"));
+        config.setMaximumPoolSize(1);
+        config.setConnectionInitSql("SET statement_timeout = '" + limits.writeSqlMillis() + "ms'");
+        try (var pool = new com.zaxxer.hikari.HikariDataSource(config)) {
+            var source = new BudgetDataSource(pool, limits);
+            var jdbc = new JdbcTemplate(source);
+            var repository = mock(KnowledgeRepository.class);
+            when(repository.bm25Search(any(), anyList(), eq(false), anyList(), isNull(), anyInt()))
+                    .thenAnswer(invocation -> {
+                        assertThat(jdbc.queryForObject("SELECT current_setting('statement_timeout') FROM pg_sleep(9)",
+                                String.class)).isEqualTo("20s");
+                        return List.of();
+                    });
+            var interceptor = new TransactionInterceptor();
+            interceptor.setTransactionManager(new BudgetTransactionManager(source, limits));
+            interceptor.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+            var proxy = new ProxyFactory(new KnowledgeFileSearchService(repository, mock(LexicalAnalyzer.class)));
+            proxy.addAdvice(interceptor);
+            var search = (KnowledgeFileSearchFacade) proxy.getProxy();
+
+            assertThat(jdbc.queryForObject("SHOW statement_timeout", String.class)).isEqualTo("8s");
+            var organization = UUID.randomUUID();
+            try (var budget = OperationBudget.open(OperationBudget.Kind.HEAVY, limits.heavyMillis())) {
+                assertThat(search.searchFiles(organization, "测试方法", List.of(), null, 10)).isEmpty();
+            }
+            verify(repository).bm25Search(eq(organization), anyList(), eq(false), eq(List.of()), isNull(), anyInt());
+            assertThat(jdbc.queryForObject("SHOW statement_timeout", String.class)).isEqualTo("8s");
+        }
+    }
+
     @Test void connectionAcquisitionTimesOutAndNetworkTimeoutResetsOnReuse()throws Exception{
         var config=new com.zaxxer.hikari.HikariConfig();config.setJdbcUrl(System.getenv("JSD_AIRD_DATASOURCE_URL"));config.setUsername(System.getenv("JSD_AIRD_DATASOURCE_USERNAME"));config.setPassword(System.getenv("JSD_AIRD_DATASOURCE_PASSWORD"));config.setMaximumPoolSize(1);config.setMinimumIdle(0);config.setConnectionTimeout(1000);
         try(var pool=new com.zaxxer.hikari.HikariDataSource(config)){

@@ -30,6 +30,25 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class MultiFileTranslationControllerTest {
     @Test
+    void opensTheRequestedPdfPageWithoutRequiringABatch() throws Exception {
+        var document = UUID.randomUUID();
+        var version = UUID.randomUUID();
+        var pdf = mock(KnowledgePdfTranslationService.class);
+        byte[] outline = "translated page 4".getBytes(StandardCharsets.UTF_8);
+        when(pdf.open(document, version, 4, Languages.DEFAULT)).thenReturn(
+                new ObjectStorage.StoredObject(new ByteArrayInputStream(outline), outline.length, "application/pdf"));
+        var client = MockMvcBuilders.standaloneSetup(new MultiFileTranslationController(null, pdf, null,
+                null, null, null, null, null, null, null)).build();
+
+        var response = client.perform(get("/api/v1/translations/content").param("documentId", document.toString())
+                .param("versionId", version.toString()).param("pdf", "true").param("name", "paper.pdf")
+                .param("firstPage", "4").param("lastPage", "4"))
+                .andExpect(status().isOk()).andReturn().getResponse();
+
+        assertThat(response.getContentAsByteArray()).isEqualTo(outline);
+    }
+
+    @Test
     void downloadsExactPdfBatchAndFollowingFileInOneArchive() throws Exception {
         var document = UUID.randomUUID();
         var version = UUID.randomUUID();

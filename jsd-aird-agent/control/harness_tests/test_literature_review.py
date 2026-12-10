@@ -1,6 +1,5 @@
 import base64
 import json
-import time
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -11,17 +10,13 @@ from fastapi import HTTPException
 
 from aird_agent.capabilities.literature import review_ledger
 from aird_agent.capabilities.literature.handler import LiteratureTools
-from aird_agent.core.contracts import digest
 
 PLAN = {"question": "Water resistance of waterborne resins", "include": "Controlled coating tests", "exclude": "Solvent-borne coatings"}
 
 
-async def test_approved_search_is_recorded_and_delivered_as_a_native_dataset(tmp_path, principal):
+async def test_search_is_recorded_and_delivered_as_a_native_dataset(tmp_path, principal):
     args = {"database": "crossref", "query": "waterborne polyurethane"}
-    key = digest({"tool": "literature_search", "arguments": args, "call_id": "search"})
-    run = {"id": str(uuid4()), "epoch": 1, "approvals": {key: {
-        "decision": "APPROVED", "call_id": "search", "expires_at": time.time() + 60,
-    }}}
+    run = {"id": str(uuid4()), "epoch": 1}
 
     @asynccontextmanager
     async def transaction(*_args):

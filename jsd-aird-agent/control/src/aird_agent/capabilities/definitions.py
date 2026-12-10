@@ -168,13 +168,13 @@ TOOLS = [
     ),
     tool(
         "bibliography_lookup",
-        "通过OpenAlex核对题名、DOI或论文ID，无匹配时补查Crossref。verify_doi=true 时按确切DOI向Crossref核验题名、作者、年份、版本关系和可取得的撤稿或更正通知。仅返回书目，需要外部检索确认。",
+        "通过OpenAlex核对题名、DOI或论文ID，无匹配时补查Crossref。verify_doi=true 时按确切DOI向Crossref核验题名、作者、年份、版本关系和可取得的撤稿或更正通知。仅返回书目。query只含获准外发的检索词。",
         {"query": STRING, "verify_doi": {"type": "boolean"}},
         ["query"],
     ),
     tool(
         "literature_search",
-        "按所选数据库发现公开论文，默认OpenAlex。Crossref支持关键词和年份；语义或开放获取筛选用OpenAlex。query只含获准外发的检索词，返回元数据，按同一数据库和检索条件的next_cursor分页。需要外部检索确认。",
+        "按所选数据库发现公开论文，默认OpenAlex。Crossref支持关键词和年份；语义或开放获取筛选用OpenAlex。query只含获准外发的检索词，返回元数据，按同一数据库和检索条件的next_cursor分页。",
         {
             "query": {"type": "string", "minLength": 1, "maxLength": 2000},
             "database": {"type": "string", "enum": ["openalex", "crossref"]},
@@ -208,7 +208,7 @@ TOOLS = [
     ),
     tool(
         "literature_expand",
-        "按OpenAlex论文ID追踪references（它引用的论文）或citations（引用它的论文），按next_cursor分页。引用次数和引用关系不是科学结论证据；需要外部检索确认。",
+        "按OpenAlex论文ID追踪references（它引用的论文）或citations（引用它的论文），按next_cursor分页。引用次数和引用关系不是科学结论证据。",
         {
             "work_id": {"type": "string", "pattern": "^W[1-9][0-9]{0,20}$"},
             "direction": {"type": "string", "enum": ["references", "citations"]},
@@ -219,7 +219,7 @@ TOOLS = [
     ),
     tool(
         "literature_acquire",
-        "获取指定OpenAlex论文的许可明确开放全文并解析到当前会话；不会发布知识库。需联网确认。返回ACQUIRING/PARSING时用literature_acquire_status检查，不重复获取；READY后通过私有文献工具读取并采用真实原文。",
+        "获取指定OpenAlex论文的许可明确开放全文并解析到当前会话；不会发布知识库。返回ACQUIRING/PARSING时用literature_acquire_status检查，不重复获取；READY后通过私有文献工具读取并采用真实原文。",
         {"work_id": {"type": "string", "pattern": "^W[1-9][0-9]{0,20}$"}},
         ["work_id"],
     ),

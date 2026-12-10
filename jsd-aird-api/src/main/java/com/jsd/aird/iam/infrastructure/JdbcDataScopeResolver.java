@@ -226,6 +226,7 @@ public class JdbcDataScopeResolver implements DataScopeResolver {
                   JOIN iam.app_user u ON u.id = ? AND u.organization_id = p.organization_id
                   WHERE %s AND p.organization_id = ? %s
                     AND %s
+                )
                 """.formatted(table, "SPECTRUM_UPLOAD".equals(resourceType)
                                 ? "(p.id = ? OR p.request_id = ?)" : "p.id = ?", deletedCondition(resourceType),
                         com.jsd.aird.iam.api.DepartmentScopeSql.includesDepartment(

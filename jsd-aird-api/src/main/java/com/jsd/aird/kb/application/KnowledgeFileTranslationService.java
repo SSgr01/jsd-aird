@@ -243,11 +243,21 @@ public class KnowledgeFileTranslationService implements AsyncJobHandler {
     }
 
     private String prefix(Source source, Input input) {
-        var key = String.join(":", revision, source.version().toString(), input.publicationId().toString(),
-                source.languages().sourceLanguage(), source.languages().targetLanguage());
-        if (source.document() == null) key += ":private:" + source.user();
-        if ("audio".equals(input.format().kind())) key += ":transcript-text";
-        if ("xlsx".equals(input.format().extension())) key += ":inline-cell-write";
+        return prefix(source.version(), input.publicationId(), source.languages(), input.format(),
+                source.document() == null ? source.user() : null);
+    }
+
+    boolean isCurrentJob(String jobKey, UUID version, UUID publication, String originalName, Languages languages) {
+        var format = Format.from(originalName);
+        return format != null && jobKey.startsWith(prefix(version, publication, languages, format, null));
+    }
+
+    private String prefix(UUID version, UUID publication, Languages languages, Format format, UUID privateOwner) {
+        var key = String.join(":", revision, version.toString(), publication.toString(),
+                languages.sourceLanguage(), languages.targetLanguage());
+        if (privateOwner != null) key += ":private:" + privateOwner;
+        if ("audio".equals(format.kind())) key += ":transcript-text";
+        if ("xlsx".equals(format.extension())) key += ":inline-cell-write";
         try {
             return "kb-file-translation:" + HexFormat.of().formatHex(
                     MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8))) + ":";

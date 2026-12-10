@@ -3,6 +3,7 @@ package com.jsd.aird.test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.DriverManager;
+import java.util.Map;
 
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
@@ -109,7 +110,8 @@ class FlywayV31LocalIT {
         try (var connection = DriverManager.getConnection(url, username, password)) {
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/foundation/mdm_rnd_foundation.sql"));
         }
-        Flyway.configure().dataSource(url, username, password).locations("classpath:db/migration").load().migrate();
+        Flyway.configure().dataSource(url, username, password).locations("classpath:db/migration")
+                .configuration(Map.of("flyway.postgresql.transactional.lock", "false")).load().migrate();
 
         try (var connection = DriverManager.getConnection(url, username, password)) {
             assertThat(queryInt(connection, "SELECT count(*) FROM kb.document_parse_run WHERE document_id='10000000-0000-0000-0000-000000000002'"))

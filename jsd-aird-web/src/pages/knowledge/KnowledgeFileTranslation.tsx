@@ -100,7 +100,7 @@ export function KnowledgeFileTranslation({ documentId, version }: { documentId: 
     ? triggerNativeDownload(appEnv.apiBaseUrl + `${path}/comparison?${params}`)
     : download();
   const translated = file ? file.type === 'application/zip' || /\.pptx?$/i.test(version.originalName)
-    ? <div className="knowledge-viewer-state"><Button icon={<DownloadOutlined />} onClick={download}>下载译文</Button></div>
+    ? <div className="knowledge-viewer-state">此格式暂不支持预览</div>
     : <OriginalDocumentViewer fileName={`译文.${translatedExtension}`} contentType={file.type}
         load={loadTranslation} sourceNodes={[]} />
     : <div className="knowledge-viewer-state"><Spin /></div>;

@@ -1,12 +1,11 @@
 """Literature business adapter with explicit control-plane ports.
 
 The caller owns authorization, schema validation, leases and the call ledger.
-This adapter owns source reading, research quality, approvals and Java research objects.
+This adapter owns source reading, research quality and Java research objects.
 """
 
 import hashlib
 import json
-import time
 from uuid import uuid4
 
 import httpx
@@ -511,38 +510,10 @@ class LiteratureTools:
             )
             return await acquired_source(self.runtime, principal, run, result, args["work_id"])
         if name in {"bibliography_lookup", "literature_search", "literature_expand", "literature_acquire"}:
+            if run.get("automation"):
+                raise HTTPException(403, "BACKGROUND_READ_ONLY")
             if name == "literature_acquire" and "private-literature" not in run.get("pack_ids", []):
                 raise HTTPException(409, "PRIVATE_LITERATURE_CAPABILITY_REQUIRED")
-            approval_key = digest({"tool": name, "arguments": args, "call_id": call_id})
-            approval = run["approvals"].get(approval_key)
-            if approval and approval.get("decision") == "REJECTED":
-                return {"error": "EXTERNAL_QUERY_REJECTED", "retryable": False}
-            if approval and approval.get("expires_at", 0) <= time.time():
-                approval = None
-            if not approval or approval.get("decision") != "APPROVED" or approval.get("call_id") != call_id:
-                async with self.store.transaction(principal, run["id"]) as conn:
-                    current = await self.active(principal, run["id"], run["epoch"], conn)
-                    current["status"] = "WAITING_APPROVAL"
-                    current["pause_ready"] = False
-                    current["pending_approval"] = {
-                        "id": approval_key,
-                        "tool": name,
-                        "arguments": args,
-                        "description": (
-                            "获取已选论文的开放全文，解析后用于本次研究。不会发布到企业知识库。"
-                            if name == "literature_acquire"
-                            else "查找这篇论文引用的文献。" if name == "literature_expand" and args.get("direction", "references") == "references"
-                            else "查找引用这篇论文的后续研究。" if name == "literature_expand"
-                            else "将搜索：" + args.get("query", "")
-                        ),
-                        "expires_at": time.time() + 900,
-                    }
-                    current["active_seconds"] += time.time() - current["started_at"]
-                    await self.store.update(principal, "run", current, conn)
-                    await self.store.event(
-                        principal, run["id"], "approval.required", current["pending_approval"], conn
-                    )
-                return {"approval_required": True, "approval_id": approval_key, "query": args.get("query", args.get("work_id", ""))}
             if name == "literature_search" and len(run.get("literature_review", {}).get("searches", {})) >= review_ledger.MAX_SEARCH_PAGES:
                 raise HTTPException(409, "LITERATURE_REVIEW_SEARCH_BUDGET_EXCEEDED")
             result = await self.java(

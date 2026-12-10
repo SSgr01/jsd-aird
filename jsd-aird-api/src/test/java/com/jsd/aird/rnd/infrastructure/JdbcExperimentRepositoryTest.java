@@ -199,7 +199,9 @@ class JdbcExperimentRepositoryTest {
     @Test
     void recordsTheCreatorRatherThanTheExperimentOwnerInTheCreationAudit() {
         var detail = detail(ExperimentStatus.DRAFT);
-        givenDetail(detail);
+        org.mockito.Mockito.<List<Summary>>when(jdbc.query(anyString(),
+                org.mockito.ArgumentMatchers.<RowMapper<Summary>>any(), any(Object[].class)))
+                .thenReturn(List.of(detail.summary()));
         var experimentId = detail.summary().id();
         var versionId = detail.currentVersionId();
 
@@ -222,7 +224,8 @@ class JdbcExperimentRepositoryTest {
             }
         }
         assertThat(auditIndex).isGreaterThanOrEqualTo(0);
-        assertThat(arguments.getAllValues().get(auditIndex)[8]).isEqualTo("actual-creator");
+        assertThat(arguments.getAllValues().get(auditIndex)).contains("actual-creator")
+                .doesNotContain("experiment-owner");
     }
 
     @Test

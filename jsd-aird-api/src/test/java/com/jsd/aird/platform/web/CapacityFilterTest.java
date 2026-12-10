@@ -14,6 +14,20 @@ import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.*;
 
 class CapacityFilterTest {
+    @Test void fileSearchUsesBoundedHeavyCapacityBeyondTheOrdinaryWriteDeadline() throws Exception {
+        var limits = CapacityProperties.defaults();
+        var filter = filter(Map.of());
+        for (var path : List.of("/api/v1/search/files", "/api/v1/assistant/file-search")) {
+            var response = new MockHttpServletResponse();
+            filter.doFilter(new MockHttpServletRequest("POST", path), response, (req, res) -> {
+                assertThat(OperationBudget.kind()).isEqualTo(OperationBudget.Kind.HEAVY);
+                assertThat(OperationBudget.remainingMillis()).isGreaterThan(limits.writeMillis());
+                assertThat(OperationBudget.transactionMillis(limits)).isEqualTo(limits.heavyTransactionMillis());
+            });
+            assertThat(response.getStatus()).isEqualTo(200);
+        }
+    }
+
     @Test void workbookReadsAndWritesKeepTheirOwnBoundedDeadlines() throws Exception {
         var filter=filter(Map.of());
         for(var owner:List.of("import-jobs","experiment-import-jobs")) {
@@ -81,6 +95,15 @@ class CapacityFilterTest {
             filter.doFilter(new MockHttpServletRequest("PUT",path + "/other"),new MockHttpServletResponse(),(req,res) ->
                     assertThat(OperationBudget.kind()).isEqualTo(OperationBudget.Kind.WRITE));
         }
+        var publication = "/api/v1/data/sources/" + UUID.randomUUID() + "/publication/";
+        for (var action : List.of("confirm", "submit")) {
+            filter.doFilter(new MockHttpServletRequest("POST", publication + action), new MockHttpServletResponse(), (req, res) -> {
+                assertThat(OperationBudget.kind()).isEqualTo(OperationBudget.Kind.HEAVY);
+                assertThat(OperationBudget.transactionMillis(limits)).isEqualTo(limits.heavyTransactionMillis());
+                assertThat(metrics.get("aird.capacity.heavy.active").gauge().value()).isEqualTo(1);
+            });
+            assertThat(metrics.get("aird.capacity.heavy.active").gauge().value()).isZero();
+        }
     }
     @Test void datasetProjectionUsesHeavyAdmissionButCatalogAndExperimentPagesRemainReads()throws Exception {
         var filter=filter(Map.of());
@@ -101,6 +124,17 @@ class CapacityFilterTest {
             filter.doFilter(new MockHttpServletRequest("GET",path),new MockHttpServletResponse(),(req,res)->
                     assertThat(OperationBudget.kind()).isEqualTo(OperationBudget.Kind.READ));
         }
+    }
+
+    @Test void optimizationDefinitionSaveCanWaitForHistoricalDatasetProjection() throws Exception {
+        var filter = filter(Map.of());
+        var path = "/api/v1/ai/rnd/optimization-tasks/" + UUID.randomUUID() + "/definition";
+        var response = new MockHttpServletResponse();
+        filter.doFilter(new MockHttpServletRequest("PUT", path), response, (req, res) -> {
+            assertThat(OperationBudget.kind()).isEqualTo(OperationBudget.Kind.HEAVY);
+            assertThat(OperationBudget.remainingMillis()).isGreaterThan(CapacityProperties.defaults().writeMillis());
+        });
+        assertThat(response.getStatus()).isEqualTo(200);
     }
     @Test void deadlineReplacesUncommittedPartialJsonWithOneValidError()throws Exception {
         var filter=filter(Map.of("app.capacity.read-millis",40));var response=new MockHttpServletResponse();

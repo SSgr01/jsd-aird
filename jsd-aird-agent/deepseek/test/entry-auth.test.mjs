@@ -144,6 +144,30 @@ test('workbench entry redirects expired browser authentication without redirecti
   assert.ok(logs.every(line => !/SESSION=|stopped|test-runtime-secret/.test(line)));
 });
 
+test('loopback workbench aliases use the browser host and still require the same origin', async t => {
+  t.mock.method(BackgroundHosts.prototype, 'start', () => {});
+  const origin = 'http://127.0.0.1:5184';
+  const local = 'http://localhost:5184';
+  const address = await listen(t, gateway({ origin, secret: 'entry-test-secret' }));
+  const headers = { host: 'localhost:5184', origin: local };
+
+  const asset = await request(address, '/agent/assets/app.js', headers);
+  assert.equal(asset.status, 401);
+  assert.deepEqual(JSON.parse(asset.body), { error: 'ENTERPRISE_AUTH_REQUIRED' });
+  const prewarm = '/agent/_workbench/prewarm';
+  assert.equal((await request(address, prewarm, headers, 'POST')).status, 204);
+  for (const untrusted of [
+    { ...headers, host: '127.0.0.1:5184' },
+    { ...headers, origin },
+    { ...headers, origin: 'http://localhost:3000' },
+    { ...headers, origin: 'http://external.invalid:5184' },
+    { ...headers, 'sec-fetch-site': 'cross-site' },
+  ]) assert.equal((await request(address, prewarm, untrusted, 'POST')).status, 403);
+
+  const deployed = await listen(t, gateway({ origin: 'https://example.invalid', secret: 'entry-test-secret' }));
+  assert.equal((await request(deployed, prewarm, headers, 'POST')).status, 403);
+});
+
 test('same-origin prewarm authenticates users and remembers one attempt per session', async t => {
   t.mock.method(BackgroundHosts.prototype, 'start', () => {});
   const user = { organization_id: 'organization', actor_id: 'user', auth_version: 1 };

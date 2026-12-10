@@ -68,6 +68,11 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             return;
         }
         var filePath = request.getRequestURI();
+        if ("POST".equals(request.getMethod()) && "/api/v1/search/files".equals(filePath)) {
+            // The system catalog applies the source module's record permission to every hit.
+            chain.doFilter(request,response);
+            return;
+        }
         if (filePath.matches("/api/v1/translations/(uploads|check|jobs|original|content|comparison|archive)")) {
             // The translation endpoints authorize each source, including every archive entry.
             chain.doFilter(request, response);

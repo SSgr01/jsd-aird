@@ -59,6 +59,7 @@ def project_handler(name):
 def default_registry():
     from aird_agent.capabilities.business_data import business_pack
     from aird_agent.capabilities.experiments import experiment_pack
+    from aird_agent.capabilities.file_translation import translation_pack
     from aird_agent.capabilities.literature.private_sources import private_pack
 
     registry = CapabilityRegistry()
@@ -175,4 +176,5 @@ def default_registry():
     registry.register(private_pack())
     registry.register(experiment_pack())
     registry.register(business_pack())
+    registry.register(translation_pack())
     return registry

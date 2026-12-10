@@ -1,5 +1,5 @@
 {
-  "version": "2026-10-15.2",
+  "version": "2026-12-10.1",
   "pages": [
     {
       "id": "home",
@@ -26,7 +26,8 @@
       "title": "模板上传",
       "path": "/templates/upload",
       "permissions": [
-        "template.upload"
+        "template.upload.create",
+        "template.upload.view"
       ],
       "resourceType": "TEMPLATE",
       "contextPatterns": []
@@ -82,6 +83,7 @@
       "title": "在线新建实验",
       "path": "/experiments/new",
       "permissions": [
+        "experiment.view",
         "experiment.create"
       ],
       "resourceType": "EXPERIMENT",
@@ -92,6 +94,7 @@
       "title": "实验文件导入",
       "path": "/experiments/upload",
       "permissions": [
+        "eln.upload.create",
         "experiment.create"
       ],
       "resourceType": "EXPERIMENT",
@@ -116,6 +119,7 @@
       "title": "综合测试报告上传",
       "path": "/research-test/upload",
       "permissions": [
+        "research-test.report.upload.create",
         "research-test.report.create"
       ],
       "resourceType": "RESEARCH_TEST_REPORT",
@@ -138,6 +142,7 @@
       "title": "测试标准上传",
       "path": "/research-test/standard-upload",
       "permissions": [
+        "research-test.standard.upload.create",
         "research-test.standard.create"
       ],
       "resourceType": "RESEARCH_TEST_STANDARD",
@@ -160,6 +165,7 @@
       "title": "品管部数据上传",
       "path": "/quality/upload",
       "permissions": [
+        "quality.upload.create",
         "quality.upload"
       ],
       "resourceType": "QUALITY",
@@ -182,6 +188,7 @@
       "title": "图谱上传",
       "path": "/spectrum/upload",
       "permissions": [
+        "spectrum.upload.create",
         "spectrum.view"
       ],
       "resourceType": "SPECTRUM",
@@ -198,20 +205,11 @@
       "contextPatterns": []
     },
     {
-      "id": "spectrum-chat",
-      "title": "AI图谱分析",
-      "path": "/spectrum/chat",
-      "permissions": [
-        "spectrum.view"
-      ],
-      "resourceType": "SPECTRUM",
-      "contextPatterns": []
-    },
-    {
       "id": "production-upload",
       "title": "生产单上传",
       "path": "/production-orders/upload",
       "permissions": [
+        "production.upload.create",
         "production.view"
       ],
       "resourceType": "PRODUCTION_ORDER",
@@ -270,6 +268,7 @@
       "title": "数据上传",
       "path": "/data/upload",
       "permissions": [
+        "data.view",
         "data.create"
       ],
       "resourceType": "DATA",
@@ -290,11 +289,27 @@
       ]
     },
     {
+      "id": "quotation-upload",
+      "title": "报价上传",
+      "path": "/quotations/upload",
+      "permissions": ["quotation.create"],
+      "resourceType": "QUOTATION",
+      "contextPatterns": []
+    },
+    {
+      "id": "quotation-list",
+      "title": "报价查看",
+      "path": "/quotations/list",
+      "permissions": ["quotation.view"],
+      "resourceType": "QUOTATION",
+      "contextPatterns": ["^/quotations/[^/]+$"]
+    },
+    {
       "id": "file-search",
       "title": "文件检索",
       "path": "/knowledge/search",
       "permissions": [
-        "ai.use"
+        "knowledge.view"
       ],
       "resourceType": "AI",
       "contextPatterns": []
@@ -431,10 +446,19 @@
       "contextPatterns": []
     },
     {
+      "id": "departments",
+      "title": "组织架构管理",
+      "path": "/system/departments",
+      "permissions": ["system.user.view"],
+      "resourceType": "USER",
+      "contextPatterns": []
+    },
+    {
       "id": "permissions",
       "title": "用户权限配置",
       "path": "/system/user-permissions",
       "permissions": [
+        "system.permissions.view",
         "system.permission.manage"
       ],
       "resourceType": "USER",
@@ -455,6 +479,7 @@
       "title": "基础字典",
       "path": "/system/dictionary",
       "permissions": [
+        "system.dictionary.view",
         "system.dictionary.manage"
       ],
       "resourceType": "SYSTEM",
@@ -465,6 +490,7 @@
       "title": "系统参数",
       "path": "/system/parameters",
       "permissions": [
+        "system.parameters.view",
         "system.parameter.manage"
       ],
       "resourceType": "SYSTEM",
@@ -482,7 +508,7 @@
   "sections": [
     {
       "id": "navigation",
-      "title": "找到功能与使用操作助手",
+      "title": "找到功能与使用 AI 助手",
       "pageIds": [
         "home"
       ],
@@ -492,7 +518,9 @@
         "菜单",
         "帮助",
         "找不到",
-        "操作助手"
+        "操作助手",
+        "AI 助手",
+        "功能怎么用"
       ],
       "questions": [
         "怎样找到系统里的功能？"
@@ -557,7 +585,7 @@
         "template-upload"
       ],
       "requiredPermissions": [
-        "template.upload"
+        "template.upload.create"
       ],
       "keywords": [
         "模板导入",
@@ -708,10 +736,16 @@
         "上传实验记录",
         "Excel实验",
         "实验表格",
-        "把Excel放进系统"
+        "把Excel放进系统",
+        "按模板导入",
+        "无模板导入",
+        "专家转换",
+        "实验文件大小"
       ],
       "questions": [
-        "怎样导入实验记录？"
+        "怎样导入实验记录？",
+        "什么时候选无模板导入或专家转换？",
+        "实验 Excel 文件最大可以上传多大？"
       ]
     },
     {
@@ -875,10 +909,11 @@
       "id": "spectrum-chat",
       "title": "使用 AI 图谱分析",
       "pageIds": [
-        "spectrum-chat"
+        "spectrum-view"
       ],
       "requiredPermissions": [
-        "ai.use"
+        "ai.use",
+        "spectrum.view"
       ],
       "keywords": [
         "图谱分析",
@@ -923,6 +958,22 @@
       "questions": [
         "怎样打开生产单工作台？"
       ]
+    },
+    {
+      "id": "quotation-upload",
+      "title": "上传报价文件",
+      "pageIds": ["quotation-upload"],
+      "requiredPermissions": ["quotation.create"],
+      "keywords": ["报价上传", "报价表", "报价模板"],
+      "questions": ["怎样上传已有的报价表？"]
+    },
+    {
+      "id": "quotation-view",
+      "title": "查看报价记录",
+      "pageIds": ["quotation-list"],
+      "requiredPermissions": [],
+      "keywords": ["报价查看", "历史报价", "报价明细", "产品单价"],
+      "questions": ["在哪里查客户的历史报价？"]
     },
     {
       "id": "knowledge-upload",
@@ -1021,12 +1072,14 @@
         "file-search"
       ],
       "requiredPermissions": [
-        "ai.use"
+        "knowledge.view"
       ],
       "keywords": [
         "文件检索",
         "文件搜索",
-        "资料搜索"
+        "资料搜索",
+        "按来源模块找文件",
+        "按项目找文件"
       ],
       "questions": [
         "怎样搜索系统里的文件？"
@@ -1266,6 +1319,14 @@
       "questions": [
         "在哪里查看系统用户？"
       ]
+    },
+    {
+      "id": "departments",
+      "title": "查看组织架构与机构成员",
+      "pageIds": ["departments"],
+      "requiredPermissions": [],
+      "keywords": ["组织架构", "机构层级", "所属部门", "机构成员"],
+      "questions": ["在哪里看某个部门有哪些成员？"]
     },
     {
       "id": "permissions",

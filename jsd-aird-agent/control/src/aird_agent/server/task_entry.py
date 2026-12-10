@@ -1,6 +1,7 @@
 """Public HTTP input adapter into the same native task path as the workbench."""
 
 from uuid import UUID
+from typing import Literal
 
 from pydantic import Field
 
@@ -13,12 +14,14 @@ class TaskRequest(Contract):
     canonical_user_message_id: UUID
     question: str = Field(min_length=1, max_length=12000)
     retrieval_scope: RetrievalScope = Field(default_factory=RetrievalScope)
+    profile: Literal["agent", "assistant"] = "agent"
 
 
 async def create_task(service, principal, request, key):
     # Only task input enters the runtime. Native messages, prompt assembly,
     # tool selection and model history remain owned by dsh.
-    native = RunRequest(request=request.question, retrieval_scope=request.retrieval_scope)
+    native = RunRequest(request=request.question, profile=request.profile,
+                        retrieval_scope=request.retrieval_scope if request.profile == "agent" else RetrievalScope())
     payload, _ = await service.bindings.prepare_request(principal, native)
 
     async def channel(conn):
@@ -34,7 +37,9 @@ async def create_task(service, principal, request, key):
         {"canonical_conversation_id": str(request.canonical_conversation_id)}, channel)
     async def accept(conn):
         return {"accepted": True}
-    await service.store.once(principal, "task-input", key, request.model_dump(mode="json"), accept)
+    await service.store.once(principal, "task-input", key,
+                             request.model_dump(mode="json", exclude={"profile"} if request.profile == "agent" else None),
+                             accept)
     native = native.model_copy(update={"conversation_id": UUID(conversation["id"])})
     # create_run performs reauthorization and native Inbox admission; its
     # idempotency record is committed before any remote prompt dispatch.

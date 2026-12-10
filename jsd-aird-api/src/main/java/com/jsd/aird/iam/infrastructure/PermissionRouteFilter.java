@@ -68,6 +68,16 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             return;
         }
         var filePath = request.getRequestURI();
+        if ("POST".equals(request.getMethod()) && "/api/v1/search/files".equals(filePath)) {
+            // The system catalog applies the source module's record permission to every hit.
+            chain.doFilter(request,response);
+            return;
+        }
+        if (filePath.matches("/api/v1/translations/(uploads|check|jobs|original|content|comparison|archive)")) {
+            // The translation endpoints authorize each source, including every archive entry.
+            chain.doFilter(request, response);
+            return;
+        }
         if ("GET".equals(request.getMethod()) && filePath.matches(
                 "/api/v1/files/workbook-images/[0-9a-fA-F-]{36}/[a-f0-9]{64}\\.(png|jpg|jpeg|gif|bmp)")) {
             // WorkbookImageStorage checks the source record and organization before returning the image.
@@ -826,6 +836,12 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             return permission("ai.formula.predict", "AI_FORMULA", "USE");
         if (path.equals("/api/v1/ai/rnd/experiment-optimizations") && method.equals("POST"))
             return permission("ai.experiment.optimize", "AI_EXPERIMENT", "USE");
+        if (path.matches("/api/v1/ai/rnd/source-tables/optimization/(upload|manual)") && method.equals("POST"))
+            return permission("ai.experiment.optimize", "AI_EXPERIMENT", "WRITE");
+        if (path.matches("/api/v1/ai/rnd/source-tables/modeling/(upload|manual)") && method.equals("POST"))
+            return permission("ai.training.operate", "AI_TRAINING", "OPERATE");
+        if (path.equals("/api/v1/ai/rnd/optimization-tasks") || path.startsWith("/api/v1/ai/rnd/optimization-tasks/"))
+            return permission("ai.experiment.optimize", "AI_EXPERIMENT", read ? "READ" : "WRITE");
         if (path.startsWith("/api/v1/ai/rnd/modeling-workbench/datasets") && read)
             return permission("ai.modeling.read", "AI_MODELING", "READ");
         if (method.equals("POST") && (path.matches("/api/v1/ai/rnd/modeling-workbench/datasets/[0-9a-f-]{36}/selection")

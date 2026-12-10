@@ -12,14 +12,20 @@ from jsd_aird_ai.settings import Settings
 MATERIALS = ["829e5306-ada7-4949-b7a4-3d571df9ca8c", "f44a3459-05c1-4958-a246-b5736c0aa682", "fa09039b-f0a2-48bd-9acc-71ed839ce94d"]
 
 
-def setup_model(tmp_path, monkeypatch, categorical=False, fixed_value=None):
+def setup_model(tmp_path, monkeypatch, categorical=False, fixed_value=None, phased=False, unbound=False):
     # The training-pipeline suite covers all learners; these tests exercise real
     # persisted numeric/category models through formula generation and scoring.
     factory = runtime.workbench_candidates
     monkeypatch.setattr(runtime, "workbench_candidates", lambda *args: factory(*args)[:1])
     api = TestClient(create_app(Settings(allow_file_urls=True, model_threads=1)))
-    columns = [dict(code=f"formula:{material}", name=name, kind="NUMERIC", unit="%")
+    columns = [dict(code=f"synthesis:formula:{material}|g|mass_amount" if phased else f"formula:{material}",
+                    name=name, kind="NUMERIC", unit="%")
                for material, name in zip(MATERIALS, ["树脂 A 比例", "树脂 B 比例", "助剂比例"])]
+    material_keys = MATERIALS
+    if unbound:
+        for index, column in enumerate(columns):
+            column["code"] = f"synthesis:ratio-unmapped:dataset:ingredient-{index}|g|mass_amount"
+        material_keys = [f'column:{column["code"]}' for column in columns]
     columns += [dict(code="temperature", name="温度", kind="NUMERIC", unit="°C"),
                 dict(code="substrate", name="基材", kind="CATEGORICAL")]
     rows = []
@@ -49,34 +55,38 @@ def setup_model(tmp_path, monkeypatch, categorical=False, fixed_value=None):
         fields.append(dict(fieldVersionId=f"field-{index}", code=column["code"], name=column["name"], unit=column.get("unit"),
                            valueType="NUMBER" if column["kind"] == "NUMERIC" else "CATEGORY", required=True,
                            acquisitionTiming="PRE_EXPERIMENT", semanticKey=column["code"], testMethods=[], testStage="",
-                           **(dict(materialId=MATERIALS[index], materialCode=f"R-{index}", compositionBasis="MASS_PERCENT") if index < 3 else {}),
-                           encoding=dict(formulaMaterialId=MATERIALS[index]) if index < 3 else {}))
+                           **(dict(materialId=MATERIALS[index], materialCode=f"R-{index}", compositionBasis="MASS_PERCENT") if index < 3 and not unbound else {}),
+                           encoding=dict(formulaMaterialId=material_keys[index]) if index < 3 else {}))
     binding = dict(target=ref | dict(code="coating", valueType="CATEGORICAL" if categorical else "CONTINUOUS", unit=None,
                                     classes=["优", "良"] if categorical else [], observationSemantics={}),
                    modelVersionId="model-1", modelBundle=trained.json()["modelBundle"],
                    inputScheme=ref | dict(targetVersionId="version-1", fields=fields),
-                   materialDictionary=ref | dict(materials=[dict(materialId=material, code=material, encoderIndex=index) for index, material in enumerate(MATERIALS)]),
+                   materialDictionary=ref | dict(materials=[dict(materialId=material, code=material, encoderIndex=index) for index, material in enumerate(material_keys)]),
                    applicabilityDomain=trained.json()["applicabilityDomain"] | dict(nearBoundaryRatio=.05))
     if fixed_value is not None:
         fields[-1]['encoding'] = dict(formulaMaterialId=fixed_id)
         binding['materialDictionary']['materials'].append(dict(materialId=fixed_id, code='STABILIZER', encoderIndex=3))
     formula = dict(basis="MASS_PERCENT", compositionComplete=True, recordedTotal=100,
-                   components=[dict(materialId=material, ratio=value, unit="PERCENT", amountKnown=True) for material, value in zip(MATERIALS, [35, 25, 40])])
+                   components=[dict(materialId=material, ratio=value, unit="PERCENT", amountKnown=True) for material, value in zip(material_keys, [35, 25, 40])])
     request = dict(contractVersion="formula-model.v2", requestId="inverse", seed=17, runId="formula-run", mode="FORMULA_PREDICTION", candidateCount=3,
                    baselineFormula=formula, fixedInputs=dict(temperature=24, substrate="PET"),
                    goals=[dict(targetId="version-1", operator="MATCH" if categorical else "AT_LEAST", mandatory=True, weight=1,
                                value=dict(label="优") if categorical else 100, minimumProbability=.5 if categorical else None)],
                    constraints={}, searchSpace=dict(variableMaterials=[dict(materialId=material, minimum=low, maximum=high)
-                                                                        for material, low, high in zip(MATERIALS, [20, 20, 10], [60, 45, 60])]), modelBindings=[binding])
+                                                                        for material, low, high in zip(material_keys, [20, 20, 10], [60, 45, 60])]), modelBindings=[binding])
     if fixed_value is not None:
         formula['components'][2]['ratio'] -= fixed_value
         formula['components'].append(dict(materialId=fixed_id, ratio=fixed_value, unit='PERCENT', amountKnown=True))
     return api, request, output
 
 
-@pytest.mark.parametrize("categorical", [False, True])
-def test_registered_workbench_generates_and_scores_real_formula_candidates(tmp_path, monkeypatch, categorical):
-    api, request, output = setup_model(tmp_path, monkeypatch, categorical)
+@pytest.mark.parametrize(("categorical", "phased", "unbound"), [
+    (False, False, False), (True, False, False), (False, True, False), (False, True, True),
+])
+def test_registered_workbench_generates_and_scores_real_formula_candidates(
+        tmp_path, monkeypatch, categorical, phased, unbound):
+    api, request, output = setup_model(tmp_path, monkeypatch, categorical, phased=phased, unbound=unbound)
+    material_keys = [component["materialId"] for component in request["baselineFormula"]["components"]]
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
     response = api.post("/internal/v2/models/recommend", json=request)
     assert response.status_code == 200, response.text
@@ -89,14 +99,14 @@ def test_registered_workbench_generates_and_scores_real_formula_candidates(tmp_p
         components = candidate["formula"]["components"]
         ratios = {item["materialId"]: item["ratio"] for item in components}
         assert sum(ratios.values()) == pytest.approx(100, abs=1e-6)
-        assert set(ratios) == set(MATERIALS)
+        assert set(ratios) == set(material_keys)
         assert candidate["inputs"] == dict(temperature=24, substrate="PET")
         prediction = candidate["results"][0]["result"]
         if categorical:
             assert prediction["label"] == "优"
             predictions.append(prediction["probabilities"]["优"])
         else:
-            expected = 1.7 * ratios[MATERIALS[0]] + .8 * ratios[MATERIALS[1]] + .4 * ratios[MATERIALS[2]] + 15
+            expected = 1.7 * ratios[material_keys[0]] + .8 * ratios[material_keys[1]] + .4 * ratios[material_keys[2]] + 15
             assert prediction["value"] == pytest.approx(expected, abs=1e-6)
             assert prediction["value"] >= 100
             predictions.append(prediction["value"])

@@ -40,7 +40,7 @@ class LocalBusinessAccessTest {
             assertThat(access.allowed(admin, "QUALITY_COA", "EXPORT")).isTrue();
             assertThat(access.allowed(admin, "AI_PREDICTION", "EXECUTE")).isTrue();
             assertThat(access.allowed(admin, "AI_FORMULA_DESIGN", "READ")).isTrue();
-            assertThat(access.allowed(admin, "AI_EXPERIMENT_OPTIMIZATION", "EXECUTE")).isTrue();
+            assertThat(access.allowed(admin, "AI_EXPERIMENT_OPTIMIZATION", "EXECUTE")).isFalse();
             assertThat(access.allowed(admin, "SHIPMENT", "WRITE")).isFalse();
             assertThat(access.allowed(admin, "SHIPMENT", "EXECUTE")).isFalse();
             assertThat(access.allowed(admin, "UNREGISTERED", "READ")).isFalse();

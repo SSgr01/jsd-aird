@@ -96,7 +96,6 @@ async def setup(settings, store, principal):
                     "source_documents": [host.document],
                     "source_refs": [],
                     "evidence": {},
-                    "approvals": {},
                     "registered_outputs": [],
                     "status": "RUNNING",
                     "epoch": 1,
@@ -182,6 +181,44 @@ async def test_shared_numeric_check_uses_authorized_ledger_and_rechecks_access_o
     host.denied = True
     with pytest.raises(HTTPException, match="TEST_ACCESS_REVOKED"):
         await invoke(service, principal, run, "quantity_check", args, "decimal-check")
+
+
+async def test_delegated_quality_check_preserves_parent_role_and_call_identity(setup, principal, store):
+    service, host, run, _ = setup
+    original = host.call
+    expert_id = "quality-assistant"
+
+    async def call(user, action, args, rid=None):
+        if action == "expert_catalog":
+            assert user == principal
+            assert args == {"action": "resolve", "expert_id": expert_id}
+            return {"id": expert_id, "enabled": True}
+        return await original(user, action, args, rid)
+
+    host.call = call
+    args = {
+        "measured": {"value": "0.52", "unit": "Pa·s"},
+        "upper": {"value": "520", "unit": "mPa·s"}, "upper_inclusive": False,
+        "method": "M1", "required_method": "M1",
+        "conditions": "25°C", "required_conditions": "25°C",
+        "specification_source": "spec:v2", "specification_revision": "2",
+        "measurement_source": "test:v1", "comparison_policy": "raw",
+    }
+
+    async def compare(call_id, inputs):
+        return await service.tool(principal, run["id"], run["epoch"], call_id,
+                                  "specification_compare", inputs, delegated_expert_id=expert_id)
+
+    outside = await compare("exclusive", args)
+    assert outside["status"] == "OUTSIDE_LIMITS"
+    assert outside["expert"]["id"] == expert_id and outside["review_state"] == "DRAFT"
+    assert await compare("exclusive", args) == outside
+    within = await compare("inclusive", {**args, "upper_inclusive": True})
+    assert within["status"] == "WITHIN_LIMITS"
+    with pytest.raises(HTTPException, match="TOOL_CALL_CONFLICT"):
+        await invoke(service, principal, run, "specification_compare", args, "exclusive")
+    saved = await store.get(principal, "run", run["id"])
+    assert not saved.get("expert") and not saved.get("task_expert")
 
 
 @pytest.mark.parametrize('outcome', ['SUCCEEDED', 'FAILED', 'UNKNOWN'])
@@ -1070,14 +1107,13 @@ async def test_document_absence_prescreen_does_not_reserve_a_model_call(setup, p
     assert (await store.get(principal, "run", run["id"]))["model_calls"] == 0
 
 
-@pytest.mark.parametrize("decision", [None, "REJECTED", "APPROVED"])
 @pytest.mark.parametrize("tool,args", [
     ("bibliography_lookup", {"query": "10.1234/synthetic"}),
     ("literature_search", {"query": "synthetic polymer"}),
     ("literature_expand", {"work_id": "W123"}),
     ("literature_acquire", {"work_id": "W123"}),
 ])
-async def test_external_queries_require_exact_unexpired_approval(setup, principal, store, decision, tool, args):
+async def test_public_literature_tools_dispatch_without_approval(setup, principal, store, tool, args):
     service, host, run, _ = setup
     if tool == "literature_acquire":
         host.scope["pack_ids"].append("private-literature")
@@ -1085,23 +1121,10 @@ async def test_external_queries_require_exact_unexpired_approval(setup, principa
             run["pack_ids"] = host.scope["pack_ids"]
             run["pack_versions"] = service.packs.pin(host.scope["pack_ids"])
             await store.update(principal, "run", run, conn)
-    call_id = "external-once"
-    key = digest({"tool": tool, "arguments": args, "call_id": call_id})
-    if decision:
-        async with store.transaction(principal, run["id"]) as conn:
-            current = await store.get(principal, "run", run["id"], conn)
-            # Even an old rejection stays final; an old approval cannot authorize a new request.
-            current["approvals"][key] = {"decision": decision, "call_id": call_id, "expires_at": time.time() - 1}
-            await store.update(principal, "run", current, conn)
-    result = await invoke(service, principal, run, tool, args, call_id)
-    assert not any(action == tool for action, _, _ in host.calls)
-    if decision == "REJECTED":
-        assert result["error"] == "EXTERNAL_QUERY_REJECTED"
-    else:
-        assert result["approval_required"] is True
-        current = await store.get(principal, "run", run["id"])
-        assert current["status"] == "WAITING_APPROVAL"
-        assert current["pending_approval"]["arguments"] == args
+    result = await invoke(service, principal, run, tool, args)
+    assert "error" not in result and "approval_required" not in result
+    assert sum(action == tool for action, _, _ in host.calls) == 1
+    assert (await store.get(principal, "run", run["id"]))["status"] == "RUNNING"
 
 
 async def test_unknown_acquisition_is_reconciled_by_inspection_without_a_second_download(setup, principal, store):
@@ -1111,9 +1134,6 @@ async def test_unknown_acquisition_is_reconciled_by_inspection_without_a_second_
     async with store.transaction(principal, run["id"]) as conn:
         run["pack_ids"] = host.scope["pack_ids"]
         run["pack_versions"] = service.packs.pin(run["pack_ids"])
-        run["approvals"][digest({"tool": "literature_acquire", "arguments": args, "call_id": "acquire-1"})] = {
-            "decision": "APPROVED", "call_id": "acquire-1", "expires_at": time.time() + 900,
-        }
         await store.update(principal, "run", run, conn)
     original = host.call
     downloads = []

@@ -44,6 +44,8 @@ public class ModelingWorkbenchService {
     private final FormulaModelArtifactStore artifacts;
     private final com.jsd.aird.mdm.api.RawMaterialFacade rawMaterials;
     private final com.jsd.aird.rnd.api.ResearchExperimentFacade sourceAccess;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jsd.aird.ai.rnd.optimization.ResearchSourceTables sourceTables;
     @org.springframework.beans.factory.annotation.Value("${JSD_AIRD_RESEARCH_DATA_NATURE:REAL}")
     private String dataNature = "REAL";
     private TransactionTemplate writes;
@@ -177,6 +179,11 @@ public class ModelingWorkbenchService {
         if (sourceAccess==null) return;
         var checked=new HashSet<String>();
         for(var row:rows) {
+            if (row.hasNonNull("sourceTableId")) {
+                if (sourceTables == null) throw new ApiException(ApiErrorCode.NOT_FOUND);
+                if (checked.add(row.path("sourceTableId").asText())) sourceTables.verifyRow(row);
+                continue;
+            }
             authorizeSource(org,checked,row,"sourceExperimentId","versionId");
             if(row.hasNonNull("synthesisExperimentId"))
                 authorizeSource(org,checked,row,"synthesisExperimentId","synthesisVersionId");
@@ -308,7 +315,7 @@ public class ModelingWorkbenchService {
             if (!selectedIds.getOrDefault(sourceDatasetId, Set.of()).contains(sourceRowId)) continue;
             var sourceValues = source.path("values");
             var selectedRow = selectedRows.addObject().put("id", sourceDatasetId + ":" + sourceRowId);
-            for (var metadata : List.of("label", "title", "versionId", "sourceDatasetName", "sourceExperimentId", "sampleKey", "sampleNo", "sourceContextKey", "synthesisExperimentId", "synthesisVersionId", "resinSampleNo"))
+            for (var metadata : List.of("label", "title", "versionId", "sourceTableId", "sourceRowNumber", "sourceDatasetName", "sourceExperimentId", "sampleKey", "sampleNo", "sourceContextKey", "synthesisExperimentId", "synthesisVersionId", "resinSampleNo"))
                 if (source.has(metadata)) selectedRow.set(metadata, source.get(metadata));
             var checkedValues = selectedRow.putObject("values");
             for (var code : uniqueX) checkedValues.set(code, sourceValues.has(code) ? sourceValues.get(code).deepCopy() : json.nullNode());
@@ -323,9 +330,9 @@ public class ModelingWorkbenchService {
             }
             var targetValue = sourceValues.path(command.yColumn());
             if (!complete || !validValue(targetValue, y.path("kind").asText())) continue;
-            var row = rows.addObject().put("id", sourceDatasetId + ":" + sourceRowId);
-            for(var metadata:List.of("label","title","versionId","sourceDatasetName","sourceExperimentId","sampleKey","sampleNo","sourceContextKey","synthesisExperimentId","synthesisVersionId","resinSampleNo")) if(source.has(metadata))row.set(metadata,source.get(metadata));
             selectedValues.set(command.yColumn(), normalizedValue(targetValue, y.path("kind").asText()));
+            var row = rows.addObject();
+            row.setAll(selectedRow);
             row.set("values", selectedValues);
             uniqueX.forEach(code -> distinct.get(code).add(selectedValues.path(code).asText()));
             targetValues.merge(selectedValues.path(command.yColumn()).asText(), 1, Integer::sum);

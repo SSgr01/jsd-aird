@@ -198,6 +198,8 @@ def create_app(settings=None, store=None, service=None):
 
     @app.post(PREFIX + "/runs", status_code=202)
     async def create(body: RunRequest, user=Depends(principal), idempotency_key: str = Header()):
+        if body.profile != "agent":
+            raise HTTPException(403, "TASK_PROFILE_REQUIRED")
         run = await service.create_run(user, body, idempotency_key)
         return public_run(run)
 
@@ -312,7 +314,7 @@ def create_app(settings=None, store=None, service=None):
             result = await delete_session(store, user, body)
             await service.memory.forget_session(user, body["session_id"])
             return result
-        if body.get("session_id") and action in {"register", "admit", "admission-state", "admission-renew", "admission-release", "run-state", "run-diagnostics", "ownership", "restore", "auxiliary-admit", "gate", "tool", "native-tool"}:
+        if body.get("session_id") and action in {"register", "admit", "admission-state", "admission-renew", "admission-release", "run-state", "run-diagnostics", "run-translations", "ownership", "restore", "auxiliary-admit", "gate", "tool", "native-tool", "assistant-route"}:
             from aird_agent.core.session_deletion import require_session_available
             await require_session_available(store, user, body["session_id"])
         if user.scope == "folder-conversion":
@@ -377,9 +379,11 @@ def create_app(settings=None, store=None, service=None):
                 await service.memory.preferences(user, initialize=True)
             context = await service.java(user, "runtime_context", {"profile": body["profile"], "context_refs": []})
             packs = context["pack_ids"]
-            return {"tools": service.packs.tools(packs),
+            from aird_agent.hosts.jsd.assistant_profile import assistant_tools
+            tools = service.packs.tools(packs)
+            return {"tools": tools, "assistant_tools": assistant_tools(tools),
                 "instructions": "你是企业研发助手。只使用当前用户授权的资料。", "max_output_tokens": settings.model_output_tokens,
-                "max_tool_characters": service.tool_character_budget,
+                "max_tool_characters": service.tool_character_budget, "sandbox_enabled": settings.sandbox_enabled,
                 "web_search_available": (await service.host_call(user, "web_search_status")).get("available", False)}
         if action == "bind":
             return await service.bind_session(user, body["run_id"], body["session_id"])
@@ -401,6 +405,16 @@ def create_app(settings=None, store=None, service=None):
                 raise HTTPException(403,"SESSION_NOT_OWNED")
             return await (service.cancel(user,run["id"]) if action=="run-cancel"
                           else service.resume(user,run["id"],expected_turn=body.get("turn")))
+        if action == "run-translations":
+            conversation = await service.session_conversation(user, body["session_id"])
+            if not conversation:
+                return {"files": []}
+            turn = body.get("turn")
+            if type(turn) is not int or turn < 0:
+                raise HTTPException(422, "INVALID_TURN")
+            await service.authorize_conversation(user, conversation)
+            from aird_agent.capabilities.file_translation import translation_receipts
+            return {"files": await translation_receipts(store, user, conversation["id"], turn)}
         if action in {"run-state", "run-diagnostics"}:
             conversation = await service.session_conversation(user, body["session_id"])
             if not conversation:
@@ -413,6 +427,8 @@ def create_app(settings=None, store=None, service=None):
             await service.authorized_topic(user,run,execution=False)
             value = await service.admission.state(user,rid)
             value.update(message=public_failure(run.get("error"), run), retryable=retryable_failure(run))
+            if run.get("task_expert_source") == "named":
+                value["named_expert"] = {"name": run["task_expert"]["name"], "turn": run.get("dsh_turn")}
             if action == "run-diagnostics":
                 if user.role.upper() not in {"ADMIN", "SUPER_ADMIN", "SYSTEM_ADMIN"}:
                     raise HTTPException(403,"ADMIN_REQUIRED")
@@ -424,6 +440,8 @@ def create_app(settings=None, store=None, service=None):
             return await service.register_step(user, body)
         if action == "output-repair":
             return await service.begin_output_repair(user, body)
+        if action == "assistant-route":
+            return await service.record_assistant_route(user, body)
         if action in {"restore", "ownership"}:
             conversation = await service.session_conversation(user, body["session_id"])
             if not conversation:
@@ -464,9 +482,6 @@ def create_app(settings=None, store=None, service=None):
             await service.authorized_topic(user, run)
             return {"verified": await service.bindings.files.verified_record_export(
                 user, run, storage_path(body.get("path", "")), body.get("sha256"), body.get("script_sha256"))}
-        if action == "literature-approval":
-            from aird_agent.capabilities.literature.approval import native_literature_approval
-            return await native_literature_approval(service, user, body)
         if action == "auxiliary-admit":
             return await service.admit_auxiliary(user, body)
         if action in {"model-result", "auxiliary-result"}:
@@ -518,7 +533,8 @@ def create_app(settings=None, store=None, service=None):
                                       native=True, file_checkpoint=body.get("file_checkpoint") is True)
         if action == "tool":
             run = await service.session_run(user, body)
-            return await service.tool(user, run["id"], run["epoch"], body["call_id"], body["name"], body["arguments"])
+            return await service.tool(user, run["id"], run["epoch"], body["call_id"], body["name"], body["arguments"],
+                                      **({"delegated_expert_id": body["delegated_expert_id"]} if "delegated_expert_id" in body else {}))
         if action == "event":
             return await service.project_event(user, body)
         if action == "stream":
@@ -557,10 +573,12 @@ def public_run(run):
         **{
             k: v
             for k, v in run.items()
-            if k not in {"principal", "failure_diagnostic", "admission_resume"}
+            if k not in {"principal", "failure_diagnostic", "admission_resume", "assistant_route"}
         },
+        **({"assistantRoute": (run.get("assistant_route") or {}).get("route")} if run.get("profile") == "assistant" else {}),
         **{
-            key: public_answer(normalize_citations(run[key], run.get("evidence", {})), run.get("evidence", {}))
+            key: run[key] if run.get("profile") == "assistant"
+                 else public_answer(normalize_citations(run[key], run.get("evidence", {})), run.get("evidence", {}))
             for key in ("result", "last_text")
             if isinstance(run.get(key), str)
         },

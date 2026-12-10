@@ -16,6 +16,15 @@ export function sameOwner(a, b) {
 }
 export function requireSameOrigin(request, origin) {
   const supplied = request.headers.origin;
+  const publicUrl = new URL(origin);
+  // The local frontend is available under two hostnames. Keep each request
+  // same-origin with its own Host and leave deployed HTTPS origins exact.
+  const loopbackAlias = publicUrl.hostname === 'localhost' ? '127.0.0.1'
+    : publicUrl.hostname === '127.0.0.1' ? 'localhost' : null;
+  if (publicUrl.protocol === 'http:' && publicUrl.port && loopbackAlias) {
+    publicUrl.hostname = loopbackAlias;
+    if (request.headers.host === publicUrl.host) origin = publicUrl.origin;
+  }
   if (supplied && supplied !== origin) throw Object.assign(new Error('ORIGIN_DENIED'), { status: 403 });
   if (request.headers['sec-fetch-site'] === 'cross-site') throw Object.assign(new Error('ORIGIN_DENIED'), { status: 403 });
   if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && supplied !== origin) {

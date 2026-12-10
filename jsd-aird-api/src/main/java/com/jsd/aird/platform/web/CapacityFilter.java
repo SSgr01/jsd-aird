@@ -57,16 +57,22 @@ public class CapacityFilter extends OncePerRequestFilter {
                     || path.equals("/api/v1/ai/rnd/modeling-workbench/paired-selection");
             boolean researchSubmission=path.equals("/api/v1/ai/rnd/experiment-optimizations") && !read
                     || path.equals("/api/v1/ai/rnd/modeling-workbench/runs") && !read;
-            boolean importValidation=path.matches("/api/v1/data/(?:experiment-import-jobs|import-jobs)/[0-9a-fA-F-]+/(?:commit|mappings)")
+            boolean optimizationDefinition=request.getMethod().equals("PUT")
+                    && path.matches("/api/v1/ai/rnd/optimization-tasks/[0-9a-fA-F-]+/definition");
+            boolean importValidation=(path.matches("/api/v1/data/(?:experiment-import-jobs|import-jobs)/[0-9a-fA-F-]+/(?:commit|mappings)")
                     && (request.getMethod().equals("POST") && path.endsWith("/commit")
-                        || request.getMethod().equals("PUT") && path.endsWith("/mappings"));
+                        || request.getMethod().equals("PUT") && path.endsWith("/mappings")))
+                    || (request.getMethod().equals("POST")
+                        && path.matches("/api/v1/data/sources/[0-9a-fA-F-]+/publication/(?:confirm|submit)"));
             boolean importPreview=read
                     && path.matches("/api/v1/data/(?:experiment-import-jobs|import-jobs)/[0-9a-fA-F-]+/preview");
             boolean experimentReview=request.getMethod().equals("POST")
                     && path.matches("/api/v1/experiments/[0-9a-fA-F-]+/(?:confirm-data|submit-review|approve|return)");
             boolean experimentWorkbookReview=read
                     && path.matches("/api/v1/experiments/[0-9a-fA-F-]+/(?:data-review|presentation)");
-            boolean expensive=upload || experimentMerge || workspaceCommand || datasetProjection || researchSubmission || importValidation || importPreview || experimentReview || experimentWorkbookReview || path.endsWith("/re-extract") || path.endsWith("/publish") || path.endsWith("/export") || path.endsWith("/rollback");
+            boolean fileSearch=request.getMethod().equals("POST")
+                    && (path.equals("/api/v1/search/files") || path.equals("/api/v1/assistant/file-search"));
+            boolean expensive=upload || experimentMerge || workspaceCommand || datasetProjection || researchSubmission || optimizationDefinition || importValidation || importPreview || experimentReview || experimentWorkbookReview || fileSearch || path.endsWith("/re-extract") || path.endsWith("/publish") || path.endsWith("/export") || path.endsWith("/rollback");
             leases.add((stream?streams:requests).enter(limits.admissionMillis()));
             // Import preview reads staged database metadata; it does not parse documents.
             // Keep its large-response budget, but do not block opening other records

@@ -38,6 +38,12 @@ class KnowledgeDocumentFormatsTest {
             row.createCell(0).setCellValue("Sample");
             row.createCell(1).setCellValue(25.0);
             row.createCell(2).setCellFormula("B1*2");
+            var inline = row.createCell(3);
+            inline.getCTCell().setT(org.openxmlformats.schemas.spreadsheetml.x2006.main.STCellType.INLINE_STR);
+            inline.getCTCell().addNewIs().setT("Inline sample");
+            var style = workbook.createCellStyle();
+            style.setWrapText(true);
+            inline.setCellStyle(style);
             workbook.write(out);
         }
         var result = formats.translate(input, "source.xlsx", "", "xlsx", "xlsx", Languages.DEFAULT, ignored -> {});
@@ -47,6 +53,8 @@ class KnowledgeDocumentFormatsTest {
             assertThat(row.getCell(1).getNumericCellValue()).isEqualTo(25.0);
             assertThat(row.getCell(2).getCellType()).isEqualTo(CellType.FORMULA);
             assertThat(row.getCell(2).getCellFormula()).isEqualTo("B1*2");
+            assertThat(row.getCell(3).getStringCellValue()).isEqualTo("译Inline sample");
+            assertThat(row.getCell(3).getCellStyle().getWrapText()).isTrue();
         }
     }
 

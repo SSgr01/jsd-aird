@@ -210,7 +210,8 @@ export function KnowledgeDocumentPage() {
     <DocumentComparisonViewer
       key={`${item.id}:${Boolean(publicationId)}`}
       preferOriginal
-      reader={{ hasResult: Boolean(publicationId), context: viewingHistory ? `历史版本 #${publicationNumber}` : undefined }}
+      reader={{ hasResult: Boolean(publicationId), showPaneTitles: false,
+        context: viewingHistory ? `历史版本 #${publicationNumber}` : undefined }}
       resultTabLabel="确认内容"
       resultTitle="确认内容"
       original={sourceVersionId ? <OriginalDocumentViewer

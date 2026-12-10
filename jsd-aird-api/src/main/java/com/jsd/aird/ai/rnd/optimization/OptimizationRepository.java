@@ -80,7 +80,7 @@ public class OptimizationRepository {
     public List<HistoryRecordRow> historyRecords(UUID org, UUID templateVersionId) {
         return jdbc.query("""
             SELECT e.id experiment_id,v.id version_id,e.experiment_no,e.title,
-                   (v.edit_model_jsonb - ARRAY['blankDocument','templateInstance']) AS edit_model_jsonb,v.created_at
+                   (v.edit_model_jsonb - ARRAY['blankDocument','templateInstance','sourceContexts']) AS edit_model_jsonb,v.created_at
             FROM rnd.experiment e
             JOIN rnd.experiment_version v ON v.organization_id=e.organization_id AND v.id=e.current_version_id
             JOIN tpl.template_version tv ON tv.id=v.template_version_id
@@ -197,6 +197,58 @@ public class OptimizationRepository {
     }
     public Optional<RunRow> byId(UUID org, UUID user, UUID id) {
         return jdbc.query("SELECT * FROM ai.research_run_v2 WHERE organization_id=? AND created_by=? AND id=? AND run_type='EXPERIMENT_OPTIMIZATION'",this::run,org,user,id).stream().findFirst();
+    }
+    public Optional<UUID> nextHistoricalRoundId(UUID org, UUID user, UUID parent) {
+        return jdbc.queryForList("""
+                SELECT id FROM ai.research_run_v2
+                 WHERE organization_id=? AND created_by=? AND parent_run_id=?
+                   AND run_type='EXPERIMENT_OPTIMIZATION' AND request_jsonb->>'mode'='HISTORICAL_GP_BO'
+                   AND execution_status IN ('QUEUED','RUNNING','SUCCEEDED')
+                 ORDER BY created_at DESC, id LIMIT 1
+                """, UUID.class, org, user, parent).stream().findFirst();
+    }
+    UUID bayesianTaskId(UUID org, UUID user, UUID run) {
+        return jdbc.queryForList("""
+                WITH RECURSIVE ancestry AS (
+                    SELECT id, parent_run_id FROM ai.research_run_v2
+                    WHERE organization_id=? AND created_by=? AND id=?
+                    UNION
+                    SELECT p.id, p.parent_run_id FROM ai.research_run_v2 p JOIN ancestry a ON p.id=a.parent_run_id
+                    WHERE p.organization_id=? AND p.created_by=?
+                ) SELECT id FROM ancestry WHERE parent_run_id IS NULL
+                """, UUID.class, org, user, run, org, user).stream().findFirst()
+                .orElseThrow(() -> new com.jsd.aird.shared.error.ApiException(com.jsd.aird.shared.error.ApiErrorCode.NOT_FOUND));
+    }
+
+    void lockBayesianTask(UUID org, UUID task) {
+        jdbc.queryForObject("SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(?, 0))) AS task_lock",
+                Integer.class, org + ":bayesian-task:" + task);
+    }
+
+    boolean bayesianTaskEnded(UUID org, UUID task) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM ai.bayesian_task_ending WHERE organization_id=? AND task_id=?)",
+                Boolean.class, org, task));
+    }
+
+    List<UUID> skippedBayesianGroups(UUID org, UUID run) {
+        return jdbc.queryForList("""
+                SELECT candidate_id FROM ai.bayesian_group_skip WHERE organization_id=? AND research_run_id=?
+                """, UUID.class, org, run);
+    }
+    public List<JsonNode> priorHistoricalConditions(UUID org, UUID user, UUID previousRun) {
+        return jdbc.query("""
+                WITH RECURSIVE chain AS (
+                    SELECT id,parent_run_id FROM ai.research_run_v2
+                     WHERE organization_id=? AND created_by=? AND id=?
+                    UNION
+                    SELECT p.id,p.parent_run_id FROM ai.research_run_v2 p JOIN chain ON p.id=chain.parent_run_id
+                     WHERE p.organization_id=? AND p.created_by=?
+                )
+                SELECT c.fixed_inputs_jsonb FROM ai.research_candidate_v2 c JOIN chain ON c.research_run_id=chain.id
+                 WHERE c.organization_id=? AND c.search_strategy='HISTORICAL_BO'
+                 ORDER BY c.research_run_id,c.candidate_no
+                """, (rs, index) -> read(rs, "fixed_inputs_jsonb"), org, user, previousRun, org, user, org);
     }
     public Optional<RunRow> any(UUID org, UUID id) {
         return jdbc.query("SELECT * FROM ai.research_run_v2 WHERE organization_id=? AND id=? AND run_type='EXPERIMENT_OPTIMIZATION'",this::run,org,id).stream().findFirst();

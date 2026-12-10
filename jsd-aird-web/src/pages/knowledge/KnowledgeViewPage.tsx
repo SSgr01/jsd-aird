@@ -6,7 +6,8 @@ import { selectionSnapshot } from '@/services/query/selection-snapshot';
 import { useBusinessQuery } from '@/services/query/use-business-query';
 import { useListKeyword, useListUrl } from '@/services/query/use-list-url';
 import { DeleteOutlined, DownloadOutlined, EditOutlined, MoreOutlined, FilePdfOutlined, FileWordOutlined, FileExcelOutlined, FolderOpenOutlined, LinkOutlined, RedoOutlined, SearchOutlined, SafetyCertificateOutlined, StopOutlined, TagsOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
-import { App, Button, Dropdown, Input, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Dropdown, Input, Modal, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -16,13 +17,35 @@ import { usePermission } from '@/components/auth/usePermission';
 import { ProjectRelationPicker } from '@/components/project-relations/ProjectRelationPicker';
 import '@/components/project-relations/project-relation-picker.css';
 import { downloadBlob } from '@/services/files/file-api';
-import { knowledgeApi, type KnowledgeCategory, type KnowledgeDocument, type RelatedProject } from '@/services/knowledge';
+import { knowledgeApi, type KnowledgeCategory, type KnowledgeDocument, type KnowledgeTranslationState, type RelatedProject } from '@/services/knowledge';
 import { getProjects } from '@/services/project/project-api';
 import { projectResourceApi, type ProjectRelationTarget } from '@/services/project/project-resource-api';
 import { KnowledgeReviewQueuePage } from './KnowledgeReviewQueuePage';
 import { KnowledgeDocumentEditor } from './KnowledgeDocumentEditor';
 import { KnowledgeBatchTagsModal } from './KnowledgeBatchTagsModal';
 import { canTranslateKnowledgeFile, knowledgePdfTranslationPath } from './knowledge-document-routing';
+import { createMultiFileTranslation, type TranslationSource } from './multi-file-translation.mjs';
+import { KnowledgeTranslationStates } from './KnowledgeTranslationStates';
+import { appEnv } from '@/app/config/env';
+import './multi-file-translation.css';
+
+const MultiFileTranslation = createMultiFileTranslation(React, Select);
+type TranslationRun = Pick<React.ComponentProps<typeof MultiFileTranslation>,
+  'sources' | 'initialSourceLanguage' | 'initialTargetLanguage' | 'initialRange'>;
+
+function toTranslationSource(item: KnowledgeDocument): TranslationSource {
+  const pdf = item.contentType.toLowerCase() === 'application/pdf';
+  const eligible = item.currentVersionId && canTranslateKnowledgeFile(item, item, item.reviewStatus === 'PUBLISHED');
+  let issue: string | undefined;
+  if (!eligible) {
+    if (!item.currentVersionId) issue = '没有可翻译的文件版本';
+    else if (item.lifecycleStatus !== 'ACTIVE') issue = '资料已停用';
+    else if (item.aiStatus !== 'APPROVED') issue = '资料尚未获得 AI 使用授权';
+    else if (!pdf && item.reviewStatus !== 'PUBLISHED') issue = '资料尚未发布';
+    else issue = '文件格式或大小不符合翻译条件';
+  }
+  return {name: item.originalName || item.title, documentId: item.id, versionId: item.currentVersionId, pdf, issue};
+}
 
 const scopes = [{ value: 'INTERNAL' as const, label: '内部资料' }, { value: 'EXTERNAL' as const, label: '外部资料' }];
 const reviewStatuses = ['PENDING_REVIEW', 'REJECTED', 'PUBLISHED', 'SUPERSEDED'];
@@ -74,6 +97,14 @@ export function KnowledgeViewPage() {
   const setSelected = (ids: string[]) => setSelectedDocuments(previous => selectionSnapshot(previous, ids, items));
   const [editingDocument, setEditingDocument] = useState<KnowledgeDocument>();
   const [batchTagsOpen, setBatchTagsOpen] = useState(false);
+  const [translationRun, setTranslationRun] = useState<TranslationRun>();
+  const openTranslation = () => setTranslationRun({ sources: selectedDocuments.map(toTranslationSource) });
+  const retryTranslation = (item: KnowledgeDocument, state: KnowledgeTranslationState) => setTranslationRun({
+    sources: [toTranslationSource(item)],
+    initialSourceLanguage: state.sourceLanguage,
+    initialTargetLanguage: state.targetLanguage,
+    initialRange: state.firstPage && state.lastPage ? { firstPage: state.firstPage, lastPage: state.lastPage } : undefined,
+  });
   const [projectId, setProjectId] = url.field<string | undefined>('projectId', undefined);
   const [relationEditor, setRelationEditor] = useState<{ item: KnowledgeDocument; targets: ProjectRelationTarget[] }>();
   const canViewCatalog = usePermission('knowledge.view');
@@ -92,6 +123,33 @@ export function KnowledgeViewPage() {
   const categoryQuery = useBusinessQuery('knowledge',{kind:'categories',scope},signal=>knowledgeApi.categories(scope,signal),{dictionary:true,live:true,enabled:canViewCatalog});
   const projectQuery = useBusinessQuery('projects',{kind:'options',page:1,size:100},signal=>getProjects({page:1,size:100},signal),{dictionary:true,enabled:canViewCatalog});
   const items = listQuery.data?.items ?? []; const categories = categoryQuery.data ?? []; const projects = projectQuery.data?.items ?? [];
+  const versionIds = items.map((item) => item.currentVersionId).filter(Boolean).sort();
+  const { data: translationStates, refetch: refetchTranslations } = useBusinessQuery('knowledge', { kind: 'translation-states', versionIds },
+    signal => knowledgeApi.translationStates(versionIds, signal), { enabled: canViewCatalog && versionIds.length > 0 });
+  const finishTranslationSubmission = (allAccepted: boolean) => {
+    if (versionIds.length) void refetchTranslations();
+    if (allAccepted) setTranslationRun((current) => current === translationRun ? undefined : current);
+  };
+  const translationsByVersion = useMemo(() => {
+    const index = new Map<string, KnowledgeTranslationState[]>();
+    for (const state of translationStates ?? []) {
+      const rows = index.get(state.versionId);
+      if (rows) rows.push(state);
+      else index.set(state.versionId, [state]);
+    }
+    return index;
+  }, [translationStates]);
+  const fileNameCell = (_: unknown, item: KnowledgeDocument) => <div className="knowledge-file-identity">
+    {fileIcon(item.contentType)}
+    <div className="knowledge-file-identity-text">
+      <div className="knowledge-file-title-line">
+        <Typography.Text strong ellipsis={{ tooltip: item.title }}>{item.title}</Typography.Text>
+        <KnowledgeTranslationStates documentId={item.id} name={item.originalName || item.title}
+          states={translationsByVersion.get(item.currentVersionId)} onRetry={(state) => retryTranslation(item, state)} />
+      </div>
+      <span className="binding-path">{item.originalName} · {(item.size / 1024).toFixed(0)} KB · V{item.currentVersionNo}{item.currentPublicationNo ? ` · 发布#${item.currentPublicationNo}` : ''}</span>
+    </div>
+  </div>;
   const tagOptions = useMemo(() => [...new Set(items.flatMap((item) => item.tags || []))], [items]);
   const [page,setPage] = url.pagination(listQuery.data?.total ?? 0);
   const loading = listQuery.isPending && canViewCatalog;
@@ -240,8 +298,8 @@ export function KnowledgeViewPage() {
     {canViewCatalog ? <>
     <div className="catalog-tabs" role="tablist" aria-label="资料范围">{scopes.map((item) => <Button key={item.value} type={scope === item.value ? 'primary' : 'default'} role="tab" aria-selected={scope === item.value} onClick={() => { setScope(item.value); setCategoryId('ALL'); }}>{item.label}</Button>)}</div>
     <CategoryCardGrid variant="compact" categories={cards} activeId={categoryId} onSelect={(id) => { setCategoryId(id); setPage((value) => ({ ...value, current: 1 })); }} onCreate={canCreateCategory ? () => setEditor({ mode: 'NEW' }) : undefined} onRename={canUpdateCategory ? (item) => setEditor({ mode: 'EDIT', item: categories.find((candidate) => candidate.id === item.id) }) : undefined} onDelete={canDeleteCategory ? (item) => { const category = categories.find((candidate) => candidate.id === item.id); if (category?.allowedActions?.includes('DELETE')) setDeleteItem(category); } : undefined} />
-    <CatalogListPanel title="资料文件" count={page.total} filters={<DesktopListFilters responsive labels={["所属项目","解析状态","生命周期","审核状态"]} advancedAfter={1}><Space wrap><Input allowClear prefix={<SearchOutlined />} placeholder="搜索文档、图片或音频" value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage((value) => ({ ...value, current: 1 })); }} /><Select allowClear showSearch optionFilterProp="label" popupMatchSelectWidth={false} classNames={{ popup: { root: 'project-relation-picker-dropdown' } }} placeholder="全部项目" value={projectId} onChange={(value) => { setProjectId(value); setPage((current) => ({ ...current, current: 1 })); }} options={projects.map((project) => ({ value: project.id, label: `${project.projectCode} · ${project.name}` }))} /><Select allowClear placeholder="全部解析状态" value={status} onChange={(value) => { setStatus(value); setPage((current) => ({ ...current, current: 1 })); }} options={Object.entries(statusLabels).map(([value, item]) => ({ value, label: item[0] }))} /><Select allowClear placeholder="全部生命周期" value={lifecycleStatus} onChange={(value) => { setLifecycleStatus(value); setPage((current) => ({ ...current, current: 1 })); }} options={[{ value: 'ACTIVE', label: '有效' }, { value: 'DISABLED', label: '已停用' }]} /><Select allowClear placeholder="审核状态" value={reviewStatus} onChange={changeReviewStatus} options={[{ value: 'PENDING_REVIEW', label: '待校对' }, { value: 'REJECTED', label: '已驳回' }, { value: 'PUBLISHED', label: '已发布' }, { value: 'SUPERSEDED', label: '已替代' }]} /><Button icon={<RedoOutlined />} onClick={resetFilters}>重置</Button></Space></DesktopListFilters>} actions={<><Typography.Text type="secondary">已选 {selected.length} 项</Typography.Text><Can permission="knowledge.view.update"><Dropdown menu={{ items: categories.map((category) => ({ key: category.id, label: category.name, onClick: () => void batchMove(category.id) })) }}><Button disabled={!selected.length}>批量移动</Button></Dropdown><Button icon={<TagsOutlined />} disabled={!selected.length} onClick={() => setBatchTagsOpen(true)}>批量标签</Button></Can><Can permission="ai.external"><Dropdown menu={{ items: [{ key: 'approve', label: '授权当前发布版', onClick: () => batchAi('APPROVE') }, { key: 'revoke', label: '撤销当前发布版授权', danger: true, onClick: () => batchAi('REVOKE') }] }}><Button icon={<SafetyCertificateOutlined />} disabled={!selected.length}>批量 AI 授权</Button></Dropdown></Can><Can permission="knowledge.export"><Button loading={exporting} icon={<DownloadOutlined />} disabled={!selected.length || selected.length > 200} onClick={() => void exportDocuments()}>批量导出</Button></Can><Can permission="knowledge.view.delete"><Button danger icon={<DeleteOutlined />} disabled={!selected.length} onClick={deleteSelected}>删除未发布草稿</Button></Can></>} loading={loading} error={loadError} onRetry={() => void load()}>
-      <Table className="catalog-knowledge-table" scroll={{ x: 1688 }} rowKey="id" rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)) }} dataSource={items} pagination={{ current: page.current, pageSize: page.pageSize, total: page.total, showSizeChanger: true, onChange: (current, pageSize) => setPage({ current, pageSize, total: page.total }) }} locale={{ emptyText: <ListEmptyState filtered={Boolean(keyword || projectId || status || lifecycleStatus || reviewStatus || (categoryId && categoryId !== 'ALL'))} onReset={resetFilters}  description="当前分类暂无符合条件的文件"><Can permission="knowledge.upload.create"><Button type="primary" ghost icon={<UploadOutlined />} onClick={() => navigate('/knowledge/library')}>上传文件</Button></Can></ListEmptyState> }} columns={[{ title: '文件名称', dataIndex: 'title', width: 330, ellipsis: true, render: (_, item) => <Space>{fileIcon(item.contentType)}<span><Typography.Text strong ellipsis={{ tooltip: item.title }}>{item.title}</Typography.Text><span className="binding-path">{item.originalName} · {(item.size / 1024).toFixed(0)} KB · V{item.currentVersionNo}{item.currentPublicationNo ? ` · 发布#${item.currentPublicationNo}` : ''}</span></span></Space> }, { title: '标签', width: 220, render: (_: unknown, item: KnowledgeDocument) => <Space wrap>{(item.tags || []).map((tag) => <Tag key={tag}>{tag}</Tag>)}</Space> }, { title: '当前分类', dataIndex: 'categoryName', width: 150, ellipsis: true, render: (value?: string) => value || '未分类' }, { title: '关联项目', width: 240, className: 'knowledge-related-projects-column', render: (_: unknown, item: KnowledgeDocument) => <RelatedProjectsCell relations={item.relatedProjects || []} onOpen={(projectId) => navigate(`/projects/${projectId}`)} /> }, { title: '生命周期', dataIndex: 'lifecycleStatus', width: 120, render: (value: string) => <Tag color={value === 'ACTIVE' ? 'success' : 'default'}>{value === 'ACTIVE' ? '有效' : '已停用'}</Tag> }, { title: '审核', dataIndex: 'reviewStatus', width: 130, render: (value: string) => { const [label, color] = reviewStatusLabels[value] || [value, 'default']; return <Tag color={color}>{label}</Tag>; } }, { title: 'AI 使用', dataIndex: 'aiStatus', width: 120, render: (value: string) => <Tag color={value === 'APPROVED' ? 'success' : 'default'}>{value === 'APPROVED' ? '已授权' : '待授权'}</Tag> }, { title: '处理状态', dataIndex: 'status', width: 130, render: (value: string) => <Tag color={statusLabels[value]?.[1]}>{statusLabels[value]?.[0] || value}</Tag> }, { title: '操作', fixed: 'right', width: 120, render: (_, item) => <Space size={0}>
+    <CatalogListPanel title="资料文件" count={page.total} filters={<DesktopListFilters responsive labels={["所属项目","解析状态","生命周期","审核状态"]} advancedAfter={1}><Space wrap><Input allowClear prefix={<SearchOutlined />} placeholder="搜索文档、图片或音频" value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage((value) => ({ ...value, current: 1 })); }} /><Select allowClear showSearch optionFilterProp="label" popupMatchSelectWidth={false} classNames={{ popup: { root: 'project-relation-picker-dropdown' } }} placeholder="全部项目" value={projectId} onChange={(value) => { setProjectId(value); setPage((current) => ({ ...current, current: 1 })); }} options={projects.map((project) => ({ value: project.id, label: `${project.projectCode} · ${project.name}` }))} /><Select allowClear placeholder="全部解析状态" value={status} onChange={(value) => { setStatus(value); setPage((current) => ({ ...current, current: 1 })); }} options={Object.entries(statusLabels).map(([value, item]) => ({ value, label: item[0] }))} /><Select allowClear placeholder="全部生命周期" value={lifecycleStatus} onChange={(value) => { setLifecycleStatus(value); setPage((current) => ({ ...current, current: 1 })); }} options={[{ value: 'ACTIVE', label: '有效' }, { value: 'DISABLED', label: '已停用' }]} /><Select allowClear placeholder="审核状态" value={reviewStatus} onChange={changeReviewStatus} options={[{ value: 'PENDING_REVIEW', label: '待校对' }, { value: 'REJECTED', label: '已驳回' }, { value: 'PUBLISHED', label: '已发布' }, { value: 'SUPERSEDED', label: '已替代' }]} /><Button icon={<RedoOutlined />} onClick={resetFilters}>重置</Button></Space></DesktopListFilters>} actions={<><Typography.Text type="secondary">已选 {selected.length} 项</Typography.Text><Button autoInsertSpace={false} disabled={!selected.length} onClick={openTranslation}>翻译</Button><Can permission="knowledge.view.update"><Dropdown menu={{ items: categories.map((category) => ({ key: category.id, label: category.name, onClick: () => void batchMove(category.id) })) }}><Button disabled={!selected.length}>批量移动</Button></Dropdown><Button icon={<TagsOutlined />} disabled={!selected.length} onClick={() => setBatchTagsOpen(true)}>批量标签</Button></Can><Can permission="ai.external"><Dropdown menu={{ items: [{ key: 'approve', label: '授权当前发布版', onClick: () => batchAi('APPROVE') }, { key: 'revoke', label: '撤销当前发布版授权', danger: true, onClick: () => batchAi('REVOKE') }] }}><Button icon={<SafetyCertificateOutlined />} disabled={!selected.length}>批量 AI 授权</Button></Dropdown></Can><Can permission="knowledge.export"><Button loading={exporting} icon={<DownloadOutlined />} disabled={!selected.length || selected.length > 200} onClick={() => void exportDocuments()}>批量导出</Button></Can><Can permission="knowledge.view.delete"><Button danger icon={<DeleteOutlined />} disabled={!selected.length} onClick={deleteSelected}>删除未发布草稿</Button></Can></>} loading={loading} error={loadError} onRetry={() => void load()}>
+      <Table className="catalog-knowledge-table" scroll={{ x: 1688 }} rowKey="id" rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)) }} dataSource={items} pagination={{ current: page.current, pageSize: page.pageSize, total: page.total, showSizeChanger: true, onChange: (current, pageSize) => setPage({ current, pageSize, total: page.total }) }} locale={{ emptyText: <ListEmptyState filtered={Boolean(keyword || projectId || status || lifecycleStatus || reviewStatus || (categoryId && categoryId !== 'ALL'))} onReset={resetFilters}  description="当前分类暂无符合条件的文件"><Can permission="knowledge.upload.create"><Button type="primary" ghost icon={<UploadOutlined />} onClick={() => navigate('/knowledge/library')}>上传文件</Button></Can></ListEmptyState> }} columns={[{ title: '文件名称', dataIndex: 'title', width: 330, ellipsis: true, render: fileNameCell }, { title: '标签', width: 220, render: (_: unknown, item: KnowledgeDocument) => <Space wrap>{(item.tags || []).map((tag) => <Tag key={tag}>{tag}</Tag>)}</Space> }, { title: '当前分类', dataIndex: 'categoryName', width: 150, ellipsis: true, render: (value?: string) => value || '未分类' }, { title: '关联项目', width: 240, className: 'knowledge-related-projects-column', render: (_: unknown, item: KnowledgeDocument) => <RelatedProjectsCell relations={item.relatedProjects || []} onOpen={(projectId) => navigate(`/projects/${projectId}`)} /> }, { title: '生命周期', dataIndex: 'lifecycleStatus', width: 120, render: (value: string) => <Tag color={value === 'ACTIVE' ? 'success' : 'default'}>{value === 'ACTIVE' ? '有效' : '已停用'}</Tag> }, { title: '审核', dataIndex: 'reviewStatus', width: 130, render: (value: string) => { const [label, color] = reviewStatusLabels[value] || [value, 'default']; return <Tag color={color}>{label}</Tag>; } }, { title: 'AI 使用', dataIndex: 'aiStatus', width: 120, render: (value: string) => <Tag color={value === 'APPROVED' ? 'success' : 'default'}>{value === 'APPROVED' ? '已授权' : '待授权'}</Tag> }, { title: '处理状态', dataIndex: 'status', width: 130, render: (value: string) => <Tag color={statusLabels[value]?.[1]}>{statusLabels[value]?.[0] || value}</Tag> }, { title: '操作', fixed: 'right', width: 120, render: (_, item) => <Space size={0}>
         <Button type="link" onClick={() => navigate(`/knowledge/documents/${item.id}`)}>查看</Button>
         {((item.currentVersionId && canTranslateKnowledgeFile(item, item, item.reviewStatus === 'PUBLISHED')) || canEditDocument || (canOpenReview && (item.reviewStatus === 'PENDING_REVIEW' || item.reviewStatus === 'REJECTED'))) && <Dropdown trigger={['click']} menu={{ items: [
           ...(item.currentVersionId && canTranslateKnowledgeFile(item, item, item.reviewStatus === 'PUBLISHED') ? [{
@@ -276,6 +334,9 @@ export function KnowledgeViewPage() {
     />}
     {editingDocument && <KnowledgeDocumentEditor key={editingDocument.id} item={editingDocument} tagOptions={tagOptions} onCancel={() => setEditingDocument(undefined)} onSaved={() => { setEditingDocument(undefined); void load(); }} />}
     {batchTagsOpen && <KnowledgeBatchTagsModal documents={selectedDocuments} tagOptions={tagOptions} onCancel={() => setBatchTagsOpen(false)} onSaved={() => { setBatchTagsOpen(false); void load(); }} />}
+    {translationRun && <Modal open title="翻译文件" width={700} footer={null} onCancel={() => setTranslationRun(undefined)}>
+      <MultiFileTranslation {...translationRun} base={appEnv.apiBaseUrl} onSubmitSettled={finishTranslationSubmission} />
+    </Modal>}
     <FormModal draft={relationEditor?.targets} open={Boolean(relationEditor)} title="维护知识文档关联项目" width={760} okText="保存" confirmLoading={saving} onCancel={() => setRelationEditor(undefined)} onOk={() => saveRelations()}>{relationEditor && <ProjectRelationPicker value={relationEditor.targets} onChange={(targets) => setRelationEditor((current) => current ? { ...current, targets } : current)} />}</FormModal>
     </> : canReview ? <KnowledgeReviewQueuePage embedded initialStatus={reviewStatus} /> : <ListEmptyState filtered={Boolean(keyword || projectId || status || lifecycleStatus || reviewStatus || (categoryId && categoryId !== 'ALL'))} onReset={resetFilters} description="没有查看或审核知识库的权限" />}
   </div>;

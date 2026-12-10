@@ -31,8 +31,6 @@ public class ModelRegistryRepository {
 
     public PGobject pg(JsonNode n){try{var p=new PGobject();p.setType("jsonb");p.setValue((n==null?json.nullNode():n).toString());return p;}catch(Exception e){throw new IllegalArgumentException(e);}}
 
-    public ObjectMapper json(){return json;}
-
     private ModelSummary modelSummary(ResultSet rs,int n)throws java.sql.SQLException{return new ModelSummary(rs.getObject("id",UUID.class),rs.getObject("target_id",UUID.class),rs.getString("target_name"),rs.getString("category"),rs.getString("value_type"),rs.getInt("version_no"),rs.getString("status"),rs.getString("model_type"),rs.getString("data_nature"),rs.getBoolean("production_eligible"),rs.getString("comparison_status"),node(rs,"metrics_jsonb"),rs.getInt("sample_count"),rs.getObject("workbench_run_id",UUID.class),instant(rs,"created_at"),instant(rs,"updated_at"),rs.getLong("revision"),node(rs,"model_source"));}
 
     private Instant instant(ResultSet rs,String column)throws java.sql.SQLException{var t=rs.getTimestamp(column);return t==null?null:t.toInstant();}

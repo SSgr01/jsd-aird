@@ -1,6 +1,6 @@
 import { XYColumnPicker, SelectedDataIssues } from '@/components/ai-rnd/XYColumnPicker'
-import { ArrowLeftOutlined, ArrowRightOutlined, CheckCircleFilled, ExperimentOutlined, ReloadOutlined } from '@ant-design/icons'
-import { Alert, App, Button, Card, Checkbox, Empty, Input, Progress, Space, Table, Tag, Typography } from 'antd'
+import { ArrowLeftOutlined, CheckCircleFilled, ExperimentOutlined, ReloadOutlined } from '@ant-design/icons'
+import { Alert, App, Button, Card, Checkbox, Empty, Input, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Key } from 'react'
@@ -14,6 +14,9 @@ import { TrainingEvaluation } from '@/components/ai-rnd/TrainingEvaluation'
 import { WorkbenchDataChecks } from '@/components/ai-rnd/WorkbenchDataChecks'
 import { checkWorkbenchData } from '@/services/ai-rnd/workbench-data-checks'
 import { mergeHistoryDatasets, selectedRowIdsByDataset } from '@/services/ai-rnd/history-dataset-utils'
+import { ResearchSourceEntry } from '@/components/ai-rnd/ResearchSourceEntry'
+import { WorkbenchRunProgress } from '@/components/ai-rnd/WorkbenchRunProgress'
+import { WorkbenchSteps } from '@/components/ai-rnd/WorkbenchSteps'
 import { workbenchFailureMessage, workbenchRegistrationMessage, workbenchRequestMessage } from './modeling-workbench-feedback'
 import { TestMetricCatalogManager } from './TestMetricCatalogManager'
 import { ModelingExperimentSelector } from './ModelingExperimentSelector'
@@ -67,7 +70,7 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
   const [selectedExperimentIds, setSelectedExperimentIds] = useState<Record<string, string[]>>({})
   const [datasetCache, setDatasetCache] = useState<Record<string, HistoryDataset>>({})
   const [pairedSamples, setPairedSamples] = useState(false)
-  const [normalizeMaterialAmounts, setNormalizeMaterialAmounts] = useState(false)
+  const [normalizeMaterialAmounts, setNormalizeMaterialAmounts] = useState(true)
   const [pairedDataset, setPairedDataset] = useState<HistoryDataset>()
   const [frozenDataset, setFrozenDataset] = useState<HistoryDataset>()
   const [selectedRowIds, setSelectedRowIds] = useState<Record<string, string[]>>({})
@@ -117,15 +120,35 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
   const sourceDatasets = useMemo(() => selectedDatasetIds.map(id => datasetCache[id]).filter((item): item is HistoryDataset => Boolean(item)), [datasetCache, selectedDatasetIds])
   const liveDataset = useMemo(() => sourceDatasets.length === selectedDatasetIds.length ? mergeHistoryDatasets(sourceDatasets) : undefined, [selectedDatasetIds, sourceDatasets])
   const dataset = runId && frozenDataset ? frozenDataset : pairedSamples ? pairedDataset : liveDataset
+  const standaloneTable = selectedDatasetIds.some(id => datasets.some(item => item.id === id && item.sourceType === 'RESEARCH_TABLE'))
 
-  const toggleDataset = (ids: Key[]) => {
+  const toggleDataset = (ids: Key[], imported?: HistoryDataset) => {
     if (pendingTraining || loadingDataset) return
     const nextIds = ids.map(String)
-    if (nextIds.join('|') === selectedDatasetIds.join('|')) return
+    const sourceId = nextIds.find(id => datasets.some(item => item.id === id && item.sourceType === 'RESEARCH_TABLE'))
+    if (sourceId && nextIds.length > 1) {
+      void message.warning('导入或手填的表请单独使用')
+      return
+    }
+    if (!imported && nextIds.join('|') === selectedDatasetIds.join('|')) return
     setSelectedDatasetIds(nextIds)
     setPairedDataset(undefined)
     setRun(undefined); setRunId(undefined); setFrozenDataset(undefined)
     setPendingTraining(undefined); window.localStorage.removeItem(operationKey)
+    if (imported) {
+      setPairedSamples(false)
+      setDatasets(current => [{ id: imported.id, name: imported.name, rowCount: imported.rowCount, sourceType: imported.sourceType, updatedAt: '' },
+        ...current.filter(item => item.id !== imported.id)])
+      setDatasetCache(current => ({ ...current, [imported.id]: imported }))
+      setSelectedRowIds({}); setXColumns([]); setYColumn('')
+    } else if (sourceId) {
+      setPairedSamples(false)
+      setLoadingDataset(true)
+      void modelingWorkbenchApi.dataset(sourceId)
+        .then(source => setDatasetCache(current => ({ ...current, [source.id]: source })))
+        .catch(error => setLoadError(workbenchRequestMessage(error)))
+        .finally(() => setLoadingDataset(false))
+    }
   }
 
   const loadSelectedExperiments = async () => {
@@ -197,8 +220,13 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
           setXColumns(saved.xColumns ?? [])
           setYColumn(saved.yColumn ?? '')
           setPairedSamples(saved.pairedSamples ?? false)
-          setNormalizeMaterialAmounts(saved.normalizeMaterialAmounts ?? false)
+          setNormalizeMaterialAmounts(saved.normalizeMaterialAmounts ?? true)
           if (!userNavigated.current) setActiveStep(saved.runId ? 2 : 0)
+          const source = response.items.find(item => availableIds.includes(item.id) && item.sourceType === 'RESEARCH_TABLE')
+          if (source && !saved.runId) {
+            const fetched = await modelingWorkbenchApi.dataset(source.id)
+            if (!cancelled) setDatasetCache(current => ({ ...current, [source.id]: fetched }))
+          }
         }
         if (saved.runId) setRunId(saved.runId)
       } catch (error) {
@@ -361,7 +389,7 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
       const key = generateUUID()
       const request = {
         datasetIds: selectedDatasetIds,
-        selectedExperimentIdsByDataset: dataset.pairedSamples
+        selectedExperimentIdsByDataset: dataset.sourceType === 'RESEARCH_TABLE' ? undefined : dataset.pairedSamples
           ? Object.fromEntries(selectedDatasetIds.map(id => [id, selectedExperimentIds[id] ?? []]))
           : Object.fromEntries(selectedDatasetIds.map(id => [id, [...new Set(dataset.rows.filter(row => (row.sourceDatasetId ?? dataset.id) === id).map(row => row.sourceExperimentId).filter((value): value is string => Boolean(value)))]])),
         ...(dataset.pairedSamples ? { pairedSamples: true, normalizeMaterialAmounts } : {}),
@@ -392,46 +420,40 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
   }
 
   return <main className="modeling-workbench-page">
-    <nav className="modeling-workbench-steps" aria-label="建模步骤">
-      {stepTitles.map((title, index) => {
-        const available = index === 0 || (index === 1 && Boolean(dataset)) || (index === 2 && Boolean(runId))
-        return <button key={title} type="button" aria-current={activeStep === index ? 'step' : undefined} className={activeStep === index ? 'active' : ''} disabled={!available} onClick={() => navigateToStep(index)}>
-          <span className="workbench-step-number">{index < activeStep ? <CheckCircleFilled /> : index + 1}</span>
-          <span>{title}</span>
-        </button>
-      })}
-    </nav>
+    <WorkbenchSteps label="建模步骤" current={activeStep} onChange={navigateToStep}
+      steps={stepTitles.map((label, key) => ({ key, label, disabled: key === 1 ? !dataset : key === 2 && !runId }))} />
 
     {loadError && <Alert className="modeling-workbench-error" type="error" showIcon message={loadError} closable onClose={() => setLoadError('')} />}
 
-    {activeStep === 0 && <section className="modeling-workbench-panel">
-      <div className="workbench-panel-heading">
-      <div><Title level={3}>选择实验数据并预览原表</Title><Paragraph>先选数据表，再按日期批次筛选并分页勾选实验；确认后仅加载所选实验的原表数据。</Paragraph></div>
+    {activeStep === 0 && <div className="modeling-workbench-panel">
+      <ResearchSourceEntry area="modeling" dataset={dataset} selectedCount={selectedRows.length}
+        disabled={trainingActive || loadingDataset} nextDisabled={selectedRows.length < 6}
+        notice={trainingActive ? '训练中，可查看原表' : selectedRows.length < 6 ? `至少选择 6 条记录（还差 ${6 - selectedRows.length} 条）` : undefined}
+        onNext={() => navigateToStep(1)} onSelect={source => toggleDataset([source.id], source)} existing={<>
+        <Space wrap>
         <Input.Search allowClear value={datasetKeyword} placeholder="搜索数据名称" onSearch={value => { setDatasetKeyword(value); void loadDatasets(value) }} onChange={event => { setDatasetKeyword(event.target.value); if (!event.target.value) void loadDatasets('') }} style={{ maxWidth: 280 }} />
-      </div>
-      <div className="workbench-data-layout">
-        <Card className="workbench-dataset-card" title={<Space>实验数据表<Text type="secondary">共 {datasets.length} 张</Text></Space>} extra={<Button type="text" icon={<ReloadOutlined />} aria-label="刷新实验数据" onClick={() => void loadDatasets(datasetKeyword)}>刷新</Button>}>
+        <Button type="text" icon={<ReloadOutlined />} aria-label="刷新实验数据" onClick={() => void loadDatasets(datasetKeyword)}>刷新</Button>
+        </Space>
           <Table<HistoryDatasetOption> size="small" rowKey="id" loading={loadingDatasets} dataSource={datasets} pagination={{ pageSize: 6, showSizeChanger: false }}
-            rowSelection={{ selectedRowKeys: selectedDatasetIds, onChange: toggleDataset, getCheckboxProps: () => ({ disabled: trainingActive || loadingDataset }) }}
+            rowSelection={{ selectedRowKeys: selectedDatasetIds, onChange: ids => toggleDataset(ids), getCheckboxProps: () => ({ disabled: trainingActive || loadingDataset }) }}
             rowClassName={row => selectedDatasetIds.includes(row.id) ? 'selected-dataset-row' : ''}
             columns={[
               { title: '数据名称', dataIndex: 'name', ellipsis: true, render: (value: string, row) => <Button type="link" disabled={trainingActive} className="workbench-dataset-link" onClick={() => toggleDataset(selectedDatasetIds.includes(row.id) ? selectedDatasetIds.filter(id => id !== row.id) : [...selectedDatasetIds, row.id])}>{value}</Button> },
               { title: '实验数', dataIndex: 'rowCount', width: 72, align: 'right' },
             ]}
             locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={loadError ? '数据暂时无法读取' : '没有已完成的实验数据'} /> }} />
-        </Card>
-        {selectedDatasetIds.map(id => <Card key={id} title={`${datasets.find(item => item.id === id)?.name ?? '实验数据'} · 选择实验`}>
+        {!standaloneTable && selectedDatasetIds.map(id => <Card key={id} title={`${datasets.find(item => item.id === id)?.name ?? '实验数据'} · 选择实验`}>
           <ModelingExperimentSelector id={id} selected={selectedExperimentIds[id] ?? []} onChange={ids => changeExperiments(id, ids)} disabled={trainingActive || loadingDataset} />
         </Card>)}
-        {Boolean(selectedDatasetIds.length) && <Space wrap><Checkbox checked={pairedSamples} disabled={trainingActive || loadingDataset} onChange={event => {
+        {!standaloneTable && Boolean(selectedDatasetIds.length) && <Space wrap><Checkbox checked={pairedSamples} disabled={trainingActive || loadingDataset} onChange={event => {
           setPairedSamples(event.target.checked); setPairedDataset(undefined); setSelectedRowIds({}); setXColumns([]); setYColumn('')
           setRun(undefined); setRunId(undefined); setFrozenDataset(undefined)
         }}>关联合成样品与测试方案</Checkbox>{pairedSamples && <Checkbox checked={normalizeMaterialAmounts} disabled={trainingActive || loadingDataset} onChange={event => {
           setNormalizeMaterialAmounts(event.target.checked); setPairedDataset(undefined); setSelectedRowIds({}); setXColumns([]); setYColumn('')
           setRun(undefined); setRunId(undefined); setFrozenDataset(undefined)
-        }}>配方按阶段换算为质量百分比</Checkbox>}<Button type="primary" loading={loadingDataset} disabled={trainingActive || (pairedSamples && selectedDatasetIds.length < 2) || selectedDatasetIds.some(id => !(selectedExperimentIds[id]?.length))} onClick={() => void loadSelectedExperiments()}>加载所选实验并预览</Button></Space>}
-        <Card className="workbench-preview-card" title={dataset ? <Space wrap><span>{dataset.pairedSamples ? '样品配对预览' : '原表预览'}</span><Tag color="blue">{selectedDatasetIds.length} 张表</Tag><Tag>{dataset.rows.length} 条记录</Tag><Tag color="green">已选 {selectedRows.length} 条</Tag></Space> : '原表预览'}>
-          {!selectedDatasetIds.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="先从上方勾选一张或多张实验数据表" />
+        }}>配方按阶段换算为质量百分比</Checkbox>}<Button loading={loadingDataset} disabled={trainingActive || (pairedSamples && selectedDatasetIds.length < 2) || selectedDatasetIds.some(id => !(selectedExperimentIds[id]?.length))} onClick={() => void loadSelectedExperiments()}>加载所选实验并预览</Button></Space>}
+        </>} preview={
+          !selectedDatasetIds.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="选好数据后在这里预览" />
             : <>
               {!dataset && <Empty description="筛选并勾选实验后，点击加载所选实验并预览" />}
               {dataset && !dataset.pairedSamples && selectedDatasetIds.length > 1 && !dataset.columns.length && <Alert type="warning" showIcon message="这些数据表没有可共同使用的字段" description="请取消不匹配的数据表，选择字段名称、单位和数据类型一致的表后再继续。" />}
@@ -448,11 +470,8 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
                   hideSelectAll: true,
                 }}
                 pagination={{ pageSize: 8, showSizeChanger: false, showTotal: total => `共 ${total} 条` }} scroll={{ x: 'max-content' }} />}
-            </>}
-        </Card>
-      </div>
-      <footer className="workbench-step-footer"><Text type="secondary">{trainingActive ? '训练中，可查看原表；完成后可更换数据。' : selectedRows.length < 6 ? `至少勾选 6 条记录后继续；可合并多张表（还差 ${6 - selectedRows.length} 条）。` : '只有勾选且 X/Y 都有值的记录会用于训练。'}</Text><Button type="primary" disabled={!dataset || !dataset.columns.length || selectedRows.length < 6 || loadingDataset} onClick={() => navigateToStep(1)}>下一步：选择 X / Y <ArrowRightOutlined /></Button></footer>
-    </section>}
+            </>} />
+    </div>}
 
     {activeStep === 1 && <section className="modeling-workbench-panel">
       <div className="workbench-panel-heading">
@@ -479,11 +498,9 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
       {runLoadError && run && <Alert type="error" showIcon message={runLoadError} />}
       {!runId ? <Empty description="还没有训练任务"><Button type="primary" onClick={() => setActiveStep(dataset ? 1 : 0)}>返回选择</Button></Empty>
         : runLoadError && !run ? <div className="workbench-result-error"><Alert type="error" showIcon message="训练记录暂时无法读取" description={runLoadError} /><Button onClick={() => setActiveStep(0)}>返回选择数据</Button></div>
-        : !run || run.status === 'QUEUED' || run.status === 'RUNNING' ? <div className="workbench-running-card">
-          <Progress percent={run?.progress ?? 5} status="active" />
-          <Title level={4}>{run?.status === 'RUNNING' ? '正在训练并检查模型表现' : '训练任务已提交'}</Title>
-          <Text type="secondary">进度和结果会自动保存。</Text>
-        </div> : run.status === 'FAILED' || run.status === 'CANCELLED' ? <div className="workbench-result-error">
+        : !run || run.status === 'QUEUED' || run.status === 'RUNNING' ? <WorkbenchRunProgress percent={run?.progress ?? 5}
+          title={run?.status === 'RUNNING' ? '正在训练并检查模型表现' : '训练任务已提交'}
+          description="进度和结果会自动保存。" /> : run.status === 'FAILED' || run.status === 'CANCELLED' ? <div className="workbench-result-error">
           <Alert type="error" showIcon message={run.status === 'CANCELLED' ? '训练已取消' : '训练没有完成'} description={run.status === 'CANCELLED' ? undefined : workbenchFailureMessage(run.error)} />
           <Space><Button onClick={() => setActiveStep(1)}>调整 X/Y</Button>{canTrain && <Button type="primary" onClick={() => void startTraining()}>重新训练</Button>}</Space>
         </div> : <>

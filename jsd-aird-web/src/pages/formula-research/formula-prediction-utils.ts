@@ -1,13 +1,14 @@
-import type { FormulaCandidate, FormulaContext, FormulaGoal, FormulaMaterial, FormulaRequest, FormulaTarget, FormulaTargetResult, GoalValue, ResearchRun } from '@/services/ai-rnd/formula-design-api'
+import type { FormulaBasis, FormulaCandidate, FormulaContext, FormulaGoal, FormulaMaterial, FormulaRequest, FormulaTarget, FormulaTargetResult, GoalValue, ResearchRun } from '@/services/ai-rnd/formula-design-api'
 import { businessValue, categoryOptions, fieldName, formatPredictionNumber, inputError, invalidContinuousPrediction, predictionFailure, unavailableReason } from '../performance-prediction/performance-prediction-utils'
 import { feasibleFormulaSeed } from './formula-search'
 
 export type MaterialSetting = { mode: 'FIXED' | 'VARIABLE'; ratio?: number; minimum?: number; maximum?: number }
 export type InputSetting = { mode: 'FIXED' | 'VARIABLE'; value?: string | number | boolean; minimum?: number; maximum?: number; step?: number }
-export type FormulaForm = { targets: string[]; goals: Record<string, Omit<FormulaGoal, 'targetId' | 'valueType' | 'expectedModelVersionId'>>; materials: Record<string, MaterialSetting>; inputs: Record<string, InputSetting> }
+export type FormulaForm = { targets: string[]; formulaBasis?: FormulaBasis; goals: Record<string, Omit<FormulaGoal, 'targetId' | 'valueType' | 'expectedModelVersionId'>>; materials: Record<string, MaterialSetting>; inputs: Record<string, InputSetting> }
 export type FormulaCompleted = { run: ResearchRun; form: FormulaForm; context: FormulaContext }
 export type FormulaDraft = { form: FormulaForm; context?: FormulaContext; completed?: FormulaCompleted; pending?: { key: string; id?: string; request: FormulaRequest; context: FormulaContext } }
 export const emptyFormulaForm = (): FormulaForm => ({ targets: [], goals: {}, materials: {}, inputs: {} })
+export const formulaBasisFor = (context?: FormulaContext): FormulaBasis => context?.formulaBasis ?? 'MASS_PERCENT'
 export const isPreference = (operator: string) => ['MAXIMIZE', 'MINIMIZE'].includes(operator)
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const object = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -26,7 +27,10 @@ export function learnedRange(ranges?: Array<{ minimum: number; maximum: number }
   return minimum <= maximum ? { minimum, maximum } : undefined
 }
 export function syncFormulaForm(form: FormulaForm, context: FormulaContext) {
-  const goals = { ...form.goals }, materials = { ...form.materials }, inputs = { ...form.inputs }
+  const formulaBasis = formulaBasisFor(context)
+  const goals = { ...form.goals }, inputs = { ...form.inputs }
+  // Drafts created before the unit was stored used grams.
+  const materials = (form.formulaBasis ?? 'ABSOLUTE_MASS') === formulaBasis ? { ...form.materials } : {}
   context.selected.forEach(target => { goals[target.targetId] ??= defaultGoal(target) })
   context.materialIntersection.forEach(material => {
     const range = learnedRange(material.supportedRanges)
@@ -38,7 +42,7 @@ export function syncFormulaForm(form: FormulaForm, context: FormulaContext) {
     const range = learnedRange(field.supportedRanges), options = categoryOptions(field)
     inputs[field.code] = field.valueType === 'NUMBER' && range ? range.minimum === range.maximum ? { mode: 'FIXED', value: range.minimum } : { mode: 'VARIABLE', ...range } : { mode: 'FIXED', ...(options.length === 1 ? { value: options[0]!.value } : {}) }
   })
-  return { ...form, goals, materials, inputs }
+  return { ...form, formulaBasis, goals, materials, inputs }
 }
 export function formulaMaterialName(material?: Partial<FormulaMaterial>, index = 0) {
   if (material?.sourceColumnName) return material.sourceColumnName
@@ -49,6 +53,7 @@ export function formulaMaterialName(material?: Partial<FormulaMaterial>, index =
   return `${({ RESIN: '树脂', ADDITIVE: '助剂', CROSSLINKER: '交联剂', DILUENT: '稀释剂' } as Record<string, string>)[material?.role ?? ''] ?? '材料'} ${index + 1}`
 }
 export function formulaUnavailable(target: FormulaTarget) {
+  if (target.unavailableReasons.includes('MODEL_FORMULA_BASIS_MIXED')) return '模型的配方训练列使用了不同单位，请选择单位一致的模型'
   if (target.unavailableReasons.includes('FORMULA_TARGET_IS_RATIO')) return '此模型预测单项比例；反推配方请选择以性能为 Y 的模型'
   if (target.unavailableReasons.includes('MODEL_FORMULA_INPUTS_INCOMPLETE')) return target.missingFormulaMaterials?.length
     ? `X 中缺少材料：${target.missingFormulaMaterials.join('、')}，请加入后重新训练`
@@ -87,7 +92,19 @@ export function formulaSpaceError(form: FormulaForm, context: FormulaContext) {
   if (context.materialIntersection.some(material => materialSettingError(form.materials[material.materialId]))) return ''
   const settings = context.materialIntersection.map(material => form.materials[material.materialId]!)
   if (!settings.some(setting => setting.mode === 'VARIABLE' && setting.maximum! > setting.minimum!)) return '请至少让一种材料用量可以变化。'
+  try {
+    feasibleFormulaSeed(formulaMaterials(form, context), formulaBasisFor(context))
+  } catch (error) {
+    return error instanceof Error ? error.message : '请检查材料用量范围。'
+  }
   return ''
+}
+
+function formulaMaterials(form: FormulaForm, context: FormulaContext) {
+  return context.materialIntersection.map(({ materialId }) => {
+    const { mode, ratio, minimum, maximum } = form.materials[materialId]!
+    return { materialId, fixed: mode === 'FIXED', ratio, minimum, maximum }
+  })
 }
 export function formulaInputError(field: FormulaContext['requiredInputs'][number], setting?: InputSetting) {
   if (setting?.mode === 'VARIABLE') {
@@ -99,20 +116,20 @@ export function formulaInputError(field: FormulaContext['requiredInputs'][number
   return inputError(field, setting?.value)
 }
 export function buildFormulaRequest(form: FormulaForm, context: FormulaContext): FormulaRequest {
-  const components = feasibleFormulaSeed(context.materialIntersection.map(material => {
-    const setting = form.materials[material.materialId]!
-    return { materialId: material.materialId, fixed: setting.mode === 'FIXED', ratio: setting.ratio, minimum: setting.minimum, maximum: setting.maximum }
-  }))
+  const formulaBasis = formulaBasisFor(context)
+  const components = feasibleFormulaSeed(formulaMaterials(form, context), formulaBasis)
+  const targetTotal = formulaBasis === 'MASS_PERCENT' ? 100 : components.reduce((sum, component) => sum + component.ratio, 0)
   const fixedInputs: FormulaRequest['fixedInputs'] = {}, variableInputs: FormulaRequest['searchSpace']['variableInputs'] = {}
   context.requiredInputs.forEach(field => {
     const setting = form.inputs[field.code]
     if (setting?.mode === 'VARIABLE') variableInputs[field.code] = { minimum: setting.minimum!, maximum: setting.maximum!, ...(setting.step == null ? {} : { step: setting.step }) }
     else if (setting?.value != null && setting.value !== '') fixedInputs[field.code] = setting.value
   })
-  return { typedGoals: context.selected.map(target => ({ ...form.goals[target.targetId]!, targetId: target.targetId, valueType: target.valueType, expectedModelVersionId: target.modelVersionId })), targetTotal: components.reduce((sum, component) => sum + component.ratio, 0), formulaBasis: 'ABSOLUTE_MASS', baselineFormula: { basis: 'ABSOLUTE_MASS', compositionComplete: true, recordedTotal: components.reduce((sum, component) => sum + component.ratio, 0), components }, fixedInputs, searchSpace: { allowedMaterialIds: context.materialIntersection.map(material => material.materialId), variableMaterials: context.materialIntersection.filter(material => form.materials[material.materialId]?.mode === 'VARIABLE').map(material => ({ materialId: material.materialId, minimum: form.materials[material.materialId]!.minimum!, maximum: form.materials[material.materialId]!.maximum! })), variableInputs }, constraints: {}, candidateCount: context.candidateCountDefault || 4 }
+  return { typedGoals: context.selected.map(target => ({ ...form.goals[target.targetId]!, targetId: target.targetId, valueType: target.valueType, expectedModelVersionId: target.modelVersionId })), targetTotal, formulaBasis, baselineFormula: { basis: formulaBasis, compositionComplete: true, recordedTotal: targetTotal, components }, fixedInputs, searchSpace: { allowedMaterialIds: context.materialIntersection.map(material => material.materialId), variableMaterials: context.materialIntersection.filter(material => form.materials[material.materialId]?.mode === 'VARIABLE').map(material => ({ materialId: material.materialId, minimum: form.materials[material.materialId]!.minimum!, maximum: form.materials[material.materialId]!.maximum! })), variableInputs }, constraints: {}, candidateCount: context.candidateCountDefault || 4 }
 }
 export function restoreFormulaForm(request: Partial<FormulaRequest>): FormulaForm {
   const form = emptyFormulaForm()
+  form.formulaBasis = request.formulaBasis ?? request.baselineFormula?.basis ?? 'ABSOLUTE_MASS'
   request.typedGoals?.forEach(goal => { form.targets.push(goal.targetId); form.goals[goal.targetId] = { operator: goal.operator, value: typeof goal.value === 'string' ? { label: goal.value } : goal.value, mandatory: goal.mandatory ?? !isPreference(goal.operator), weight: goal.weight ?? 1, minimumProbability: goal.minimumProbability } })
   request.baselineFormula?.components.forEach(component => {
     const variable = request.searchSpace?.variableMaterials.find(material => material.materialId === component.materialId)
@@ -124,7 +141,7 @@ export function restoreFormulaForm(request: Partial<FormulaRequest>): FormulaFor
 }
 export function formulaFingerprint(form: FormulaForm, context?: FormulaContext) {
   const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable) : object(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, stable(item)])) : value
-  return JSON.stringify(stable({ targets: [...form.targets].sort(), goals: Object.fromEntries(form.targets.map(id => [id, form.goals[id]])), materials: context ? Object.fromEntries(context.materialIntersection.map(material => [material.materialId, form.materials[material.materialId]])) : form.materials, inputs: context ? Object.fromEntries(context.requiredInputs.map(field => [field.code, form.inputs[field.code]])) : form.inputs, models: context?.selected.map(target => [target.targetId, target.modelVersionId]).sort(([a], [b]) => (a ?? '').localeCompare(b ?? '')) }))
+  return JSON.stringify(stable({ targets: [...form.targets].sort(), formulaBasis: form.formulaBasis ?? context?.formulaBasis ?? 'ABSOLUTE_MASS', goals: Object.fromEntries(form.targets.map(id => [id, form.goals[id]])), materials: context ? Object.fromEntries(context.materialIntersection.map(material => [material.materialId, form.materials[material.materialId]])) : form.materials, inputs: context ? Object.fromEntries(context.requiredInputs.map(field => [field.code, form.inputs[field.code]])) : form.inputs, models: context?.selected.map(target => [target.targetId, target.modelVersionId]).sort(([a], [b]) => (a ?? '').localeCompare(b ?? '')) }))
 }
 export function contextForRun(run: ResearchRun, fallback?: FormulaContext) {
   const context = run.frozenEvidence?.displayContext ?? fallback

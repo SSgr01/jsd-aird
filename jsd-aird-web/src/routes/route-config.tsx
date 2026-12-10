@@ -12,7 +12,7 @@ const BasicLayout = routePage(async () => ({ default: (await import('@/layouts/B
 const AssistantPage = routePage(async () => ({ default: (await import('@/pages/agents/DeepSeekEntry')).DeepSeekEntry }));
 const EnterpriseResultPage = routePage(async () => ({default:(await import('@/pages/agents/EnterpriseResultPage')).EnterpriseResultPage}));
 const FormulaPredictionPage = routePage(async () => ({ default: (await import('@/pages/formula-research/FormulaPredictionPage')).FormulaPredictionPage }));
-const ExperimentOptimizationPage = routePage(async () => ({ default: (await import('@/pages/formula-research/HistoricalOptimizationWorkbench')).HistoricalOptimizationWorkbench }));
+const ExperimentOptimizationPage = routePage(() => import('@/pages/formula-research/ExperimentOptimizationPage'));
 const ModelCenterPage = routePage(async () => ({ default: (await import('@/pages/model-center/ModelCenterPage')).ModelCenterPage }));
 const PerformancePredictionPage = routePage(async () => ({ default: (await import('@/pages/performance-prediction/PerformancePredictionPage')).PerformancePredictionPage }));
 const DashboardPage = routePage(async () => ({ default: (await import('@/pages/dashboard/DashboardPage')).DashboardPage }));
@@ -34,6 +34,7 @@ const KnowledgeLibraryPage = routePage(async () => ({ default: (await import('@/
 const KnowledgeReviewPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeReviewPage')).KnowledgeReviewPage }));
 const KnowledgeSearchPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeSearchPage')).KnowledgeSearchPage }));
 const KnowledgeViewPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeViewPage')).KnowledgeViewPage }));
+const TranslationResultPage = routePage(async () => ({ default: (await import('@/pages/knowledge/TranslationResultPage')).TranslationResultPage }));
 const QuotationUploadPage = routePage(async () => ({ default: (await import('@/pages/quotations/QuotationUploadPage')).QuotationUploadPage }));
 const QuotationListPage = routePage(async () => ({ default: (await import('@/pages/quotations/QuotationListPage')).QuotationListPage }));
 const QuotationWorkspacePage = routePage(async () => ({ default: (await import('@/pages/quotations/QuotationWorkspacePage')).QuotationWorkspacePage }));
@@ -76,6 +77,7 @@ const StandardDictionaryPage = routePage(async () => ({ default: (await import('
 const applicationRoutes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   { path: '/change-password', element: <AuthGate><ChangePasswordPage /></AuthGate> },
+  { path: '/render/translation', element: <AuthGate><TranslationResultPage embedded /></AuthGate> },
   {
     path: '/render/import/:importJobId',
     element: <AuthGate><PagePermissionGate permission="template.view"><TemplateImportRenderPage /></PagePermissionGate></AuthGate>,
@@ -94,6 +96,7 @@ const applicationRoutes: RouteObject[] = [
       { path: 'knowledge/search', element: <KnowledgeSearchPage /> },
       { path: 'knowledge/review/:documentId/:versionId', element: <PagePermissionGate permission="knowledge.view.update"><KnowledgeReviewPage /></PagePermissionGate> },
       { path: 'knowledge/documents/:id', element: <KnowledgeDocumentPage /> },
+      { path: 'knowledge/translation-result', element: <TranslationResultPage /> },
       { path: 'assistant', element: <AssistantPage /> },
       { path: 'assistant/reports/:id', element: <PagePermissionGate permission="ai.use"><EnterpriseResultPage /></PagePermissionGate> },
       { path: 'assistant/research', element: <PagePermissionGate permission="ai.use"><Navigate to="/assistant?mode=research" replace /></PagePermissionGate> },

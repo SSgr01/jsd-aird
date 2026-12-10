@@ -6,7 +6,7 @@ interface ApiResponse<T> { data: T; message?: string }
 const root = '/api/v1/ai/rnd'
 const unwrap = <T>(response: { data: ApiResponse<T> }) => response.data.data
 
-export type HistoryDatasetOption = { id: string; name: string; rowCount: number; updatedAt: string }
+export type HistoryDatasetOption = { id: string; name: string; rowCount: number; updatedAt: string; sourceType?: 'RESEARCH_TABLE' }
 export type HistoryDatasetColumn = {
   modelingRole?: 'INPUT' | 'TARGET'
   modelingStage?: 'SYNTHESIS' | 'TEST' | 'RESIN' | 'COATING' | 'FILM'
@@ -26,13 +26,56 @@ export type HistoryDatasetColumn = {
   measurementComponent?: string
   filledCount: number
 }
-export type HistoryDatasetRow = { id: string; versionId: string; label: string; title: string; sourceDatasetId?: string; sourceDatasetName?: string; sourceExperimentId?: string; sampleKey?: string; sampleNo?: string; sourceContextKey?: string; sourceRefs?: Record<string, unknown>; synthesisTitle?: string; synthesisSampleNo?: string; resinSampleNo?: string; sampleBatchNo?: string; values: Record<string, number|string> }
-export type HistoryDataset = { id: string; name: string; rowCount: number; projectionVersion?: number; pairedSamples?: boolean; pairingIssues?: Array<{ sampleNo: string; batchNo?: string; testTitle: string; testRecord: string; message: string; candidates?: Array<{ title: string; batchNo: string; versionId: string }> }>; issues?: Array<{ rowId: string; sampleNo: string; columnCode: string; rawValue: string; message: string; sourceRefs?: unknown }>; sourceDatasetIds?: string[]; columns: HistoryDatasetColumn[]; rows: HistoryDatasetRow[] }
+export type HistoryDatasetRow = { id: string; versionId: string; label: string; title: string; sourceDatasetId?: string; sourceDatasetName?: string; sourceExperimentId?: string; sourceTableId?: string; sampleKey?: string; sampleNo?: string; sourceContextKey?: string; sourceRefs?: Record<string, unknown>; synthesisTitle?: string; synthesisSampleNo?: string; resinSampleNo?: string; sampleBatchNo?: string; values: Record<string, number|string> }
+export type HistoryDataset = { id: string; name: string; rowCount: number; sourceType?: 'RESEARCH_TABLE'; sourceVersion?: string; sheetName?: string; projectionVersion?: number; pairedSamples?: boolean; pairingIssues?: Array<{ sampleNo: string; batchNo?: string; testTitle: string; testRecord: string; message: string; candidates?: Array<{ title: string; batchNo: string; versionId: string }> }>; issues?: Array<{ rowId: string; sampleNo: string; columnCode: string; rawValue: string; message: string; sourceRefs?: unknown }>; sourceDatasetIds?: string[]; columns: HistoryDatasetColumn[]; rows: HistoryDatasetRow[] }
+
+export const researchSourceTableApi = {
+  async upload(area: 'optimization' | 'modeling', file: File) {
+    const data = new FormData()
+    data.append('file', file)
+    return unwrap(await httpClient.post<ApiResponse<HistoryDataset>>(`${root}/source-tables/${area}/upload`, data, { timeout: 125_000 }))
+  },
+  async manual(area: 'optimization' | 'modeling', data: { name: string; headers: string[]; rows: string[][] }) {
+    return unwrap(await httpClient.post<ApiResponse<HistoryDataset>>(`${root}/source-tables/${area}/manual`, data))
+  },
+}
 export type OptimizationCandidate = { id: string; candidateNo: number; strategy: string; title: string; formula: any; inputs: any; results: any; quality: any; applicability: any; ruleCheck: any; score: number; targetTotal: number; baselineDistance: number; changes: any; strategyEvidence: any; risks: string[] }
-export type OptimizationRun = { id: string; executionStatus: 'QUEUED'|'RUNNING'|'SUCCEEDED'|'FAILED'|'CANCELLED'; outcomeStatus?: 'SUCCEEDED'|'PARTIAL'|'BLOCKED'; progress: number; currentStage?: string; requestedCandidateCount: number; actualCandidateCount: number; missingStrategies: string[]; missingStrategyReasons?: Record<string,string>; candidates: OptimizationCandidate[]; error?: { code?: string; message?: string }; frozenBaseline: any; frozenRequest: any; modelBindings: Record<string,string>; requestId: string; updatedAt: string; simulation?: boolean; predictionMode?: 'FORMAL'|'SIMULATION'; searchEngine?: 'BAYBE'|'DETERMINISTIC_CANDIDATE_POOL'|'GAUSSIAN_PROCESS_EI'; searchStrategy?: 'CONTINUOUS_BAYBE'|'DISCRETE_DETERMINISTIC_POOL'|'EXPECTED_IMPROVEMENT'; searchEvidence?: Record<string, unknown> }
+export type OptimizationRun = { id: string; executionStatus: 'QUEUED'|'RUNNING'|'SUCCEEDED'|'FAILED'|'CANCELLED'; outcomeStatus?: 'SUCCEEDED'|'PARTIAL'|'BLOCKED'; progress: number; currentStage?: string; requestedCandidateCount: number; actualCandidateCount: number; missingStrategies: string[]; missingStrategyReasons?: Record<string,string>; candidates: OptimizationCandidate[]; error?: { code?: string; message?: string }; frozenBaseline: any; frozenRequest: any; modelBindings: Record<string,string>; requestId: string; updatedAt: string; simulation?: boolean; predictionMode?: 'FORMAL'|'SIMULATION'; searchEngine?: 'BAYBE'|'DETERMINISTIC_CANDIDATE_POOL'|'GAUSSIAN_PROCESS_EI'|'HISTORICAL_OLS'; searchStrategy?: 'CONTINUOUS_BAYBE'|'DISCRETE_DETERMINISTIC_POOL'|'EXPECTED_IMPROVEMENT'|'PREDICTED_TARGET'; searchEvidence?: Record<string, unknown> }
 export type OptimizationObservation = { candidateId: string; targetId?: string; fieldCode?: string; value: number|string; updatedAt?: string }
 export type LoopExperiment = { candidateId: string; experimentId: string; versionId: string; sampleKey: string; title: string; status: string; path: string }
-export type ResearchLoop = { runId: string; comparableCount: number; experiments: LoopExperiment[]; observations: Array<{candidateId: string; value: number; comparisonStatus: string}>; draftDefaults: {title: string; categoryId?: string; templateVersionId: string; projectId?: string}; draftCategories?: Array<{id: string; name: string}> }
+export type BayesianRoundPolicy = {
+  groupsPerRound: number
+  totalGroups?: number
+  maxRounds?: number
+  patience?: number
+  minimumImprovementPercent?: number
+}
+export type BayesianRoundBudget = {
+  round: number; allocatedGroups: number; remainingGroups?: number; nextCandidateCount: number
+  consecutiveLowImprovement: number; improvementPercent?: number; newReadings: number
+  stopReason?: 'BUDGET_EXHAUSTED' | 'ROUND_LIMIT' | 'LOW_IMPROVEMENT' | 'NO_CANDIDATES' | 'TARGET_REACHED'
+  targetStatus?: {
+    targetValue: number; tolerance: number; lower: number; upper: number; reached: boolean
+    closestReading?: { value: number; experimentId?: string; experimentVersionId?: string; sampleKey?: string }
+  }
+}
+export type FormalReading = { experimentId: string; experimentVersionId: string; sampleKey: string; candidateId: string; value: number }
+export type ResearchObservation = {
+  candidateId: string; value: number; comparisonStatus: string; reasonCode?: string
+  experimentId?: string; experimentVersionId?: string; sampleKey?: string
+  metrics?: { residual?: number; inputChanges?: Record<string, unknown> }
+}
+export type ResearchLoop = {
+  runId: string; comparableCount: number; experiments: LoopExperiment[]
+  taskEnded?: boolean
+  standaloneSource?: boolean
+  observations: ResearchObservation[]
+  draftDefaults: {title: string; categoryId?: string; templateVersionId: string; projectId?: string}
+  draftCategories?: Array<{id: string; name: string}>
+  budget?: BayesianRoundBudget; nextRoundId?: string; nextRoundStatus?: OptimizationRun['executionStatus']
+  includedReadings?: FormalReading[]; nextIncludedReadings?: FormalReading[]; eligibleReadings?: FormalReading[]
+  continuationBlocker?: string
+}
 
 type OptimizationSubmission = {
   executionStatus: OptimizationRun['executionStatus']; pollAfterMs?: number
@@ -57,7 +100,7 @@ export const optimizationApi = {
   async createDraft(request: unknown, key: string) { return unwrap(await httpClient.post<ApiResponse<{id: string; path: string}>>(`${root}/research-loop/drafts`, request, {headers:{'Idempotency-Key':key}})) },
   async draftReceipt(key: string) { return unwrap(await httpClient.get<ApiResponse<{status: string; result?: {id:string; path:string}}>>(`${root}/research-loop/draft-receipts/${encodeURIComponent(key)}`)) },
   async historyDatasets(keyword?: string) { return unwrap(await httpClient.get<ApiResponse<{ items: HistoryDatasetOption[] }>>(`${root}/optimization-datasets`, { params: { keyword } })) },
-  async historyDataset(id: string) { return unwrap(await httpClient.get<ApiResponse<HistoryDataset>>(`${root}/optimization-datasets/${id}`, { timeout: 125_000 })) },
+  async historyDataset(id: string) { return unwrap(await httpClient.get<ApiResponse<HistoryDataset>>(`${root}/optimization-datasets/${id}`, { timeout: 0 })) },
   submit(request: unknown, key: string) { return submitOptimization('/experiment-optimizations', request, key, '实验优化条件不满足') },
   nextRound(id: string, key: string) { return submitOptimization(`/research-runs/${id}/next-round`, {}, key, '下一轮优化启动失败') },
   async run(id: string) { return unwrap(await httpClient.get<ApiResponse<OptimizationRun>>(`${root}/experiment-optimizations/${id}`)) },

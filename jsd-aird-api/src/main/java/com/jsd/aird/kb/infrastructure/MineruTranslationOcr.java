@@ -76,6 +76,13 @@ public class MineruTranslationOcr {
         }
     }
 
+    public boolean prepareUpload(UUID organization, UUID actor, PDDocument single, Path directory) throws Exception {
+        if (!enabled || !layer.configured() || !parser.isPreciselyConfigured()
+                || !MineruPdfOcrLayer.supportedGeometry(single)) return false;
+        var text = recognize(organization, actor, single, directory);
+        return text != null && layer.append(single, text);
+    }
+
     private MineruPdfOcrLayer.PageText recognize(UUID organization, UUID actor, PDDocument single, Path directory)
             throws Exception {
         var input = directory.resolve("mineru-input.pdf");

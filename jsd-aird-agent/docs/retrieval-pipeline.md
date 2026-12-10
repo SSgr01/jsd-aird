@@ -39,12 +39,13 @@
 
 | 层级 | 默认上限 | 配置 |
 | --- | --- | --- |
-| Java 内部检索工具请求 | 30 秒 | `app.ai.retrieval.tool-timeout-ms` |
-| 知识库一次召回 | 20 秒 | `app.ai.retrieval.recall-timeout-ms` |
-| 并行 BM25／向量渠道 | 各 10 秒 | `app.ai.retrieval.channel-timeout-ms` |
-| Python 等待 Java 检索 | 35 秒 | 检索调用的传输上限 |
+| Java 知识库检索及联合检索请求 | 75 秒 | `app.ai.retrieval.knowledge-tool-timeout-ms` |
+| 知识库一次召回 | 60 秒 | `app.ai.retrieval.recall-timeout-ms` |
+| 并行 BM25／向量渠道 | 各 35 秒 | `app.ai.retrieval.channel-timeout-ms` |
+| 召回 SQL 执行／事务 | 25 秒／30 秒 | `app.ai.retrieval.sql-timeout-ms`、`app.ai.retrieval.transaction-timeout-ms` |
+| Python 等待 Java 知识库检索及联合检索 | 85 秒 | `JSD_AIRD_HARNESS_KNOWLEDGE_TOOL_TIMEOUT_SECONDS` |
 
-SQL 继续服从资源层更短的 READ 时限；Embedding、重排和查询改写继承同一剩余预算。异步任务传播截止时间及资源类型，工作线程独立释放自己的资源。等待超时会取消并中断实际任务；队列满时返回明确失败，不把工作转到请求线程无界执行。请求取消不会触发另一轮查询。
+BM25、向量和书目召回在只读事务内设置 PostgreSQL 语句时限，取检索配置及调用方剩余时间中的较小值。普通读取继续使用资源层读时限，结构化数据和私有文档工具的传输时限为 35 秒。Embedding、重排和查询改写继承各自调用方的剩余预算。异步任务传播截止时间及资源类型，工作线程独立释放自己的资源。等待超时会取消并中断实际任务；队列满时返回明确失败，不把工作转到请求线程无界执行。请求取消不会触发另一轮查询。
 
 授权文献范围在排名前加入一次批量 BM25／向量 SQL，不逐篇循环查询。BM25 在词频聚合中携带段落长度，避免最终计分反复扫描整批候选；批量向量查询先物化输入向量，避免逐段重新解析同一向量文本。两项均保留原有公式、排名和固定版本过滤。
 

@@ -23,6 +23,10 @@ public interface QuotationRepository {
                                     com.jsd.aird.iam.api.RecordDataScope scope) {
         return detail(organizationId, userId, role, quotationId);
     }
+    default boolean existsInView(UUID organizationId, UUID userId, String role, UUID quotationId,
+                                 com.jsd.aird.iam.api.RecordDataScope scope) {
+        return detail(organizationId,userId,role,quotationId,scope).isPresent();
+    }
 
     int delete(UUID organizationId, UUID userId, String role, UUID quotationId);
 

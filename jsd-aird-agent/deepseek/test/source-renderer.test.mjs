@@ -18,16 +18,20 @@ test('source projection keeps native reasoning and image renderers with authoriz
   subscribe:()=>()=>{},inject:(_name,fn)=>fn(),
   register:(options,component)=>{entries.set(options.name,[{options,component}]);return ()=>{};},
  };
- const React={useMemo:fn=>fn(),useCallback:fn=>fn,useState:fn=>[fn(),()=>{}],useEffect:()=>{}};
- const h=(component,props,...children)=>({component,props,children});
+ const h=(component,props,...children)=>({component,props,children:children.filter(Boolean)});
+ const React={createElement:h,useMemo:fn=>fn(),useCallback:fn=>fn,useState:fn=>[fn(),()=>{}],useEffect:()=>{}};
  const MarkdownDelegateProvider=()=>{}, openFile=()=>{};
  const require=()=>({MarkdownDelegateProvider,useMarkdownDelegate:()=>({openFile})});
  new Function('React','h','sourceLinks','location','require',code+';return registerSourceMarkdown;')(
   React,h,sourceLinks,{origin:'http://localhost'},require)({slots});
  const wrapper=entries.get('conversation.chat.node')[0];
+ const renderAnswer=props=>{
+  const shared=wrapper.component(props);
+  return shared.component(shared.props);
+ };
  const calls=[];
  const block={kind:'image',file:'figure.png'};
- const rendered=wrapper.component({node:{data:{blocks:[block,{kind:'text',text:'Hello'}]}},
+ const rendered=renderAnswer({node:{data:{blocks:[block,{kind:'text',text:'Hello'}]}},
   renderSlot:(name,owner)=>{assert.ok(wrapper.options.children[name]);calls.push([name,owner]);},
   loadImage:'native-loader',useDisclosure:'native-disclosure'});
  const [delegateView]=rendered.children;
@@ -50,7 +54,7 @@ test('source projection keeps native reasoning and image renderers with authoriz
  }
  const url='http://localhost/api/v1/knowledge/documents/11111111-1111-1111-1111-111111111111/versions/22222222-2222-2222-2222-222222222222/content#page=5';
  const props={node:{data:{blocks:[block,{kind:'text',text:'实验方法 [实验方法]('+url+' "Full paper title")'}]}},renderSlot:()=>{}};
- const compact=wrapper.component(props);
+ const compact=renderAnswer(props);
  assert.equal(compact.props.className,'jsd-cited-answer');
  const [compactView]=compact.children[0].children;
  assert.equal(compactView.component,nativeAssistant);
@@ -68,7 +72,7 @@ test('source projection keeps native reasoning and image renderers with authoriz
  assert.equal(link.title,'Full paper title · 第 5 页');
  assert.ok(Object.hasOwn(attrs,'data-jsd-citation'));
  assert.equal(attrs['aria-haspopup'],undefined);
- const web=wrapper.component({node:{data:{blocks:[{kind:'text',text:'[time.is](https://time.is/)'}]}},renderSlot:()=>{}});
+ const web=renderAnswer({node:{data:{blocks:[{kind:'text',text:'[time.is](https://time.is/)'}]}},renderSlot:()=>{}});
  const webAttrs={};
  const webLink={...link,href:'https://time.is/',textContent:'time.is',setAttribute:(key,value)=>{webAttrs[key]=value;}};
  web.props.ref({querySelectorAll:()=>[webLink]});
@@ -77,7 +81,7 @@ test('source projection keeps native reasoning and image renderers with authoriz
  assert.equal(webAttrs['aria-label'],'查看网页来源：time.is');
  assert.equal(web.props.onClickCapture,undefined);
 
- const references=wrapper.component({node:{data:{blocks:[{kind:'text',text:'[资料][ref]\n\n[ref]: '+url}]}},renderSlot:()=>{}});
+ const references=renderAnswer({node:{data:{blocks:[{kind:'text',text:'[资料][ref]\n\n[ref]: '+url}]}},renderSlot:()=>{}});
  const mark=(options={})=>{
   const attributes={};
   return {attributes,element:{...link,title:'',setAttribute:(key,value)=>{attributes[key]=value;},...options}};

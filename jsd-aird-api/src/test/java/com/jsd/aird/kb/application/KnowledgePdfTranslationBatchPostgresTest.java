@@ -30,11 +30,14 @@ class KnowledgePdfTranslationBatchPostgresTest {
     @Test
     void advancesRangeAcrossQueuePressureReusesReadyPagesAndRetriesOnlyFailures() {
         try (var db = new IsolatedPostgres(Map.of("kb.pdf_translation_batch", "pdf_translation_batch",
-                "kb.document_version", "document_version", "kb.document", "document"))) {
+                "kb.document_version", "document_version", "kb.document", "document",
+                "kb.translation_upload", "translation_upload", "ops.file_object", "file_object"))) {
             db.table("document", "id uuid PRIMARY KEY");
             db.table("document_version", "id uuid PRIMARY KEY");
-            new ResourceDatabasePopulator(new ClassPathResource(
-                    "db/migration/V139__knowledge_pdf_translation_batches.sql")).execute(db.source);
+            db.table("file_object", "id uuid PRIMARY KEY");
+            new ResourceDatabasePopulator(
+                    new ClassPathResource("db/migration/V139__knowledge_pdf_translation_batches.sql"),
+                    new ClassPathResource("db/migration/V142__workbench_translation_uploads.sql")).execute(db.source);
             UUID organization = UUID.randomUUID();
             UUID user = UUID.randomUUID();
             UUID document = UUID.randomUUID();
@@ -87,6 +90,21 @@ class KnowledgePdfTranslationBatchPostgresTest {
                 var whole = service.request(document, version, languages, null, null, false).batch();
                 assertThat(whole.firstPage()).isEqualTo(1);
                 assertThat(whole.lastPage()).isEqualTo(5);
+                assertThat(service.find(document, version, languages, range.id()).firstPage()).isEqualTo(3);
+
+                var upload = UUID.randomUUID();
+                db.jdbc.update("INSERT INTO ops.file_object (id) VALUES (?)", upload);
+                db.jdbc.update("""
+                        INSERT INTO kb.translation_upload
+                        (id, organization_id, user_id, original_name, content_type, size_bytes, sha256)
+                        VALUES (?, ?, ?, 'attachment.pdf', 'application/pdf', 100, 'test')
+                        """, upload, organization, user);
+                var privateBatch = service.request(null, upload, languages, 2, 3, true).batch();
+                assertThat(service.request(null, upload, languages, 2, 3, true).batch().id()).isEqualTo(privateBatch.id());
+                assertThat(service.find(null, upload, languages, privateBatch.id()).firstPage()).isEqualTo(2);
+                ActorContext.set(new Actor(organization, UUID.randomUUID(), "other-reader"));
+                assertThatThrownBy(() -> service.find(null, upload, languages, privateBatch.id())).isInstanceOf(ApiException.class);
+                ActorContext.set(new Actor(organization, user, "reader"));
 
                 when(translations.pageCount(any())).thenReturn(320);
                 when(translations.countCachedPages(any())).thenReturn(80);

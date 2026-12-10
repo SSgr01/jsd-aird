@@ -114,10 +114,14 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     @Autowired
     public void setAuthorization(AuthorizationService authorization) { this.authorization = authorization; }
     private final Executor retrievalExecutor;
-    @org.springframework.beans.factory.annotation.Value("${app.ai.retrieval.recall-timeout-ms:20000}")
-    private long recallTimeoutMs = 20000;
-    @org.springframework.beans.factory.annotation.Value("${app.ai.retrieval.channel-timeout-ms:10000}")
-    private long channelTimeoutMs = 10000;
+    @org.springframework.beans.factory.annotation.Value("${app.ai.retrieval.recall-timeout-ms:60000}")
+    private long recallTimeoutMs = 60000;
+    @org.springframework.beans.factory.annotation.Value("${app.ai.retrieval.channel-timeout-ms:35000}")
+    private long channelTimeoutMs = 35000;
+    @org.springframework.beans.factory.annotation.Value("${app.ai.retrieval.sql-timeout-ms:25000}")
+    private int retrievalSqlTimeoutMs = 25000;
+    @org.springframework.beans.factory.annotation.Value("${app.ai.retrieval.transaction-timeout-ms:30000}")
+    private int retrievalTransactionTimeoutMs = 30000;
 
     @Autowired
     public KnowledgeService(
@@ -635,7 +639,10 @@ public class KnowledgeService implements KnowledgeSearchFacade {
 
     @Override
     public KnowledgeSearchFacade.RecallResult recall(KnowledgeSearchFacade.SearchRequest request) {
-        try (var budget = OperationBudget.open(OperationBudget.Kind.READ, Math.max(100, recallTimeoutMs))) {
+        long recallMillis = Math.max(100, recallTimeoutMs);
+        int transactionMillis = (int) Math.min(recallMillis, Math.max(1, retrievalTransactionTimeoutMs));
+        int sqlMillis = Math.min(transactionMillis, Math.max(1, retrievalSqlTimeoutMs));
+        try (var budget = OperationBudget.readDatabaseWork(recallMillis, sqlMillis, transactionMillis)) {
             return recallWithinBudget(request);
         }
     }

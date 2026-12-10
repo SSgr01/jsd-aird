@@ -9,6 +9,9 @@ import com.jsd.aird.ai.rnd.modeling.WorkbenchModelRegistrationService;
 import com.jsd.aird.ai.rnd.prediction.*;
 import com.jsd.aird.ai.rnd.research.*;
 import com.jsd.aird.ai.rnd.optimization.*;
+import com.jsd.aird.iam.api.AuthorizationService;
+import com.jsd.aird.iam.api.PermissionCheck;
+import com.jsd.aird.iam.api.PermissionDecision;
 import com.jsd.aird.shared.error.*;
 import com.jsd.aird.shared.security.*;
 import java.util.*;
@@ -106,10 +109,23 @@ class BusinessComputeServiceTest {
         verify(optimizations,never()).submit(any(),any());
     }
     @Test void optimizationFreezesTheExactAuthorizedSnapshotInsteadOfRereadingUnpinnedData()throws Exception{
+        var authorization = mock(AuthorizationService.class);
+        var permission = "ai.experiment.optimize";
+        var create = new PermissionCheck(actor.organizationId(), actor.userId(), permission,
+                "AI_EXPERIMENT_OPTIMIZATION", null, "CREATE");
+        var guardedData = new BusinessDataService(List.of(), List.of(new OptimizationBusinessAccess(authorization)), existing, json);
+        service = new BusinessComputeService(guardedData, existing, predictions, formulas, optimizations, predictionRows,
+                formulaRows, optimizationRows, json, null, null, null, null, null, authorization, null);
+        when(authorization.check(create)).thenReturn(PermissionDecision.denied(permission));
+        var request=args("{\"mode\":\"HISTORICAL_GP_BO\",\"datasetIds\":[\""+id(1)+"\"],\"selectedRowIdsByDataset\":{\""+id(1)+"\":[\"row-a\"]},\"xColumns\":[\"mass\"],\"yColumn\":\"result\"}");
+        assertThatThrownBy(() -> service.invoke("run_experiment_optimization", request))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.errorCode()).isEqualTo(ApiErrorCode.DATA_SCOPE_DENIED));
+        verifyNoInteractions(optimizations);
+        when(authorization.check(create)).thenReturn(new PermissionDecision(true, permission, "ALLOW", "ALL", "ROLE"));
         var raw=dataset();when(optimizations.historyDataset(id(1))).thenReturn(raw);
         when(optimizations.submit(any(),eq(key))).thenReturn(new OptimizationContracts.OptimizationAccepted(id(8),id(9),"QUEUED",Map.of(),1000));
-        var request=args("{\"mode\":\"HISTORICAL_GP_BO\",\"datasetIds\":[\""+id(1)+"\"],\"selectedRowIdsByDataset\":{\""+id(1)+"\":[\"row-a\"]},\"xColumns\":[\"mass\"],\"yColumn\":\"result\"}");
-        service.invoke("run_experiment_optimization",request);
+        var response = service.invoke("run_experiment_optimization", request);
+        assertThat(response.path("run_id").asText()).isEqualTo(id(8).toString());
         verify(optimizations).submit(argThat(body->body.path("expectedDatasetHashes").path(id(1).toString()).asText().equals(new ConfigurationHashing(json).hash(raw))),eq(key));
         assertThat(request.path("request").has("expectedDatasetHashes")).isFalse();
     }
@@ -172,13 +188,15 @@ class BusinessComputeServiceTest {
         var args=json.createObjectNode().put("kind","EXPERIMENT_OPTIMIZATION").put("training_run_id",id(1).toString());
         var context=service.invoke("get_compute_context",args);
         assertThat(context.at("/request_draft/trainingRunId").asText()).isEqualTo(id(1).toString());
+        assertThat(context.at("/request_contract/fields/algorithm").asText()).contains("HISTORICAL_OLS");
         assertThat(context.path("request_draft").has("selectedRowIdsByDataset")).isFalse();
         when(optimizations.historyDataset(id(2))).thenReturn(dataset());
         when(optimizations.submit(any(),eq(key))).thenReturn(new OptimizationContracts.OptimizationAccepted(id(3),id(4),"QUEUED",Map.of(),1000));
-        var submission=args("{\"trainingRunId\":\""+id(1)+"\",\"formulaTotal\":100,\"direction\":\"MAXIMIZE\"}");
+        var submission=args("{\"trainingRunId\":\""+id(1)+"\",\"algorithm\":\"HISTORICAL_OLS\",\"candidateCount\":3,\"formulaTotal\":100,\"direction\":\"MAXIMIZE\"}");
         service.invoke("run_experiment_optimization",submission);
         verify(optimizations).submit(argThat(body->body.path("selectedRowIdsByDataset").equals(run.path("selectedRowIdsByDataset"))
-            &&body.path("xColumns").path(0).asText().equals("resin")&&body.path("yColumn").asText().equals("gloss")&&body.path("formulaTotal").asInt()==100),eq(key));
+            &&body.path("xColumns").path(0).asText().equals("resin")&&body.path("yColumn").asText().equals("gloss")&&body.path("formulaTotal").asInt()==100
+            &&body.path("algorithm").asText().equals("HISTORICAL_OLS")&&body.path("candidateCount").asInt()==3),eq(key));
         verify(data).require("AI_MODEL_TRAINING",id(1),"READ",args);
         run.put("status","RUNNING");
         assertThatThrownBy(()->service.invoke("get_compute_context",args)).hasMessageContaining("等待");

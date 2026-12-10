@@ -81,21 +81,26 @@ class BusinessService:
         return self.bindings.mutation_tools(run)
 
 
-    async def tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False):
+    async def tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False, delegated_expert_id=None):
         limit = self.tool_limits.setdefault(rid, asyncio.Semaphore(self.settings.parallelism))
         async with limit:
             try:
                 return await self._tool(principal, rid, epoch, call_id, name, arguments,
-                                        native=native, file_checkpoint=file_checkpoint)
+                                        native=native, file_checkpoint=file_checkpoint, delegated_expert_id=delegated_expert_id)
             except BudgetExceeded as error:
                 await self.record_budget_failure(principal, rid, epoch, error)
                 raise
 
 
-    async def _tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False):
+    async def _tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False, delegated_expert_id=None):
         from jsonschema import ValidationError, validate
 
         run = await self.store.get(principal, "run", rid)
+        if run.get("profile") == "assistant":
+            from aird_agent.hosts.jsd.assistant_profile import TOOL_NAMES
+            if (native or delegated_expert_id is not None or name not in TOOL_NAMES
+                    or (run.get("assistant_route") or {}).get("route") != "answer"):
+                raise HTTPException(403, "CAPABILITY_NOT_AUTHORIZED")
         if principal.scope == "folder-conversion" and name not in {"tool_search", "folder_conversion", "dsh_execute"}:
             raise HTTPException(403, "FOLDER_BUSINESS_WRITE_DENIED")
         if native and run.get("automation"):
@@ -115,6 +120,10 @@ class BusinessService:
         if not spec:
             raise HTTPException(400, {"code": "TOOL_NOT_AVAILABLE", "recovery": "tool_search",
                 "query": name, "max_attempts": 1})
+        delegated_expert = None
+        if delegated_expert_id is not None:
+            from aird_agent.hosts.jsd.experts import delegated_check_expert
+            delegated_expert = await delegated_check_expert(self, principal, run, delegated_expert_id, name, arguments)
         if not isinstance(call_id, str) or not 1 <= len(call_id) <= 200:
             raise HTTPException(400, "INVALID_CALL_ID")
         from aird_agent.core.read_cache import READS
@@ -142,6 +151,8 @@ class BusinessService:
         topic = await self.authorized_topic(principal, run)
         await self.bindings.authorize_tool(principal, rid, name, arguments)
         signature = {"tool": name, "arguments": arguments, "scope": run["scope_hash"]}
+        if delegated_expert:
+            signature["delegated_expert"] = delegated_expert
         if run.get("pack_versions"):
             signature["pack_versions"] = run["pack_versions"]
         request_hash = digest(signature)
@@ -229,8 +240,9 @@ class BusinessService:
                 from aird_agent.hosts.jsd.native_files import native_artifact, native_execute
                 result = await (native_execute if name == "dsh_execute" else native_artifact)(self, principal, run, arguments, call_id)
             elif handler:
+                execution_run = {**run, "task_expert": delegated_expert} if delegated_expert else run
                 def operation():
-                    return handler(ExecutionContext(principal, run, topic, self.host_call, self, call_id), arguments)
+                    return handler(ExecutionContext(principal, execution_run, topic, self.host_call, self, call_id), arguments)
                 # The business reader also serves batch/search hydration and
                 # owns its single-flight entry; do not await our own cache task.
                 result = await operation() if name == "business_read" else await self.read_cache.read(principal, run, name, arguments, operation,
@@ -422,8 +434,12 @@ class BusinessService:
             raise HTTPException(response.status_code, "DSH_COMMAND_REFUSED")
         return response.json()
 
-    async def create_run(self, principal, request, key, *, dispatch=True):
+    async def create_run(self, principal, request, key, *, dispatch=True, select_named=False):
         payload, topic = await self.bindings.prepare_request(principal, request)
+        if select_named and not payload.get("expert"):
+            from aird_agent.hosts.jsd.experts import named_expert
+            if expert := await named_expert(self, principal, request.request):
+                payload.update(task_expert=expert, task_expert_source="named")
         from aird_agent.evidence.registry import register_candidates
         evidence = {}
         discovered_tools = set()
@@ -527,7 +543,8 @@ class BusinessService:
         # A known UUID lets the native request log deduplicate an uncertain prompt acceptance.
         if not run.get("dsh_session_id"):
             allocated = await self.dsh_command(principal, "create", {
-                "run_id": rid, "profile": run["profile"], "session_id": rid,
+                "run_id": rid, "profile": run["profile"],
+                "session_id": f"session-assistant-{rid}" if run["profile"] == "assistant" else rid,
             })
             await self.bind_session(principal, rid, allocated["sessionId"])
         run = await self.store.get(principal, "run", rid)
@@ -618,7 +635,8 @@ class BusinessService:
                 # host authorizes this request; API optimistic revisions do not
                 # apply to this already durable native input.
                 **({"conversation_id": conversation["id"]} if conversation else {}))
-            run = await self.create_run(principal, request, digest([sid, turn, body.get("input_signature")]), dispatch=False)
+            run = await self.create_run(principal, request, digest([sid, turn, body.get("input_signature")]), dispatch=False,
+                select_named=not automation and not principal.automation_grant_id and principal.scope != "folder-conversion")
             await self.bind_session(principal, run["id"], sid)
         if run["status"] in {"CANCELLED", "FAILED", "SUCCEEDED"}:
             raise HTTPException(409, "RUN_REQUIRES_EXPLICIT_RESUME")
@@ -752,6 +770,21 @@ class BusinessService:
                     }, conn)
         return {"repair": run["output_repair"]}
 
+    async def record_assistant_route(self, principal, body):
+        from aird_agent.hosts.jsd.assistant_profile import validate_route
+
+        run = await self.session_run(principal, body)
+        if run.get("profile") != "assistant":
+            raise HTTPException(403, "ASSISTANT_PROFILE_REQUIRED")
+        decision = validate_route(body.get("decision"))
+        await self.authorized_topic(principal, run)
+        async with self.store.transaction(principal, run["id"]) as conn:
+            run = await self.active(principal, run["id"], run["epoch"], conn)
+            if run.get("assistant_route") is None:
+                run["assistant_route"] = decision
+                await self.store.update(principal, "run", run, conn)
+            return {"decision": run["assistant_route"]}
+
     async def gate_dsh(self, principal, body):
         run = await self.session_run(principal, body)
         try:
@@ -797,6 +830,12 @@ class BusinessService:
                 elif not unknown:
                     run.pop("conversion_recovery_calls", None)
             kind = body["kind"]
+            if run.get("profile") == "assistant":
+                route = (run.get("assistant_route") or {}).get("route")
+                if kind in {"tool", "native-tool"} and route != "answer":
+                    raise HTTPException(403, "CAPABILITY_NOT_AUTHORIZED")
+                if kind == "model" and body.get("purpose") != "assistant-routing" and route != "answer":
+                    raise HTTPException(409, "ASSISTANT_ROUTE_REQUIRED")
             name = body.get("native_name") or body.get("tool_name")
             delivery = file_run(run) and kind == "tool" and name in {"present", "artifact_save", "artifact_checkpoint"}
             phase = kind if kind in {"step", "model"} else tool_phase(name)
@@ -1086,8 +1125,11 @@ class BusinessService:
                 await self.briefings.finish(principal, run, conn)
             from aird_agent.evidence.links import public_answer, public_citations
             await self.store.event(principal, run["id"], "run." + run["status"].lower(), {
-                "text": public_answer(run["result"], run["evidence"], self.settings.public_url),
+                "text": run["result"] if run.get("profile") == "assistant"
+                        else public_answer(run["result"], run["evidence"], self.settings.public_url),
                 "citations": public_citations(run["result"], run["evidence"], self.settings.public_url),
+                **({"assistantRoute": (run.get("assistant_route") or {}).get("route")}
+                   if run.get("profile") == "assistant" else {}),
                 "error": run["error"]}, conn)
         return {"accepted": True, "status": run["status"], "completion": run["completion"]}
 

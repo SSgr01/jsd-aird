@@ -9,7 +9,7 @@ import type { SourceAnchor, SourceNode } from '@/services/knowledge';
 import { normalizedAnchorContainsPoint, normalizedAnchorStyle } from './anchor-geometry';
 import './knowledge-document.css';
 
-export interface OriginalDocumentViewerProps { fileName: string; contentType: string; load: () => Promise<Blob>; contentUrl?: string; sourceNodes: SourceNode[]; selectedSourceNodeKey?: string; onSourceSelect?: (sourceNodeKey: string) => void }
+export interface OriginalDocumentViewerProps { fileName: string; contentType: string; load: () => Promise<Blob>; contentUrl?: string; sourceNodes: SourceNode[]; fitWidth?: boolean; selectedSourceNodeKey?: string; onSourceSelect?: (sourceNodeKey: string) => void }
 
 export function OriginalDocumentViewer(props: OriginalDocumentViewerProps) {
   const [blob, setBlob] = useState<Blob>(); const [loading, setLoading] = useState(true); const [error, setError] = useState<string>();
@@ -23,7 +23,7 @@ export function OriginalDocumentViewer(props: OriginalDocumentViewerProps) {
   if (type.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|tiff?)$/.test(name)) return <ImageViewer blob={blob} selected={selected?.sourceAnchor} sourceNodes={props.sourceNodes} onSourceSelect={props.onSourceSelect} />;
   if (type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|flac|ogg|opus)$/.test(name)) return <AudioViewer blob={blob} selected={selected?.sourceAnchor} sourceNodes={props.sourceNodes} onSourceSelect={props.onSourceSelect} />;
   if (type.startsWith('video/') || /\.(mp4|m4v|mov|webm)$/.test(name)) return <VideoViewer blob={blob} />;
-  if (/\.docx?$/.test(name)) return <DocxViewer blob={blob} selected={selected?.sourceAnchor} sourceNodes={props.sourceNodes} onSourceSelect={props.onSourceSelect} />;
+  if (/\.docx?$/.test(name)) return <DocxViewer blob={blob} fitWidth={props.fitWidth} selected={selected?.sourceAnchor} sourceNodes={props.sourceNodes} onSourceSelect={props.onSourceSelect} />;
   if (/\.(xlsx|xls|csv)$/.test(name)) return <WorkbookViewer blob={blob} csv={name.endsWith('.csv')} selected={selected?.sourceAnchor} sourceNodes={props.sourceNodes} onSourceSelect={props.onSourceSelect} />;
   if (type.startsWith('text/') || /\.(txt|md)$/.test(name)) return <TextViewer blob={blob} />;
   return <div className="knowledge-viewer-state"><Empty image={<FileUnknownOutlined style={{ fontSize: 36 }} />} description="此格式首期仅提供解析文本对照，请下载原文件查看完整格式" /></div>;
@@ -102,7 +102,7 @@ function ImageViewer({ blob, selected, sourceNodes, onSourceSelect }: { blob: Bl
 
 function AudioViewer({ blob, selected, sourceNodes, onSourceSelect }: { blob: Blob; selected?: SourceAnchor; sourceNodes: SourceNode[]; onSourceSelect?: (key: string) => void }) { const [url, setUrl] = useState(''); const audio = useRef<HTMLAudioElement>(null); useEffect(() => { const value = URL.createObjectURL(blob); setUrl(value); return () => URL.revokeObjectURL(value); }, [blob]); useEffect(() => { if (audio.current && selected?.startMs !== undefined) { audio.current.currentTime = selected.startMs / 1000; } }, [selected]); return <div className="knowledge-audio-viewer"><Typography.Title level={4}>原始音频</Typography.Title><audio ref={audio} src={url} controls onSeeked={(event) => { const milliseconds = event.currentTarget.currentTime * 1000; const source = sourceNodes.find((node) => node.sourceAnchor.kind === 'time_range' && (node.sourceAnchor.startMs || 0) <= milliseconds && (node.sourceAnchor.endMs ?? Number.MAX_SAFE_INTEGER) >= milliseconds); if (source) onSourceSelect?.(source.sourceNodeKey); }} /><Typography.Text type="secondary">选择右侧转写段落可定位到对应时间。</Typography.Text></div>; }
 
-function DocxViewer({ blob, selected, sourceNodes, onSourceSelect }: { blob: Blob; selected?: SourceAnchor; sourceNodes: SourceNode[]; onSourceSelect?: (key: string) => void }) {
+function DocxViewer({ blob, fitWidth = false, selected, sourceNodes, onSourceSelect }: { blob: Blob; fitWidth?: boolean; selected?: SourceAnchor; sourceNodes: SourceNode[]; onSourceSelect?: (key: string) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const [previewError, setPreviewError] = useState(false);
 
@@ -115,6 +115,8 @@ function DocxViewer({ blob, selected, sourceNodes, onSourceSelect }: { blob: Blo
     void import('docx-preview')
       .then(({ renderAsync }) => renderAsync(blob, target, target, {
         breakPages: true,
+        ignoreWidth: fitWidth,
+        ignoreHeight: fitWidth,
         renderHeaders: true,
         renderFooters: true,
         renderFootnotes: true,
@@ -125,7 +127,7 @@ function DocxViewer({ blob, selected, sourceNodes, onSourceSelect }: { blob: Blo
         if (active) setPreviewError(true);
       });
     return () => { active = false; };
-  }, [blob]);
+  }, [blob, fitWidth]);
 
   useEffect(() => {
     if (!host.current || !selected?.paragraphId || previewError) return;

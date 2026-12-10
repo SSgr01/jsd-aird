@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { materializeBusinessDataset } from '../../enterprise-plugin/src/business-dataset.mjs';
+import { attachSpectrumPage, materializeBusinessDataset, spectrumPageReadArgs } from '../../enterprise-plugin/src/business-dataset.mjs';
 import { modelResult } from '../../enterprise-plugin/src/model-view.mjs';
 
 function fixture() {
@@ -106,6 +106,41 @@ test('authorized spectrum originals use native files without exposing binary pro
     await assert.rejects(materializeBusinessDataset(ctx,{agent:{}},{business_file:{...business_file,...change}}));
   }
   assert.equal(writes.length,1);
+});
+
+test('a spectrum page read passes the verified image to vision without making the model reconstruct a path',async()=>{
+  const bytes=Buffer.from('spectrum image bytes');
+  const attachment={attachmentId:'spectrum-page-image'};
+  const file={name:'图谱第 1 页.png',content_type:'image/png',bytes:bytes.length,
+    sha256:createHash('sha256').update(bytes).digest('hex'),content_base64:bytes.toString('base64')};
+  const request={ref:{type:'SPECTRUM',id:'chart',revision:'fixed'},page:1,include_file:true};
+  const args=spectrumPageReadArgs('business_read',request);
+  assert.deepEqual(args,{...request,section:'page'});
+  const wholeFile={...request,section:'files'};
+  assert.equal(spectrumPageReadArgs('business_read',wholeFile),wholeFile);
+  assert.equal(spectrumPageReadArgs('evidence_image_read',request),request);
+  let inputModalities=['text','image'], saves=0;
+  const ctx={llm:{resolveModelInfo:async()=>({inputModalities})},
+    attachments:{saveImage:async input=>{
+      saves++;
+      assert.deepEqual(input,{data:bytes,mediaType:'image/png',name:file.name});
+      return attachment;
+    }}};
+  const execution={agent:{session:{requestHeader:()=>({config:{provider:'provider',model:'model'}})}},
+    signal:new AbortController().signal};
+  const response={business_file:file,citation_links:{e1:{url:'https://example.test/page/1'}}};
+  const result=await attachSpectrumPage(ctx,execution,'business_read',args,response);
+  assert.equal(result.spectrum_page_image,attachment);
+  assert.equal(result.citation_links,response.citation_links);
+  assert.equal(result.business_file.content_base64,undefined);
+  assert.equal(result.business_file.path,undefined);
+  inputModalities=['text'];
+  const unsupported=await attachSpectrumPage(ctx,execution,'business_read',args,response);
+  assert.equal(unsupported.spectrum_page_image,undefined);
+  assert.match(unsupported.file_analysis_hint,/不支持图像输入/);
+  await assert.rejects(attachSpectrumPage(ctx,execution,'business_read',args,
+    {business_file:{...file,sha256:'0'.repeat(64)}}),/HASH_MISMATCH/);
+  assert.equal(saves,1);
 });
 
 test('cancellation while native working directory resolves prevents publication',async()=>{

@@ -96,7 +96,7 @@ class HistoricalOptimizationCompositionTest {
         when(jdbc.queryForObject(anyString(),eq(Integer.class),any(Object[].class))).thenReturn(1);
         when(repository.materialCatalog(any())).thenReturn(new MaterialCatalogSnapshot(java.util.Map.of(),java.util.Map.of(),java.util.Set.copyOf(ids)));
         var jobs=mock(OpsAsyncFacade.class,call->call.getMethod().getName().equals("enqueue")?UUID.randomUUID():RETURNS_DEFAULTS.answer(call));
-        var service=new OptimizationService(repository,null,new ConfigurationHashing(json),jobs,mock(AuditLogFacade.class),mock(AuthorizationService.class),null,json,false,null);
+        var service=new OptimizationService(repository,null,new ConfigurationHashing(json),jobs,mock(AuditLogFacade.class),mock(AuthorizationService.class),json,null);
         var request=json.createObjectNode().put("datasetId",datasetId.toString()).put("yColumn","gloss");
         request.set("xColumns",json.valueToTree(selected));
         var previousRequest=json.createObjectNode();previousRequest.set("datasetSnapshot",data);

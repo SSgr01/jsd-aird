@@ -1,11 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-return */
 import { ReloadOutlined, RightOutlined } from '@ant-design/icons'
-import { Alert, App, Button, Card, Checkbox, Empty, Form, Input, InputNumber, Modal, Progress, Select, Space, Steps, Table, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, Checkbox, Descriptions, Empty, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Typography } from 'antd'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Key } from 'react'
 import { InlineNotice } from '@/components/inline-notice/InlineNotice'
 import { aiActionFeedback } from '@/services/ai-rnd/action-feedback'
-import { optimizationApi, type HistoryDataset, type HistoryDatasetColumn, type HistoryDatasetOption, type OptimizationObservation, type OptimizationRun, type ResearchLoop } from '@/services/ai-rnd/optimization-api'
+import { optimizationApi, type BayesianRoundPolicy, type HistoryDataset, type HistoryDatasetColumn, type HistoryDatasetOption, type OptimizationObservation, type OptimizationRun, type ResearchLoop } from '@/services/ai-rnd/optimization-api'
 import { mergeHistoryDatasets, selectedRowIdsByDataset, fixedMaterial, isMappedFormulaColumn } from '@/services/ai-rnd/history-dataset-utils'
 import { generateUUID } from '@/utils/uuid'
 import { XYColumnPicker, SelectedDataIssues } from '@/components/ai-rnd/XYColumnPicker'
@@ -13,6 +13,15 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useNavigate } from 'react-router-dom'
 import { invalidContinuousPrediction } from '../performance-prediction/performance-prediction-utils'
 import { HttpError } from '@/services/http/errors'
+import { BayesianBudgetFields, BayesianBudgetOverview, BayesianGroupStatus, BayesianPredictionError } from './BayesianBudgetPanel'
+import { BayesianTaskRounds } from './BayesianTaskRounds'
+import { WorkbenchRunProgress } from '@/components/ai-rnd/WorkbenchRunProgress'
+import { WorkbenchSteps } from '@/components/ai-rnd/WorkbenchSteps'
+import { HistoricalSurrogateSettings, OptimizationMethodStep } from './OptimizationMethodStep'
+import type { BayesianSetupHandoff } from './NewOptimizationTask'
+import { ResearchSourceEntry } from '@/components/ai-rnd/ResearchSourceEntry'
+import { optimizationMethodLabels, optimizationRunPath, optimizationTaskApi, type BayesianTaskOverview, type OptimizationDirection } from '@/services/ai-rnd/optimization-task-api'
+import { hasNominalRange, NominalTargetFields, type NominalTargetValues } from './NominalTargetFields'
 import './historical-optimization-workbench.css'
 
 const { Title, Text, Paragraph } = Typography
@@ -44,13 +53,17 @@ const valueText = (value: unknown, unit?: string, significantDigits = 6) => {
   return Number.isFinite(number) ? `${Number(number.toPrecision(significantDigits))}${unit ? ` ${unit}` : ''}` : '—'
 }
 
-export function HistoricalOptimizationWorkbench() {
+export function HistoricalOptimizationWorkbench({ startNew = false, startSurrogate = false, initialSetup }: {
+  startNew?: boolean; startSurrogate?: boolean; initialSetup?: BayesianSetupHandoff
+} = {}) {
   const user = useAuthStore(state => state.user)
   const storageKey = user ? `historical-optimization:v2:${user.organizationId}:${user.userId}` : 'historical-optimization:v2:anonymous'
-  return <HistoricalOptimizationWorkbenchInner key={storageKey} storageKey={storageKey} />
+  return <HistoricalOptimizationWorkbenchInner key={storageKey} storageKey={storageKey} startNew={startNew} startSurrogate={startSurrogate} initialSetup={initialSetup} />
 }
 
-function HistoricalOptimizationWorkbenchInner({ storageKey }: { storageKey: string }) {
+function HistoricalOptimizationWorkbenchInner({ storageKey, startNew, startSurrogate, initialSetup }: {
+  storageKey: string; startNew: boolean; startSurrogate: boolean; initialSetup?: BayesianSetupHandoff
+}) {
   const { message } = App.useApp()
   const user = useAuthStore(state => state.user)
   const navigate = useNavigate()
@@ -64,6 +77,11 @@ function HistoricalOptimizationWorkbenchInner({ storageKey }: { storageKey: stri
   const [creatingDraft, setCreatingDraft] = useState<string>()
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<Key[]>([])
   const [loop, setLoop] = useState<ResearchLoop>()
+  const [taskOverview, setTaskOverview] = useState<BayesianTaskOverview>()
+  const [taskError, setTaskError] = useState('')
+  const [overviewRefresh, setOverviewRefresh] = useState(0)
+  const [taskAction, setTaskAction] = useState<{ candidateId?: string; reason: string }>()
+  const [updatingTask, setUpdatingTask] = useState(false)
   const [draftSelection, setDraftSelection] = useState<string[]>()
   const [draftForm] = Form.useForm<{title:string; category_id:string; planned_date:string; plan:string}>()
   const refreshLoop = async (id: string) => { const value=(await optimizationApi.loop(id)).runs[0];setLoop(value);return value }
@@ -72,10 +90,16 @@ function HistoricalOptimizationWorkbenchInner({ storageKey }: { storageKey: stri
   const [selectedDatasetIds, setSelectedDatasetIds] = useState<string[]>([])
   const [datasetCache, setDatasetCache] = useState<Record<string, HistoryDataset>>({})
   const [selectedRowIds, setSelectedRowIds] = useState<Record<string, string[]>>({})
+  const [taskTitle, setTaskTitle] = useState(initialSetup?.taskTitle ?? '')
   const [xColumns, setXColumns] = useState<string[]>([])
   const [yColumn, setYColumn] = useState<string>()
   const [formulaTotal, setFormulaTotal] = useState<number>()
-  const [direction, setDirection] = useState<'MAXIMIZE'|'MINIMIZE'>('MAXIMIZE')
+  const [direction, setDirection] = useState<OptimizationDirection>('MAXIMIZE')
+  const [nominalTarget, setNominalTarget] = useState<NominalTargetValues>({})
+  const [roundPolicy, setRoundPolicy] = useState<BayesianRoundPolicy>({ groupsPerRound: 4 })
+  const [surrogate, setSurrogate] = useState(startSurrogate)
+  const [recommendationCount, setRecommendationCount] = useState(initialSetup?.recommendationCount ?? 4)
+  const method = surrogate ? 'HISTORICAL_SURROGATE' : 'BAYESIAN'
   const [bounds, setBounds] = useState<Record<string, {minimum?: number; maximum?: number}>>({})
   const [activeStep, setActiveStep] = useState(0)
   const [runId, setRunId] = useState<string>()
@@ -116,6 +140,10 @@ function HistoricalOptimizationWorkbenchInner({ storageKey }: { storageKey: stri
   const toggleDatasets = (ids: Key[]) => {
     if (pendingOperation) return
     const next = ids.map(String)
+    if (next.length > 1 && next.some(id => datasets.some(item => item.id === id && item.sourceType === 'RESEARCH_TABLE'))) {
+      void message.warning('导入或手填的表请单独使用')
+      return
+    }
     if (next.join('|') === selectedDatasetIds.join('|')) return
     restoreStarted.current = false
     manualBounds.current.clear()
@@ -176,17 +204,23 @@ function HistoricalOptimizationWorkbenchInner({ storageKey }: { storageKey: stri
   useEffect(() => {
     void loadDatasets('')
     try {
-      const saved = JSON.parse(localStorage.getItem(setupStorageKey) ?? '{}') as { datasetIds?: string[]; selectedRowIdsByDataset?: Record<string, string[]>; xColumns?: string[]; yColumn?: string; activeStep?: number; direction?: 'MAXIMIZE'|'MINIMIZE'; formulaTotal?: number; bounds?: typeof bounds; manualBounds?: string[] }
-      if (saved.datasetIds?.length) { setSelectedDatasetIds(saved.datasetIds); setSelectedRowIds(saved.selectedRowIdsByDataset ?? {}); setXColumns(saved.xColumns ?? []); setYColumn(saved.yColumn); setActiveStep(saved.activeStep ?? 0); setDirection(saved.direction ?? 'MAXIMIZE'); setFormulaTotal(saved.formulaTotal); setBounds(saved.bounds ?? {}); manualBounds.current = new Set(saved.manualBounds ?? []) }
+      const previous = JSON.parse(localStorage.getItem(setupStorageKey) ?? '{}') as { handoffId?: string; taskTitle?: string; datasetIds?: string[]; selectedRowIdsByDataset?: Record<string, string[]>; xColumns?: string[]; yColumn?: string; activeStep?: number; direction?: OptimizationDirection; nominalTarget?: NominalTargetValues; formulaTotal?: number; bounds?: typeof bounds; manualBounds?: string[]; roundPolicy?: BayesianRoundPolicy; recommendationCount?: number }
+      const saved: typeof previous = initialSetup && initialSetup.handoffId !== previous.handoffId ? { ...initialSetup, activeStep: 2 } : previous
+      setTaskTitle(startNew && !initialSetup ? '' : saved.taskTitle ?? '')
+      if (saved.roundPolicy) setRoundPolicy(saved.roundPolicy)
+      if (saved.recommendationCount != null) setRecommendationCount(saved.recommendationCount)
+      if (saved.nominalTarget) setNominalTarget(saved.nominalTarget)
+      if (saved.datasetIds?.length) { setSelectedDatasetIds(saved.datasetIds); setSelectedRowIds(saved.selectedRowIdsByDataset ?? {}); setXColumns(saved.xColumns ?? []); setYColumn(saved.yColumn); setActiveStep(startNew && !initialSetup ? 0 : saved.activeStep ?? 0); setDirection(saved.direction ?? 'MAXIMIZE'); setFormulaTotal(saved.formulaTotal); setBounds(saved.bounds ?? {}); manualBounds.current = new Set(saved.manualBounds ?? []) }
     } catch { /* ignore an incomplete local setup draft */ }
     setSetupReady(true)
   }, [])
   useEffect(() => {
     if (!setupReady) return
-    localStorage.setItem(setupStorageKey, JSON.stringify({ datasetIds: selectedDatasetIds, selectedRowIdsByDataset: selectedRowIds, xColumns, yColumn, activeStep, direction, formulaTotal, bounds, manualBounds: [...manualBounds.current] }))
-  }, [activeStep, selectedDatasetIds, selectedRowIds, setupReady, xColumns, yColumn, direction, formulaTotal, bounds])
+    localStorage.setItem(setupStorageKey, JSON.stringify({ handoffId: initialSetup?.handoffId, taskTitle, datasetIds: selectedDatasetIds, selectedRowIdsByDataset: selectedRowIds, xColumns, yColumn, activeStep, direction, nominalTarget, formulaTotal, bounds, roundPolicy, recommendationCount, manualBounds: [...manualBounds.current] }))
+  }, [activeStep, selectedDatasetIds, selectedRowIds, setupReady, taskTitle, xColumns, yColumn, direction, nominalTarget, formulaTotal, bounds, roundPolicy, recommendationCount])
   useEffect(() => {
-    const remembered = optimizationRunFromUrl(new URLSearchParams(window.location.search)) ?? localStorage.getItem(runStorageKey) ?? undefined
+    const remembered = optimizationRunFromUrl(new URLSearchParams(window.location.search))
+      ?? (startNew && !pendingOperation ? undefined : localStorage.getItem(runStorageKey)) ?? undefined
     if (remembered) { setRunId(remembered); setActiveStep(3) }
   }, [])
 
@@ -202,6 +236,9 @@ function HistoricalOptimizationWorkbenchInner({ storageKey }: { storageKey: stri
         const request: any = current.frozenRequest ?? {}
         if (request.mode === 'HISTORICAL_GP_BO' && !restoreStarted.current) {
           restoreStarted.current = true
+          setTaskTitle(typeof request.taskTitle === 'string' ? request.taskTitle : '')
+          setSurrogate(request.algorithm === 'HISTORICAL_OLS')
+          if (request.algorithm === 'HISTORICAL_OLS') setRecommendationCount(current.requestedCandidateCount)
           const sourceIds: string[] = Array.isArray(request.datasetIds) ? request.datasetIds.map(String) : [String(request.datasetId)]
           setSelectedDatasetIds(sourceIds)
           setSelectedRowIds(request.selectedRowIdsByDataset ?? {})
@@ -213,7 +250,9 @@ function HistoricalOptimizationWorkbenchInner({ storageKey }: { storageKey: stri
           manualBounds.current = new Set(features.map((feature: any) => String(feature.code)))
           setXColumns(features.map((feature: any) => String(feature.code)))
           setYColumn(String(request.target ?? ''))
-          setDirection(request.direction === 'MINIMIZE' ? 'MINIMIZE' : 'MAXIMIZE')
+          setDirection(request.direction === 'MATCH' || request.direction === 'MINIMIZE' ? request.direction : 'MAXIMIZE')
+          setNominalTarget({ targetValue: request.targetValue, tolerance: request.tolerance })
+          if (request.roundPolicy) setRoundPolicy(request.roundPolicy)
           setFormulaTotal(typeof request.formulaTotal === 'number' ? request.formulaTotal : undefined)
           setBounds(Object.fromEntries(features.filter((feature: any) => feature.kind === 'NUMERIC').map((feature: any) => [feature.code, { minimum: feature.minimum, maximum: feature.maximum }])))
         }
@@ -294,10 +333,49 @@ function HistoricalOptimizationWorkbenchInner({ storageKey }: { storageKey: stri
     if (formulaCodes.includes(column.code) && range.minimum < 0) return '材料用量不能为负数'
     return ''
   }
-  const hasSavedMeasurement = (loop?.comparableCount ?? 0) > 0
-  useEffect(() => {setLoop(undefined);if(runId)void refreshLoop(runId).catch(error=>message.error(aiActionFeedback(error,'无法读取实验关联')))},[runId])
+  const budget = loop?.runId === runId ? loop?.budget : undefined
+  const nextRoundId = loop?.runId === runId ? loop?.nextRoundId : undefined
+  const currentLoop = loop?.runId === runId ? loop : undefined
+  const selectedRound = taskOverview?.rounds.find(round => round.runId === runId)
+  const skippedGroups = selectedRound?.skippedGroups ?? []
+  const taskEnded = Boolean(taskOverview?.endedAt || currentLoop?.taskEnded)
+  const canManageRound = Boolean(selectedRound && taskOverview?.currentRunId === runId && !taskEnded
+    && !pendingOperation && !['QUEUED', 'RUNNING'].includes(selectedRound.executionStatus))
+  const budgeted = Boolean(run?.frozenRequest?.roundPolicy)
+  const hasSavedMeasurement = !taskEnded && !nextRoundId && (budgeted
+    ? Boolean(budget && !budget.stopReason && !loop?.continuationBlocker && budget.newReadings > 0)
+    : (loop?.comparableCount ?? 0) > 0)
+  const completedRunId = run?.executionStatus === 'SUCCEEDED' && run.id === runId ? runId : undefined
+  useEffect(() => {
+    if (!runId || !run || run.id !== runId || run.frozenRequest?.algorithm === 'HISTORICAL_OLS') return
+    const controller = new AbortController()
+    void optimizationTaskApi.bayesian(runId, controller.signal).then(task => {
+      if (!controller.signal.aborted) {
+        setTaskOverview(task)
+        setTaskError('')
+      }
+    }).catch(error => {
+      if (!controller.signal.aborted) setTaskError(aiActionFeedback(error, '轮次总览加载失败'))
+    })
+    return () => controller.abort()
+  }, [runId, run?.id, run?.executionStatus, overviewRefresh])
+  useEffect(() => {
+    let active = true
+    setLoop(undefined)
+    if (completedRunId) {
+      void optimizationApi.loop(completedRunId).then(result => {
+        if (active) setLoop(result.runs[0])
+      }).catch(error => {
+        if (active) void message.error(aiActionFeedback(error, '无法读取实验关联'))
+      })
+    }
+    return () => { active = false }
+  }, [completedRunId, message])
   const configurationLocked = Boolean(pendingOperation || runId && frozenDataset)
-  const canSubmit = Boolean(selectedDatasetView && selectedRows.length && yColumn && xColumns.length && completeRowCount >= 4 && hasAdjustment && !partialFormulaSelection && !compositionProblem && !selectedFeatureColumns.some(column => rangeError(column)))
+  const nominalReady = direction !== 'MATCH' || hasNominalRange(nominalTarget)
+  const canChooseFields = !loadingDataset && selectedRows.length >= 4 && Boolean(dataset?.columns.length)
+  const canSetRange = Boolean(xColumns.length && yColumn && completeRowCount >= 4 && !partialFormulaSelection && nominalReady)
+  const canSubmit = Boolean(selectedDatasetView && selectedRows.length && yColumn && xColumns.length && completeRowCount >= 4 && nominalReady && hasAdjustment && !partialFormulaSelection && !compositionProblem && !selectedFeatureColumns.some(column => rangeError(column)))
 
   const detachRunForEditing = () => {
     setRunId(undefined); setRun(undefined); setFrozenDataset(undefined); setPendingOperation(undefined)
@@ -348,11 +426,14 @@ function HistoricalOptimizationWorkbenchInner({ storageKey }: { storageKey: stri
   const submit = () => {
     if (!dataset || !selectedRows.length || !yColumn || !xColumns.length) { message.warning('先选择数据表、记录和 X/Y 列'); return }
     if (completeRowCount < 4) { message.warning(`当前 X/Y 组合只有 ${completeRowCount} 条完整记录，至少需要 4 条`); return }
-    if (!canSubmit) { message.warning('请检查每个数值 X 因素的最小值和最大值'); return }
+    if (!canSubmit) { message.warning(nominalReady ? '请检查每个数值 X 因素的最小值和最大值' : '请填写目标值和大于 0 的容差'); return }
     const request = {
         mode: 'HISTORICAL_GP_BO', datasetId: selectedDatasetIds[0], datasetIds: selectedDatasetIds,
         selectedRowIdsByDataset: rowIdsByDataset, xColumns, yColumn, direction, bounds,
-        candidateCount: 4,
+        ...(taskTitle ? { taskTitle } : {}),
+        ...(direction === 'MATCH' ? nominalTarget : {}),
+        ...(surrogate ? { algorithm: 'HISTORICAL_OLS', candidateCount: recommendationCount }
+          : { candidateCount: roundPolicy.groupsPerRound, roundPolicy }),
         ...(massFormula ? { formulaTotal } : {}),
       }
     const operation: PendingOptimizationOperation = { kind: 'SUBMIT', key: generateUUID(), request }
@@ -427,36 +508,134 @@ function HistoricalOptimizationWorkbenchInner({ storageKey }: { storageKey: stri
     finally{setCreatingDraft(undefined)}
   }
 
+  const finishTaskAction = async () => {
+    if (!runId || !taskAction || !taskAction.reason.trim()) return
+    setUpdatingTask(true)
+    setTaskError('')
+    try {
+      const { candidateId, reason } = taskAction
+      const result = candidateId ? await optimizationTaskApi.skipBayesianGroup(runId, candidateId, reason)
+        : await optimizationTaskApi.endBayesian(runId, reason)
+      setOverviewRefresh(value => value + 1)
+      setTaskOverview(result)
+      setSelectedCandidateIds(current => candidateId ? current.filter(id => id !== candidateId) : [])
+      setTaskAction(undefined)
+      if (run?.executionStatus === 'SUCCEEDED') await refreshLoop(runId)
+    } catch (reason) {
+      setTaskError(aiActionFeedback(reason, '任务更新失败'))
+    } finally {
+      setUpdatingTask(false)
+    }
+  }
+
   const candidateColumns = [
     { title: '方案', dataIndex: 'title', fixed: 'left' as const, width: 110, render: (_: string, candidate: any) => <Text strong>{candidate.title}</Text> },
-    ...selectedFeatureColumns.map(column => ({ title: <span>{column.name}{column.unit ? <Text type="secondary">（{column.unit}）</Text> : null}</span>, width: 140, render: (_: unknown, candidate: any) => { const value = candidate.inputs?.[column.code]; return <Text>{column.kind === 'NUMERIC' ? valueText(value, undefined, 8) : value ?? '—'}</Text> } })),
-    { title: <span>预测 {yMeta?.name ?? 'Y'}{yMeta?.unit ? `（${yMeta.unit}）` : ''}</span>, width: 210, render: (_: unknown, candidate: any) => { const prediction = candidatePrediction(candidate); const hasPrediction = Number.isFinite(Number(prediction.value)); const invalid = hasPrediction && invalidContinuousPrediction(Number(prediction.value), yMeta?.unit); return <Space direction="vertical" size={0}><Text strong>{invalid ? '未展示：结果不合理' : valueText(prediction.value)}</Text>{invalid ? <Text type="danger">核对单位并补充相近实验后重新优化</Text> : <Text type="secondary">范围 {valueText(prediction.lower)}～{valueText(prediction.upper)}</Text>}</Space> } },
+    ...selectedFeatureColumns.map(column => ({
+      title: <span>{column.name}{column.unit ? <Text type="secondary">（{column.unit}）</Text> : null}</span>, width: 140,
+      render: (_: unknown, candidate: any) => {
+        const value = candidate.inputs?.[column.code]
+        const nearBoundary = candidate.applicability?.nearSearchBoundary?.includes(column.code)
+        const outsideObserved = candidate.applicability?.outsideObservedRange?.includes(column.code)
+        return <div>
+          <Text>{column.kind === 'NUMERIC' ? valueText(value, undefined, 8) : value ?? '—'}</Text>
+          {nearBoundary && <div><Text type="warning">接近搜索边界</Text></div>}
+          {outsideObserved && <div><Text type="warning">超出历史实测范围</Text></div>}
+        </div>
+      },
+    })),
+    { title: <span>预测 {yMeta?.name ?? 'Y'}{yMeta?.unit ? `（${yMeta.unit}）` : ''}</span>, width: 210, render: (_: unknown, candidate: any) => { const prediction = candidatePrediction(candidate); const hasPrediction = Number.isFinite(Number(prediction.value)); const invalid = hasPrediction && invalidContinuousPrediction(Number(prediction.value), yMeta?.unit); return <Space direction="vertical" size={0}><Text strong>{invalid ? '未展示：结果不合理' : valueText(prediction.value)}</Text>{invalid ? <Text type="danger">核对单位并补充相近实验后重新优化</Text> : !surrogate && <Text type="secondary">范围 {valueText(prediction.lower)}～{valueText(prediction.upper)}</Text>}</Space> } },
+    { title: '正式结果', width: 185, render: (_: unknown, candidate: { id: string }) => {
+      const skipped = skippedGroups.find(group => group.candidateId === candidate.id)
+      const completed = currentLoop?.experiments.some(link => link.candidateId === candidate.id && link.status === 'COMPLETED')
+      if (skipped) return <Space direction="vertical" size={2}><Text type="secondary">已跳过</Text><Text>{skipped.reason}</Text></Space>
+      return <div><BayesianGroupStatus candidateId={candidate.id} loop={currentLoop} unit={yMeta?.unit} />
+        {canManageRound && currentLoop && !completed && <Button size="small" type="link"
+          onClick={() => { setTaskError(''); setTaskAction({ candidateId: candidate.id, reason: '' }) }}>跳过此组</Button>}
+      </div>
+    } },
     { title: <span>待处理读数{yMeta?.unit ? `（${yMeta.unit}）` : ''}</span>, width: 180, render: (_: unknown, candidate: any) => <InputNumber aria-label={`${candidate.title}待处理读数`} className="history-observation-input" disabled={Boolean(pendingOperation)} value={observations[`${candidate.id}:${yColumn}`]} onChange={value => setObservations(current => ({ ...current, [`${candidate.id}:${yColumn}`]: value ?? undefined }))} placeholder="正式值请在实验中记录" /> },
   ]
 
-  const steps = <div className="history-steps-card"><Steps current={activeStep} onChange={setActiveStep} responsive={false} items={stepTitles.map(title => ({ title }))} /></div>
+  const steps = <div className="history-steps-card"><WorkbenchSteps label="优化流程" current={activeStep} onChange={setActiveStep}
+    steps={stepTitles.flatMap((label, key) => [
+      ...(key === 2 ? [{ key: -1, label: '方法设计', disabled: !canSetRange }] : []),
+      {
+      key, label, disabled: (key === 1 && !canChooseFields) || (key === 2 && !canSetRange) || (key === 3 && !runId),
+      },
+    ])} /></div>
 
   return <main className="historical-optimization-page">
+    <Modal title={taskAction?.candidateId ? '跳过实验组' : '结束贝叶斯任务'} open={Boolean(taskAction)}
+      okText={taskAction?.candidateId ? '确认跳过' : '确认结束'} confirmLoading={updatingTask}
+      okButtonProps={{ disabled: !taskAction?.reason.trim(), danger: !taskAction?.candidateId }}
+      onCancel={() => { if (!updatingTask) { setTaskAction(undefined); setTaskError('') } }}
+      onOk={() => void finishTaskAction()}>
+      {taskAction && <>
+        {taskError && <Alert type="error" showIcon message={taskError} />}
+        <label>{taskAction.candidateId ? '跳过原因' : '结束原因'}
+          <Input.TextArea rows={3} maxLength={500} value={taskAction.reason}
+            onChange={event => setTaskAction({ ...taskAction, reason: event.target.value })} />
+        </label>
+      </>}
+    </Modal>
     <Modal title="生成实验草稿" open={Boolean(draftSelection)} confirmLoading={Boolean(creatingDraft)} onCancel={()=>setDraftSelection(undefined)} onOk={()=>void confirmDraft()} okText="生成草稿">
       <Form form={draftForm} layout="vertical"><Form.Item name="title" label="实验名称" rules={[{required:true}]}><Input /></Form.Item><Form.Item name="category_id" label="实验分类" rules={[{required:true,message:'请选择实验分类'}]}><Select options={loop?.draftCategories?.map(item=>({value:item.id,label:item.name}))} /></Form.Item><Form.Item name="planned_date" label="计划日期" rules={[{required:true,message:'请选择计划日期'}]}><Input type="date" /></Form.Item><Form.Item name="plan" label="实验方案" rules={[{required:true}]}><Input.TextArea rows={4} /></Form.Item></Form>
     </Modal>
     <header className="historical-page-header">
-      <div><Text className="historical-eyebrow">AI 研发助手 · 实验优化</Text><Title level={2}>实验优化</Title><Paragraph>选择一张或多张实验数据表，勾选要使用的记录，再选择 X 因素和 Y 指标。</Paragraph></div>
+      <div><Title level={2}>{taskTitle || optimizationMethodLabels[method]}</Title></div>
       <Button icon={<ReloadOutlined />} onClick={() => void loadDatasets()}>刷新数据</Button>
     </header>
     {steps}
     {runLoadError && <Alert className="history-range-note" type={runLoadError.includes('不存在') ? 'warning' : 'error'} showIcon message={runLoadError} />}
 
-    {activeStep === 0 && <div className="history-layout history-data-layout">
-      <div><Card title="选择数据表" className="history-card" extra={<Text type="secondary">已选 {selectedDatasetIds.length} 张</Text>}>
+    {activeStep === -1 && <section>
+      <div className="optimization-section-title"><h2>方法设计</h2></div>
+      <OptimizationMethodStep value={method} disabled />
+      <section className="optimization-method-card optimization-method-context" aria-labelledby="optimization-bayesian-context-title">
+        <h3 id="optimization-bayesian-context-title">数据与目标</h3>
+        <Descriptions column={1} size="small" items={[
+          { key: 'source', label: '数据来源', children: dataset?.name ?? '—' },
+          { key: 'factors', label: '因素', children: selectedFeatureColumns.map(column => column.name).join('、') || '—' },
+          { key: 'target', label: '优化目标', children: yMeta?.name ?? '—' },
+        ]} />
+      </section>
+      <div className="optimization-method-details">
+        <section className="optimization-method-card">{surrogate
+          ? <HistoricalSurrogateSettings count={recommendationCount} onChange={setRecommendationCount} disabled={configurationLocked} />
+          : <BayesianBudgetFields value={roundPolicy} disabled={configurationLocked} onChange={setRoundPolicy} />}</section>
+        <section className="optimization-method-card" aria-labelledby="optimization-bayesian-method-summary-title">
+          <h3 id="optimization-bayesian-method-summary-title">本轮设计摘要</h3>
+          <Descriptions column={1} size="small" items={[
+            { key: 'method', label: '方法', children: optimizationMethodLabels[method] },
+            { key: 'rows', label: '可用记录', children: `${completeRowCount} 条` },
+            { key: 'groups', label: surrogate ? '最多推荐' : '每轮计划组数', children: `${surrogate ? recommendationCount : roundPolicy.groupsPerRound} 组` },
+            ...(!surrogate ? [{ key: 'budget', label: '总实验预算', children: roundPolicy.totalGroups == null ? '不限' : `${roundPolicy.totalGroups} 组` }] : []),
+          ]} />
+        </section>
+      </div>
+      <div className="optimization-actions optimization-result-actions">
+        <Button onClick={() => setActiveStep(1)}>上一步</Button>
+        <Button type="primary" disabled={!canSetRange} onClick={() => setActiveStep(2)}>下一步：设置范围</Button>
+      </div>
+    </section>}
+
+    {activeStep === 0 && <div className="history-data-layout optimization-sheet">
+      <ResearchSourceEntry area="optimization" dataset={dataset} selectedCount={selectedRows.length}
+        disabled={Boolean(pendingOperation) || loadingDataset} nextDisabled={selectedRows.length < 4}
+        notice={selectedRows.length < 4 ? `至少勾选 4 条记录后继续（还差 ${4 - selectedRows.length} 条）` : undefined}
+        onNext={() => setActiveStep(1)} onSelect={source => {
+          datasetCacheRef.current = { ...datasetCacheRef.current, [source.id]: source }
+          setDatasetCache(datasetCacheRef.current)
+          setDatasets(current => [{ ...source, updatedAt: '' }, ...current.filter(item => item.id !== source.id)])
+          toggleDatasets([source.id])
+        }} existing={<>
         <Space.Compact className="history-search"><Input value={keyword} onChange={event => setKeyword(event.target.value)} onPressEnter={() => void loadDatasets()} placeholder="搜索实验模板"/><Button onClick={() => void loadDatasets()}>搜索</Button></Space.Compact>
         <div className="history-dataset-list">{datasets.length ? datasets.map(item => <button key={item.id} type="button" role="checkbox" aria-checked={selectedDatasetIds.includes(item.id)} disabled={Boolean(pendingOperation)} className={`history-dataset-option ${selectedDatasetIds.includes(item.id) ? 'selected' : ''}`} onClick={() => toggleDatasets(selectedDatasetIds.includes(item.id) ? selectedDatasetIds.filter(id => id !== item.id) : [...selectedDatasetIds, item.id])}>
           <span className="history-selection-mark" aria-hidden="true">{selectedDatasetIds.includes(item.id) ? '✓' : ''}</span>
           <span><Text strong>{item.name}</Text><Text type="secondary">{item.rowCount} 条已完成实验</Text></span><RightOutlined />
         </button>) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={loadingDatasets ? '正在读取数据' : '没有可用的已完成实验数据'} />}</div>
-      </Card></div>
-      <div><Card title="原表预览" className="history-card" extra={dataset ? <Space><Tag color="blue">{dataset.rowCount} 条记录</Tag><Tag color="green">已选 {selectedRows.length} 条</Tag></Space> : null}>
-        {dataset ? <><Paragraph type="secondary" className="history-preview-hint">多张表按相同字段、数据类型和单位合并。默认全选记录，可逐条取消；未勾选的记录不会参与优化。</Paragraph>
+        </>} preview={
+        dataset ? <>
           {selectedDatasetIds.length > 1 && !dataset.columns.length && <Alert type="warning" showIcon message="所选数据表没有共同字段" description="请取消不匹配的数据表，选择字段和单位一致的数据表后再继续。" />}
           <Table size="small" rowKey="id" loading={loadingDataset} rowSelection={{ selectedRowKeys: selectedRows.map(row => row.id), preserveSelectedRowKeys: true,
             columnTitle: <Checkbox aria-label="全选实验记录" checked={selectedRows.length === dataset.rows.length && dataset.rows.length > 0} indeterminate={selectedRows.length > 0 && selectedRows.length < dataset.rows.length} disabled={loadingDataset || Boolean(pendingOperation) || Boolean(runId && frozenDataset)} onChange={event => { setSelectedRowIds(current => ({ ...current, ...Object.fromEntries((dataset.sourceDatasetIds ?? [dataset.id]).map(id => [id, event.target.checked ? dataset.rows.filter(row => (row.sourceDatasetId ?? dataset.id) === id).map(row => row.id) : []])) })); }} />, hideSelectAll: true,
@@ -465,13 +644,12 @@ function HistoricalOptimizationWorkbenchInner({ storageKey }: { storageKey: stri
               setSelectedRowIds(current => { const ids = current[sourceId] ?? dataset.rows.filter(item => (item.sourceDatasetId ?? dataset.id) === sourceId).map(item => item.id); return { ...current, [sourceId]: event.target.checked ? [...new Set([...ids,row.id])] : ids.filter(id => id !== row.id) } })
             }} />,
  }} pagination={{ pageSize: 8, showSizeChanger: false }} scroll={{ x: 'max-content' }} columns={previewColumns} dataSource={dataset.rows} />
-          <div className="history-step-footer"><Text type="secondary">{selectedRows.length < 4 ? `至少勾选 4 条记录后继续；可合并多张表（还差 ${4 - selectedRows.length} 条）。` : '只有勾选且 Y 和所有 X 都有值的记录才会参与计算。'}</Text><Button type="primary" disabled={loadingDataset || selectedRows.length < 4 || !dataset.columns.length} onClick={() => setActiveStep(1)}>选择 X 和 Y<RightOutlined /></Button></div></>
+          </>
           : loadingDataset ? <InlineNotice busy>正在读取所选实验数据…</InlineNotice>
           : datasetErrors.length ? <InlineNotice tone="error" action={<Button size="small" icon={<ReloadOutlined />} onClick={() => setDatasetRetry(value => value + 1)}>重新读取</Button>}>
             <div>所选数据暂时无法读取，已保留选择。</div>{datasetErrors.map(error => <div key={error}>{error}</div>)}
           </InlineNotice>
-          : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="勾选左侧一张或多张数据表后查看记录" />}
-      </Card></div>
+          : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="选好数据后在这里预览" />} />
     </div>}
 
     {activeStep === 1 && <div className="history-step-panel">
@@ -479,10 +657,18 @@ function HistoricalOptimizationWorkbenchInner({ storageKey }: { storageKey: stri
         <XYColumnPicker dataset={selectedDatasetView} mode="optimization" xColumns={xColumns} yColumn={yColumn} onXChange={setXColumns} disabled={Boolean(pendingOperation) || Boolean(runId && frozenDataset)}
           lockedXCodes={formulaSelected ? fixedCodes : []}
           onYChange={value => { setYColumn(value); setXColumns(current => current.filter(code => code !== value)) }}
-          yExtra={yColumn ? <div className="history-direction-control"><Text>优化方向</Text><Select aria-label="优化方向" disabled={configurationLocked} value={direction} onChange={setDirection} options={[{ value: 'MAXIMIZE', label: '越高越好' }, { value: 'MINIMIZE', label: '越低越好' }]} /></div> : null} />
+          yExtra={yColumn ? <Space direction="vertical">
+            <div className="history-direction-control"><Text>优化方向</Text><Select aria-label="优化方向"
+              disabled={configurationLocked} value={direction} onChange={setDirection}
+              options={[{ value: 'MAXIMIZE', label: '越高越好' }, { value: 'MINIMIZE', label: '越低越好' },
+                { value: 'MATCH', label: '接近目标值' }]} /></div>
+            {direction === 'MATCH' && <NominalTargetFields value={nominalTarget} unit={yMeta?.unit}
+              disabled={configurationLocked} onChange={setNominalTarget} />}
+          </Space> : null} />
         {partialFormulaSelection && <Alert className="history-range-note" type="warning" showIcon message={`配方还缺少材料：${missingFormulaColumns.map(column => column.name).join('、')}`} />}
         <SelectedDataIssues dataset={selectedDatasetView} xColumns={xColumns} yColumn={yColumn} />
-        <div className="history-step-footer"><Button onClick={() => setActiveStep(0)}>上一步</Button><Space><Text type="secondary">当前选择可用 {completeRowCount} 条完整记录</Text><Button type="primary" disabled={!xColumns.length || !yColumn || completeRowCount < 4 || partialFormulaSelection} onClick={() => setActiveStep(2)}>设置范围<RightOutlined /></Button></Space></div>
+        <div className="history-step-footer"><Button onClick={() => setActiveStep(0)}>上一步</Button><Space><Text type="secondary">{nominalReady
+          ? `当前选择可用 ${completeRowCount} 条完整记录` : '请填写目标值和大于 0 的容差'}</Text><Button type="primary" disabled={!canSetRange} onClick={() => setActiveStep(2)}>下一步：设置范围<RightOutlined /></Button></Space></div>
       </>}
     </div>}
 
@@ -497,18 +683,43 @@ function HistoricalOptimizationWorkbenchInner({ storageKey }: { storageKey: stri
             { title: '历史取值', render: (_: unknown, column: HistoryDatasetColumn) => column.kind === 'NUMERIC' ? fixedMaterial(selectedDatasetView, column) ? <Text>固定 {numericValues(selectedDatasetView,column.code)[0]}{column.unit ?? ''}</Text> : <Space><InputNumber aria-label={`${column.name}最小值`} disabled={configurationLocked} value={bounds[column.code]?.minimum} onChange={value => { manualBounds.current.add(column.code); setBounds(current => ({ ...current, [column.code]: { ...current[column.code], minimum: value ?? undefined } })) }} /><Text type="secondary">至</Text><InputNumber aria-label={`${column.name}最大值`} disabled={configurationLocked} value={bounds[column.code]?.maximum} onChange={value => { manualBounds.current.add(column.code); setBounds(current => ({ ...current, [column.code]: { ...current[column.code], maximum: value ?? undefined } })) }} /></Space> : <Text>{[...new Set(selectedDatasetView.rows.map(row => row.values[column.code]).filter(value => value !== undefined && value !== null && value !== ''))].join('、')}</Text> },
           ]} />
           <Alert className="history-range-note" type="info" showIcon message={`将用 ${completeRowCount} 条完整实验记录学习 ${yMeta?.name ?? 'Y'}，再生成满足范围和配方总量的新实验组合。`} />
+          <BayesianBudgetFields value={roundPolicy} disabled={configurationLocked} onChange={setRoundPolicy} />
         </Card>
         {compositionProblem ? <Text type="warning">{compositionProblem}</Text> : !hasAdjustment && <Text type="warning">当前范围与配方总量约束没有留下可调整空间，请调整因素范围。</Text>}
-        <div className="history-step-footer"><Button onClick={() => setActiveStep(1)}>上一步</Button><Button type="primary" loading={submitting} disabled={!canSubmit || Boolean(runId) || Boolean(pendingOperation)} onClick={() => void submit()}>开始优化</Button></div>
+        <div className="history-step-footer"><Button onClick={() => setActiveStep(surrogate ? -1 : 1)}>上一步</Button><Button type="primary" loading={submitting} disabled={!canSubmit || Boolean(runId) || Boolean(pendingOperation)} onClick={() => void submit()}>{surrogate ? '生成推荐方案' : '开始优化'}</Button></div>
       </>}
     </div>}
 
     {activeStep === 3 && <div className="history-step-panel">
-      {!runId ? runLoadError ? <Card className="history-card"><Alert type="warning" showIcon message={runLoadError} /><div className="history-step-footer"><Button onClick={() => setActiveStep(2)}>返回保留的设置</Button><Button type="primary" onClick={() => { setRunLoadError(''); setActiveStep(2) }}>重新开始优化</Button></div></Card> : <Card className="history-card"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有优化结果"><Button type="primary" onClick={() => setActiveStep(dataset ? 1 : 0)}>选择数据并开始</Button></Empty></Card> : !run ? <Card className="history-card">{runLoadError ? <Alert type="warning" showIcon message={runLoadError} description="任务设置已保留。可稍后刷新进度，或返回设置重新优化。" /> : <Text type="secondary">已提交，正在读取优化任务状态…</Text>}<div className="history-step-footer"><Button icon={<ReloadOutlined />} onClick={() => { setRunLoadError(''); void optimizationApi.run(runId).then(current => { setRun(current); setRunLoadError('') }).catch(error => setRunLoadError(aiActionFeedback(error, '读取优化进度失败，请重试。'))) }}>重试读取</Button><Button onClick={() => setActiveStep(2)}>返回设置</Button></div></Card> : run.executionStatus === 'FAILED' ? <Card className="history-card"><Alert type="error" showIcon message="优化没有完成" description={aiActionFeedback(run.error, '检查 X/Y 是否有足够的完整且不同的历史记录，然后重新提交。')} /><div className="history-step-footer"><Button onClick={() => { detachRunForEditing(); setActiveStep(2) }}>调整条件后重试</Button></div></Card> : ['QUEUED','RUNNING'].includes(run.executionStatus) ? <Card className="history-card"><Progress percent={Math.max(run.progress, 10)} status="active" /><Text type="secondary">高斯过程正在学习 {run.frozenRequest?.rows?.length ?? 0} 条历史实验…</Text></Card> : <>
-        <Card className="history-card history-result-card" title="下一轮实验建议" extra={<Space><Tag color="green">已生成 {run.candidates.length} 个方案</Tag><Button icon={<ReloadOutlined />} onClick={() => void optimizationApi.run(runId).then(setRun)}>刷新</Button></Space>}>
-          <Paragraph className="history-result-explainer">高斯过程使用 {run.searchEvidence?.trainingRowCount ?? run.frozenRequest?.rows?.length ?? '历史'} 条实验记录学习 X 与 Y 的关系。将方案生成实验草稿，记录实际配方、工艺和读数；完成实验后，可用于下一轮计算。</Paragraph>
-          {run.candidates.length ? <><Table size="middle" rowKey="id" pagination={false} scroll={{ x: 'max-content' }} columns={candidateColumns} dataSource={run.candidates} rowSelection={user?.permissions.includes('eln.create.create') ? { selectedRowKeys: selectedCandidateIds, onChange: setSelectedCandidateIds } : undefined} />{user?.permissions.includes('eln.create.create') && <div className="history-step-footer"><Text type="secondary">已选 {run.candidates.filter(candidate => selectedCandidateIds.includes(candidate.id)).length} 个方案，将写入同一实验表的不同对照组。</Text><Button type="primary" loading={Boolean(creatingDraft)} disabled={!run.candidates.some(candidate => selectedCandidateIds.includes(candidate.id))} onClick={() => void createDraft()}>生成一组实验草稿</Button></div>}</> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前数据无法生成新的实验组合" />}
-          {run.candidates.length > 0 && <div className="history-measurement-footer"><Text type="secondary">已完成且可比较的关联样品：{loop?.comparableCount ?? 0}</Text><Space><Button loading={saving} disabled={Boolean(pendingOperation)} onClick={() => void saveMeasurements()}>暂存读数</Button><Button onClick={()=>void refreshLoop(runId).catch(error=>message.error(aiActionFeedback(error,'无法刷新实验关联')))}>刷新实验关联</Button><Button type="primary" disabled={!hasSavedMeasurement || Boolean(pendingOperation)} loading={continuing} onClick={() => void startNextRound()}>用正式结果优化下一轮</Button></Space></div>}
+      {taskError && !taskAction && <Alert type="error" showIcon message={taskError}
+        action={<Button size="small" onClick={() => setOverviewRefresh(value => value + 1)}>重试</Button>} />}
+      {taskOverview && runId && <BayesianTaskRounds task={taskOverview} selectedRunId={runId}
+        onEnd={canManageRound ? () => { setTaskError(''); setTaskAction({ reason: '' }) } : undefined} />}
+      {!runId ? runLoadError ? <Card className="history-card"><Alert type="warning" showIcon message={runLoadError} /><div className="history-step-footer"><Button onClick={() => setActiveStep(2)}>返回保留的设置</Button><Button type="primary" onClick={() => { setRunLoadError(''); setActiveStep(2) }}>重新开始优化</Button></div></Card> : <Card className="history-card"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有优化结果"><Button type="primary" onClick={() => setActiveStep(dataset ? 1 : 0)}>选择数据并开始</Button></Empty></Card> : !run ? <Card className="history-card">{runLoadError ? <Alert type="warning" showIcon message={runLoadError} description="任务设置已保留。可稍后刷新进度，或返回设置重新优化。" /> : <Text type="secondary">已提交，正在读取优化任务状态…</Text>}<div className="history-step-footer"><Button icon={<ReloadOutlined />} onClick={() => { setRunLoadError(''); void optimizationApi.run(runId).then(current => { setRun(current); setRunLoadError('') }).catch(error => setRunLoadError(aiActionFeedback(error, '读取优化进度失败，请重试。'))) }}>重试读取</Button><Button onClick={() => setActiveStep(2)}>返回设置</Button></div></Card> : run.executionStatus === 'FAILED' ? <Card className="history-card"><Alert type="error" showIcon message="优化没有完成" description={aiActionFeedback(run.error, '检查 X/Y 是否有足够的完整且不同的历史记录，然后重新提交。')} /><div className="history-step-footer"><Button onClick={() => { detachRunForEditing(); setActiveStep(2) }}>调整条件后重试</Button></div></Card> : ['QUEUED','RUNNING'].includes(run.executionStatus) ? <WorkbenchRunProgress percent={run.progress}
+        title={run.executionStatus === 'RUNNING' ? '正在计算优化方案' : '优化任务已提交'}
+        description={run.executionStatus === 'RUNNING' ? `正在使用 ${run.frozenRequest?.rows?.length ?? 0} 条记录计算` : '正在等待计算'} /> : <>
+        <Card className="history-card" title={surrogate ? '推荐方案' : budgeted ? '本轮方案' : '下一轮实验建议'} extra={<Space><Tag color="green">已生成 {run.candidates.length} 个方案</Tag><Button icon={<ReloadOutlined />} onClick={() => void optimizationApi.run(runId).then(setRun)}>刷新</Button></Space>}>
+          {budget && loop && <BayesianBudgetOverview budget={budget} policy={run.frozenRequest.roundPolicy ?? roundPolicy}
+            loop={loop} groupCount={run.candidates.length} pendingGroups={selectedRound?.pendingGroups} unit={yMeta?.unit} />}
+          {surrogate ? <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} items={[
+            { key: 'conditions', label: '用于拟合的实验条件', children: valueText(run.searchEvidence?.trainingConditionCount) },
+            { key: 'duplicates', label: '合并的同条件记录', children: valueText(run.searchEvidence?.duplicateTrainingRowCount) },
+            { key: 'error', label: '留一平均绝对误差', children: valueText(run.searchEvidence?.crossValidationMae, yMeta?.unit) },
+          ]} /> : <Paragraph className="history-result-explainer">高斯过程使用 {run.searchEvidence?.trainingRowCount ?? run.frozenRequest?.rows?.length ?? '历史'} 条实验记录学习 X 与 Y 的关系。将方案生成实验草稿，记录实际配方、工艺和读数；完成实验后，可用于下一轮计算。</Paragraph>}
+          {currentLoop && <BayesianPredictionError loop={currentLoop} unit={yMeta?.unit} />}
+          {currentLoop?.standaloneSource && <Text type="secondary">来源表版本 {dataset?.sourceVersion?.slice(0, 8)} · 可查看推荐方案</Text>}
+          {run.candidates.length ? <><Table size="middle" rowKey="id" pagination={false} scroll={{ x: 'max-content' }} columns={candidateColumns} dataSource={run.candidates} rowSelection={!taskEnded && !currentLoop?.standaloneSource && user?.permissions.includes('eln.create.create') ? {
+            selectedRowKeys: selectedCandidateIds, onChange: setSelectedCandidateIds,
+            getCheckboxProps: candidate => ({ disabled: skippedGroups.some(group => group.candidateId === candidate.id) }),
+          } : undefined} />{!taskEnded && !currentLoop?.standaloneSource && user?.permissions.includes('eln.create.create') && <div className="history-step-footer"><Text type="secondary">已选 {run.candidates.filter(candidate => selectedCandidateIds.includes(candidate.id)).length} 个方案，将写入同一实验表的不同对照组。</Text><Button type="primary" loading={Boolean(creatingDraft)} disabled={!run.candidates.some(candidate => selectedCandidateIds.includes(candidate.id))} onClick={() => void createDraft()}>生成一组实验草稿</Button></div>}</> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={run.searchEvidence?.stopReason === 'DUPLICATE_CONDITIONS' ? '当前范围内的候选均与历史或已排方案重复或过于接近' : '当前数据无法生成新的实验组合'} />}
+          {(run.candidates.length > 0 || budgeted || nextRoundId) && <div className="history-measurement-footer">
+            {!budgeted && <Text type="secondary">已完成且可比较的关联样品：{loop?.comparableCount ?? 0}</Text>}
+            <Space wrap>{run.candidates.length > 0 && <Button loading={saving} disabled={Boolean(pendingOperation)} onClick={() => void saveMeasurements()}>暂存读数</Button>}
+              <Button onClick={()=>{ setOverviewRefresh(value => value + 1); void refreshLoop(runId).catch(error=>message.error(aiActionFeedback(error,'无法刷新实验关联'))) }}>刷新实验关联</Button>
+              {!surrogate && (nextRoundId ? <Button type="primary" onClick={() => navigate(optimizationRunPath(nextRoundId))}>查看已生成的下一轮</Button>
+                : <Button type="primary" disabled={!hasSavedMeasurement || Boolean(pendingOperation)} loading={continuing} onClick={() => void startNextRound()}>用正式结果优化下一轮</Button>)}
+            </Space>
+          </div>}
         </Card>
         {loop?.experiments.length ? <Card className="history-card" title="关联实验"><Space direction="vertical">{Array.from(new Map(loop.experiments.map(item=>[item.experimentId,item])).values()).map(item=><Button key={item.experimentId} type="link" onClick={()=>navigate(item.path)}>{item.title} · {item.status}</Button>)}</Space></Card> : null}
         {savedObservations.length > 0 && <Card className="history-card" title="待处理读数"><Text type="secondary">已暂存 {savedObservations.length} 条读数。请在关联实验中记录样品、实际执行条件和读数，完成后继续优化。</Text></Card>}

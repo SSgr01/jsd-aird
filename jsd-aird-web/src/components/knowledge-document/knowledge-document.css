@@ -106,10 +106,10 @@
   display: grid;
   flex: none;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  min-height: 46px;
+  min-height: 38px;
   align-items: center;
   gap: 8px;
-  padding: 7px 12px;
+  padding: 3px 12px;
   border-bottom: 1px solid var(--app-border);
   background: var(--app-background);
 }
@@ -138,10 +138,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 42px;
-  padding-inline: 14px;
-  font-size: 15px;
+  min-width: 28px;
+  min-height: 26px;
+  padding-inline: 8px;
+  font-size: 13px;
+  line-height: 22px;
 }
 
 .knowledge-reader-mode-name {
@@ -196,6 +197,10 @@
   border: 0;
   border-radius: 0;
   background: var(--app-surface);
+}
+
+.knowledge-comparison--compact:not(.knowledge-comparison--solo-source, .knowledge-comparison--solo-result) {
+  grid-template-columns: minmax(0, var(--knowledge-source-fr)) 8px minmax(0, var(--knowledge-result-fr));
 }
 
 .knowledge-comparison--reader > .knowledge-comparison-pane {
@@ -318,12 +323,12 @@
     padding-inline: 12px;
     font-size: 14px;
   }
+}
 
+@media (pointer: coarse) {
   .knowledge-reader .knowledge-reader-toolbar .knowledge-reader-modes .ant-segmented-item-label {
-    min-width: 48px;
-    min-height: 48px;
-    padding-inline: 16px;
-    font-size: 16px;
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 
@@ -358,10 +363,6 @@
   .knowledge-document-info .ant-descriptions-item-content > .ant-btn {
     min-width: 48px;
     height: 48px;
-  }
-
-  .knowledge-reader .knowledge-reader-toolbar .knowledge-reader-modes .ant-segmented-item-label {
-    min-height: 48px;
   }
 
   .knowledge-reader-toolbar {

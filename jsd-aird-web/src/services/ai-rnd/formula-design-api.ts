@@ -6,13 +6,17 @@ interface ApiResponse<T> { data: T }
 const root = '/api/v1/ai/rnd'
 const unwrap = <T>(response: { data: ApiResponse<T> }) => response.data.data
 
+export type FormulaBasis = 'MASS_PERCENT' | 'ABSOLUTE_MASS'
+
 export type FormulaTarget = {
+  formulaBasis?: FormulaBasis
   missingFormulaMaterials?: string[]; formulaIssues?: string[]
   targetId: string; code: string; name: string; category?: string; modelSource?: { datasetName: string; xColumns: Array<{ name: string }> }; valueType: 'CONTINUOUS'|'ORDINAL'|'BINARY'|'CATEGORICAL'
   available: boolean; simulation?: boolean; testOnlySimulation?: boolean; modelVersionId?: string; operators?: string[]; unavailableReasons: string[]; unit?: string; classes?: string[]; positiveClass?: string; registered?: boolean; statusLabel?: string; decisionThreshold?: number; testMethod?: string; testStage?: string; targetStatus?: string; formalPredictionAvailable?: boolean
 }
 export type FormulaMaterial = { materialId: string; code?: string; name?: string; sourceColumnName?: string; fixedValue?: number; category?: string; role?: string; encoderIndex?: number; supportedRanges?: Array<{ targetId: string; targetName: string; minimum: number; maximum: number }> }
 export type FormulaContext = {
+  formulaBasis?: FormulaBasis
   targets: FormulaTarget[]
   selected: Array<FormulaTarget & { modelVersionId?: string }>
   requiredInputs: PredictionInputField[]
@@ -22,8 +26,8 @@ export type FormulaContext = {
 export type GoalValue = number | [number | undefined, number | undefined] | { target?: number; tolerance?: number; label?: string }
 export type FormulaGoal = { targetId: string; valueType: FormulaTarget['valueType']; expectedModelVersionId?: string; operator: string; value?: GoalValue; mandatory: boolean; weight: number; minimumProbability?: number }
 export type FormulaRequest = {
-  typedGoals: FormulaGoal[]; targetTotal: number; formulaBasis: 'ABSOLUTE_MASS' | 'MASS_PERCENT'
-  baselineFormula: { basis: 'ABSOLUTE_MASS' | 'MASS_PERCENT'; compositionComplete: boolean; components: Array<{ materialId: string; ratio: number; unit: string; amountKnown: boolean }>; recordedTotal: number }
+  typedGoals: FormulaGoal[]; targetTotal: number; formulaBasis: FormulaBasis
+  baselineFormula: { basis: FormulaBasis; compositionComplete: boolean; components: Array<{ materialId: string; ratio: number; unit: string; amountKnown: boolean }>; recordedTotal: number }
   fixedInputs: Record<string, string | number | boolean>; searchSpace: { allowedMaterialIds: string[]; variableMaterials: Array<{ materialId: string; minimum: number; maximum: number }>; variableInputs: Record<string, { minimum: number; maximum: number; step?: number }> }; constraints: Record<string, unknown>; candidateCount: number
 }
 export type FormulaTargetResult = { targetId: string; targetName?: string; status: string; result?: TypedPrediction; prediction?: TypedPrediction; code?: string; errorCode?: string; applicability?: { status?: string } }

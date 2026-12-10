@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jsd.aird.mdm.api.AgentProjectFacade;
 import com.jsd.aird.rnd.api.AgentExperimentFacade;
 import com.jsd.aird.shared.business.BusinessViews;
+import com.jsd.aird.shared.business.BusinessRecordView;
 import com.jsd.aird.shared.error.*;
 import java.util.*;
 import org.springframework.stereotype.Service;
@@ -14,6 +15,13 @@ import org.springframework.stereotype.Service;
 @Service
 public class BusinessExistingData {
     public static final Set<String> TYPES = Set.of("PROJECT", "STAGE", "TASK", "REQUIREMENT", "MATERIAL", "EXPERIMENT", "STRUCTURED_DATA");
+    static final Set<String> TABLE_TYPES = Set.of("PROJECT", "STAGE", "TASK", "EXPERIMENT");
+    private static final Set<String> DATE_FIELDS = Set.of("createdAt", "updatedAt", "experimentDate", "startDate", "endDate");
+
+    static List<String> tableFields(String type) {
+        return "EXPERIMENT".equals(type) ? List.of("title", "status", "experimentDate", "updatedAt", "sourceType")
+                : List.of("name", "status", "progress", "createdAt", "updatedAt", "startDate", "endDate");
+    }
     private final AgentProjectFacade projects;
     private final AgentExperimentFacade experiments;
     private final SharedRetrievalService retrieval;
@@ -39,6 +47,74 @@ public class BusinessExistingData {
         };
     }
     public Set<String> requiredFilters(String type) { return Set.of("STAGE", "TASK", "REQUIREMENT", "MATERIAL").contains(type) ? Set.of("project_id") : Set.of(); }
+
+    List<BusinessRecordView> tableRows(String type, ObjectNode args, int scanLimit) {
+        var filters = BusinessDataService.filters(args).deepCopy();
+        var status = filters.remove("status");
+        var dateField = filters.remove("date_field");
+        var from = filters.remove("date_from");
+        var until = filters.remove("date_to");
+        if (status != null && (!status.isTextual() || status.asText().isBlank())
+                || (from != null || until != null) && dateField == null
+                || dateField != null && (!DATE_FIELDS.contains(dateField.asText()) || !tableFields(type).contains(dateField.asText()))) {
+            throw new ApiException(ApiErrorCode.BAD_REQUEST, "请提供有效的状态或统计日期字段");
+        }
+        var start = dateBoundary(from);
+        var end = dateBoundary(until);
+        var statusCode = status == null ? null : status.asText().strip();
+        if (statusCode != null && "PROJECT".equals(type)) {
+            statusCode = AgentProjectFacade.projectStatusCode(statusCode).orElseThrow(() -> BusinessDataService.invalidFilter(
+                            Set.of("status"), Set.of(), "status", "enum", "无法识别该项目状态"));
+        }
+        if (start != null && end != null && !start.isBefore(end))
+            throw new ApiException(ApiErrorCode.BAD_REQUEST, "统计起始日期须早于结束日期");
+        var rows = new ArrayList<BusinessRecordView>();
+        var seen = new HashSet<String>();
+        int offset = 0;
+        int scanned = 0;
+        while (true) {
+            var request = json.createObjectNode().put("type", type).put("offset", offset).put("limit", 40);
+            request.set("filters", filters);
+            var page = invoke("business_search", request);
+            for (var candidate : page.path("candidates")) {
+                if (++scanned > scanLimit) throw new ApiException(ApiErrorCode.BAD_REQUEST, "查询范围过大，请缩小范围后再统计");
+                var ref = (ObjectNode) candidate.path("ref");
+                var facts = (ObjectNode) candidate.path("query_fields");
+                if (!seen.add(ref.path("id").asText())) continue;
+                if (statusCode != null && !statusCode.equalsIgnoreCase(facts.path("status").asText())) continue;
+                if (start != null || end != null) {
+                    var date = recordDate(facts.path(dateField.asText()).asText());
+                    if (date == null || start != null && date.isBefore(start) || end != null && !date.isBefore(end)) continue;
+                }
+                var project = "PROJECT".equals(type) ? ref.path("id") : ref.path("project_id");
+                String path = "EXPERIMENT".equals(type) ? "/experiments/" + ref.path("id").asText()
+                        : "/projects/" + project.asText();
+                rows.add(new BusinessRecordView(ref, candidate.path("source").path("title").asText(), facts, List.of(), path));
+            }
+            if (!page.has("next_offset")) return rows;
+            int next = page.path("next_offset").asInt();
+            if (next <= offset) throw new IllegalStateException("Non-progressing business page");
+            offset = next;
+        }
+    }
+
+    private static java.time.LocalDate dateBoundary(JsonNode value) {
+        if (value == null) return null;
+        try { return java.time.LocalDate.parse(value.asText()); }
+        catch (java.time.format.DateTimeParseException error) {
+            throw new ApiException(ApiErrorCode.BAD_REQUEST, "统计日期应为 YYYY-MM-DD，结束日期不包含当天");
+        }
+    }
+
+    private static java.time.LocalDate recordDate(String value) {
+        if (value.isBlank()) return null;
+        try {
+            if (value.length() == 10) return java.time.LocalDate.parse(value);
+            return java.time.OffsetDateTime.parse(value).atZoneSameInstant(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
+        } catch (java.time.format.DateTimeParseException error) {
+            return null;
+        }
+    }
     public ObjectNode invoke(String action, ObjectNode args) {
         String type = args.path("type").asText(args.path("ref").path("type").asText());
         if (!Set.of("business_search", "business_read").contains(action)) throw new ApiException(ApiErrorCode.BAD_REQUEST, "该类型请使用查找和完整读取");

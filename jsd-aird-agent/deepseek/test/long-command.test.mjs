@@ -95,6 +95,15 @@ test('rejected submission ends without waiting forever for an unregistered outpu
   assert.equal(calls.filter(value=>value.action==='native-cancel').length,1);
 });
 
+test('a disabled sandbox is a confirmed rejection even when output polling is unavailable',async t=>{
+  const {start,calls}=await harness(t,{submissionError:'SANDBOX_UNAVAILABLE: no host-execution fallback',outputFaults:10});
+  const process=await start({command:'work'});
+  await assert.rejects(process.result(),/SANDBOX_UNAVAILABLE/);
+  assert.equal(calls.filter(value=>value.action==='native-tool').length,1);
+  assert.equal(calls.filter(value=>value.action==='native-output').length,1);
+  assert.equal(calls.filter(value=>value.action==='native-cancel').length,0);
+});
+
 test('known script failure keeps stderr and does not delete files without an export',async t=>{
   const {start,fs,calls}=await harness(t,{exitCode:1,stderr:'FileNotFoundError: missing input\n',noExport:true});
   await fs.publish('/workspaces/source.csv',Buffer.from('original rows'));

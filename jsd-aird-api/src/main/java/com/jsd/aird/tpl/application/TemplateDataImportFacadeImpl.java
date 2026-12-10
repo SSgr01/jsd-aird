@@ -24,6 +24,10 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, ProjectTemplateFacade {
+    @Override
+    public ParsedTabularFile parseSourceTable(java.io.InputStream input, String fileName) {
+        return parser.parse(input, fileName);
+    }
     private com.jsd.aird.shared.excel.WorkbookFieldDefinitionReviews fieldDefinitionReviews;
     @org.springframework.beans.factory.annotation.Autowired
     public void setFieldDefinitionReviews(com.jsd.aird.shared.excel.WorkbookFieldDefinitionReviews reviews) { this.fieldDefinitionReviews = reviews; }

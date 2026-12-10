@@ -74,7 +74,14 @@ export const dataApi = {
     const response = await httpClient.post<{ tasks: Array<{ conversion_id: string; session_id: string; accepted: boolean; error?: string; warning?: string }> }>('/agent/business/conversion-start', { batch_id: batchId, retry_failed: retryFailed }, { timeout: 120000 }); return response.data;
   },
   async publication(id: string) { const response = await httpClient.get<ApiResponse<DataPublication>>(`/api/v1/data/sources/${id}/publication`); return response.data.data; },
-  async publicationAction(id: string, action: 'confirm' | 'submit' | 'withdraw' | 'revise' | 'publish' | 'disable' | 'restore', revision: string, reviewerId?: string) { const response = await httpClient.post<ApiResponse<DataPublication>>(`/api/v1/data/sources/${id}/publication/${action}`, action === 'submit' ? { reviewerId, revision } : { revision }); return response.data.data; },
+  async publicationAction(id: string, action: 'confirm' | 'submit' | 'withdraw' | 'revise' | 'publish' | 'disable' | 'restore', revision: string, reviewerId?: string) {
+    const response = await httpClient.post<ApiResponse<DataPublication>>(
+      `/api/v1/data/sources/${id}/publication/${action}`,
+      action === 'submit' ? { reviewerId, revision } : { revision },
+      action === 'confirm' || action === 'submit' ? { timeout: 0 } : undefined,
+    );
+    return response.data.data;
+  },
   async dataReviewers(id: string) { const response = await httpClient.get<ApiResponse<Array<{ id: string; name: string }>>>(`/api/v1/data/sources/${id}/publication/reviewers`); return response.data.data; },
   async review(id: string, snapshotId: string, approved: boolean, revision: string, comment?: string) { const response = await httpClient.post<ApiResponse<DataPublication>>(`/api/v1/data/sources/${id}/publication/approve`, { snapshotId, approved, comment, revision }); return response.data.data; },
   async publicationSnapshot(id: string, snapshotId: string) { const response = await httpClient.get<ApiResponse<Record<string, unknown>>>(`/api/v1/data/sources/${id}/publication/snapshots/${snapshotId}`); return response.data.data; },
@@ -91,6 +98,7 @@ export const dataApi = {
       '/api/v1/files/staged?kind=DATA_SOURCE',
       body,
       {
+        timeout: 0,
         onUploadProgress: (event) => {
           const total = event.total || file.size;
           if (total > 0) onProgress?.(Math.min(100, Math.round((event.loaded / total) * 100)));
@@ -130,7 +138,7 @@ export const dataApi = {
   async reExtract(id: string, revision: string) { const response = await httpClient.post<ApiResponse<DataJob>>(`/api/v1/data/import-jobs/${id}/re-extract`, { revision }, { timeout: LARGE_WRITE_TIMEOUT }); return response.data.data; },
   preview(id: string, experiment = false, view: 'full' | 'summary' = 'full', signal?: AbortSignal) {
     return sharedAbortableRead(`import-preview:${experiment}:${id}:${view}`, async requestSignal => {
-      const response = await httpClient.get<ApiResponse<DataPreview>>(`/api/v1/data/${experiment ? 'experiment-import-jobs' : 'import-jobs'}/${id}/preview`, { params: { view }, signal: requestSignal, timeout: LARGE_PAYLOAD_TIMEOUT });
+      const response = await httpClient.get<ApiResponse<DataPreview>>(`/api/v1/data/${experiment ? 'experiment-import-jobs' : 'import-jobs'}/${id}/preview`, { params: { view }, signal: requestSignal, timeout: 0 });
       return response.data.data;
     }, signal).then(value => structuredClone(value));
   },
@@ -161,13 +169,14 @@ export const dataApi = {
     return response.data.data;
   },
   async saveSheets(id: string, revision: string, items: Array<Pick<DataSheet, 'sheetId' | 'selected' | 'headerRows' | 'dataStartRow' | 'dataEndRow' | 'confirmationStatus'>>) { const response = await httpClient.put<ApiResponse<DataJob>>(`/api/v1/data/import-jobs/${id}/sheets`, { revision, items }); return response.data.data; },
-  async saveMappings(id: string, revision: string, items: DataMapping[]) { const response = await httpClient.put<ApiResponse<DataJob>>(`/api/v1/data/import-jobs/${id}/mappings`, { revision, items }, { timeout: LARGE_WRITE_TIMEOUT }); return response.data.data; },
+  // Import validation is bounded by the server. Wait for its result before letting the user retry a write.
+  async saveMappings(id: string, revision: string, items: DataMapping[]) { const response = await httpClient.put<ApiResponse<DataJob>>(`/api/v1/data/import-jobs/${id}/mappings`, { revision, items }, { timeout: 0 }); return response.data.data; },
   async resolveIssue(id: string, revision: string, issueId: string, status: 'IGNORED', reason: string) { const response = await httpClient.put<ApiResponse<DataJob>>(`/api/v1/data/import-jobs/${id}/issues/${issueId}`, { revision, status, reason }); return response.data.data; },
   async correctValue(id: string, recordId: string, input: { revision: string; bindingId: string; valuePath: string; correctedValue: unknown; reason: string }) { const response = await httpClient.put<ApiResponse<DataJob>>(`/api/v1/data/import-jobs/${id}/records/${recordId}/values`, input); return response.data.data; },
   async excludeRecord(id: string, revision: string, recordId: string, excluded: boolean, reason?: string) { const response = await httpClient.put<ApiResponse<DataJob>>(`/api/v1/data/import-jobs/${id}/records/${recordId}/exclusion`, { revision, excluded, reason }); return response.data.data; },
   async reanchorComponent(id: string, componentId: string, input: { revision: string; sheetId: string; sourceRange: string; reason: string }) { const response = await httpClient.put<ApiResponse<DataJob>>(`/api/v1/data/import-jobs/${id}/components/${encodeURIComponent(componentId)}/anchor`, input); return response.data.data; },
   async requestField(id: string, input: { fieldId?: string; displayName: string; valueType?: string; uiType?: string; groupCode?: string; description?: string }) { const response = await httpClient.post<ApiResponse<{ id: string; status: string }>>(`/api/v1/data/import-jobs/${id}/field-requests`, input); return response.data.data; },
-  async commit(id: string, experiment = false, revision?: string) { const response = await httpClient.post<ApiResponse<DataJob>>(`/api/v1/data/${experiment ? 'experiment-import-jobs' : 'import-jobs'}/${id}/commit`, revision ? { revision } : undefined, { timeout: LARGE_WRITE_TIMEOUT }); return response.data.data; },
+  async commit(id: string, experiment = false, revision?: string) { const response = await httpClient.post<ApiResponse<DataJob>>(`/api/v1/data/${experiment ? 'experiment-import-jobs' : 'import-jobs'}/${id}/commit`, revision ? { revision } : undefined, { timeout: 0 }); return response.data.data; },
   async experimentPlan(id: string) { const response = await httpClient.get<ApiResponse<ExperimentAssemblyPlan>>(`/api/v1/data/experiment-import-jobs/${id}/experiments`); return response.data.data; },
   async syncExperiments(id: string, input: { categoryId?: string; assemblyKeys?: string[] }) { const response = await httpClient.post<ApiResponse<{ acceptedCount: number; jobIds: string[] }>>(`/api/v1/data/experiment-import-jobs/${id}/experiment-sync`, input); return response.data.data; },
   async experimentSyncStatus(id: string, view: 'full' | 'summary' = 'full') { const response = await httpClient.get<ApiResponse<ExperimentSyncStatus>>(`/api/v1/data/experiment-import-jobs/${id}/experiment-sync-status`, { params: { view } }); return response.data.data; },

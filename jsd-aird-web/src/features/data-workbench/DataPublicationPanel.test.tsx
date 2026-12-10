@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { DataPublication } from '@/services/data/data-api';
 import { DataPublicationPanel } from './DataPublicationPanel';
 
-vi.mock('@/components/auth/usePermission', () => ({ usePermission: () => true }));
+const permissions = vi.hoisted(() => ({ allowed: null as Set<string> | null }));
+vi.mock('@/components/auth/usePermission', () => ({ usePermission: (permission: string) => permissions.allowed?.has(permission) ?? true }));
 const api = vi.hoisted(() => ({
   publication: vi.fn(), publicationAction: vi.fn(), dataReviewers: vi.fn(), formalRecords: vi.fn(), review: vi.fn(),
 }));
@@ -14,6 +15,7 @@ function deferred<T>() { let resolve!: (value: T) => void; const promise = new P
 
 beforeEach(() => {
   vi.clearAllMocks();
+  permissions.allowed = null;
   api.publication.mockResolvedValue(draft);
   api.formalRecords.mockResolvedValue([]);
   api.dataReviewers.mockResolvedValue([{ id: 'reviewer', name: '陈志远' }]);
@@ -22,6 +24,7 @@ beforeEach(() => {
 });
 
 it('submits a ready draft from the workbench without a separate confirmation step', async () => {
+  permissions.allowed = new Set(['data.upload.submit', 'data.view.update']);
   render(<App><DataPublicationPanel jobId="job" canConfirm /></App>);
   const submit = await screen.findByRole('button', { name: '提交审核' });
   expect(submit).toBeEnabled();

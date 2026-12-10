@@ -1,5 +1,5 @@
 import { executionDirectory } from './paths.mjs';
-import { profileForPreset } from './session-policy.mjs';
+import { isInternalSessionId, profileForPreset } from './session-policy.mjs';
 import { checkScheduleRequest, scheduleMethods } from './schedule-policy.mjs';
 
 const sessionMethods = new Set(['list', 'search', 'create', 'fork', 'prompt', 'updateQueue', 'cancel', 'rename',
@@ -13,6 +13,20 @@ const archiveMethods = new Set(['deleteSession','deleteArchivedSessions','unarch
   'favoriteSessions','setSessionFavorite','searchSessionContent','searchArchivedContent','previewArchivedSession',
   'diagnoseSessionCaches','rebuildSessionCaches','diagnoseOrphanSubagents']);
 function deny(message = 'RPC_DENIED') { throw Object.assign(new Error(message), { status: 403 }); }
+
+function checkPublicSessionIds(value) {
+  const pending = [value];
+  while (pending.length) {
+    const entry = pending.pop();
+    if (!entry || typeof entry !== 'object') continue;
+    for (const [key, field] of Object.entries(entry)) {
+      if (/[sS]ession(?:Ids?|_ids?)$/.test(key) || key === 'workspaceFileScopeId') {
+        if ([field].flat().some(isInternalSessionId)) deny('INTERNAL_SESSION');
+      }
+      if (field && typeof field === 'object') pending.push(field);
+    }
+  }
+}
 
 const preferenceFields = {
   'ui-theme': {
@@ -55,6 +69,7 @@ export async function checkRpc(endpoint, envelope, { executionRoot, identity }) 
   if (parts.length !== 2) deny();
   const [namespace, method] = parts;
   const args = envelope.payload?.args;
+  checkPublicSessionIds(args);
   const request = args?.request;
   if (namespace === 'workspaceRegistry' && archiveMethods.has(method)) {
     const input = ['setSessionFavorite','previewArchivedSession'].includes(method) ? args?.input : args;
@@ -168,12 +183,14 @@ const streams = new Set(['$events','session/follow','session/control','remoteAcc
 export function checkStream(frame) {
   if (!['open','item','end','cancel'].includes(frame?.type)) throw new Error('STREAM_DENIED');
   if (frame.type === 'open' && !streams.has(frame.endpoint)) throw new Error('STREAM_DENIED');
+  checkPublicSessionIds(frame);
 }
 
 /** Preserve the native binary protocol; it is never a Typert JSON envelope. */
 export function checkUpload(url, headers) {
   const sid = url.searchParams.get('sessionId');
   if (!sid || !/^[A-Za-z0-9_-]{1,200}$/.test(sid)) deny('SESSION_REQUIRED');
+  if (isInternalSessionId(sid)) deny('INTERNAL_SESSION');
   if (headers['content-type']?.split(';')[0] !== 'application/octet-stream')
     throw Object.assign(new Error('UPLOAD_MEDIA_TYPE'), {status:415});
   const name = url.searchParams.get('name') || '';

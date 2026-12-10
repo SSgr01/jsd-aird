@@ -20,6 +20,7 @@ public class BusinessDataService {
     private final Map<String,BusinessDataAccess> access = new TreeMap<>();
     private final BusinessExistingData existing;
     private final ObjectMapper json;
+    private final ThreadLocal<Boolean> assistantRead = new ThreadLocal<>();
     private LocalBusinessAccess localAccess;
     private BusinessOriginalFiles originalFiles;
     private BusinessFileProjection fileProjection;
@@ -43,16 +44,35 @@ public class BusinessDataService {
         var actor = ActorContext.required(); var policy = access.get(type);
         // A registered domain policy is authoritative, including an explicit denial.
         if (policy != null) return policy.allowed(actor, type, id, operation, context);
-        return localAccess != null && localAccess.allowed(actor, type, operation);
+        return !Boolean.TRUE.equals(assistantRead.get()) && localAccess != null && localAccess.allowed(actor, type, operation);
     }
     public void require(String type, UUID id, String operation, JsonNode context) {
         if (!allowed(type, id, operation, context)) throw new ApiException(ApiErrorCode.DATA_SCOPE_DENIED,
             "该业务能力尚未完成记录权限接入，或当前记录未获授权：" + type);
     }
     public ObjectNode invoke(String action, ObjectNode args) {
+        if (!args.path("_assistant").asBoolean()) return readAction(action, args);
+        var scoped = args.deepCopy();
+        scoped.remove("_assistant");
+        var previous = assistantRead.get();
+        assistantRead.set(true);
+        try {
+            return readAction(action, scoped);
+        } finally {
+            if (previous == null) assistantRead.remove();
+            else assistantRead.set(previous);
+        }
+    }
+
+    private ObjectNode readAction(String action, ObjectNode args) {
         ActorContext.required();
         if ("business_search".equals(action) && !args.hasNonNull("type")) return catalog();
         String type = args.path("type").asText(args.path("ref").path("type").asText());
+        if ("business_query".equals(action) && BusinessExistingData.TABLE_TYPES.contains(type)) {
+            if (!"rows".equals(args.path("output").asText("rows")) || args.has("report_project_ids"))
+                throw new ApiException(ApiErrorCode.BAD_REQUEST, "此类统计仅支持在线查询结果");
+            return BusinessTables.query(this, json, type, args, existing.tableRows(type, args, SCAN_LIMIT));
+        }
         if (BusinessExistingData.TYPES.contains(type) && !"business_links".equals(action)) {
             if("PROJECT".equals(type)&&"business_read".equals(action))requireProjectScope(args,id(reference(args)));
             if("PROJECT".equals(type)&&"business_search".equals(action)&&args.has("report_project_ids"))return scopedProjectSearch(args);

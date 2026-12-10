@@ -6,23 +6,60 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jsd.aird.shared.data.MeasurementValueParser;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.Normalizer;
 import java.util.*;
 
 /** A report is a source document; samples, not documents, are learning observations. */
 public final class HistorySampleProjection {
     public static final int VERSION = 6;
+    static final int OPTIMIZATION_VERSION = 7;
+    private static final List<String> OBSERVATION_DOMAINS = List.of("formulaItems", "processSteps", "testResults");
     private final ObjectMapper json;
+    private record Observation(String domain, JsonNode item) {}
+    private record MassFormula(Map<JsonNode, BigDecimal> charges, BigDecimal total) {}
     public HistorySampleProjection(ObjectMapper json) { this.json = json; }
 
     public ObjectNode dataset(UUID datasetId, String name, List<OptimizationRepository.HistoryRecordRow> records,
                               Map<String,String> fieldNames, MaterialCatalogSnapshot materialCatalog) {
-        var out=json.createObjectNode().put("id",datasetId.toString()).put("name",name).put("projectionVersion",VERSION);
+        return dataset(datasetId, name, records, fieldNames, materialCatalog, false);
+    }
+
+    ObjectNode optimizationDataset(UUID datasetId, String name, List<OptimizationRepository.HistoryRecordRow> records,
+                                   Map<String,String> fieldNames, MaterialCatalogSnapshot materialCatalog) {
+        return dataset(datasetId, name, records, fieldNames, materialCatalog, true);
+    }
+
+    private ObjectNode dataset(UUID datasetId, String name, List<OptimizationRepository.HistoryRecordRow> records,
+                               Map<String,String> fieldNames, MaterialCatalogSnapshot materialCatalog, boolean massPercent) {
+        var out=json.createObjectNode().put("id",datasetId.toString()).put("name",name)
+                .put("projectionVersion",massPercent ? OPTIMIZATION_VERSION : VERSION);
         out.set("sourceDatasetIds",json.valueToTree(List.of(datasetId.toString())));
         var rows=out.putArray("rows");var issues=out.putArray("issues");
         var columns=new LinkedHashMap<String,ObjectNode>();
+        var convertedRows = new ArrayList<Map.Entry<ObjectNode, BigDecimal>>();
         for(var record:records) {
             var model=record.editModel();var groups=groups(model);
+            var groupedObservations = new HashMap<String, List<Observation>>();
+            for (var group : groups) groupedObservations.put(sampleGroupKey(group), new ArrayList<>());
+            var unassigned = new ArrayList<Observation>();
+            for (var domain : OBSERVATION_DOMAINS) for (var item : observations(model, domain)) {
+                var observation = new Observation(domain, item);
+                var key = observationSampleKey(item);
+                if (!key.isBlank()) {
+                    groupedObservations.getOrDefault(key, unassigned).add(observation);
+                    continue;
+                }
+                boolean assigned = false;
+                for (var group : groups) {
+                    if (!belongs(item, group, groups)) continue;
+                    groupedObservations.get(sampleGroupKey(group)).add(observation);
+                    assigned = true;
+                }
+                if (!assigned) unassigned.add(observation);
+            }
+            boolean unassignedFormula = massPercent && unassigned.stream().anyMatch(HistorySampleProjection::formulaObservation);
             for(var group:groups) {
                 var groupKey=sampleGroupKey(group);
                 var context=text(group,"sourceContextKey");
@@ -35,8 +72,17 @@ public final class HistorySampleProjection {
                 var values=row.putObject("values");var refs=row.putObject("sourceRefs");var states=row.putObject("cellStates");var conflicts=new HashSet<String>();
                 var batchNo=text(group,"sampleBatchNo","batchNo");
                 if(!batchNo.isBlank())row.put("sampleBatchNo",batchNo);
-                for(var domain:List.of("formulaItems","processSteps","testResults"))for(var item:observations(model,domain)) {
-                    if(!belongs(item,group,groups))continue;
+                var groupObservations = groupedObservations.get(groupKey);
+                var formulaMass = massPercent ? massFormula(model, group, groupObservations, unassignedFormula) : null;
+                boolean invalidFormula = formulaMass != null && formulaMass.total() == null;
+                boolean reportedFormula = false;
+                if (formulaMass != null && !invalidFormula) {
+                    row.put("formulaTotalGrams", formulaMass.total());
+                    convertedRows.add(Map.entry(values, formulaMass.total()));
+                }
+                for(var observation : groupObservations) {
+                    var domain = observation.domain();
+                    var item = observation.item();
                     var fieldCode=fieldCode(item);
                     if("resin.materialCode".equals(fieldCode)) {
                         var resin=raw(model,item,"value").asText();
@@ -46,25 +92,23 @@ public final class HistorySampleProjection {
                             else row.put("resinSampleNo",resin);
                         }
                     }
-                    if(item.has("trainingEligible")&&!item.path("trainingEligible").asBoolean())continue;
-                    var label=text(item,"targetName","testItem","materialName","labelPath","operation","name","field");
-                    if(label.isBlank()||metadata(label))continue;
                     boolean formula=domain.equals("formulaItems");
+                    if(!eligible(item) && !(massPercent && formula && invalidFormula))continue;
+                    var label=observationLabel(item);
+                    if(label.isBlank()||metadata(label))continue;
                     var unit=cleanUnit(text(item,"unit","rawUnit"));
                     var raw=raw(model,item,formula?"ratio":"value");
-                    var basis=text(item,"compositionBasis","basis");
-                    // Older imported versions retain the actual-charge binding in their source references.
-                    if(formula&&(basis.isBlank()||"UNSPECIFIED".equals(basis))) {
-                        for(var ref:item.path("sourceRefs")) {
-                            if(ref.path("valuePath").asText().matches("/x-jsd-list-projections/(?:[^/]+\\.)?formula-materials/\\d+/actual_qty")) {
-                                basis="MASS_AMOUNT";
-                                break;
-                            }
-                        }
-                    }
+                    var basis=formula ? compositionBasis(item) : text(item,"compositionBasis","basis");
                     boolean massAmount=formula&&"MASS_AMOUNT".equals(basis);
+                    boolean convert=massPercent&&massAmount;
                     if(massAmount&&item.path("actualQty").isNumber())raw=item.path("actualQty");
                     if(massAmount&&unit.isBlank())unit="g";
+                    if (convert) {
+                        unit = "%";
+                        basis = "MASS_PERCENT";
+                    }
+                    if (massPercent && "MASS_PERCENT".equals(basis) && Set.of("", "%", "PERCENT").contains(unit))
+                        unit = "%";
                     if(!formula&&item.path("valueStatus").asText().matches("NOT_MEASURED|NOT_APPLICABLE"))continue;
                     if(!formula&&item.path("parseStatus").asText().matches("LIMIT|RANGE|CONFLICT"))continue;
                     if(!formula&&!item.has("direction")&&item.path("value").isNumber()&&"EXACT".equals(item.path("parseStatus").asText()))raw=item.path("value");
@@ -89,7 +133,7 @@ public final class HistorySampleProjection {
                         boolean identityConflict=!suppliedId.isBlank()&&!materialCode.isBlank()
                                 &&(codeId==null||!suppliedId.equals(codeId));
                         var materialId=identityConflict?"":!suppliedId.isBlank()?suppliedId:Objects.toString(codeId,"");
-                        column.put("semanticType",massAmount?"MATERIAL_AMOUNT":"MATERIAL_RATIO")
+                        column.put("semanticType",massAmount&&!convert?"MATERIAL_AMOUNT":"MATERIAL_RATIO")
                                 .put("mappingStatus",materialId.isBlank()?"UNMAPPED":"MAPPED")
                                 .put("compositionBasis",basis.isBlank()?"UNSPECIFIED":basis);
                         if(!materialId.isBlank()) {
@@ -103,7 +147,8 @@ public final class HistorySampleProjection {
                             code="ratio-unmapped:"+datasetId+":"+normal(materialCode.isBlank()?identity:materialCode)
                                     +"|"+normal(unit)+"|"+normal(basis);
                         }
-                        var ratioName=massAmount?label+"用量":label.endsWith("比例")?label:label+"比例";
+                        var ratioName=convert ? label.replaceFirst("用量$", "")+"质量百分比"
+                                : massAmount?label+"用量":label.endsWith("比例")?label:label+"比例";
                         column.put("name",ratioName);
                     } else {
                         var method=text(item,"testMethod");var stage=text(item,"testStage");
@@ -122,13 +167,32 @@ public final class HistorySampleProjection {
                     boolean categorical=label.matches(".*(?:硬度|附着力|附着性|外观|表干|素材|基材|编号|内容|方式|光源|条件).* ".strip())
                             && !label.contains("邵氏") && !label.contains("固含");
                     if(unit.equals("H")||unit.equals("B")) { unit="";column.put("unit","");categorical=true; }
-                    var number=categorical?null:MeasurementValueParser.number(raw.asText(),unit);
+                    BigDecimal number = convert || categorical ? null : MeasurementValueParser.number(raw.asText(),unit);
                     if(unit.isBlank()&&number!=null){unit=MeasurementValueParser.inferredUnit(raw.asText());column.put("unit",unit);}
                     boolean numeric=formula||number!=null||!unit.isBlank()&&!categorical||label.matches(".*(?:温度|湿度|膜厚|粘度|分子量|伸长率|耐磨|能量|光强|固含).* ".strip());
                     column.put("kind",numeric?"NUMERIC":"CATEGORICAL");
                     var prior=columns.putIfAbsent(code,column);
                     if(prior!=null&&numeric)prior.put("kind","NUMERIC");
-                    var locations=refs.withArray(code);item.path("sourceRefs").forEach(ref -> locations.add(ref.deepCopy()));
+                    var locations=refs.withArray(code);
+                    var chargeGrams = convert && !invalidFormula ? formulaMass.charges().get(item) : null;
+                    for (var ref : item.path("sourceRefs")) {
+                        var location = ref.deepCopy();
+                        if (chargeGrams != null && location instanceof ObjectNode object)
+                            object.put("formulaChargeGrams", chargeGrams);
+                        locations.add(location);
+                    }
+                    if (formula && invalidFormula) {
+                        states.put(code, "MISSING");
+                        if (!reportedFormula) {
+                            issue(issues, row, code, raw, "配方用量不完整、单位无法换算或合计无效，无法计算质量百分比");
+                            reportedFormula = true;
+                        }
+                        continue;
+                    }
+                    if (convert) {
+                        values.put(code, values.path(code).decimalValue().add(chargeGrams));
+                        continue;
+                    }
                     if(number!=null&&!item.has("valueStatus")&&snapshotPercentage(model,item)) {
                         if(!Set.of("%","PERCENT").contains(unit)) {
                             states.put(code,"CONFLICT");
@@ -166,8 +230,9 @@ public final class HistorySampleProjection {
                     columns.putIfAbsent(code,c);put(values,conflicts,code,n==null?target:json.getNodeFactory().numberNode(n),issues,row);
                 });
             }
-            for(var domain:List.of("formulaItems","processSteps","testResults"))for(var item:observations(model,domain)) {
-                if(groups.stream().anyMatch(group -> belongs(item,group,groups)))continue;
+            for(var observation : unassigned) {
+                var domain = observation.domain();
+                var item = observation.item();
                 var label=text(item,"targetName","testItem","materialName","labelPath","operation","name","field");
                 if(label.isBlank()||metadata(label))continue;
                 var unit=cleanUnit(text(item,"unit","rawUnit"));
@@ -176,6 +241,19 @@ public final class HistorySampleProjection {
                         .put("columnCode",code).put("rawValue",raw(model,item,domain.equals("formulaItems")?"ratio":"value").asText())
                         .put("message","没有明确关联的样品或条件组，请在原记录中确认归属");
                 issue.set("sourceRefs",item.path("sourceRefs"));
+            }
+        }
+        if (!convertedRows.isEmpty()) {
+            var ratioCodes = columns.values().stream()
+                    .filter(column -> "MASS_PERCENT".equals(column.path("compositionBasis").asText()))
+                    .map(column -> column.path("code").asText()).collect(java.util.stream.Collectors.toSet());
+            for (var row : convertedRows) {
+                for (var value : row.getKey().properties()) {
+                    if (!ratioCodes.contains(value.getKey())) continue;
+                    var percent = value.getValue().decimalValue().movePointRight(2)
+                            .divide(row.getValue(), 12, RoundingMode.HALF_UP);
+                    value.setValue(json.getNodeFactory().numberNode(percent));
+                }
             }
         }
         // A bad scalar must not turn a numerical measurement into a classification target.
@@ -188,6 +266,58 @@ public final class HistorySampleProjection {
             c.put("filledCount",filled);array.add(c);
         }
         return out.put("rowCount",rows.size()).put("sourceDocumentCount",records.size());
+    }
+
+    private static boolean eligible(JsonNode item) {
+        return !item.has("trainingEligible") || item.path("trainingEligible").asBoolean();
+    }
+
+    private static String observationLabel(JsonNode item) {
+        return text(item,"targetName","testItem","materialName","labelPath","operation","name","field");
+    }
+
+    private static boolean formulaObservation(Observation observation) {
+        return observation.domain().equals("formulaItems") && !metadata(observationLabel(observation.item()));
+    }
+
+    private static String compositionBasis(JsonNode item) {
+        var basis = text(item, "compositionBasis", "basis");
+        if (basis.isBlank() || "UNSPECIFIED".equals(basis)) {
+            for (var ref : item.path("sourceRefs")) {
+                if (ref.path("valuePath").asText().matches("/x-jsd-list-projections/(?:[^/]+\\.)?formula-materials/\\d+/actual_qty"))
+                    return "MASS_AMOUNT";
+            }
+        }
+        return basis;
+    }
+
+    private MassFormula massFormula(JsonNode model, JsonNode group, List<Observation> observations, boolean unassignedFormula) {
+        var items = observations.stream().filter(HistorySampleProjection::formulaObservation).map(Observation::item).toList();
+        if (items.stream().noneMatch(item -> "MASS_AMOUNT".equals(compositionBasis(item)))) return null;
+        var invalid = new MassFormula(Map.of(), null);
+        if (unassignedFormula || !group.path("formulaComplete").asBoolean(true)) return invalid;
+        var charges = new IdentityHashMap<JsonNode, BigDecimal>();
+        var total = BigDecimal.ZERO;
+        for (var item : items) {
+            if (!"MASS_AMOUNT".equals(compositionBasis(item)) || !eligible(item) || !item.path("formulaComplete").asBoolean(true)
+                    || observationLabel(item).isBlank() || text(item, "materialCode", "code", "materialName", "name", "materialId").isBlank()
+                    || item.path("parseStatus").asText().matches("LIMIT|RANGE|CONFLICT|ESTIMATED")
+                    || !item.has("valueStatus") && snapshotPercentage(model, item)) return invalid;
+            var value = item.path("actualQty").isNumber() ? item.path("actualQty") : raw(model, item, "ratio");
+            var unit = MeasurementValueParser.unit(text(item, "unit", "rawUnit"));
+            if (unit.isBlank()) unit = MeasurementValueParser.inferredUnit(value.asText());
+            if (unit.isBlank()) unit = "g";
+            var convertedUnit = MeasurementValueParser.number("1 " + unit, "g");
+            var amount = MeasurementValueParser.number(value.asText(), unit);
+            if (convertedUnit == null || amount == null || amount.signum() < 0) return invalid;
+            var grams = amount.multiply(convertedUnit);
+            charges.put(item, grams);
+            total = total.add(grams);
+        }
+        var recordedTotal = group.path("calculatedTotal");
+        if (total.signum() <= 0 || recordedTotal.isNumber() && total.subtract(recordedTotal.decimalValue()).abs()
+                .compareTo(new BigDecimal("0.001")) > 0) return invalid;
+        return new MassFormula(charges, total);
     }
 
     private List<JsonNode> observations(JsonNode model,String domain) {
@@ -233,7 +363,7 @@ public final class HistorySampleProjection {
             source.path("sourceRecordKeys").forEach(recordKey->addRecordKey(group,recordKey.asText()));
             addRecordKey(group,text(source,"sourceRecordKey"));
         }
-        for(var domain:List.of("formulaItems","processSteps","testResults"))for(var item:model.path(domain)) {
+        for(var domain:OBSERVATION_DOMAINS)for(var item:model.path(domain)) {
             var key=observationSampleKey(item);if(key.isBlank())continue;
             var group=groups.computeIfAbsent(key,ignored->json.createObjectNode().put("sampleKey",key)
                     .put("sourceContextKey",text(item,"sourceContextKey")).put("sourceIdentity",text(item,"sourceIdentity")));

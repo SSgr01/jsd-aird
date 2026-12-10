@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from aird_agent.hosts.jsd.composition import Service
+from aird_agent.hosts.jsd.assistant_profile import TOOL_NAMES, assistant_tools, bind_scalar_count, validate_route
 from aird_agent.server.task_entry import TaskRequest, create_task
 from test_business_dispatch import Host
 
@@ -34,6 +35,36 @@ def test_public_task_contract_cannot_inject_a_second_model_prompt():
     for field in ("instructions", "prompt", "candidates", "profile"):
         with pytest.raises(ValidationError):
             TaskRequest(**values, **{field: "untrusted"})
+
+
+def test_assistant_declarations_share_existing_tools_and_remove_file_options():
+    from aird_agent.capabilities.business_data import business_pack
+    from aird_agent.capabilities.definitions import TOOLS
+
+    tools = {item["name"]: item["parameters"] for item in assistant_tools([*business_pack().tools, *TOOLS])}
+    assert set(tools) == TOOL_NAMES
+    assert tools["business_read"]["additionalProperties"] is False
+    assert "include_file" not in tools["business_read"]["properties"]
+    assert tools["business_query"]["properties"]["output"]["enum"] == ["rows"]
+
+
+def test_assistant_route_requires_one_valid_decision():
+    assert validate_route({"route": "answer", "message": ""})["route"] == "answer"
+    assert validate_route({"route": "handoff", "message": "请在工作台继续。"})["route"] == "handoff"
+    assert validate_route({"route": "direct", "message": "无法保证实验结果。"})["route"] == "direct"
+    for invalid in (None, {"route": "handoff", "message": ""}, {"route": "answer", "message": "", "tools": []},
+                    {"route": "handoff", "message": "字" * 241}, {"route": "other", "message": "请继续"}):
+        with pytest.raises(HTTPException, match="INVALID_ASSISTANT_ROUTE"):
+            validate_route(invalid)
+
+
+def test_number_only_answer_uses_the_authorized_scalar_and_its_evidence():
+    evidence_id = "e" + "a" * 24
+    evidence = {evidence_id: {"source": {"resource_type": "BUSINESS_QUERY"}, "scalar_count": 1}}
+    assert bind_scalar_count("1", evidence) == f"1 [E:{evidence_id}]"
+    assert bind_scalar_count("0 个", evidence) == f"1 [E:{evidence_id}]"
+    assert bind_scalar_count("无法确定", evidence) == "无法确定"
+    assert bind_scalar_count("1", {**evidence, "other": {}}) == "1"
 
 
 async def test_http_retry_reuses_native_session_and_rejects_changed_input(settings, store, principal):

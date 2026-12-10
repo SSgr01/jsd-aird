@@ -53,6 +53,8 @@ Inbox 的编辑、取消、插话与自动发送使用原生实现；排序和�
 
 ```powershell
 git submodule update --init vendor/deepseek-harness
+# 先应用企业插件所需的原生补丁，再编译 Harness。
+node jsd-aird-agent/enterprise-plugin/prepare-harness.mjs
 # 在独立 Node 24 环境中，使用上游 packageManager 固定的 pnpm。
 cd vendor/deepseek-harness
 pnpm install --frozen-lockfile
@@ -65,7 +67,7 @@ node jsd-aird-agent/enterprise-plugin/build.mjs
 
 Host 冷启动默认等待 300 秒，可用 `JSD_AIRD_DSH_START_TIMEOUT_MS` 在 1000–600000 毫秒内调整。实例退出或身份版本变化后，同一用户的并发请求共享一次重启，避免重复启动和争用会话目录。
 
-工作台入口独立于后台简报任务初始化。上线后可在网关设置 `JSD_AIRD_DSH_PREWARM_ENABLED=true`，让有工作台菜单权限的用户在业务页面空闲时预热。每个网关同时最多启动一个预热实例，最多保留两个尚未接管的实例，总容量低于四时跳过预热，就绪后两分钟未被接管的实例会退出。重启网关后开关生效。
+工作台入口独立于后台简报任务初始化。网关默认开启 DSH 预热，有 `ai.use` 权限的用户在登录后的业务页面空闲时触发。AI 助手和 AI 工作台可接管同一用户的预热进程。每个网关同时最多启动一个预热实例，最多保留两个尚未接管的实例，总容量低于四时跳过预热，就绪后两分钟未被接管的实例会退出。通过 `JSD_AIRD_DSH_PREWARM_ENABLED=false` 可关闭预热，重启网关后生效。
 
 用 `JSD_AIRD_DSH_ENTRY_TIMING=true` 在网关日志中记录入口复用状态、身份校验和 Host 耗时、实例数。浏览器入口响应的 `Server-Timing` 区分 `cold`、`prewarming`、`prewarmed` 和 `warm`。部署验收时记录实际点击到 HTML 返回及到输入框可用的耗时，并对照预热命中率和业务首页加载时间。
 
@@ -103,7 +105,7 @@ Agent 沿现有 Registry 和 `tool_search` 按需发现工具，不增加 MCP、
 | `literature_acquire` | 获取许可明确的 PDF，并异步解析为当前会话的私有资料 |
 | `literature_acquire_status` | 只检查已有获取操作，完成后加入当前 Run 的资料范围 |
 
-所有外部请求沿用本次参数的联网确认；拒绝后不重复询问。默认关键词检索，每页最多 20 条；
+外部检索仅使用获准外发的关键词。默认关键词检索，每页最多 20 条；
 语义检索最多 50 条。分页使用返回的 `next_cursor`，语义分页需保持相同页大小。
 元数据、摘要、引用次数及引用关系用于发现，不作为已读取的原文证据。
 

@@ -49,6 +49,12 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
     private final MineruPdfOcrLayer ocr;
     private final MineruTranslationOcr onDemandOcr;
     private final String revision;
+    private TranslationUploads uploads;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void configureUploads(TranslationUploads uploads) {
+        this.uploads = uploads;
+    }
 
     public KnowledgePdfTranslationService(KnowledgeRepository knowledge, AuthorizationService authorization,
             FileStorageFacade files, ObjectStorage objects, OpsAsyncFacade jobs, ObjectMapper mapper,
@@ -108,6 +114,15 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
         return objects.get(objectKey(source, job.id(), job.attemptCount()));
     }
 
+    public boolean enabled() {
+        return engine.enabled();
+    }
+
+    public int pageCount(UUID document, UUID version, Languages languages) {
+        var actor = ActorContext.required();
+        return pageCount(new Source(actor.organizationId(), actor.userId(), document, version, 1, languages));
+    }
+
     String revision() {
         return revision;
     }
@@ -151,7 +166,8 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
         var languages = new Languages(payload.path("sourceLanguage").asText(null),
                 payload.path("targetLanguage").asText(null));
         var source = new Source(UUID.fromString(payload.path("organization").asText()),
-                UUID.fromString(payload.path("user").asText()), UUID.fromString(payload.path("document").asText()),
+                UUID.fromString(payload.path("user").asText()),
+                payload.path("document").isTextual() ? UUID.fromString(payload.path("document").asText()) : null,
                 UUID.fromString(payload.path("version").asText()), payload.path("page").asInt(),
                 languages);
         if (!source.organization().equals(execution.organizationId())) throw new IllegalArgumentException("Organization mismatch");
@@ -177,7 +193,7 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
             long layoutCacheMs = 0;
             try (var pdf = Loader.loadPDF(original.toFile()); var single = new PDDocument()) {
                 if (source.page() > pdf.getNumberOfPages()) throw new ApiException(ApiErrorCode.BAD_REQUEST, "原文页码超出范围");
-                if (source.page() == 1) com.jsd.aird.kb.infrastructure.OpenAccessReadingPdf.removeNotice(pdf);
+                if (source.document() != null && source.page() == 1) com.jsd.aird.kb.infrastructure.OpenAccessReadingPdf.removeNotice(pdf);
                 var sourcePage = pdf.getPage(source.page() - 1);
                 var imported = single.importPage(sourcePage);
                 imported.setResources(sourcePage.getResources());
@@ -185,7 +201,7 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
                 boolean needsOcr = MineruPdfOcrLayer.needsOcr(single);
                 boolean reuseLayout = engine.reuseLayout() && MineruPdfOcrLayer.supportedGeometry(single);
                 long cacheStarted = System.nanoTime();
-                var cached = needsOcr || reuseLayout
+                var cached = source.document() != null && (needsOcr || reuseLayout)
                         ? ocr.cachedPage(source.organization(), version, fingerprint, source.page(), directory) : null;
                 if (reuseLayout) {
                     layout = ocr.layout(cached, single);
@@ -197,8 +213,11 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
                     } else {
                         requireTranslatable(source);
                         jobs.checkExecution(execution, false);
-                        if (!onDemandOcr.prepare(source.organization(), source.user(), version.id(), fingerprint,
-                                source.page(), single, directory)) {
+                        boolean prepared = source.document() == null
+                                ? onDemandOcr.prepareUpload(source.organization(), source.user(), single, directory)
+                                : onDemandOcr.prepare(source.organization(), source.user(), version.id(), fingerprint,
+                                        source.page(), single, directory);
+                        if (!prepared) {
                             throw new ApiException(ApiErrorCode.BAD_REQUEST, "此页缺少可用的 MinerU OCR 文字层");
                         }
                         textSource = "MINERU_ON_DEMAND";
@@ -259,6 +278,10 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
 
     private TranslationSource sourceVersion(Source source) {
         if (source.page() < 1) throw new ApiException(ApiErrorCode.BAD_REQUEST, "原文页码无效");
+        if (source.document() == null) {
+            var version = uploads.version(source.organization(), source.user(), source.version());
+            return new TranslationSource(version, PDF.equalsIgnoreCase(version.contentType()) && version.size() <= MAX_SOURCE_BYTES);
+        }
         var document = knowledge.findDocument(source.organization(), source.document())
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "知识文件不存在"));
         if (!authorization.check(new PermissionCheck(source.organization(), source.user(), "knowledge.view",
@@ -280,6 +303,10 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
     }
 
     private String documentPrefix(Source source) {
+        if (source.document() == null) {
+            return "upload-pdf-translation:" + revision + ":" + source.user() + ":" + source.version()
+                    + ":" + source.sourceLanguage() + ":" + source.targetLanguage() + ":";
+        }
         // Keep the original namespace for existing English-to-Chinese jobs and files.
         var pair = Languages.DEFAULT.sourceLanguage().equals(source.sourceLanguage())
                 && Languages.DEFAULT.targetLanguage().equals(source.targetLanguage())

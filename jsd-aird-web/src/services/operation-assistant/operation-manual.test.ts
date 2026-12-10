@@ -79,6 +79,11 @@ describe('operation handbook navigation', () => {
     expect(canUseOperationPage(page, { ...user, menuKeys: ['customer.list'] })).toBe(false);
     expect(canUseOperationPage(page, operationTestUser([]))).toBe(false);
     expect(canUseOperationPage(page, null)).toBe(false);
+
+    const templateReader = { ...operationTestUser(['template.upload.view']), menuKeys: ['template.upload'] };
+    expect(operationSuggestions('template-upload', templateReader)).not.toContain('怎样上传模板？');
+    const templateUploader = { ...templateReader, permissions: ['template.upload.create'] };
+    expect(operationSuggestions('template-upload', templateUploader)).toContain('怎样上传模板？');
   });
 
   it('removes generated navigation links and incomplete evidence markers', () => {

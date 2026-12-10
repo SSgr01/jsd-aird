@@ -13,6 +13,7 @@ import httpx
 import joblib
 import numpy as np
 import pandas as pd
+from scipy.spatial import cKDTree
 from scipy.stats import norm, spearmanr
 from sklearn.base import clone
 from sklearn.gaussian_process import GaussianProcessRegressor
@@ -477,15 +478,32 @@ class FormulaModelV2Service:
                                                     "algorithm": "BayBE ask-score-tell adaptive campaign" if engine == "BAYBE" else "stable deterministic pool"})
 
     def recommend_from_history(self, request: dict[str, Any]) -> dict[str, Any]:
-        """Fit a Gaussian process to measured X/Y rows and maximize EI."""
+        """Recommend feasible new conditions from measured X/Y rows."""
+        algorithm = request.get("algorithm", "GAUSSIAN_PROCESS_EI")
+        if algorithm not in ("GAUSSIAN_PROCESS_EI", "HISTORICAL_OLS"):
+            raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "请选择有效的推荐方法")
+        linear = algorithm == "HISTORICAL_OLS"
         features = request.get("features")
         rows = request.get("rows")
         target = request.get("target")
         direction = str(request.get("direction", "MAXIMIZE")).upper()
         if not isinstance(features, list) or not features or not isinstance(rows, list) or not isinstance(target, str):
             raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "请选择 X 因素、Y 指标和历史实验数据")
-        if direction not in {"MAXIMIZE", "MINIMIZE"}:
-            raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "优化方向只能是提高或降低")
+        if direction not in {"MAXIMIZE", "MINIMIZE", "MATCH"}:
+            raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "请选择有效的优化方向")
+        match_target = direction == "MATCH"
+        if match_target:
+            target_value, tolerance = request.get("targetValue"), request.get("tolerance")
+            if (type(target_value) not in (float, int) or type(tolerance) not in (float, int)
+                    or tolerance <= 0):
+                raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "请填写目标值和大于 0 的容差")
+            try:
+                target_value, tolerance = float(target_value), float(tolerance)
+                valid_target = np.isfinite([target_value - tolerance, target_value + tolerance]).all()
+            except OverflowError:
+                valid_target = False
+            if not valid_target:
+                raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "目标区间超出数值范围")
 
         selected_features: list[dict[str, Any]] = []
         for feature in features:
@@ -511,12 +529,15 @@ class FormulaModelV2Service:
                         value = float(value)
                         valid = valid and np.isfinite(value)
                     else:
+                        if value is None:
+                            valid = False
+                            break
                         value = str(value).strip()
                         valid = valid and bool(value)
                     record[code] = value
                 if valid:
                     data.append(record)
-            except (TypeError, ValueError, OverflowError):
+            except (KeyError, TypeError, ValueError, OverflowError):
                 continue
         if len(data) < 4:
             raise FormulaModelError(ErrorCode.INSUFFICIENT_DATA, "至少需要 4 条 X 和 Y 都填写完整的历史实验")
@@ -543,10 +564,12 @@ class FormulaModelV2Service:
         training_scales = {feature["code"]: (min(float(row[feature["code"]]) for row in data),
                                              max(float(row[feature["code"]]) for row in data))
                            for feature in selected_features if feature["kind"] == "NUMERIC"}
+        search_bounds = {feature["code"]: bounds(feature) for feature in selected_features
+                         if feature["kind"] == "NUMERIC"}
         for feature in selected_features:
             if feature["kind"] != "NUMERIC":
                 continue
-            low, high = bounds(feature)
+            low, high = search_bounds[feature["code"]]
             observed_low, observed_high = training_scales[feature["code"]]
             if observed_low == observed_high and (low != observed_low or high != observed_high):
                 raise FormulaModelError(ErrorCode.INSUFFICIENT_DATA,
@@ -572,7 +595,7 @@ class FormulaModelV2Service:
                 raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "配方比例设置与所选 X 因素不匹配")
             if grouped_codes.intersection(codes) or not np.isfinite(total):
                 raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "配方比例设置重复或总量无效")
-            limits = [bounds(feature_by_code[code]) for code in codes]
+            limits = [search_bounds[code] for code in codes]
             if any(low < 0 for low, _ in limits):
                 raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "材料比例不能为负数")
             if total < sum(low for low, _ in limits) - 1e-8 or total > sum(high for _, high in limits) + 1e-8:
@@ -583,11 +606,11 @@ class FormulaModelV2Service:
 
         adjustable = any(feature["code"] not in grouped_codes and
                          (len(categories[feature["code"]]) > 1 if feature["kind"] == "CATEGORICAL"
-                          else bounds(feature)[0] < bounds(feature)[1]) for feature in selected_features)
-        adjustable = adjustable or any(sum(bounds(feature_by_code[code])[0] < bounds(feature_by_code[code])[1]
+                          else search_bounds[feature["code"]][0] < search_bounds[feature["code"]][1]) for feature in selected_features)
+        adjustable = adjustable or any(sum(search_bounds[code][0] < search_bounds[code][1]
                                            for code in codes) >= 2 and
-                                       sum(bounds(feature_by_code[code])[0] for code in codes) < total <
-                                       sum(bounds(feature_by_code[code])[1] for code in codes)
+                                       sum(search_bounds[code][0] for code in codes) < total <
+                                       sum(search_bounds[code][1] for code in codes)
                                        for codes, total in composition_groups)
         if not adjustable:
             raise FormulaModelError(ErrorCode.NO_FEASIBLE_CANDIDATE,
@@ -610,6 +633,27 @@ class FormulaModelV2Service:
         if np.unique(np.round(x, 10), axis=0).shape[0] < 2 or np.std(observed) < 1e-12:
             raise FormulaModelError(ErrorCode.INSUFFICIENT_DATA, "历史数据中的 X 或 Y 没有变化，无法学习优化方向")
 
+        prior_vectors = []
+        for row in request.get("priorConditions", []):
+            if not isinstance(row, dict) or any(row.get(code) not in labels for code, labels in categories.items()):
+                continue
+            try:
+                if not all(np.isfinite(float(row[code])) for code in search_bounds):
+                    continue
+                prior_vectors.append(encode(row))
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+        excluded_conditions = np.concatenate((x, np.asarray(prior_vectors))) if prior_vectors else x
+        minimum_spacing = 0.025
+        near_boundary_ratio = 0.05
+        effective_bounds = search_bounds.copy()
+        for codes, total in composition_groups:
+            total_low = sum(search_bounds[code][0] for code in codes)
+            total_high = sum(search_bounds[code][1] for code in codes)
+            for code in codes:
+                low, high = search_bounds[code]
+                effective_bounds[code] = (max(low, total - total_high + high), min(high, total - total_low + low))
+
         seed = int(request.get("seed", 0)) & 0xFFFFFFFF
         rng = np.random.default_rng(seed)
         candidate_count = max(1, min(int(request.get("candidateCount", 4)), 8))
@@ -623,22 +667,22 @@ class FormulaModelV2Service:
                 if code in grouped_codes:
                     continue
                 if feature["kind"] == "NUMERIC":
-                    low, high = bounds(feature)
+                    low, high = search_bounds[code]
                     candidate[code] = float(rng.uniform(low, high))
                 else:
                     candidate[code] = str(rng.choice(categories[code]))
             feasible = True
             for codes, total in composition_groups:
-                derived_code = max(codes, key=lambda code: bounds(feature_by_code[code])[1] - bounds(feature_by_code[code])[0])
+                derived_code = max(codes, key=lambda code: search_bounds[code][1] - search_bounds[code][0])
                 assigned = 0.0
                 for code in codes:
                     if code == derived_code:
                         continue
-                    low, high = bounds(feature_by_code[code])
+                    low, high = search_bounds[code]
                     value = float(rng.uniform(low, high))
                     candidate[code] = value
                     assigned += value
-                low, high = bounds(feature_by_code[derived_code])
+                low, high = search_bounds[derived_code]
                 remainder = total - assigned
                 if remainder < low - 1e-8 or remainder > high + 1e-8:
                     feasible = False
@@ -652,43 +696,74 @@ class FormulaModelV2Service:
             raise FormulaModelError(ErrorCode.NO_FEASIBLE_CANDIDATE,
                                     "这组配方比例范围无法生成总量一致的新方案，请调整比例范围")
         encoded_candidates = np.asarray([encode(row) for row in candidates], dtype=float)
+        distances, _ = cKDTree(excluded_conditions).query(encoded_candidates)
+        distinct = np.flatnonzero(distances >= minimum_spacing)
+        search_evidence = {
+            "trainingRowCount": len(data), "featureCount": len(selected_features),
+            "bestObservedValue": float(observed[np.argmin(np.abs(observed - target_value))] if match_target
+                                       else max(observed) if direction == "MAXIMIZE" else min(observed)),
+            "candidatePoolSize": len(candidates),
+            "duplicatePoolCount": len(candidates) - int(distinct.size),
+            "priorConditionCount": len(prior_vectors),
+        }
+        if linear:
+            try:
+                predict, diagnostics = self._fit_historical_linear(x, observed)
+            except np.linalg.LinAlgError as error:
+                raise FormulaModelError(ErrorCode.INSUFFICIENT_DATA, "历史数据无法拟合线性模型，请检查因素与读数") from error
+            search_evidence.update(diagnostics)
+        else:
+            search_evidence.update(kernel="Matern 5/2 + WhiteKernel",
+                                   acquisition="Expected Improvement (Target Deviation)" if match_target else "Expected Improvement")
+        if not distinct.size:
+            search_evidence["stopReason"] = "DUPLICATE_CONDITIONS"
+            return {"status": "BLOCKED", "candidates": [], "searchEngine": algorithm,
+                    "searchEvidence": search_evidence}
+        candidates = [candidates[index] for index in distinct]
+        encoded_candidates = encoded_candidates[distinct]
 
-        # Real measurements (and synthetic exercises) contain noise.  A fixed,
-        # near-zero noise level can collapse the length scale and reduce all
-        # unseen predictions to the training mean.
-        kernel = Matern(length_scale=0.5, length_scale_bounds=(0.02, 20.0), nu=2.5) + WhiteKernel(noise_level=0.05, noise_level_bounds=(1e-5, 1.0))
-        gp = GaussianProcessRegressor(kernel=kernel, normalize_y=True, alpha=1e-8,
-                                      random_state=seed, n_restarts_optimizer=0)
-        oriented_y = observed if direction == "MAXIMIZE" else -observed
-        gp.fit(x, oriented_y)
-        mean, std = gp.predict(encoded_candidates, return_std=True)
-        improvement = mean - float(np.max(oriented_y)) - 0.01 * max(float(np.std(observed)), 1e-9)
-        z = np.divide(improvement, std, out=np.zeros_like(improvement), where=std > 1e-12)
-        ei = improvement * norm.cdf(z) + std * norm.pdf(z)
-
-        ranked = np.argsort(-ei)
+        if linear:
+            mean, estimable = predict(encoded_candidates)
+            score = -np.abs(mean - target_value) if match_target else -mean if direction == "MINIMIZE" else mean
+            ranked = np.flatnonzero(estimable)
+            ranked = ranked[np.argsort(-score[ranked], kind="stable")]
+            if not ranked.size:
+                raise FormulaModelError(ErrorCode.NO_FEASIBLE_CANDIDATE,
+                                        "候选超出了历史数据支持的因素组合，请固定联动因素比例或补充交叉条件的实测")
+        else:
+            mean, std, ei, ranked = self._rank_historical_gp(
+                x, observed, encoded_candidates, direction, seed,
+                (target_value, tolerance) if match_target else None,
+            )
         selected: list[dict[str, Any]] = []
         selected_vectors: list[np.ndarray] = []
         invalid_prediction_count = 0
         for index in ranked:
             vector = encoded_candidates[index]
-            predicted_point = float(mean[index] if direction == "MAXIMIZE" else -mean[index])
+            predicted_point = float(mean[index])
             if not np.isfinite(predicted_point) or (request.get("resultConstraints", {}).get("nonNegative") and predicted_point < 0):
                 invalid_prediction_count += 1
                 continue
-            # Reject practically unchanged designs as well as exact repeats.
-            # Use the same normalized spacing as the new batch itself.
-            if np.any(np.linalg.norm(x - vector, axis=1) < 0.025):
+            if any(np.linalg.norm(vector - prior) < minimum_spacing for prior in selected_vectors):
                 continue
-            if any(np.linalg.norm(vector - prior) < 0.025 for prior in selected_vectors):
-                continue
+            near_boundary = []
+            outside_observed = []
+            for code, (low, high) in effective_bounds.items():
+                value = candidates[index][code]
+                if high - low > 1e-12 and min(value - low, high - value) <= near_boundary_ratio * (high - low):
+                    near_boundary.append(code)
+                observed_low, observed_high = training_scales[code]
+                if not observed_low <= value <= observed_high:
+                    outside_observed.append(code)
             selected_vectors.append(vector)
-            selected.append({
+            proposal = {
                 "values": candidates[index],
                 "predictedValue": predicted_point,
-                "uncertainty": float(std[index]),
-                "expectedImprovement": float(max(ei[index], 0.0)),
-            })
+                "applicability": {"nearSearchBoundary": near_boundary, "outsideObservedRange": outside_observed},
+            }
+            if not linear:
+                proposal.update(uncertainty=float(std[index]), expectedImprovement=float(max(ei[index], 0.0)))
+            selected.append(proposal)
             if len(selected) >= candidate_count:
                 break
         if not selected:
@@ -699,14 +774,67 @@ class FormulaModelV2Service:
         return {
             "status": "READY" if len(selected) == candidate_count else "PARTIAL",
             "candidates": selected,
-            "searchEngine": "GAUSSIAN_PROCESS_EI",
-            "searchEvidence": {
-                "trainingRowCount": len(data), "featureCount": len(selected_features),
-                "kernel": "Matern 5/2 + WhiteKernel", "acquisition": "Expected Improvement",
-                "bestObservedValue": float(max(observed) if direction == "MAXIMIZE" else min(observed)),
-                "candidatePoolSize": pool_size,
-            },
+            "searchEngine": algorithm,
+            "searchEvidence": search_evidence,
         }
+
+    @staticmethod
+    def _fit_historical_linear(x: np.ndarray, observed: np.ndarray):
+        conditions, groups = np.unique(np.round(x, 10), axis=0, return_inverse=True)
+        if len(conditions) < 4:
+            raise FormulaModelError(ErrorCode.INSUFFICIENT_DATA, "合并同条件记录后至少需要 4 种完整的实验条件")
+        means = np.bincount(groups, weights=observed) / np.bincount(groups)
+        design = np.column_stack((np.ones(len(conditions)), conditions))
+        u, singular, v = np.linalg.svd(design, full_matrices=False)
+        rank = int(np.sum(singular > singular[0] * 1e-9))
+        basis = v[:rank]
+        leverage = np.sum(u[:, :rank] ** 2, axis=1)
+        if rank < 2 or np.ptp(means) < 1e-12 or np.any(leverage >= 1 - 1e-8):
+            raise FormulaModelError(ErrorCode.INSUFFICIENT_DATA,
+                                    "当前实验条件不足以估计线性模型的预测误差，请减少因素或补充不同条件的实测")
+        coefficients = basis.T @ ((u[:, :rank].T @ means) / singular[:rank])
+        # PRESS is leave-one-condition-out error without fitting the model once per condition.
+        errors = (means - design @ coefficients) / (1 - leverage)
+
+        def predict(encoded: np.ndarray):
+            inputs = np.column_stack((np.ones(len(encoded)), encoded))
+            unsupported = inputs - (inputs @ basis.T) @ basis
+            return inputs @ coefficients, np.max(np.abs(unsupported), axis=1) <= 1e-8
+
+        return predict, {"trainingConditionCount": len(conditions), "duplicateTrainingRowCount": len(x) - len(conditions),
+                         "crossValidationMae": float(np.mean(np.abs(errors)))}
+
+    @staticmethod
+    def _rank_historical_gp(x, observed, encoded_candidates, direction, seed, nominal):
+        # Real measurements contain noise. A fixed,
+        # near-zero noise level can collapse the length scale and reduce all
+        # unseen predictions to the training mean.
+        kernel = Matern(length_scale=0.5, length_scale_bounds=(0.02, 20.0), nu=2.5) + WhiteKernel(noise_level=0.05, noise_level_bounds=(1e-5, 1.0))
+        gp = GaussianProcessRegressor(kernel=kernel, normalize_y=True, alpha=1e-8,
+                                      random_state=seed, n_restarts_optimizer=0)
+        oriented_y = -observed if direction == "MINIMIZE" else observed
+        gp.fit(x, oriented_y)
+        mean, std = gp.predict(encoded_candidates, return_std=True)
+        if nominal is not None:
+            target_value, tolerance = nominal
+            distance = np.min(np.abs(observed - target_value))
+            scale = np.maximum(std, np.finfo(float).tiny)
+            center = (target_value - mean) / scale
+            left = (target_value - distance - mean) / scale
+            right = (target_value + distance - mean) / scale
+            # Integral of the improvement over the two halves of the target interval.
+            ei = (scale * (norm.pdf(left) + norm.pdf(right) - 2 * norm.pdf(center))
+                  + (mean - target_value + distance) * (norm.cdf(center) - norm.cdf(left))
+                  + (target_value + distance - mean) * (norm.cdf(right) - norm.cdf(center)))
+            probability = norm.cdf((target_value + tolerance - mean) / scale) - norm.cdf(
+                (target_value - tolerance - mean) / scale)
+            ranked = np.lexsort((np.abs(mean - target_value), -probability, -np.maximum(ei, 0)))
+        else:
+            improvement = mean - float(np.max(oriented_y)) - 0.01 * max(float(np.std(observed)), 1e-9)
+            z = np.divide(improvement, std, out=np.zeros_like(improvement), where=std > 1e-12)
+            ei = improvement * norm.cdf(z) + std * norm.pdf(z)
+            ranked = np.argsort(-ei)
+        return (-mean if direction == "MINIMIZE" else mean), std, ei, ranked
 
     def _search_engine(self, request: RecommendRequestV2) -> tuple[str, str]:
         """Select the search implementation from the frozen Y semantics."""
@@ -837,9 +965,18 @@ class FormulaModelV2Service:
                 material_id = field.encoding.get("formulaMaterialId")
                 if material_id is None:
                     continue
-                expected_code = f"formula:{material_id}|g|mass_amount" if formula.basis == "ABSOLUTE_MASS" else f"formula:{material_id}"
-                if material_id not in known or field.code != expected_code or field.value_type != "NUMBER":
-                    raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "模型的材料比例关联不一致，请检查模型输入")
+                code = field.code.split(":", 1)[1] if field.code.startswith(("synthesis:", "test:")) else field.code
+                ratio_code = f"formula:{material_id}"
+                amount_code = f"{ratio_code}|g|mass_amount"
+                column_key = material_id == f"column:{field.code}"
+                unit = (field.unit or "").upper()
+                if formula.basis == "ABSOLUTE_MASS":
+                    matches = (column_key or code == amount_code) and unit == "G"
+                else:
+                    # A converted column keeps its original gram-based key.
+                    matches = (column_key or code in {ratio_code, amount_code}) and unit in {"%", "PERCENT"}
+                if material_id not in known or not matches or field.value_type != "NUMBER":
+                    raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "候选配方单位与模型的训练单位不一致，请检查模型输入")
                 if material_id not in ratios or ratios[material_id] is None:
                     raise FormulaModelError(ErrorCode.INSUFFICIENT_DATA, f"候选配方缺少材料比例：{field.name or field.code}")
                 if field.code in mappings and mappings[field.code] != material_id:

@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** 报价记录查询与删除。 */
 @Service
-public class QuotationService {
+public class QuotationService implements com.jsd.aird.rnd.api.QuotationReadAccess {
     private final QuotationRepository quotations;
     private final QuotationReviewRepository reviews;
     private final ObjectMapper objectMapper;
@@ -57,6 +57,16 @@ public class QuotationService {
                 "quotation.view", "QUOTATION", null, "READ"));
         if (!resolved.allowed()) throw new ApiException(ApiErrorCode.PERMISSION_DENIED, "当前用户没有报价查看权限");
         return new RecordDataScope(resolved.scopeType(), actor.userId(), resolved.targetIds());
+    }
+
+    @Override
+    public boolean mayRead(com.jsd.aird.shared.security.Actor actor, UUID id) {
+        if (!authorization.check(new PermissionCheck(actor.organizationId(), actor.userId(),
+                "quotation.view", "QUOTATION", id, "READ")).allowed()) return false;
+        var scope = authorization.resolveScope(new PermissionCheck(actor.organizationId(), actor.userId(),
+                "quotation.view", "QUOTATION", null, "READ"));
+        return scope.allowed() && quotations.existsInView(actor.organizationId(), actor.userId(), actor.role(), id,
+                new RecordDataScope(scope.scopeType(), actor.userId(), scope.targetIds()));
     }
 
     @Transactional

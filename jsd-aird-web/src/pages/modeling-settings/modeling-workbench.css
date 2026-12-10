@@ -15,39 +15,7 @@
 
 .workbench-panel-heading p { max-width: 720px; margin: 0; color: var(--app-text-secondary); }
 
-.modeling-workbench-steps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 18px;
-  padding: 6px;
-  border: 1px solid var(--app-border);
-  border-radius: var(--app-radius-card);
-  background: var(--app-surface);
-}
-
-.modeling-workbench-steps button {
-  display: flex;
-  min-height: 46px;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
-  border: 0;
-  border-radius: var(--app-radius-control);
-  background: transparent;
-  color: var(--app-text-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-weight: 600;
-  text-align: left;
-}
-
-.modeling-workbench-steps button:disabled { cursor: not-allowed; opacity: .55; }
-.modeling-workbench-steps button.active { background: var(--app-surface-subtle); color: var(--app-text); }
-.modeling-workbench-steps button:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
-.workbench-step-number { display: grid; width: 26px; height: 26px; place-items: center; border: 1px solid var(--app-border); border-radius: 50%; background: var(--app-surface); color: var(--app-text-secondary); font-size: 12px; }
-.active .workbench-step-number { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-surface); }
-.modeling-workbench-steps button:not(.active):has(.anticon-check-circle) .workbench-step-number { border-color: var(--app-success-soft); color: var(--app-success); }
+.modeling-workbench-page > .workbench-steps { margin-bottom: 18px; }
 
 .modeling-workbench-error { margin-bottom: 16px; }
 .modeling-workbench-panel { padding: 24px; border: 1px solid var(--app-border); border-radius: var(--app-radius-card); background: var(--app-surface); box-shadow:var(--app-shadow); }
@@ -55,17 +23,10 @@
 .workbench-panel-heading h3 { margin: 4px 0 6px; color: var(--app-text); font-size: var(--app-font-size-section); }
 .workbench-panel-heading .ant-tag { margin-inline-end: 0; }
 
-.workbench-data-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: stretch; }
-.workbench-dataset-card,
-.workbench-preview-card,
 .workbench-select-card,
 .workbench-metric-card { border-color: var(--app-border); border-radius: var(--app-radius-card); }
-.workbench-dataset-card .ant-card-head,
-.workbench-preview-card .ant-card-head,
 .workbench-select-card .ant-card-head,
 .workbench-metric-card .ant-card-head { min-height: 48px; padding: 0 16px; border-bottom-color: var(--app-border); }
-.workbench-dataset-card .ant-card-body,
-.workbench-preview-card .ant-card-body,
 .workbench-select-card .ant-card-body { padding: 14px; }
 .workbench-dataset-link { max-width: 100%; padding-inline: 0; overflow: hidden; text-overflow: ellipsis; }
 .selected-dataset-row > td { background: var(--app-surface-subtle) !important; }
@@ -76,9 +37,6 @@
 .workbench-ready-count { color: var(--app-success); font-weight: 700; }
 .workbench-warning-count { color: var(--app-warning); font-weight: 700; }
 
-.workbench-running-card { max-width: 760px; margin: 30px auto 44px; padding: 30px; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-surface-subtle); text-align: center; }
-.workbench-running-card .ant-progress { margin-bottom: 20px; }
-.workbench-running-card h4 { margin-bottom: 8px; color: var(--app-text); }
 .workbench-result-banner { display: flex; align-items: center; gap: 12px; padding: 15px 17px; border: 1px solid var(--app-success-soft); border-radius: 10px; background: var(--app-success-soft); color: var(--app-success); }
 .workbench-result-banner > .anticon { font-size: 20px; }
 .workbench-result-banner > div { display: grid; flex: 1; gap: 3px; }
@@ -91,7 +49,6 @@
 .workbench-result-error { display: grid; gap: 14px; max-width: 760px; margin: 30px auto; }
 
 @media (max-width: 1100px) {
-  .workbench-data-layout { grid-template-columns: 1fr; }
   .workbench-result-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -100,8 +57,6 @@
   .workbench-panel-heading,
   .workbench-step-footer { align-items: stretch; flex-direction: column; }
   .modeling-workbench-panel { padding: 16px 12px; }
-  .modeling-workbench-steps button { justify-content: center; padding: 8px 5px; font-size: 12px; }
-  .workbench-step-number { flex: 0 0 auto; }
   .workbench-xy-layout { grid-template-columns: 1fr; }
   .workbench-readiness-row { grid-template-columns: 1fr; }
   .workbench-result-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }

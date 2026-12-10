@@ -70,6 +70,14 @@ public class PrivateResearchSourceService {
     }
 
     public ObjectNode upload(ObjectNode args) {
+        return upload(args, true);
+    }
+
+    public ObjectNode uploadOriginal(ObjectNode args) {
+        return upload(args, false);
+    }
+
+    private ObjectNode upload(ObjectNode args, boolean parse) {
         requireUse();
         var actor = ActorContext.required();
         var conversationId = UUID.fromString(args.path("conversation_id").asText());
@@ -103,7 +111,7 @@ public class PrivateResearchSourceService {
             var id = UUID.randomUUID();
             var reserved = mapper.createObjectNode().put("id", id.toString()).put("conversation_id", conversationId.toString())
                 .put("version_id", staged.fileId().toString()).put("name", name).put("content_type", type)
-                .put("sha256", sha(bytes)).put("bytes", bytes.length).put("status", "PARSING")
+                .put("sha256", sha(bytes)).put("bytes", bytes.length).put("status", parse ? "PARSING" : "ORIGINAL")
                 .put("kind", provenance.hasNonNull("pmcid") ? "EXTERNAL_FULLTEXT" : "RUN_UPLOAD");
             reserved.set("provenance", provenance.deepCopy());
             int inserted = jdbc.update("INSERT INTO ai.agent_private_source(id,organization_id,owner_id,conversation_id,version_id,idempotency_key,request_hash,payload) "
@@ -114,24 +122,20 @@ public class PrivateResearchSourceService {
             created.set(true);
             return reserved;
         });
-        if (!created.get()) return value;
+        if (!created.get() || !parse) return value;
         var id = UUID.fromString(value.path("id").asText());
         var versionId = UUID.fromString(value.path("version_id").asText());
+        if (isWorkbook(name)) {
+            // Native messages need the parsed workbook when their first context is assembled.
+            return completeUpload(actor, value, id, versionId, name, type, bytes);
+        }
         var result = value.deepCopy();
         try {
             executor.execute(() -> {
                 ActorContext.set(actor);
                 try {
-                    var parsed = parsing.parse(actor.organizationId(), actor.userId(), versionId, name, type, bytes.length,
-                        new ByteArrayInputStream(bytes));
-                    value.set("parsed", parsed); value.put("status", "READY");
-                } catch (Exception error) { value.put("status", "FAILED").put("error", "PRIVATE_SOURCE_PARSE_FAILED"); }
-                finally {
-                    try {
-                        jdbc.update("UPDATE ai.agent_private_source SET payload=?::jsonb,updated_at=now() WHERE id=? AND organization_id=? AND owner_id=? AND payload->>'status'='PARSING'",
-                            value.toString(), id, actor.organizationId(), actor.userId());
-                    } finally { ActorContext.clear(); }
-                }
+                    completeUpload(actor, value, id, versionId, name, type, bytes);
+                } finally { ActorContext.clear(); }
             });
         } catch (java.util.concurrent.RejectedExecutionException error) {
             value.put("status", "FAILED").put("error", "PRIVATE_SOURCE_CAPACITY_EXCEEDED");
@@ -139,6 +143,26 @@ public class PrivateResearchSourceService {
             return value;
         }
         return result;
+    }
+
+    static boolean isWorkbook(String name) {
+        var lower = name.toLowerCase(java.util.Locale.ROOT);
+        return lower.endsWith(".xlsx") || lower.endsWith(".xls");
+    }
+
+    private ObjectNode completeUpload(com.jsd.aird.shared.security.Actor actor, ObjectNode value, UUID id,
+            UUID versionId, String name, String type, byte[] bytes) {
+        try {
+            var parsed = parsing.parse(actor.organizationId(), actor.userId(), versionId, name, type, bytes.length,
+                new ByteArrayInputStream(bytes));
+            value.set("parsed", parsed);
+            value.put("status", "READY");
+        } catch (Exception error) {
+            value.put("status", "FAILED").put("error", "PRIVATE_SOURCE_PARSE_FAILED");
+        }
+        jdbc.update("UPDATE ai.agent_private_source SET payload=?::jsonb,updated_at=now() WHERE id=? AND organization_id=? AND owner_id=? AND payload->>'status'='PARSING'",
+            value.toString(), id, actor.organizationId(), actor.userId());
+        return value.deepCopy().without("parsed");
     }
 
     public ObjectNode metadata(UUID id) {

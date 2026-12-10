@@ -9,6 +9,7 @@ import com.jsd.aird.shared.error.ApiException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -35,6 +36,7 @@ public class GlobalExceptionHandler {
         var traceId = RequestIdHolder.currentOrUnknown();
 
         return ResponseEntity.status(ApiErrorCode.VALIDATION_ERROR.httpStatus())
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(ResponseFactory.error(ApiErrorCode.VALIDATION_ERROR, errors, traceId));
     }
 
@@ -44,6 +46,7 @@ public class GlobalExceptionHandler {
         if(resource!=null)return resourceError(resource);
         log.debug("Unreadable request body", exception);
         return ResponseEntity.status(ApiErrorCode.BAD_REQUEST.httpStatus())
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(ResponseFactory.error(
                         ApiErrorCode.BAD_REQUEST,
                         RequestIdHolder.currentOrUnknown()
@@ -82,7 +85,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ApiResponse<?>> handleApiException(ApiException exception) {
-        var builder=ResponseEntity.status(exception.errorCode().httpStatus());
+        var builder=ResponseEntity.status(exception.errorCode().httpStatus()).contentType(MediaType.APPLICATION_JSON);
         if(exception.errorCode()==ApiErrorCode.SERVER_BUSY || exception.errorCode()==ApiErrorCode.DATABASE_BUSY)builder.header("Retry-After","2");
         return builder
                 .body(exception.detail() == null

@@ -38,6 +38,10 @@ class WorkbenchFormulaSupportTest {
         assertThat(WorkbenchFormulaSupport.dictionary(json,scheme,rows).path("compositionStatus").asText()).isEqualTo("INCOMPLETE");
         ((com.fasterxml.jackson.databind.node.ObjectNode)fields.get(1)).put("mappingStatus","UNMAPPED");
         assertThat(WorkbenchFormulaSupport.dictionary(json,scheme,rows).path("compositionStatus").asText()).isEqualTo("INCOMPLETE");
+        rows.get(0).withObject("values").put("formula:"+B,60);
+        var unbound = WorkbenchFormulaSupport.dictionary(json, scheme, rows);
+        assertThat(unbound.path("compositionStatus").asText()).isEqualTo("COMPLETE");
+        assertThat(unbound.path("materials").get(1).path("materialId").asText()).isEqualTo("column:formula:"+B);
     }
 
     @Test void neverInfersMaterialIdentityFromNamesOrNonPercentageAmounts() {

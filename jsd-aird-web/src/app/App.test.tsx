@@ -31,8 +31,9 @@ describe('App', () => {
       user: {
         userId: 'admin', organizationId: 'org', organizationName: '测试组织', username: 'admin',
         displayName: '系统管理员', email: 'admin@example.com', status: 'ACTIVE', authVersion: 1,
+        menuKeys: ['template.upload', 'production.view'],
         permissions: [
-          'ai.use', 'template.view', 'template.upload', 'project.view', 'knowledge.view', 'knowledge.review',
+          'ai.use', 'template.view', 'template.upload', 'project.view', 'knowledge.review',
           'experiment.view', 'production.view', 'data.view', 'spectrum.view', 'customer.view',
           'system.user.view', 'system.permission.manage', 'system.audit.view',
         ],
@@ -45,8 +46,14 @@ describe('App', () => {
     const asyncRenderOptions = { timeout: 30_000 };
     expect((await screen.findAllByText('模板上传', undefined, asyncRenderOptions)).length).toBeGreaterThan(0);
     expect(await screen.findByText('生产单管理', undefined, asyncRenderOptions)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: '全局搜索' })).not.toBeInTheDocument();
+    expect(fireEvent.keyDown(window, { key: 'k', ctrlKey: true, cancelable: true })).toBe(true);
+    act(() => {
+      const user = useAuthStore.getState().user!;
+      useAuthStore.setState({ user: { ...user, permissions: [...user.permissions, 'knowledge.view'] } });
+    });
     const globalSearch = screen.getByRole('textbox', { name: '全局搜索' });
-    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(fireEvent.keyDown(window, { key: 'k', ctrlKey: true, cancelable: true })).toBe(false);
     expect(globalSearch).toHaveFocus();
     // ProLayout schedules a short tooltip state update when the shell mounts.
     // Let that update settle before the test environment tears down its window.

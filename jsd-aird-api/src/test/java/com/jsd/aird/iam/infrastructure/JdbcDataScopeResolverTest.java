@@ -177,6 +177,18 @@ class JdbcDataScopeResolverTest {
     }
 
     @Test
+    void experimentDepartmentScopeClosesTheOuterExists() {
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).thenReturn(true);
+        var binding = new Binding("eln.view.view", "ALLOW", "DEPARTMENT", List.of());
+
+        assertThat(resolver.resolve(check("EXPERIMENT"), binding).allowed()).isTrue();
+        var sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).queryForObject(sql.capture(), eq(Boolean.class), eq(userId), eq(resourceId), eq(organizationId));
+        assertThat(sql.getValue().strip()).startsWith("SELECT EXISTS (SELECT 1 FROM rnd.experiment")
+                .endsWith("\n)");
+    }
+
+    @Test
     void selectedExperimentWithoutProjectsStillAllowsItsCreator() {
         when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).thenReturn(true);
         var binding = new Binding("eln.view.update", "ALLOW", "SELECTED", List.of());

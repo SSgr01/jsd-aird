@@ -162,6 +162,9 @@ class JsdBindings(RuntimeBindings):
 
     def tools_for(self, run):
         tools = self.packs.tools(run["pack_ids"]) if run.get("pack_versions") else TOOLS
+        if run.get("profile") == "assistant":
+            from aird_agent.hosts.jsd.assistant_profile import assistant_tools
+            return assistant_tools(tools)
         if "files" not in run.get("pack_ids", []):
             tools = [item for item in tools if item["name"] != "business_export_records"]
         # The native catalog must already contain readers before an approved acquisition
@@ -354,6 +357,9 @@ class JsdBindings(RuntimeBindings):
         return run
 
     def instructions_for(self, run):
+        if run.get("profile") == "assistant":
+            from aird_agent.hosts.jsd.assistant_profile import INSTRUCTIONS
+            return INSTRUCTIONS
         from aird_agent.hosts.jsd.experts import role_instructions
         # Core policy applies to every JSD turn, even a selection without core
         # tools. Professional guidance follows the selected capabilities only.
@@ -386,7 +392,13 @@ class JsdBindings(RuntimeBindings):
             "已有正确文件时直接补校验和下载登记。"
             if "files" in selected and not run.get("automation") else ""
         )
-        return instructions + "\n\n" + sandbox + "\n\n" + calendar + background + files + role_instructions(run.get("expert"))
+        workbook = (
+            "\n当前会话有已解析的 Excel 附件。按附件名称使用 private_document_outline 找工作表和行范围，"
+            "再用 private_document_read 读取相应的行。保留工作表与单元格位置，区分一组占一列或一行。"
+            if any(item.get("format") == "WORKBOOK" for item in run.get("private_documents", [])) else ""
+        )
+        return (instructions + "\n\n" + sandbox + "\n\n" + calendar + background + files + workbook
+                + role_instructions(run.get("expert") or run.get("task_expert"), task_scoped=not run.get("expert")))
 
     async def authorize_history(self, principal, conversation):
         await self.authorize_conversation(principal, conversation)
@@ -646,6 +658,8 @@ class JsdBindings(RuntimeBindings):
         return value
 
     def initial_tools(self, run):
+        if run.get("profile") == "assistant":
+            return [item["name"] for item in self.tools_for(run)]
         names = self.packs.initial_tools(run["pack_ids"]) if run.get("pack_versions") else INITIAL_TOOLS
         available = {item["name"] for item in self.tools_for(run)}
         return [
@@ -676,9 +690,10 @@ class JsdBindings(RuntimeBindings):
             raise HTTPException(409, "OUTPUT_REPAIR_NOT_REQUIRED")
         evidence = run.get("evidence", {})
         delivered = set(run.get("evidence_delivery", {})) | set(run.get("turn_evidence_ids", []))
+        assistant = run.get("profile") == "assistant"
         return {"turn": run["dsh_turn"], "model_calls": 0, "tool_calls": 0,
-                "max_model_calls": self.settings.citation_repair_model_calls,
-                "max_tool_calls": self.settings.citation_repair_tool_calls,
+                "max_model_calls": 1 if assistant else self.settings.citation_repair_model_calls,
+                "max_tool_calls": 0 if assistant else self.settings.citation_repair_tool_calls,
                 "allowed_evidence_ids": sorted(set(evidence) & delivered or set(evidence)),
                 "diagnostics": diagnostics}
 
@@ -689,8 +704,15 @@ class JsdBindings(RuntimeBindings):
 
     def _check_output(self, run, text):
         from aird_agent.evidence.links import canonical_links, citation_links
+        if run.get("profile") == "assistant":
+            from aird_agent.hosts.jsd.assistant_profile import KNOWLEDGE_NO_MATCH
+            if text.strip() == KNOWLEDGE_NO_MATCH:
+                return "本次知识库检索没有找到可以支持回答的资料。你可以提供更准确的文档名称或编号，我再帮你查。", True, None
         text = canonical_links(text, citation_links(run.get("evidence", {}), self.settings.public_url if hasattr(self, "settings") else "http://localhost:5173"))
         text = normalize_citations(text, run["evidence"])
+        if run.get("profile") == "assistant":
+            from aird_agent.hosts.jsd.assistant_profile import bind_scalar_count
+            text = bind_scalar_count(text, run["evidence"])
         try:
             cited = validate_generated(text, run["evidence"])
             # Replies belong to this mapped native turn. A closing sentence may
@@ -712,6 +734,12 @@ class JsdBindings(RuntimeBindings):
                 bool(selected_sources(run)) and bool(run.get("evidence"))
                 or bool(run.get("context_refs")) and bool(run.get("evidence"))
                 or bool(run.get("business_records_read"))
+                or (
+                    run.get("profile") == "assistant" and any(
+                        item.get("source", {}).get("kind") in {"KB_PUBLICATION", "BUSINESS_RECORD"}
+                        for item in run.get("evidence", {}).values()
+                    )
+                )
                 or bool((run.get("research_requirements") or {}).get("require_report"))
             )
             if (uses_sources and run.get("evidence") and selected_sources(run)

@@ -41,6 +41,104 @@ def test_historical_gp_ei_uses_measured_xy_without_model_bindings() -> None:
         assert all(abs(values["temperature"] - row["temperature"]) >= 0.3 for row in same_substrate)
 
 
+def test_nominal_search_prefers_near_target_over_larger_response() -> None:
+    request = {
+        "features": [{"code": "x", "kind": "NUMERIC", "minimum": 0, "maximum": 10}],
+        "rows": [{"x": float(x), "y": float(x) * 2} for x in range(11)],
+        "target": "y", "direction": "MATCH", "targetValue": 9, "tolerance": 0.25,
+        "candidateCount": 2, "seed": 7,
+    }
+    result = service().recommend_from_history(request)
+    assert [candidate["predictedValue"] for candidate in result["candidates"]] == pytest.approx([9, 9], abs=1)
+    assert result["searchEvidence"]["bestObservedValue"] == 8
+    with pytest.raises(FormulaModelError, match="容差"):
+        service().recommend_from_history({**request, "tolerance": 0})
+
+
+def test_linear_surrogate_groups_repeats_and_ranks_new_conditions() -> None:
+    request = {
+        "algorithm": "HISTORICAL_OLS", "features": [{"code": "x", "kind": "NUMERIC"}],
+        "target": "y", "candidateCount": 3, "seed": 7,
+        "rows": [{"x": x, "y": 2 * x + 1 + error} for x in (0, 2, 5, 10) for error in (-2, 2)],
+    }
+    result = service().recommend_from_history(request)
+    assert result["searchEngine"] == "HISTORICAL_OLS"
+    evidence = result["searchEvidence"]
+    assert evidence["trainingRowCount"] == 8
+    assert evidence["trainingConditionCount"] == evidence["duplicateTrainingRowCount"] == 4
+    assert evidence["crossValidationMae"] == pytest.approx(0, abs=1e-9)
+    candidates = result["candidates"]
+    assert len(candidates) == 3
+    assert candidates[0]["applicability"]["nearSearchBoundary"] == ["x"]
+    assert [item["predictedValue"] for item in candidates] == sorted(
+        (item["predictedValue"] for item in candidates), reverse=True)
+    for item in candidates:
+        x = item["values"]["x"]
+        assert min(abs(x - observed) for observed in (0, 2, 5, 10)) >= 0.25
+        assert item["predictedValue"] == pytest.approx(2 * x + 1)
+        assert "uncertainty" not in item
+    nominal = service().recommend_from_history(request | {"direction": "MATCH", "targetValue": 7, "tolerance": 0.2})
+    assert nominal["candidates"][0]["predictedValue"] == pytest.approx(7, abs=0.1)
+    minimize = service().recommend_from_history(request | {"direction": "MINIMIZE"})
+    assert minimize["candidates"][0]["predictedValue"] < 2
+
+
+def test_linear_surrogate_needs_distinct_conditions_and_measurable_error() -> None:
+    request = {
+        "algorithm": "HISTORICAL_OLS", "target": "y",
+        "features": [{"code": "x", "kind": "NUMERIC"}],
+        "rows": [{"x": x, "y": x + 1} for x in (0, 2, 5, 0, 2, 5)],
+    }
+    with pytest.raises(FormulaModelError, match="4 种完整的实验条件"):
+        service().recommend_from_history(request)
+    with pytest.raises(FormulaModelError, match="预测误差"):
+        service().recommend_from_history(request | {
+            "features": [{"code": "x", "kind": "NUMERIC"}, {"code": "batch", "kind": "CATEGORICAL"}],
+            "rows": [{"x": x, "y": x + 1, "batch": str(x)} for x in range(4)],
+        })
+
+
+def test_history_search_excludes_unmeasured_prior_conditions_and_reports_exhaustion() -> None:
+    history = [
+        {"resin": "A", "coating": "X", "y": 11},
+        {"resin": "A", "coating": "Y", "y": 12},
+        {"resin": "B", "coating": "X", "y": 14},
+        {"resin": "B", "coating": "X", "y": 15},
+    ]
+    request = {
+        "features": [{"code": code, "kind": "CATEGORICAL"} for code in ("resin", "coating")],
+        "target": "y", "rows": history, "candidateCount": 2,
+    }
+    first = service().recommend_from_history(request)
+    assert first["status"] == "PARTIAL"
+    assert first["searchEvidence"]["trainingRowCount"] == 4
+    assert [candidate["values"] for candidate in first["candidates"]] == [{"resin": "B", "coating": "Y"}]
+
+    second = service().recommend_from_history(request | {"priorConditions": [first["candidates"][0]["values"]]})
+    assert second["status"] == "BLOCKED"
+    assert second["candidates"] == []
+    assert second["searchEvidence"]["stopReason"] == "DUPLICATE_CONDITIONS"
+
+
+def test_boundary_hints_distinguish_search_edges_from_history_and_skip_fixed_factors() -> None:
+    history = [row | {"time": 10} for row in rows()]
+    result = service().recommend_from_history({
+        "features": [
+            {"code": "temperature", "minimum": 33, "maximum": 34},
+            {"code": "time", "minimum": 10, "maximum": 10},
+            {"code": "substrate", "kind": "CATEGORICAL"},
+        ],
+        "target": "strength", "rows": history, "candidateCount": 8, "seed": 7,
+    })
+    assert result["candidates"]
+    for candidate in result["candidates"]:
+        value = candidate["values"]["temperature"]
+        assert candidate["applicability"]["outsideObservedRange"] == ["temperature"]
+        assert candidate["applicability"]["nearSearchBoundary"] == (
+            ["temperature"] if min(value - 33, 34 - value) <= 0.05 else [])
+    assert any(candidate["applicability"]["nearSearchBoundary"] for candidate in result["candidates"])
+
+
 def test_noisy_gram_formulas_produce_distinct_plausible_predictions() -> None:
     rng = np.random.default_rng(89)
     history = []

@@ -5,7 +5,7 @@ export const formulaTargets: FormulaTarget[] = [
   { targetId: 'wet-gloss', code: 'GLOSS.WET', name: '60°光泽', unit: 'GU', testMethod: '湿膜', category: '膜性能', valueType: 'CONTINUOUS', available: true, modelVersionId: 'model-wet', operators: ['AT_LEAST', 'MATCH', 'RANGE', 'MAXIMIZE'], unavailableReasons: [] },
 ]
 export function formulaContext(ids: string[] = []): FormulaContext {
-  return { targets: formulaTargets, selected: formulaTargets.filter(target => ids.includes(target.targetId)), candidateCountDefault: 4,
+  return { targets: formulaTargets, selected: formulaTargets.filter(target => ids.includes(target.targetId)), candidateCountDefault: 4, formulaBasis: 'MASS_PERCENT',
     materialIntersection: ids.length ? [
       { materialId: 'resin', name: '丙烯酸树脂', supportedRanges: [{ targetId: ids[0]!, targetName: '60°光泽', minimum: 60, maximum: 80 }] },
       { materialId: 'additive', name: '流平剂', supportedRanges: [{ targetId: ids[0]!, targetName: '60°光泽', minimum: 20, maximum: 40 }] },

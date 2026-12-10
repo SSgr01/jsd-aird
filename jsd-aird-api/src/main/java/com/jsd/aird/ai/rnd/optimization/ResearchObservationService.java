@@ -52,8 +52,13 @@ public class ResearchObservationService implements OutboxEventHandler {
             var candidate=runs.candidate(org,run.id(),(UUID)link.get("research_candidate_id")).orElseThrow();
             var dataset=UUID.fromString(request.path("datasetId").asText());var target=request.path("target").asText();
             var savedVersion=UUID.fromString(record.path("versionId").asText());var sample=(String)link.get("sample_key");
-            var projection=new HistorySampleProjection(json).dataset(dataset,"实验结果",List.of(new OptimizationRepository.HistoryRecordRow(experiment,savedVersion,
-                record.path("experimentNo").asText(),record.path("title").asText(),record.path("editModel"),Instant.now())),Map.of(),runs.materialCatalog(org));
+            var projector = new HistorySampleProjection(json);
+            var records = List.of(new OptimizationRepository.HistoryRecordRow(experiment,savedVersion,
+                record.path("experimentNo").asText(),record.path("title").asText(),record.path("editModel"),Instant.now()));
+            var catalog = runs.materialCatalog(org);
+            var projection = request.path("projectionVersion").asInt() >= HistorySampleProjection.OPTIMIZATION_VERSION
+                    ? projector.optimizationDataset(dataset, "实验结果", records, Map.of(), catalog)
+                    : projector.dataset(dataset, "实验结果", records, Map.of(), catalog);
             JsonNode row=json.createObjectNode();
             for(var item:projection.path("rows"))if(sample.equals(item.path("sampleKey").asText()))row=item;
             var assessment=assess(json,request,row,candidate.inputs(),candidate.results());
@@ -101,7 +106,7 @@ public class ResearchObservationService implements OutboxEventHandler {
         for(var fields=reference.fields();fields.hasNext();) {
             var field=fields.next();
             // A sample or proposal identifier may change between the source and its new batch.
-            if(HistorySampleProjection.processMetadata(field.getKey()))continue;
+            if(target.equals(field.getKey())||HistorySampleProjection.processMetadata(field.getKey()))continue;
             var value=row.path("values").path(field.getKey());
             if(!equivalent(field.getValue(),value)) {
                 reason="CONDITIONS_CHANGED";
@@ -132,10 +137,12 @@ public class ResearchObservationService implements OutboxEventHandler {
                 'experimentVersionId',o.experiment_version_id,'sampleKey',o.sample_key,'fieldCode',o.field_code,
                 'value',o.observed_value_jsonb,'predictedValue',o.predicted_value_jsonb,'actualInputs',o.actual_inputs_jsonb,
                 'metrics',o.residual_jsonb,'sourceRefs',o.source_refs_jsonb,'capturedAt',o.captured_at,
-                'comparisonStatus',CASE WHEN e.deleted OR e.status<>'COMPLETED' OR e.current_version_id<>o.experiment_version_id THEN 'NOT_CURRENT' ELSE o.comparison_status END,
-                'reasonCode',CASE WHEN e.deleted THEN 'SOURCE_DELETED' WHEN e.status='VOIDED' THEN 'SOURCE_VOIDED'
+                'comparisonStatus',CASE WHEN skipped.candidate_id IS NOT NULL THEN 'SKIPPED' WHEN e.deleted OR e.status<>'COMPLETED' OR e.current_version_id<>o.experiment_version_id THEN 'NOT_CURRENT' ELSE o.comparison_status END,
+                'reasonCode',CASE WHEN skipped.candidate_id IS NOT NULL THEN 'GROUP_SKIPPED' WHEN e.deleted THEN 'SOURCE_DELETED' WHEN e.status='VOIDED' THEN 'SOURCE_VOIDED'
                     WHEN e.current_version_id<>o.experiment_version_id THEN 'SOURCE_REVISED' WHEN e.status<>'COMPLETED' THEN 'SOURCE_NOT_COMPLETE' ELSE o.reason_code END)::text
             FROM ai.research_observation_revision o JOIN rnd.experiment e ON e.organization_id=o.organization_id AND e.id=o.experiment_id
+            LEFT JOIN ai.bayesian_group_skip skipped ON skipped.organization_id=o.organization_id
+                AND skipped.research_run_id=o.research_run_id AND skipped.candidate_id=o.research_candidate_id
             WHERE o.organization_id=? AND o.research_run_id=? ORDER BY o.captured_at,o.id
             """,(rs,n)->read(rs.getString(1)),org,run);
         if(com.jsd.aird.shared.security.ActorContext.current()!=null)for(var observation:result)

@@ -40,7 +40,7 @@ public class BusinessSpectrumReader implements BusinessReadPort {
         body.put("measurement_data", "原文件及页面；未提供可直接计算峰面积的原始数值曲线");
         body.put("original_path", "/api/v1/spc/charts/" + id + "/content");
         body.put("file_read_hint", "business_read设置include_file=true可把完整原文件交给原生文件读取；按原生PDF页码选择页面");
-        body.put("page_read_hint", "按页看图：business_read(ref=本记录ref,section=page,page=原始页码,include_file=true)，再用read_image读取business_file.path。只有图片实际进入视觉模型才算看图。");
+        body.put("page_read_hint", "按页看图：business_read(ref=本记录ref,section=page,page=原始页码,include_file=true)。查看工具结果中实际返回的图片，或按工具给出的读取提示操作。只有图片实际进入视觉模型才算看图。");
         body.put("categoryHint", files.requireCategory(actor.organizationId(), row.categoryId()).analysisHint());
         var result = view(type, id, null, row.title(), body, "/spectrum/view?chartId=" + id, List.of()); pinned(request, result); return result;
     }

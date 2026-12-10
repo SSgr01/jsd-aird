@@ -90,3 +90,18 @@ test('native New Session skips a bound expert blank but reuses an ordinary blank
     assert.equal(calls[1][1].agentPreset,'enterprise');
   }
 });
+
+test('expert retry replays the original text and attachment from the selected completed turn',async()=>{
+  const {handle,controller}=setup();
+  const input=[{type:'text',text:'原问题'},{type:'file',attachment:{attachmentId:'sha256:file',name:'record.csv'}}];
+  let replayed;
+  controller.resolveAgent=async sessionId=>({agent:sessionId==='session-source'?{session:{snapshotEvents:()=>[
+    {seq:3,type:'turn/start',data:{turn:1}},
+    {seq:4,type:'user/message',data:{source:{kind:'user'},content:input}},
+    {seq:5,type:'tool/call',data:{turn:1,name:'collaborate_experts',callId:'observed-call'}},
+    {seq:6,type:'turn/end',data:{turn:1}},
+  ]}}:{followup:message=>{replayed=message;}}});
+  await assert.rejects(handle({action:'retry',session_id:'session-source',call_id:'other',expert_id:'project-assistant'}),/EXPERT_RETRY_UNAVAILABLE/);
+  await handle({action:'retry',session_id:'session-source',call_id:'observed-call',expert_id:'project-assistant'});
+  assert.deepEqual(replayed.content,input);
+});

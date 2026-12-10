@@ -17,7 +17,7 @@ function registerEnterpriseOnboarding(scope, {React}) {
   }, SkipPreviewNotice));
 }
 ;return {registerEnterpriseOnboarding};})();
-  const enterpriseTheme = {"tokens":{"--dsw-alias-bg-base":{"light":"#fafafa","dark":"#171717"},"--dsw-alias-bg-layer-1":{"light":"#ffffff","dark":"#202020"},"--dsw-alias-bg-layer-2":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-bg-layer-3":{"light":"#ededed","dark":"#333333"},"--dsw-alias-bg-overlay":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-bg-document-preview":{"light":"#ededed","dark":"#141414"},"--dsw-alias-label-document-preview":{"light":"#000000","dark":"#d4d4d4"},"--dsw-alias-border-l1":{"light":"#e5e5e5","dark":"#333333"},"--dsw-alias-border-l2":{"light":"#d4d4d4","dark":"#404040"},"--dsw-alias-border-l2-darkmode-thin":{"light":"#d4d4d4","dark":"#404040"},"--dsw-alias-border-l3":{"light":"#d4d4d4","dark":"#404040"},"--dsw-alias-border-l4":{"light":"#a3a3a3","dark":"#737373"},"--dsw-alias-brand-primary":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-brand-primary-new-colorprimary-new-color":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-onboarding-accent":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-brand-primary-invert":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-button-primary-fill":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-button-primary-hover":{"light":"#303030","dark":"#dedede"},"--dsw-alias-button-info-fill":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-button-info-hover":{"light":"#404040","dark":"#ffffff"},"--dsw-alias-button-ghost-active-border":{"light":"#737373","dark":"#a3a3a3"},"--dsw-alias-interactive-bg-hover":{"light":"rgb(38 38 38 / 6%)","dark":"rgb(255 255 255 / 8%)"},"--dsw-alias-interactive-bg-hover-solid":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-interactive-bg-hover-accent":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-interactive-bg-active":{"light":"#e5e5e5","dark":"#333333"},"--dsw-alias-label-primary":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-label-primary-bluish":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-label-primary-dimmed":{"light":"#525252","dark":"#d4d4d4"},"--dsw-alias-label-dimmed":{"light":"#666666","dark":"#949494"},"--dsw-alias-label-primary-foreground":{"light":"#ffffff","dark":"#171717"},"--dsw-alias-label-primary-inverted":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-label-secondary":{"light":"#525252","dark":"#d4d4d4"},"--dsw-alias-label-tertiary":{"light":"#666666","dark":"#bdbdbd"},"--dsw-alias-label-caption":{"light":"#666666","dark":"#bdbdbd"},"--dsw-alias-label-deep-diving":{"light":"#525252","dark":"#e5e5e5"},"--dsw-alias-label-deep-diving-shimmer":{"light":"#666666","dark":"#d4d4d4"},"--dsw-alias-link":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-menu-icon":{"light":"#525252","dark":"#d4d4d4"},"--dsw-alias-markdown-citation":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-markdown-code-block":{"light":"#f5f5f5","dark":"#202020"},"--dsw-alias-markdown-code-block-banner":{"light":"#ededed","dark":"#262626"},"--dsw-alias-markdown-inline-code":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-markdown-tag":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-scrollbar-bg-l1":{"light":"#c4c4c4","dark":"#525252"},"--dsw-alias-scrollbar-bg-l2":{"light":"#c4c4c4","dark":"#525252"},"--dsw-alias-scrollbar-hover-l1":{"light":"#a3a3a3","dark":"#a3a3a3"},"--dsw-alias-scrollbar-hover-l2":{"light":"#a3a3a3","dark":"#a3a3a3"},"--dsw-alias-state-business-primary":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-state-business-tertiary":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-state-done-primary":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-state-error-primary":{"light":"#b84a55","dark":"#ee969f"},"--dsw-alias-state-error-secondary":{"light":"#d97a84","dark":"#c96d78"},"--dsw-alias-state-success-primary":{"light":"#347552","dark":"#85cda5"},"--dsw-alias-state-success-secondary":{"light":"#559b74","dark":"#65ae87"},"--dsw-alias-state-success-tertiary":{"light":"#eaf4ed","dark":"#233c30"},"--dsw-alias-state-warn-primary":{"light":"#92671f","dark":"#e0b96d"},"--dsw-alias-state-warn-secondary":{"light":"#b58a43","dark":"#bf9955"},"--dsw-alias-state-warn-tertiary":{"light":"#faf2e5","dark":"#403522"},"--dsw-alias-state-warn-label":{"light":"#92671f","dark":"#e0b96d"},"--dsw-specific-bubble":{"light":"#f0f0f0","dark":"#262626"},"--dsw-specific-bubble-highlight":{"light":"#e5e5e5","dark":"#404040"},"--dsw-specific-input-major":{"light":"#ffffff","dark":"#202020"},"--dsw-specific-selector":{"light":"#f5f5f5","dark":"#262626"},"--dsw-specific-sidebar-fill":{"light":"#f7f7f7","dark":"#1c1c1c"},"--dsw-specific-sidebar-nav-item-active":{"light":"#ffffff","dark":"#333333"},"--dsw-specific-sidebar-nav-item-active-accent":{"light":"#ffffff","dark":"#333333"},"--dsw-specific-tip":{"light":"#f5f5f5","dark":"#262626"},"--dsw-menu-surface-fill":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-menu-group-header-fill":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-illustration-background":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-illustration-backing":{"light":"#d4d4d4","dark":"#525252"},"--dsw-alias-illustration-surface":{"light":"#ededed","dark":"#333333"},"--dsw-alias-illustration-detail":{"light":"#bdbdbd","dark":"#737373"},"--dsw-alias-illustration-shadow":{"light":"#e5e5e5","dark":"#202020"},"--dsw-alias-illustration-inset":{"light":"#fafafa","dark":"#404040"}},"css":"/* The native settings shell owns the canvas. One full-width column uses a\n   16px inset for controls and 24px between sections; memory text gets the space. */\n.jsd-memory-settings {\n  container: jsd-memory / inline-size;\n  width: 100%; max-width: 760px;\n  color: var(--dsw-alias-label-primary);\n  font: 14px/1.6 var(--dsw-font-family);\n  padding-bottom: 8px;\n}\n.jsd-memory-header { margin-bottom: 20px; }\n.jsd-memory-header > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; }\n.jsd-memory-settings h2 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.02em; }\n.jsd-memory-header > p { margin: 8px 0 0; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 22px; text-wrap: pretty; }\n.jsd-memory-privacy { color: var(--dsw-alias-label-secondary); font-size: 12px; white-space: nowrap; }\n.jsd-memory-controls { padding-inline: 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-memory-switch { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 72px; padding-block: 14px; box-sizing: border-box; }\n.jsd-memory-controls .jsd-memory-switch + .jsd-memory-switch { border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-memory-switch-copy { min-width: 0; }\n.jsd-memory-switch strong { display: block; font-weight: 500; line-height: 22px; }\n.jsd-memory-switch p { margin: 3px 0 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; text-wrap: pretty; }\n.jsd-memory-toggle::after { content: ''; position: absolute; inset: -12px -4px; }\n.jsd-memory-settings .jsd-memory-button, .jsd-session-memory .jsd-memory-button {\n  display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 6px;\n  min-height: 34px; padding: 5px 12px; box-sizing: border-box;\n  border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px;\n  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);\n  font: 500 13px/22px var(--dsw-font-family); cursor: pointer;\n  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;\n}\n.jsd-memory-settings .jsd-memory-button:hover:not(:disabled), .jsd-session-memory .jsd-memory-button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-memory-settings .jsd-memory-button:active:not(:disabled), .jsd-session-memory .jsd-memory-button:active:not(:disabled) { transform: translateY(1px); }\n.jsd-memory-settings .jsd-memory-primary { background: var(--dsw-alias-button-primary-fill); border-color: transparent; color: var(--dsw-alias-label-primary-foreground); }\n.jsd-memory-settings .jsd-memory-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }\n.jsd-memory-settings .jsd-memory-text-button, .jsd-session-memory .jsd-memory-text-button { background: transparent; border-color: transparent; color: var(--dsw-alias-label-secondary); padding-inline: 8px; }\n.jsd-memory-settings .jsd-memory-text-button:hover:not(:disabled) { color: var(--dsw-alias-label-primary); }\n.jsd-memory-settings .jsd-memory-danger:hover:not(:disabled) { color: var(--dsw-alias-state-error-primary); }\n.jsd-memory-settings .jsd-memory-button:disabled, .jsd-session-memory .jsd-memory-button:disabled { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); cursor: default; }\n.jsd-memory-settings .jsd-memory-text-button:disabled, .jsd-session-memory .jsd-memory-text-button:disabled { background: transparent; }\n.jsd-memory-settings :focus-visible, .jsd-session-memory :focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: 3px; }\n.jsd-memory-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-memory-notice p { margin: 0; }\n.jsd-memory-collection { margin-top: 24px; }\n.jsd-memory-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }\n.jsd-memory-list-heading > div { display: flex; align-items: baseline; gap: 10px; }\n.jsd-memory-settings h3 { margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; }\n.jsd-memory-count { color: var(--dsw-alias-label-secondary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }\n.jsd-memory-list { list-style: none; padding: 0; margin: 0; }\n.jsd-memory-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; padding-block: 18px; border-bottom: 1px solid var(--dsw-alias-border-l1); }\n.jsd-memory-entry:first-child { padding-top: 12px; }\n.jsd-memory-entry[data-editing] { grid-template-columns: minmax(0, 1fr); }\n.jsd-memory-entry-body { min-width: 0; }\n.jsd-memory-entry-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; }\n.jsd-memory-status { display: inline-flex; align-items: center; gap: 5px; }\n.jsd-memory-status-dot { display: inline-block; flex: none; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }\n.jsd-memory-status[data-state='ACTIVE'] .jsd-memory-status-dot, .jsd-memory-status[data-state='SUCCEEDED'] .jsd-memory-status-dot,\n.jsd-memory-receipt[data-state='SUCCEEDED'] .jsd-memory-status-dot { color: var(--dsw-alias-state-success-primary); }\n.jsd-memory-status[data-state='FAILED'], .jsd-memory-receipt[data-state='FAILED'] .jsd-memory-status-dot { color: var(--dsw-alias-state-error-primary); }\n.jsd-memory-status[data-state='PENDING'] .jsd-memory-status-dot, .jsd-memory-status[data-state='UNKNOWN'] .jsd-memory-status-dot { color: var(--dsw-alias-state-warn-primary); }\n.jsd-memory-entry-text { margin: 6px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; line-height: 24px; }\n.jsd-memory-entry-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; }\n.jsd-memory-entry-meta time { font-variant-numeric: tabular-nums; }\n.jsd-memory-settings .jsd-memory-source { min-height: 24px; padding: 0; border-radius: 3px; font-size: 12px; font-weight: 400; }\n.jsd-memory-settings .jsd-memory-source:hover:not(:disabled) { background: transparent; text-decoration: underline; text-underline-offset: 3px; }\n.jsd-memory-entry-actions { display: flex; align-items: center; margin: -5px -8px 0 0; }\n.jsd-memory-feedback { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 12px; padding: 8px 12px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); font-size: 12px; line-height: 22px; }\n.jsd-memory-feedback > span { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }\n.jsd-memory-feedback small { color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-memory-feedback .jsd-memory-button { min-height: 26px; padding-block: 1px; }\n.jsd-memory-error { color: var(--dsw-alias-state-error-primary); }\n.jsd-memory-editor { margin-block: 12px 16px; padding: 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-memory-editor label { display: block; font-size: 13px; font-weight: 500; }\n.jsd-memory-editor textarea { display: block; width: 100%; min-height: 100px; box-sizing: border-box; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: 400 14px/24px var(--dsw-font-family); resize: vertical; }\n.jsd-memory-editor textarea::placeholder { color: var(--dsw-alias-label-secondary); }\n.jsd-memory-editor-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 12px; }\n.jsd-memory-editor-footer > span { color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-memory-editor-footer > div { display: flex; justify-content: flex-end; gap: 4px; margin-left: auto; }\n.jsd-memory-empty { padding: 24px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-memory-empty h4 { margin: 0; font-size: 14px; line-height: 24px; font-weight: 500; }\n.jsd-memory-empty p { margin: 6px 0 0; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 22px; text-wrap: pretty; }\n.jsd-memory-empty .jsd-memory-example { margin-top: 16px; padding: 10px 12px; border-radius: 5px; background: var(--dsw-alias-bg-layer-2); font-size: 12px; }\n.jsd-memory-loading { padding-inline: 16px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; }\n.jsd-memory-loading > div { display: flex; flex-direction: column; gap: 10px; padding-block: 20px; }\n.jsd-memory-loading > div + div { border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-memory-loading span { width: 96px; height: 12px; border-radius: 3px; background: var(--dsw-alias-bg-layer-3); }\n.jsd-memory-loading span + span { width: 70%; height: 10px; }\n.jsd-memory-settings .jsd-memory-more { display: flex; margin: 16px auto 0; }\n.jsd-session-memory { min-width: 0; color: var(--dsw-alias-label-primary); font: 14px/22px var(--dsw-font-family); }\n\n/* WorkBuddy reference: sidebar page, quiet expert cards, role detail and composer menu. */\n.jsd-expert-page { height: 100%; min-width: 0; overflow-y: auto; container-type: inline-size; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); }\n.jsd-expert-page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 32px 20px; padding-left: max(32px, var(--dsh-frame-leading-clearance, 0px)); }\n.jsd-expert-page h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 600; margin: 0; }\n.jsd-expert-page input, .jsd-expert-quick input { border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; padding: 8px 12px; color: inherit; background: var(--dsw-alias-bg-layer-1); font: inherit; min-width: 0; }\n.jsd-expert-page-header input { width: 240px; }\n.jsd-experts { max-width: 1240px; margin: auto; padding: 16px 32px 32px; }\n.jsd-expert-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }\n.jsd-expert-heading h2 { font-size: 16px; margin: 0 0 4px; }\n.jsd-expert-heading p { color: var(--dsw-alias-label-secondary); font-size: 13px; margin: 0; }\n.jsd-expert-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 5px 10px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }\n.jsd-expert-button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-expert-button:disabled { opacity: .55; cursor: default; }\n.jsd-expert-button:focus-visible, .jsd-expert-page input:focus-visible, .jsd-expert-quick input:focus-visible, .jsd-expert-role summary:focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: 2px; }\n.jsd-expert-primary { background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); }\n.jsd-expert-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }\n.jsd-expert-views { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; flex-shrink: 0; }\n.jsd-expert-views .jsd-expert-button[aria-pressed=\"true\"], .jsd-expert-categories .jsd-expert-button[aria-pressed=\"true\"] { background: var(--dsw-alias-interactive-bg-active); }\n.jsd-expert-categories { display: flex; gap: 4px; align-items: center; margin: 24px 0 18px; flex-wrap: wrap; }\n.jsd-expert-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }\n.jsd-expert-card { min-width: 0; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-expert-card-top, .jsd-expert-card-bottom { display: flex; gap: 8px; align-items: center; justify-content: space-between; }\n.jsd-expert-card-title { padding: 0; gap: 10px; min-width: 0; justify-content: flex-start; }\n.jsd-expert-card-title > span:last-child { min-width: 0; }\n.jsd-expert-card-title strong { font-size: 14px; font-weight: 600; display: block; }\n.jsd-expert-card-title small { display: block; font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.jsd-expert-card .jsd-expert-pin { padding: 0; min-width: 28px; font-size: 19px; color: var(--dsw-alias-label-secondary); }\n.jsd-expert-card > p { color: var(--dsw-alias-label-secondary); font-size: 13px; margin: 12px 0 10px; min-height: 21px; }\n.jsd-expert-card-bottom { justify-content: flex-end; border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 8px; margin-top: 12px; }\n.jsd-expert-card-bottom > .jsd-expert-button { border-color: var(--dsw-alias-border-l2); padding-inline: 14px; }\n.jsd-expert-tags { display: flex; flex-wrap: wrap; gap: 5px; }\n.jsd-expert-tags > span { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-interactive-bg-hover); padding: 2px 6px; border-radius: 4px; font-size: 13px; }\n.jsd-expert-avatar { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: 0 0 auto; border-radius: 13px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }\n.jsd-expert-avatar svg { display: block; width: 25px; height: 25px; }\n.jsd-expert-avatar-small { width: 22px; height: 22px; border-radius: 7px; }\n.jsd-expert-avatar-small svg { width: 15px; height: 15px; stroke-width: 1.8; }\n.jsd-expert-dialog { width: min(620px,100%); max-height: 100%; background: var(--dsw-alias-bg-layer-1); }\n.jsd-expert-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }\n.jsd-expert-detail { color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); }\n.jsd-expert-identity { display: flex; gap: 12px; align-items: center; }\n.jsd-expert-identity > div { flex: 1; min-width: 0; }\n.jsd-expert-identity h3 { font-size: 20px; margin: 0; line-height: 30px; }\n.jsd-expert-identity p { font-size: 12px; color: var(--dsw-alias-label-secondary); margin: 2px 0 0; }\n.jsd-expert-detail .jsd-expert-avatar { width: 56px; height: 56px; font-size: 16px; }\n.jsd-expert-summary { margin: 20px 0 12px; }\n.jsd-expert-meta { display: flex; gap: 24px; border-block: 1px solid var(--dsw-alias-border-l1); padding: 14px 0; margin-top: 20px; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-expert-detail h4 { font-size: 14px; margin: 24px 0 6px; }\n.jsd-expert-note { color: var(--dsw-alias-label-secondary); font-size: 12px; margin: 8px 0 12px; }\n.jsd-expert-examples { display: grid; gap: 8px; }\n.jsd-expert-examples .jsd-expert-button { justify-content: space-between; gap: 16px; padding: 12px; background: var(--dsw-alias-interactive-bg-hover); border-radius: 10px; font-size: 13px; line-height: 1.6; }\n.jsd-expert-examples .jsd-expert-button > span:last-child { color: var(--dsw-alias-label-secondary); flex-shrink: 0; }\n.jsd-expert-role { color: var(--dsw-alias-label-secondary); font-size: 13px; margin-top: 24px; }\n.jsd-expert-role summary { cursor: pointer; }\n.jsd-expert-role p { margin-top: 8px; white-space: pre-wrap; }\n.jsd-expert-config dl { display: grid; grid-template-columns: 72px minmax(0,1fr); gap: 14px 16px; margin: 16px 0; font-size: 13px; }\n.jsd-expert-config dt { color: var(--dsw-alias-label-secondary); }\n.jsd-expert-config dd { margin: 0; overflow-wrap: anywhere; }\n.jsd-expert-config dd p { margin: 4px 0 0; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-expert-config ul { margin: 0; padding-left: 16px; }\n.jsd-expert-config li + li { margin-top: 6px; }\n.jsd-expert-empty { padding: 32px 16px; text-align: center; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; }\n.jsd-expert-error { padding: 10px 12px; margin: 8px 0 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; color: var(--dsw-alias-state-error-primary); }\n.jsd-expert-selector { display: flex; align-items: center; min-width: 0; }\n.jsd-expert-selector > span { font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.jsd-expert-selector .jsd-expert-button { white-space: nowrap; font-size: 12px; padding: 4px 6px; }\n.jsd-expert-selector .jsd-expert-clear, .jsd-expert-picker-row .jsd-expert-clear {\n  width: 18px; height: 18px; min-height: 18px; padding: 0; margin: 0;\n  flex: 0 0 18px; gap: 0; border: 0; border-radius: 50%;\n  color: var(--dsw-alias-label-secondary); background: transparent; box-shadow: none; opacity: 0; pointer-events: none;\n  transition: opacity .12s ease;\n}\n.jsd-expert-selector .jsd-expert-clear svg, .jsd-expert-picker-row .jsd-expert-clear svg { width: 12px; height: 12px; flex: none; }\n.jsd-expert-selector[data-selected='true'] { gap: 2px; padding-inline-end: 2px; }\n.jsd-expert-selector > .jsd-expert-clear { position: static; margin-inline-start: -2px; }\nbody[data-jsd-workbench] [data-composer-card] .jsd-expert-selector > .jsd-expert-clear {\n  background: transparent; color: var(--dsw-alias-label-secondary); box-shadow: none;\n}\n.jsd-expert-selector:hover > .jsd-expert-clear,\n.jsd-expert-selector:focus-within > .jsd-expert-clear,\n.jsd-expert-picker-row:hover > .jsd-expert-clear,\n.jsd-expert-picker-row:focus-within > .jsd-expert-clear { opacity: .65; pointer-events: auto; }\n.jsd-expert-selector .jsd-expert-clear:hover:not(:disabled), .jsd-expert-picker-row .jsd-expert-clear:hover:not(:disabled),\n.jsd-expert-clear:focus-visible { opacity: 1; background: transparent; }\n.jsd-expert-picker-row { position: relative; }\n.jsd-expert-picker-row[data-current='true'] > div > button { padding-inline-end: 32px; }\n.jsd-expert-picker-row > .jsd-expert-row-clear { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); }\n@media (pointer: coarse) {\n  .jsd-expert-selector .jsd-expert-clear, .jsd-expert-picker-row .jsd-expert-clear { opacity: .65; pointer-events: auto; }\n}\n.jsd-expert-quick-menu { width: 300px; max-width: calc(100vw - 32px); }\n.jsd-expert-quick { padding: 4px; font: 13px/1.6 var(--dsw-font-family); }\n.jsd-expert-quick input { width: 100%; margin-bottom: 8px; }\n.jsd-expert-quick p { padding-inline: 8px; }\n.jsd-expert-welcome { color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); padding: 12px 0; }\n.jsd-expert-welcome .jsd-expert-identity { margin-bottom: 16px; }\n.jsd-expert-welcome p { color: var(--dsw-alias-label-secondary); font-size: 12px; }\n@container (max-width: 1050px) { .jsd-expert-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }\n@container (max-width: 640px) {\n  .jsd-expert-page-header { padding: 24px 20px 16px; padding-left: max(20px, var(--dsh-frame-leading-clearance, 0px)); flex-wrap: wrap; }\n  .jsd-expert-page-header input { width: 100%; }\n  .jsd-experts { padding: 12px 20px 24px; }\n  .jsd-expert-heading { align-items: flex-start; flex-direction: column; gap: 12px; }\n  .jsd-expert-grid { grid-template-columns: minmax(0,1fr); }\n  .jsd-expert-categories { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }\n  .jsd-expert-categories::-webkit-scrollbar { display: none; }\n  .jsd-expert-categories .jsd-expert-button { flex-shrink: 0; }\n}\n@media (max-width: 640px) {\n  .jsd-expert-button { min-height: 44px; }\n  .jsd-expert-identity { flex-wrap: wrap; }\n  .jsd-expert-detail .jsd-expert-primary { width: 100%; }\n}\n.jsd-session-memory > p { margin: 0; color: var(--dsw-alias-label-secondary); }\n.jsd-session-memory .jsd-memory-switch { min-height: 64px; padding-block: 10px; gap: 16px; }\n.jsd-session-memory .jsd-memory-switch + .jsd-memory-switch { border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-session-memory .jsd-memory-feedback { margin: 8px 0 0; overflow-wrap: anywhere; }\n@container jsd-memory (max-width: 520px) {\n  .jsd-memory-header > div { gap: 12px; }\n  .jsd-memory-settings h2 { font-size: 22px; }\n  .jsd-memory-controls { padding-inline: 14px; }\n  .jsd-memory-switch { gap: 16px; }\n  .jsd-memory-switch-copy { max-width: calc(100% - 52px); }\n  .jsd-memory-entry { grid-template-columns: minmax(0, 1fr); gap: 4px; }\n  .jsd-memory-entry-actions { justify-self: end; margin-top: -6px; }\n  .jsd-memory-empty { padding: 18px; }\n  .jsd-memory-editor { padding: 14px; }\n  .jsd-memory-editor-footer > span { flex-basis: 100%; }\n}\n@media (max-width: 520px) {\n  .jsd-memory-settings .jsd-memory-button, .jsd-session-memory .jsd-memory-button { min-height: 44px; }\n  .jsd-memory-settings .jsd-memory-source { min-height: 44px; }\n  .jsd-memory-notice { align-items: flex-start; }\n}\n@media (prefers-reduced-motion: reduce) {\n  .jsd-memory-settings .jsd-memory-button, .jsd-session-memory .jsd-memory-button { transition: none; }\n  .jsd-memory-settings .jsd-memory-button:active:not(:disabled), .jsd-session-memory .jsd-memory-button:active:not(:disabled) { transform: none; }\n}\n/* Enterprise visual layer. Select native public data attributes and our own\n   slots only; upstream CSS-module names and interaction state stay untouched. */\n/* Keep one primary action while the native submission awaits acknowledgement.\n   The sending button stays in place and becomes Stop when admission completes. */\nbody[data-jsd-workbench] [data-composer-card] button:has(> svg > rect):has(~ button[data-sending]) {\n  display: none;\n}\n/* The server does not expose desktop Explorer or physical transcript moves. */\nbody[data-jsd-workbench] div:has(> [data-dsham-open-explorer=\"true\"]),\nbody[data-jsd-workbench] .dsham_moveSessionWrap {\n  display: none;\n}\nbody[data-jsd-workbench] {\n  --dsh-font-family-text-default: 'Noto Sans SC Variable', 'Microsoft YaHei UI', 'PingFang SC', 'Segoe UI', sans-serif;\n  --dsw-font-family-brand: var(--dsw-font-family);\n  --dsw-radius-panel: 20px;\n  --jsd-focus: #262626;\n  --jsd-action: #171717;\n  --jsd-action-hover: #303030;\n  --jsd-action-active: #0a0a0a;\n  --jsd-on-action: #ffffff;\n  --jsd-composer-shadow: rgb(0 0 0 / 4%);\n  --jsd-workspace-wash: none;\n}\n\nbody[data-jsd-workbench][data-ds-dark-theme] {\n  --jsd-focus: #e5e5e5;\n  --jsd-action: #f5f5f5;\n  --jsd-action-hover: #dedede;\n  --jsd-action-active: #d4d4d4;\n  --jsd-on-action: #171717;\n  --jsd-composer-shadow: rgb(0 0 0 / 18%);\n  --jsd-workspace-wash: none;\n}\n\nbody[data-jsd-workbench] [data-conversation-content] {\n  background-image: var(--jsd-workspace-wash);\n}\n\nbody[data-jsd-workbench] [data-conversation-content]:has([data-chat-flow-kind]) {\n  background-image: none;\n}\n\n/* Strong state marks retain inverse ink. The primary-button foreground must\n   not turn a checked switch thumb or a completed step into unreadable marks. */\nbody[data-jsd-workbench] :is([role='switch'], [role='checkbox']) {\n  --dsw-alias-label-primary-foreground: var(--dsw-alias-label-primary-inverted);\n}\nbody[data-jsd-workbench] span[data-state='done'][aria-hidden='true']:has(> svg) {\n  color: var(--dsw-alias-label-primary-inverted);\n}\n\n/* Native send/stop controls have fixed white glyphs upstream. Match only their\n   public composer/ARIA contract, never generated CSS-module class names. */\nbody[data-jsd-workbench] [data-composer-card] button:not([aria-expanded]):not(.jsd-expert-clear):is([aria-busy], :has(> svg > rect[width='10'][height='10'])),\nbody[data-jsd-workbench] .jsd-continue-action {\n  color: var(--jsd-on-action);\n  background: var(--jsd-action);\n  box-shadow: none;\n}\nbody[data-jsd-workbench] [data-composer-card] button:not([aria-expanded]):not(.jsd-expert-clear):is([aria-busy], :has(> svg > rect[width='10'][height='10'])):hover:not(:disabled),\nbody[data-jsd-workbench] .jsd-continue-action:hover:not(:disabled) {\n  background: var(--jsd-action-hover);\n}\nbody[data-jsd-workbench] [data-composer-card] button:not([aria-expanded]):not(.jsd-expert-clear):is([aria-busy], :has(> svg > rect[width='10'][height='10'])):active:not(:disabled),\nbody[data-jsd-workbench] .jsd-continue-action:active:not(:disabled) {\n  background: var(--jsd-action-active);\n}\n\nbody[data-jsd-workbench] [data-composer-card] {\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);\n  box-shadow: 0 4px 24px var(--jsd-composer-shadow), 0 0 0 1px var(--dsw-alias-border-l2);\n  transition: box-shadow 160ms ease;\n}\n\nbody[data-jsd-workbench] [data-composer-card]:focus-within {\n  box-shadow: 0 4px 24px var(--jsd-composer-shadow), 0 0 0 1px var(--jsd-focus), 0 0 0 4px color-mix(in srgb, var(--jsd-focus) 12%, transparent);\n}\n\n.jsd-brand-mark {\n  display: inline-flex;\n  flex: none;\n  color: var(--dsw-alias-state-business-primary);\n}\n\n.jsd-brand-mark img { display: block; }\n.jsd-welcome-description { display: none; }\n.jsd-business-tool .jsd-tool-header {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  line-height: calc(24px + var(--dsh-content-font-delta, 0px));\n}\n.jsd-business-tool .jsd-tool-header-content { min-width: 0; overflow: hidden; }\n.jsd-tool-summary {\n  display: block;\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.jsd-tool-content {\n  padding: 8px 24px;\n  font: var(--dsh-content-font-size, 14px)/1.75 var(--dsw-font-family);\n  overflow-wrap: anywhere;\n}\n.jsd-tool-content p { margin: 0 0 8px; }\n.jsd-brand-name { font-weight: 600; letter-spacing: -.02em; }\n.jsd-page-title {\n  margin: 0 20px 0 0;\n  padding-inline-start: max(0px, calc(var(--dsh-frame-leading-clearance, 0px) - 20px));\n  font: 600 18px/30px var(--dsw-font-family);\n  color: var(--dsw-alias-label-primary);\n  white-space: nowrap;\n}\n\n.jsd-starters {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n  margin-block: 12px;\n  margin-inline: var(--dsh-composer-side-clearance, 16px);\n}\n.jsd-starters button {\n  display: grid;\n  align-content: start;\n  justify-items: start;\n  gap: 8px;\n  min-width: 0;\n  padding: 20px 18px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 12px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n  transition: border-color 160ms ease, box-shadow 160ms ease;\n}\n.jsd-starters button:hover {\n  border-color: var(--jsd-focus);\n  box-shadow: 0 3px 12px var(--jsd-composer-shadow);\n}\n.jsd-starters button:focus-visible {\n  outline: 2px solid var(--jsd-focus);\n  outline-offset: 3px;\n}\n.jsd-starters button:disabled { opacity: .5; cursor: default; }\n.jsd-starter-art { display: block; width: 36px; height: 36px; margin-bottom: 10px; }\n.jsd-starter-art svg { display: block; width: 100%; height: 100%; }\n.jsd-starters strong { font-size: 14px; line-height: 20px; font-weight: 500; }\n.jsd-starter-description { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; text-wrap: pretty; }\n\n.jsd-nav {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  width: 100%;\n  padding: 10px 4px;\n  border-top: 1px solid var(--dsw-alias-border-l1);\n  box-sizing: border-box;\n}\n\n.jsd-nav a {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-height: 42px;\n  padding: 0 8px;\n  border-radius: var(--dsw-radius-sm);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 14px;\n  line-height: 22px;\n  text-decoration: none;\n  transition: background-color 160ms ease, color 160ms ease;\n}\n\n.jsd-nav a:hover {\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.jsd-nav a:focus-visible,\n.jsd-resource a:focus-visible,\n.jsd-continue-action:focus-visible {\n  outline: 2px solid var(--jsd-focus);\n  outline-offset: 2px;\n}\n\n.jsd-nav[data-wide='false'] { grid-template-columns: 1fr; padding-inline: 0; }\n.jsd-nav[data-wide='false'] a { justify-content: center; padding: 0; }\n.jsd-nav svg { flex: none; width: 16px; height: 16px; }\n\n.jsd-resource {\n  padding: 24px;\n  font: var(--dsh-content-font-size, 14px)/1.8 var(--dsw-font-family);\n  overflow: auto;\n  height: 100%;\n  box-sizing: border-box;\n  color: var(--dsw-alias-label-primary);\n}\n.jsd-resource h2 { margin: 0 0 12px; font-size: 20px; font-weight: 600; }\n.jsd-resource pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }\n.jsd-resource section { margin-block: 20px; }\n.jsd-resource a { color: var(--dsw-alias-link); }\n.jsd-resource small { color: var(--dsw-alias-label-secondary); }\n.jsd-original { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }\n.jsd-original-pdf { display: flex; flex: 1; min-height: 0; flex-direction: column; }\n.jsd-original-pdf[hidden] { display: none; }\n.jsd-pdf-panes { display: flex; flex: 1; min-width: 0; min-height: 0; }\n.jsd-pdf-panes > .jsd-original-pdf { min-width: 0; }\n.jsd-pdf-panes[data-comparing] > .jsd-original-pdf + .jsd-original-pdf {\n  border-inline-start: 1px solid var(--dsw-alias-border-l1);\n}\n.jsd-pdf-panes[data-comparing] > .jsd-original-pdf + .jsd-original-pdf [data-document-zoom-controls] {\n  display: none;\n}\n.jsd-pdf-pane-label {\n  padding: 4px 10px;\n  font-size: 12px;\n  color: var(--dsw-alias-label-secondary);\n}\n.jsd-translation-modes .jsd-pdf-mode-button { display: grid; place-items: center; width: 28px; height: 26px; padding: 0; }\n.jsd-compare-button > span { display: block; width: 14px; height: 11px; border: 1px solid currentColor; border-radius: 2px; }\n.jsd-compare-button > span::before { content: \"\"; display: block; width: 1px; height: 100%; margin: auto; background: currentColor; }\n.jsd-translation-modes { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; }\n.jsd-translation-modes button, .jsd-translation-action { padding: 3px 7px; border-radius: 4px; }\n.jsd-translation-modes button, .jsd-translation-actions button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }\n.jsd-translation-modes button:hover { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-translation-modes button[aria-pressed=\"true\"], .jsd-translation-action:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.jsd-translation-actions .jsd-translation-action:disabled { color: var(--dsw-alias-label-secondary); cursor: default; }\n.jsd-pdf-languages { position: relative; border-inline-start: 1px solid var(--dsw-alias-border-l1); }\n.jsd-pdf-languages summary {\n  display: grid;\n  place-items: center;\n  width: 25px;\n  height: 26px;\n  border-radius: 4px;\n  list-style: none;\n  cursor: pointer;\n}\n.jsd-pdf-languages summary::-webkit-details-marker { display: none; }\n.jsd-pdf-languages summary:hover, .jsd-pdf-languages[open] summary {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.jsd-pdf-languages summary span {\n  width: 5px;\n  height: 5px;\n  margin-block-start: -3px;\n  border: solid currentColor;\n  border-width: 0 1px 1px 0;\n  transform: rotate(45deg);\n}\n.jsd-pdf-language-form {\n  position: absolute;\n  z-index: 2;\n  inset-block-start: calc(100% + 6px);\n  inset-inline-end: 0;\n  display: grid;\n  gap: 8px;\n  width: 168px;\n  padding: 10px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 6px;\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-pdf-language-form label, .jsd-pdf-language-field { display: grid; grid-template-columns: 4em minmax(0,1fr); align-items: center; gap: 8px; }\n.jsd-pdf-language-field > div { position: relative; }\n.jsd-pdf-language-form .jsd-pdf-language-trigger {\n  width: 100%;\n  text-align: start;\n}\n.jsd-pdf-language-trigger::after { content: \"⌄\"; float: inline-end; }\n.jsd-pdf-language-menu {\n  position: absolute;\n  z-index: 3;\n  inset-inline-end: 0;\n  inset-block-start: calc(100% + 4px);\n  min-width: max(100%, 136px);\n  padding: 4px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 6px;\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-pdf-language-items { max-height: min(210px, 36vh); overflow: auto; }\n.jsd-pdf-language-menu button { display: block; width: 100%; text-align: start; }\n.jsd-pdf-language-form .jsd-pdf-language-menu button:not(:hover):not([aria-pressed=\"true\"]) { background: transparent; }\n.jsd-pdf-language-form .jsd-pdf-more-languages { border-top: 1px solid var(--dsw-alias-border-l2); }\n.jsd-translation-actions .jsd-translation-action {\n  display: grid;\n  place-items: center;\n  min-width: 68px;\n  height: 26px;\n  padding: 0 6px;\n  white-space: nowrap;\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.jsd-pdf-language-form select, .jsd-pdf-page-range input {\n  min-width: 0;\n  padding: 4px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 4px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: inherit;\n  font: inherit;\n}\n.jsd-pdf-page-range { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 6px; }\n.jsd-pdf-language-form button {\n  justify-self: end;\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.jsd-pdf-language-form button:disabled { opacity: .5; cursor: default; }\n.jsd-pdf-batch-progress {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 8px;\n  padding: 5px 16px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n.jsd-pdf-batch-progress button {\n  padding: 2px 4px;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-link);\n  font: inherit;\n  cursor: pointer;\n}\n.jsd-translation-feedback { padding: 4px 12px; font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.jsd-pdf-translation-confirmation {\n  box-sizing: border-box;\n  width: min(360px, calc(100vw - 32px));\n  padding: 18px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 8px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n}\n.jsd-pdf-translation-confirmation::backdrop { background: rgb(0 0 0 / 25%); }\n.jsd-pdf-translation-confirmation h2 { margin: 0; font-size: 16px; }\n.jsd-pdf-translation-confirmation p { margin: 8px 0 16px; }\n.jsd-pdf-translation-confirmation > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }\n.jsd-pdf-translation-confirmation button {\n  min-height: 30px;\n  padding: 4px 10px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 4px;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n}\n.jsd-pdf-translation-confirmation button:last-child { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-original-toolbar {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);\n  align-items: center;\n  gap: 8px;\n  padding: 12px 16px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-1);\n  font-size: 13px;\n}\n.jsd-original-toolbar > .jsd-translation-modes { grid-column: 2; justify-self: center; }\n.jsd-translation-actions {\n  grid-column: 3;\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  justify-self: end;\n}\n@container (max-width: 380px) {\n  .jsd-original-toolbar { grid-template-columns: minmax(0, 1fr) auto; }\n  .jsd-original-toolbar > .jsd-translation-modes { grid-column: 1 / -1; grid-row: 2; }\n  .jsd-translation-actions { grid-column: 2; grid-row: 1; }\n}\n.jsd-chat-translation {\n  display: inline-flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 4px 8px;\n  margin-block-start: 4px;\n  padding: 2px 6px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-interactive-bg-hover);\n  font-size: 12px;\n}\n.jsd-translation-meter {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding-inline: 6px;\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.jsd-translation-meter progress {\n  width: 40px;\n  height: 4px;\n  accent-color: currentColor;\n}\n.jsd-chat-translation > button {\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n}\n.jsd-original-toolbar .jsd-original-download {\n  display: inline-grid;\n  flex: none;\n  align-self: center;\n  place-items: center;\n  width: 24px;\n  height: 24px;\n  border-radius: var(--dsw-radius-sm);\n  color: var(--dsw-alias-label-secondary);\n  text-decoration: none;\n}\n.jsd-original-toolbar .jsd-original-download:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n.jsd-original-download:focus-visible {\n  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -2px;\n}\n/* Keep the native primary action's layout seat; the empty paused state uses\n   the input extension to place Continue in that same seat. */\nbody[data-jsd-workbench] [data-composer-card]:has(.jsd-continue-action) button[aria-busy]:disabled:not([aria-expanded]):not(.jsd-continue-action) {\n  visibility: hidden;\n}\n.jsd-continue-action {\n  position: absolute;\n  right: 8px;\n  bottom: 8px;\n  z-index: 1;\n  display: grid;\n  place-items: center;\n  width: 34px;\n  height: 34px;\n  padding: 0;\n  border: 0;\n  border-radius: 999px;\n  corner-shape: round;\n  background: var(--jsd-action);\n  color: var(--jsd-on-action);\n  cursor: pointer;\n}\n.jsd-continue-action > svg:not(.jsd-continue-spinner) { transform: scale(1.5); }\n.jsd-continue-action:hover:not(:disabled) { background: var(--jsd-action-hover); }\n.jsd-continue-action:disabled { opacity: .4; cursor: default; }\n.jsd-continue-action[aria-busy='true']:disabled { opacity: 1; cursor: progress; }\n.jsd-continue-spinner { animation: jsd-continue-spin 800ms linear infinite; }\n@keyframes jsd-continue-spin { to { transform: rotate(360deg); } }\n\n/* Group the empty welcome and input in the native composer's slots.\n   Keep the input mounted and keep active conversations under native geometry.\n   Public slot/data attributes are used instead of generated CSS-module names. */\n@media (min-width: 1024px) {\n  body[data-jsd-workbench] { margin: 0; padding: 0; box-sizing: border-box; background: var(--dsw-alias-bg-base); }\n  body[data-jsd-workbench] #root {\n    box-sizing: border-box;\n    height: 100dvh;\n    min-height: 0;\n    overflow: hidden;\n    border: 0;\n    border-radius: 0;\n    box-shadow: none;\n  }\n  body[data-jsd-workbench] #root > div { height: 100%; min-height: 0; }\n  body[data-jsd-workbench] [data-conversation-content] { background-color: var(--dsw-alias-bg-layer-1); }\n  body[data-jsd-workbench] [data-content-phase='hero'] { --dsh-composer-card-max-width: 700px; }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-conversation-scroll] { justify-content: flex-start; }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-composer-seat] { flex: 1; }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-chain-overlay-fallback='conversation.composer'] > div {\n    flex: 1;\n    min-height: 580px;\n    justify-content: center;\n    padding: 20px 0 32px;\n  }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-chain-overlay-fallback='conversation.composer'] > div > div:has([data-slot='conversation.hero.brand.mark']) {\n    height: auto;\n    flex: none;\n    margin: 0;\n  }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-chain-overlay-fallback='conversation.composer'] > div:has(.jsd-starters) > div:has([data-slot='conversation.hero.brand.mark']) { margin-bottom: 16px; }\n  body[data-jsd-workbench] div:has(> span > [data-slot='conversation.hero.brand.mark']) { flex-direction: column; gap: 24px; font-size: 24px; line-height: 34px; font-weight: 600; }\n  body[data-jsd-workbench] .jsd-hero-mark { padding: 12px; border-radius: 24px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 8px 32px var(--jsd-composer-shadow); }\n  body[data-jsd-workbench] .jsd-hero-mark img { width: 48px; height: 48px; }\n  body[data-jsd-workbench] .jsd-starters { flex: none; margin-block: 0 16px; padding-bottom: 0; gap: 12px; }\n  .jsd-starters .jsd-welcome-description { display: block; grid-column: 1 / -1; margin: -4px 0 20px; color: var(--dsw-alias-label-secondary); font-size: 14px; line-height: 24px; text-align: center; }\n  body[data-jsd-workbench] .jsd-starters button { gap: 8px; min-height: 126px; padding: 18px; border-color: var(--dsw-alias-border-l1); border-radius: 14px; box-shadow: 0 3px 14px var(--jsd-composer-shadow); }\n  body[data-jsd-workbench] .jsd-starters button:hover:not(:disabled) { border-color: var(--dsw-alias-border-l4); background: var(--dsw-alias-bg-layer-1); box-shadow: 0 6px 24px var(--jsd-composer-shadow); }\n  .jsd-starters .jsd-starter-art { width: 30px; height: 30px; margin-bottom: 4px; }\n  body[data-jsd-workbench] [data-composer-card] { border-radius: 16px; }\n  body[data-jsd-workbench] [data-slot='sidebar.brand.mark'] .jsd-brand-mark { margin-inline-end: 8px; }\n  body[data-jsd-workbench] .jsd-brand-name { font-size: 14px; }\n  body[data-jsd-workbench] .jsd-page-title { font-size: 14px; font-weight: 500; color: var(--dsw-alias-label-secondary); }\n}\n\n@media (max-width: 767px) {\n  .jsd-starters { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-block: 6px; }\n  .jsd-starters button { grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 1px 12px; padding: 12px 14px; }\n  .jsd-starter-art { grid-row: span 2; width: 30px; height: 30px; margin: 0; }\n  .jsd-page-title { font-size: 16px; margin-right: 8px; }\n  .jsd-resource { padding: 16px; }\n  .jsd-nav a { min-height: 44px; }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  body[data-jsd-workbench] [data-composer-card], .jsd-nav a, .jsd-starters button { transition: none; }\n  .jsd-continue-spinner { animation: none; }\n}\n\n/* Citation chrome stays inline; the native message owns all layout and media. */\n.jsd-cited-answer { display: contents; }\nbody[data-jsd-workbench] .jsd-cited-answer code[data-dsh-markdown-file-mention] {\n  display: inline;\n  font: inherit;\n  font-size: inherit !important;\n  background: none;\n  border: 0;\n  padding: 0;\n}\nbody[data-jsd-workbench] :is(\n  a[data-dsh-web-source],\n  a.jsd-source-link,\n  button[data-ref-chip=\"file\"]\n) {\n  display: inline-block;\n  box-sizing: border-box;\n  max-width: min(100%, 28em);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: var(--dsw-alias-label-secondary, inherit);\n  background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12));\n  border: 0;\n  border-radius: 5px;\n  cursor: pointer;\n  font-family: inherit;\n  font-size: .78em;\n  font-weight: 400;\n  line-height: 1.65;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  vertical-align: middle;\n  text-decoration: none;\n  padding: 1px 7px;\n  margin-inline: 2px;\n\n  & > svg { display: none; }\n  &:hover { color: var(--dsw-alias-label-primary, inherit); text-decoration: none; }\n  &:focus-visible {\n    text-decoration: none;\n    outline: 2px solid var(--dsw-alias-label-secondary, currentColor);\n    outline-offset: 2px;\n  }\n}\nbody[data-jsd-workbench] [data-web=\"fetch\"] > a[data-dsh-web-source] {\n  align-self: flex-start;\n}\nbody[data-jsd-workbench] .jsd-briefing-period,\nbody[data-jsd-workbench] .jsd-briefing-entry-error {\n  font-size: 12px;\n  line-height: 1.7;\n  white-space: normal;\n  overflow-wrap: anywhere;\n}\n\n/* The experiment and spectrum pickers share the native modal and workbench tokens. */\n.jsd-business-picker-tabs {\n  display: flex; flex: none; gap: 4px; margin: 0 24px 14px; padding: 3px;\n  align-self: flex-start; max-width: calc(100% - 48px); overflow-x: auto;\n  border-radius: 8px; background: var(--dsw-alias-bg-layer-2);\n}\n.jsd-business-picker-tabs button {\n  flex: none; min-width: 66px; min-height: 32px; padding: 4px 12px; border: 1px solid transparent;\n  border-radius: 6px; color: var(--dsw-alias-label-secondary); background: transparent;\n  font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer;\n}\n.jsd-business-picker-tabs button[aria-selected=\"true\"] {\n  border-color: var(--dsw-alias-border-l2);\n  color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-1); font-weight: 500;\n}\n.jsd-business-picker-tabs button:hover:not([aria-selected=\"true\"]):not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-business-picker-tabs button:focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: -2px; }\n.jsd-business-picker-panel:not([hidden]) { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }\n.jsd-spectrum-dialog {\n  width: min(816px, 100%); max-height: 100%; gap: 0; padding: 0;\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-spectrum-picker { min-height: 0; overflow: hidden; }\n.jsd-spectrum-picker > :first-child { flex: none; padding: 18px 20px 14px 24px; }\n.jsd-spectrum-picker > :first-child h2 { font-size: 20px; font-weight: 600; line-height: 28px; }\n.jsd-spectrum-picker > :first-child button { width: 32px; height: 32px; }\n.jsd-spectrum-picker > div + div { min-height: 0; margin: 0; padding: 0; }\n.jsd-spectrum-workspace { min-height: 0; overflow: auto; overscroll-behavior: contain; }\n.jsd-spectrum-filters {\n  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 10rem) auto;\n  gap: 8px; padding: 0 24px 14px;\n}\n.jsd-spectrum-workspace :is(.jsd-spectrum-filters, .jsd-spectrum-filter-fields) :is(input, select) {\n  box-sizing: border-box; width: 100%; min-width: 0; min-height: 40px; padding: 7px 11px;\n  border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; font: inherit; font-size: 14px; color: inherit;\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-spectrum-workspace input::placeholder { color: var(--dsw-alias-label-secondary); opacity: 1; }\n.jsd-spectrum-filter-actions { display: flex; gap: 6px; }\n.jsd-spectrum-filter-actions button { min-width: 40px; min-height: 40px; padding: 0 8px; border-color: var(--dsw-alias-border-l2); white-space: nowrap; }\n.jsd-spectrum-filter-toggle { justify-content: flex-start; min-width: 88px; }\n.jsd-spectrum-filter-toggle[aria-expanded=\"true\"] { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-spectrum-filter-count { min-width: 1ch; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }\n.jsd-spectrum-filter-fields:not([hidden]) {\n  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 0 24px 14px;\n}\n.jsd-spectrum-filter-fields label { display: grid; min-width: 0; gap: 4px; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-spectrum-filter-fields label :is(input, select) { color: var(--dsw-alias-label-primary); }\n.jsd-spectrum-filter-group { grid-column: 1 / -1; min-width: 0; padding: 0; margin: 0; border: 0; }\n.jsd-spectrum-filter-group legend { padding: 0; margin-bottom: 5px; font-size: 12px; color: var(--dsw-alias-label-primary); }\n.jsd-spectrum-filter-group > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }\n.jsd-spectrum-search { position: relative; min-width: 0; }\n.jsd-spectrum-search > svg {\n  position: absolute; inset-inline-start: 12px; top: 12px; color: var(--dsw-alias-label-secondary);\n  pointer-events: none;\n}\n.jsd-spectrum-filters .jsd-spectrum-search > svg + input { padding-inline-start: 36px; }\n.jsd-spectrum-picker :is(input, select):focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: -2px; }\n.jsd-spectrum-results {\n  display: flex; flex-direction: column; min-width: 0; min-height: 0;\n  height: clamp(238px, 42dvh, 342px); border-top: 1px solid var(--dsw-alias-border-l2);\n}\n.jsd-spectrum-results[data-compact=\"true\"] { height: 194px; }\n.jsd-spectrum-pane-header {\n  display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px;\n  min-height: 43px; padding: 0 20px; color: var(--dsw-alias-label-secondary);\n  font-size: 12px; font-variant-numeric: tabular-nums;\n}\n.jsd-spectrum-pane-header h3 { margin: 0; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600; }\n.jsd-spectrum-results > .jsd-spectrum-pane-header { justify-content: flex-start; gap: 10px; padding-inline-start: 22px; }\n.jsd-spectrum-results-total { margin-inline-start: auto; white-space: nowrap; }\n.jsd-spectrum-chart-list {\n  flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 7px 8px 12px;\n}\n.jsd-spectrum-chart {\n  box-sizing: border-box; display: flex; align-items: flex-start; gap: 10px; min-height: 48px; margin: 1px 0;\n  padding: 9px 10px; border-radius: 7px; cursor: pointer;\n}\n.jsd-spectrum-chart:hover, .jsd-spectrum-chart[data-selected=\"true\"] { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-spectrum-chart[data-selected=\"true\"]:hover { background: var(--dsw-alias-interactive-bg-active); }\n.jsd-spectrum-chart:has(input:disabled) { cursor: default; }\n.jsd-spectrum-chart > input, .jsd-spectrum-page-checkbox { flex: none; width: 15px; height: 15px; }\n.jsd-spectrum-chart > input { margin: 3px 0 0; }\n.jsd-spectrum-page-checkbox { margin: 0; cursor: pointer; }\n.jsd-spectrum-page-checkbox:disabled { cursor: default; }\n.jsd-spectrum-picker input[type=\"checkbox\"] { accent-color: var(--dsw-alias-button-primary-fill); }\n.jsd-spectrum-chart > span { min-width: 0; }\n.jsd-spectrum-chart strong, .jsd-spectrum-chart small { display: block; overflow-wrap: anywhere; }\n.jsd-spectrum-chart strong { font-size: 14px; line-height: 20px; font-weight: 500; }\n.jsd-spectrum-chart small, .jsd-spectrum-hint, .jsd-spectrum-empty { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; }\n.jsd-spectrum-chart small { margin-top: 2px; }\n.jsd-spectrum-empty { margin: 0; padding: 12px 8px; }\n.jsd-spectrum-pagination button {\n  flex: none; min-width: 30px; min-height: 30px; padding: 3px; color: var(--dsw-alias-label-secondary);\n}\n.jsd-spectrum-pagination {\n  display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 7px;\n  padding: 2px 16px 5px; color: var(--dsw-alias-label-secondary); font-size: 12px; font-variant-numeric: tabular-nums;\n}\n.jsd-spectrum-footer {\n  box-sizing: border-box; display: flex; flex: none; align-items: center; justify-content: space-between; gap: 10px 16px;\n  min-height: 63px; padding: 10px 24px; border-top: 1px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-spectrum-footer-summary { min-width: 0; display: grid; gap: 2px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.5; }\n.jsd-spectrum-actions { display: flex; flex: none; align-items: center; gap: 6px; }\n.jsd-spectrum-actions button { min-height: 38px; padding: 6px 14px; white-space: nowrap; }\n.jsd-spectrum-actions .jsd-expert-primary { min-width: 92px; }\n.jsd-spectrum-notice {\n  display: flex; align-items: center; gap: 8px; margin: 0 24px 12px; padding: 8px 10px;\n  border-radius: 7px; background: var(--dsw-alias-bg-layer-2); font-size: 13px; line-height: 1.5;\n}\n.jsd-spectrum-notice > span { min-width: 0; overflow-wrap: anywhere; }\n.jsd-spectrum-notice button { flex: none; }\n.jsd-spectrum-entry-error { font-size: 13px; line-height: 1.7; color: var(--dsw-alias-label-primary); }\n.jsd-spectrum-original { display: block; width: 100%; height: auto; object-fit: contain; }\n.jsd-spectrum-facts { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 16px; font-size: 13px; line-height: 1.7; margin-block: 20px; }\n.jsd-spectrum-facts dt { color: var(--dsw-alias-label-secondary); }\n.jsd-spectrum-facts dd { margin: 0; overflow-wrap: anywhere; }\n.jsd-spectrum-source-page { margin: 24px 0; }\n.jsd-spectrum-source-page figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; margin-bottom: 10px; }\n.jsd-spectrum-source-page img { display: block; width: 100%; height: auto; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: white; }\n.jsd-spectrum-picker button:disabled { opacity: .45; cursor: default; }\n@media (max-width: 640px) {\n  .jsd-business-picker-tabs { margin: 0 16px 12px; max-width: calc(100% - 32px); }\n  .jsd-business-picker-tabs button { min-width: 52px; padding-inline: 8px; }\n  .jsd-spectrum-picker > :first-child { padding: 14px 12px 12px 16px; }\n  .jsd-spectrum-picker > :first-child h2 { font-size: 18px; }\n  .jsd-spectrum-filters { grid-template-columns: minmax(0, 1fr) auto; padding: 0 16px 12px; }\n  .jsd-spectrum-search { grid-column: 1 / -1; }\n  .jsd-spectrum-filter-fields:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 16px 12px; }\n  .jsd-spectrum-results { height: clamp(169px, 37dvh, 285px); }\n  .jsd-spectrum-results[data-compact=\"true\"] { height: 155px; }\n  .jsd-spectrum-pane-header { min-height: 39px; padding: 0 16px; }\n  .jsd-spectrum-footer { min-height: 60px; flex-wrap: wrap; padding: 8px 16px; }\n  .jsd-spectrum-actions { margin-inline-start: auto; }\n  .jsd-spectrum-notice { margin-inline: 16px; }\n}\n\n.jsd-starter-owner { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }\n.jsd-starter-note { grid-column: 1 / -1; margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; text-align: center; }\n.jsd-starters[data-task-starts] button { grid-template-columns: minmax(0, 1fr); }\n.jsd-expert-summary { cursor: pointer; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n\n\n/* Business lists and expert selection share a compact, flat working surface. */\n.jsd-expert-grid { display: flex; flex-direction: column; gap: 0; border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-expert-card {\n  display: grid;\n  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr) auto;\n  column-gap: 20px;\n  row-gap: 6px;\n  padding: 16px 0;\n  border: 0;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 0;\n  box-shadow: none;\n}\n.jsd-expert-card-top { grid-column: 1; grid-row: 1 / 3; align-self: start; }\n.jsd-expert-card > p { grid-column: 2; margin: 0; min-height: 0; overflow-wrap: anywhere; }\n.jsd-expert-card .jsd-expert-tags { grid-column: 2; }\n.jsd-expert-card .jsd-expert-tags > span { padding: 0; background: transparent; font-size: 12px; }\n.jsd-expert-card .jsd-expert-tags > span + span::before { content: '·'; margin-right: 5px; }\n.jsd-expert-card-bottom { grid-column: 3; grid-row: 1 / 3; margin: 0; padding: 0; border: 0; align-self: center; }\n.jsd-expert-card .jsd-expert-avatar { width: 32px; height: 32px; border-radius: 0; background: transparent; }\n.jsd-expert-page-header input { max-width: 100%; }\n.jsd-expert-error { border: 0; border-left: 2px solid var(--dsw-alias-border-l2); background: transparent; overflow-wrap: anywhere; }\nbody[data-jsd-workbench] .jsd-starters button {\n  min-height: 68px;\n  padding: 12px;\n  border-radius: 6px;\n  border-color: var(--dsw-alias-border-l1);\n  box-shadow: none;\n}\nbody[data-jsd-workbench] .jsd-starters button:hover:not(:disabled) { box-shadow: none; }\nbody[data-jsd-workbench] .jsd-hero-mark { padding: 0; border-radius: 0; box-shadow: none; }\n@container (max-width: 720px) {\n  .jsd-expert-card { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }\n  .jsd-expert-card-top { grid-column: 1 / -1; grid-row: 1; }\n  .jsd-expert-card > p, .jsd-expert-card .jsd-expert-tags { grid-column: 1; }\n  .jsd-expert-card-bottom { grid-column: 2; grid-row: 2 / 4; }\n}\n@media (max-width: 767px) {\n  body[data-jsd-workbench] .jsd-starters button { min-height: 60px; }\n  .jsd-expert-card-bottom > .jsd-expert-button { min-height: 44px; }\n}\n\n/* Keep all expert and general starter cards structurally consistent. */\nbody[data-jsd-workbench] .jsd-starters[data-task-starts] button { align-content: start; gap: 6px; min-height: 100px; }\nbody[data-jsd-workbench] .jsd-starters[data-task-starts] button strong { font-size: 14px; line-height: 20px; }\nbody[data-jsd-workbench] .jsd-starters[data-task-starts] .jsd-starter-description { line-height: 20px; }\n"};
+  const enterpriseTheme = {"tokens":{"--dsw-alias-bg-base":{"light":"#fafafa","dark":"#171717"},"--dsw-alias-bg-layer-1":{"light":"#ffffff","dark":"#202020"},"--dsw-alias-bg-layer-2":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-bg-layer-3":{"light":"#ededed","dark":"#333333"},"--dsw-alias-bg-overlay":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-bg-document-preview":{"light":"#ededed","dark":"#141414"},"--dsw-alias-label-document-preview":{"light":"#000000","dark":"#d4d4d4"},"--dsw-alias-border-l1":{"light":"#e5e5e5","dark":"#333333"},"--dsw-alias-border-l2":{"light":"#d4d4d4","dark":"#404040"},"--dsw-alias-border-l2-darkmode-thin":{"light":"#d4d4d4","dark":"#404040"},"--dsw-alias-border-l3":{"light":"#d4d4d4","dark":"#404040"},"--dsw-alias-border-l4":{"light":"#a3a3a3","dark":"#737373"},"--dsw-alias-brand-primary":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-brand-primary-new-colorprimary-new-color":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-onboarding-accent":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-brand-primary-invert":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-button-primary-fill":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-button-primary-hover":{"light":"#303030","dark":"#dedede"},"--dsw-alias-button-info-fill":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-button-info-hover":{"light":"#404040","dark":"#ffffff"},"--dsw-alias-button-ghost-active-border":{"light":"#737373","dark":"#a3a3a3"},"--dsw-alias-interactive-bg-hover":{"light":"rgb(38 38 38 / 6%)","dark":"rgb(255 255 255 / 8%)"},"--dsw-alias-interactive-bg-hover-solid":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-interactive-bg-hover-accent":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-interactive-bg-active":{"light":"#e5e5e5","dark":"#333333"},"--dsw-alias-label-primary":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-label-primary-bluish":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-label-primary-dimmed":{"light":"#525252","dark":"#d4d4d4"},"--dsw-alias-label-dimmed":{"light":"#666666","dark":"#949494"},"--dsw-alias-label-primary-foreground":{"light":"#ffffff","dark":"#171717"},"--dsw-alias-label-primary-inverted":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-label-secondary":{"light":"#525252","dark":"#d4d4d4"},"--dsw-alias-label-tertiary":{"light":"#666666","dark":"#bdbdbd"},"--dsw-alias-label-caption":{"light":"#666666","dark":"#bdbdbd"},"--dsw-alias-label-deep-diving":{"light":"#525252","dark":"#e5e5e5"},"--dsw-alias-label-deep-diving-shimmer":{"light":"#666666","dark":"#d4d4d4"},"--dsw-alias-link":{"light":"#171717","dark":"#f5f5f5"},"--dsw-alias-menu-icon":{"light":"#525252","dark":"#d4d4d4"},"--dsw-alias-markdown-citation":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-markdown-code-block":{"light":"#f5f5f5","dark":"#202020"},"--dsw-alias-markdown-code-block-banner":{"light":"#ededed","dark":"#262626"},"--dsw-alias-markdown-inline-code":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-markdown-tag":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-scrollbar-bg-l1":{"light":"#c4c4c4","dark":"#525252"},"--dsw-alias-scrollbar-bg-l2":{"light":"#c4c4c4","dark":"#525252"},"--dsw-alias-scrollbar-hover-l1":{"light":"#a3a3a3","dark":"#a3a3a3"},"--dsw-alias-scrollbar-hover-l2":{"light":"#a3a3a3","dark":"#a3a3a3"},"--dsw-alias-state-business-primary":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-state-business-tertiary":{"light":"#f0f0f0","dark":"#333333"},"--dsw-alias-state-done-primary":{"light":"#262626","dark":"#e5e5e5"},"--dsw-alias-state-error-primary":{"light":"#b84a55","dark":"#ee969f"},"--dsw-alias-state-error-secondary":{"light":"#d97a84","dark":"#c96d78"},"--dsw-alias-state-success-primary":{"light":"#347552","dark":"#85cda5"},"--dsw-alias-state-success-secondary":{"light":"#559b74","dark":"#65ae87"},"--dsw-alias-state-success-tertiary":{"light":"#eaf4ed","dark":"#233c30"},"--dsw-alias-state-warn-primary":{"light":"#92671f","dark":"#e0b96d"},"--dsw-alias-state-warn-secondary":{"light":"#b58a43","dark":"#bf9955"},"--dsw-alias-state-warn-tertiary":{"light":"#faf2e5","dark":"#403522"},"--dsw-alias-state-warn-label":{"light":"#92671f","dark":"#e0b96d"},"--dsw-specific-bubble":{"light":"#f0f0f0","dark":"#262626"},"--dsw-specific-bubble-highlight":{"light":"#e5e5e5","dark":"#404040"},"--dsw-specific-input-major":{"light":"#ffffff","dark":"#202020"},"--dsw-specific-selector":{"light":"#f5f5f5","dark":"#262626"},"--dsw-specific-sidebar-fill":{"light":"#f7f7f7","dark":"#1c1c1c"},"--dsw-specific-sidebar-nav-item-active":{"light":"#ffffff","dark":"#333333"},"--dsw-specific-sidebar-nav-item-active-accent":{"light":"#ffffff","dark":"#333333"},"--dsw-specific-tip":{"light":"#f5f5f5","dark":"#262626"},"--dsw-menu-surface-fill":{"light":"#ffffff","dark":"#262626"},"--dsw-alias-menu-group-header-fill":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-illustration-background":{"light":"#f5f5f5","dark":"#262626"},"--dsw-alias-illustration-backing":{"light":"#d4d4d4","dark":"#525252"},"--dsw-alias-illustration-surface":{"light":"#ededed","dark":"#333333"},"--dsw-alias-illustration-detail":{"light":"#bdbdbd","dark":"#737373"},"--dsw-alias-illustration-shadow":{"light":"#e5e5e5","dark":"#202020"},"--dsw-alias-illustration-inset":{"light":"#fafafa","dark":"#404040"}},"css":"/* The native settings shell owns the canvas. One full-width column uses a\n   16px inset for controls and 24px between sections; memory text gets the space. */\n.jsd-memory-settings {\n  container: jsd-memory / inline-size;\n  width: 100%; max-width: 760px;\n  color: var(--dsw-alias-label-primary);\n  font: 14px/1.6 var(--dsw-font-family);\n  padding-bottom: 8px;\n}\n.jsd-memory-header { margin-bottom: 20px; }\n.jsd-memory-header > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; }\n.jsd-memory-settings h2 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.02em; }\n.jsd-memory-header > p { margin: 8px 0 0; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 22px; text-wrap: pretty; }\n.jsd-memory-privacy { color: var(--dsw-alias-label-secondary); font-size: 12px; white-space: nowrap; }\n.jsd-memory-controls { padding-inline: 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-memory-switch { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 72px; padding-block: 14px; box-sizing: border-box; }\n.jsd-memory-controls .jsd-memory-switch + .jsd-memory-switch { border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-memory-switch-copy { min-width: 0; }\n.jsd-memory-switch strong { display: block; font-weight: 500; line-height: 22px; }\n.jsd-memory-switch p { margin: 3px 0 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; text-wrap: pretty; }\n.jsd-memory-toggle::after { content: ''; position: absolute; inset: -12px -4px; }\n.jsd-memory-settings .jsd-memory-button, .jsd-session-memory .jsd-memory-button {\n  display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 6px;\n  min-height: 34px; padding: 5px 12px; box-sizing: border-box;\n  border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px;\n  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);\n  font: 500 13px/22px var(--dsw-font-family); cursor: pointer;\n  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;\n}\n.jsd-memory-settings .jsd-memory-button:hover:not(:disabled), .jsd-session-memory .jsd-memory-button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-memory-settings .jsd-memory-button:active:not(:disabled), .jsd-session-memory .jsd-memory-button:active:not(:disabled) { transform: translateY(1px); }\n.jsd-memory-settings .jsd-memory-primary { background: var(--dsw-alias-button-primary-fill); border-color: transparent; color: var(--dsw-alias-label-primary-foreground); }\n.jsd-memory-settings .jsd-memory-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }\n.jsd-memory-settings .jsd-memory-text-button, .jsd-session-memory .jsd-memory-text-button { background: transparent; border-color: transparent; color: var(--dsw-alias-label-secondary); padding-inline: 8px; }\n.jsd-memory-settings .jsd-memory-text-button:hover:not(:disabled) { color: var(--dsw-alias-label-primary); }\n.jsd-memory-settings .jsd-memory-danger:hover:not(:disabled) { color: var(--dsw-alias-state-error-primary); }\n.jsd-memory-settings .jsd-memory-button:disabled, .jsd-session-memory .jsd-memory-button:disabled { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); cursor: default; }\n.jsd-memory-settings .jsd-memory-text-button:disabled, .jsd-session-memory .jsd-memory-text-button:disabled { background: transparent; }\n.jsd-memory-settings :focus-visible, .jsd-session-memory :focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: 3px; }\n.jsd-memory-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-memory-notice p { margin: 0; }\n.jsd-memory-collection { margin-top: 24px; }\n.jsd-memory-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }\n.jsd-memory-list-heading > div { display: flex; align-items: baseline; gap: 10px; }\n.jsd-memory-settings h3 { margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; }\n.jsd-memory-count { color: var(--dsw-alias-label-secondary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }\n.jsd-memory-list { list-style: none; padding: 0; margin: 0; }\n.jsd-memory-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; padding-block: 18px; border-bottom: 1px solid var(--dsw-alias-border-l1); }\n.jsd-memory-entry:first-child { padding-top: 12px; }\n.jsd-memory-entry[data-editing] { grid-template-columns: minmax(0, 1fr); }\n.jsd-memory-entry-body { min-width: 0; }\n.jsd-memory-entry-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; }\n.jsd-memory-status { display: inline-flex; align-items: center; gap: 5px; }\n.jsd-memory-status-dot { display: inline-block; flex: none; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }\n.jsd-memory-status[data-state='ACTIVE'] .jsd-memory-status-dot, .jsd-memory-status[data-state='SUCCEEDED'] .jsd-memory-status-dot,\n.jsd-memory-receipt[data-state='SUCCEEDED'] .jsd-memory-status-dot { color: var(--dsw-alias-state-success-primary); }\n.jsd-memory-status[data-state='FAILED'], .jsd-memory-receipt[data-state='FAILED'] .jsd-memory-status-dot { color: var(--dsw-alias-state-error-primary); }\n.jsd-memory-status[data-state='PENDING'] .jsd-memory-status-dot, .jsd-memory-status[data-state='UNKNOWN'] .jsd-memory-status-dot { color: var(--dsw-alias-state-warn-primary); }\n.jsd-memory-entry-text { margin: 6px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; line-height: 24px; }\n.jsd-memory-entry-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; }\n.jsd-memory-entry-meta time { font-variant-numeric: tabular-nums; }\n.jsd-memory-settings .jsd-memory-source { min-height: 24px; padding: 0; border-radius: 3px; font-size: 12px; font-weight: 400; }\n.jsd-memory-settings .jsd-memory-source:hover:not(:disabled) { background: transparent; text-decoration: underline; text-underline-offset: 3px; }\n.jsd-memory-entry-actions { display: flex; align-items: center; margin: -5px -8px 0 0; }\n.jsd-memory-feedback { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 12px; padding: 8px 12px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); font-size: 12px; line-height: 22px; }\n.jsd-memory-feedback > span { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }\n.jsd-memory-feedback small { color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-memory-feedback .jsd-memory-button { min-height: 26px; padding-block: 1px; }\n.jsd-memory-error { color: var(--dsw-alias-state-error-primary); }\n.jsd-memory-editor { margin-block: 12px 16px; padding: 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-memory-editor label { display: block; font-size: 13px; font-weight: 500; }\n.jsd-memory-editor textarea { display: block; width: 100%; min-height: 100px; box-sizing: border-box; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: 400 14px/24px var(--dsw-font-family); resize: vertical; }\n.jsd-memory-editor textarea::placeholder { color: var(--dsw-alias-label-secondary); }\n.jsd-memory-editor-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 12px; }\n.jsd-memory-editor-footer > span { color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-memory-editor-footer > div { display: flex; justify-content: flex-end; gap: 4px; margin-left: auto; }\n.jsd-memory-empty { padding: 24px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-memory-empty h4 { margin: 0; font-size: 14px; line-height: 24px; font-weight: 500; }\n.jsd-memory-empty p { margin: 6px 0 0; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 22px; text-wrap: pretty; }\n.jsd-memory-empty .jsd-memory-example { margin-top: 16px; padding: 10px 12px; border-radius: 5px; background: var(--dsw-alias-bg-layer-2); font-size: 12px; }\n.jsd-memory-loading { padding-inline: 16px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; }\n.jsd-memory-loading > div { display: flex; flex-direction: column; gap: 10px; padding-block: 20px; }\n.jsd-memory-loading > div + div { border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-memory-loading span { width: 96px; height: 12px; border-radius: 3px; background: var(--dsw-alias-bg-layer-3); }\n.jsd-memory-loading span + span { width: 70%; height: 10px; }\n.jsd-memory-settings .jsd-memory-more { display: flex; margin: 16px auto 0; }\n.jsd-session-memory { min-width: 0; color: var(--dsw-alias-label-primary); font: 14px/22px var(--dsw-font-family); }\n\n/* WorkBuddy reference: sidebar page, quiet expert cards, role detail and composer menu. */\n.jsd-expert-page { height: 100%; min-width: 0; overflow-y: auto; container-type: inline-size; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); }\n.jsd-expert-page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 32px 20px; padding-left: max(32px, var(--dsh-frame-leading-clearance, 0px)); }\n.jsd-expert-page h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 600; margin: 0; }\n.jsd-expert-page input, .jsd-expert-quick input { border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; padding: 8px 12px; color: inherit; background: var(--dsw-alias-bg-layer-1); font: inherit; min-width: 0; }\n.jsd-expert-page-header input { width: 240px; }\n.jsd-experts { max-width: 1240px; margin: auto; padding: 16px 32px 32px; }\n.jsd-expert-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }\n.jsd-expert-heading h2 { font-size: 16px; margin: 0 0 4px; }\n.jsd-expert-heading p { color: var(--dsw-alias-label-secondary); font-size: 13px; margin: 0; }\n.jsd-expert-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 5px 10px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }\n.jsd-expert-button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-expert-button:disabled { opacity: .55; cursor: default; }\n.jsd-collaboration-retry { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }\n.jsd-collaboration-retry select { min-height: 32px; max-width: 100%; padding: 3px 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: transparent; color: inherit; font: inherit; }\n.jsd-expert-button:focus-visible, .jsd-expert-page input:focus-visible, .jsd-expert-quick input:focus-visible, .jsd-expert-role summary:focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: 2px; }\n.jsd-expert-primary { background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); }\n.jsd-expert-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }\n.jsd-expert-views { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; flex-shrink: 0; }\n.jsd-expert-views .jsd-expert-button[aria-pressed=\"true\"], .jsd-expert-categories .jsd-expert-button[aria-pressed=\"true\"] { background: var(--dsw-alias-interactive-bg-active); }\n.jsd-expert-categories { display: flex; gap: 4px; align-items: center; margin: 24px 0 18px; flex-wrap: wrap; }\n.jsd-expert-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }\n.jsd-expert-card { min-width: 0; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); }\n.jsd-expert-card-top, .jsd-expert-card-bottom { display: flex; gap: 8px; align-items: center; justify-content: space-between; }\n.jsd-expert-card-title { padding: 0; gap: 10px; min-width: 0; justify-content: flex-start; }\n.jsd-expert-card-title > span:last-child { min-width: 0; }\n.jsd-expert-card-title strong { font-size: 14px; font-weight: 600; display: block; }\n.jsd-expert-card-title small { display: block; font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.jsd-expert-card .jsd-expert-pin { padding: 0; min-width: 28px; font-size: 19px; color: var(--dsw-alias-label-secondary); }\n.jsd-expert-card > p { color: var(--dsw-alias-label-secondary); font-size: 13px; margin: 12px 0 10px; min-height: 21px; }\n.jsd-expert-card-bottom { justify-content: flex-end; border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 8px; margin-top: 12px; }\n.jsd-expert-card-bottom > .jsd-expert-button { border-color: var(--dsw-alias-border-l2); padding-inline: 14px; }\n.jsd-expert-tags { display: flex; flex-wrap: wrap; gap: 5px; }\n.jsd-expert-tags > span { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-interactive-bg-hover); padding: 2px 6px; border-radius: 4px; font-size: 13px; }\n.jsd-expert-avatar { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: 0 0 auto; border-radius: 13px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }\n.jsd-expert-avatar svg { display: block; width: 25px; height: 25px; }\n.jsd-expert-avatar-small { width: 22px; height: 22px; border-radius: 7px; }\n.jsd-expert-avatar-small svg { width: 15px; height: 15px; stroke-width: 1.8; }\n.jsd-expert-dialog { width: min(620px,100%); max-height: 100%; background: var(--dsw-alias-bg-layer-1); }\n.jsd-expert-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }\n.jsd-expert-detail { color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); }\n.jsd-expert-identity { display: flex; gap: 12px; align-items: center; }\n.jsd-expert-identity > div { flex: 1; min-width: 0; }\n.jsd-expert-identity h3 { font-size: 20px; margin: 0; line-height: 30px; }\n.jsd-expert-identity p { font-size: 12px; color: var(--dsw-alias-label-secondary); margin: 2px 0 0; }\n.jsd-expert-detail .jsd-expert-avatar { width: 56px; height: 56px; font-size: 16px; }\n.jsd-expert-summary { margin: 20px 0 12px; }\n.jsd-expert-meta { display: flex; gap: 24px; border-block: 1px solid var(--dsw-alias-border-l1); padding: 14px 0; margin-top: 20px; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-expert-detail h4 { font-size: 14px; margin: 24px 0 6px; }\n.jsd-expert-note { color: var(--dsw-alias-label-secondary); font-size: 12px; margin: 8px 0 12px; }\n.jsd-expert-examples { display: grid; gap: 8px; }\n.jsd-expert-examples .jsd-expert-button { justify-content: space-between; gap: 16px; padding: 12px; background: var(--dsw-alias-interactive-bg-hover); border-radius: 10px; font-size: 13px; line-height: 1.6; }\n.jsd-expert-examples .jsd-expert-button > span:last-child { color: var(--dsw-alias-label-secondary); flex-shrink: 0; }\n.jsd-expert-role { color: var(--dsw-alias-label-secondary); font-size: 13px; margin-top: 24px; }\n.jsd-expert-role summary { cursor: pointer; }\n.jsd-expert-role p { margin-top: 8px; white-space: pre-wrap; }\n.jsd-expert-config dl { display: grid; grid-template-columns: 72px minmax(0,1fr); gap: 14px 16px; margin: 16px 0; font-size: 13px; }\n.jsd-expert-config dt { color: var(--dsw-alias-label-secondary); }\n.jsd-expert-config dd { margin: 0; overflow-wrap: anywhere; }\n.jsd-expert-config dd p { margin: 4px 0 0; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-expert-config ul { margin: 0; padding-left: 16px; }\n.jsd-expert-config li + li { margin-top: 6px; }\n.jsd-expert-empty { padding: 32px 16px; text-align: center; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; }\n.jsd-expert-error { padding: 10px 12px; margin: 8px 0 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; color: var(--dsw-alias-state-error-primary); }\n.jsd-expert-selector { display: flex; align-items: center; min-width: 0; }\n.jsd-expert-selector > span { font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.jsd-expert-selector .jsd-expert-button { white-space: nowrap; font-size: 12px; padding: 4px 6px; }\n.jsd-expert-selector .jsd-expert-clear, .jsd-expert-picker-row .jsd-expert-clear {\n  width: 18px; height: 18px; min-height: 18px; padding: 0; margin: 0;\n  flex: 0 0 18px; gap: 0; border: 0; border-radius: 50%;\n  color: var(--dsw-alias-label-secondary); background: transparent; box-shadow: none; opacity: 0; pointer-events: none;\n  transition: opacity .12s ease;\n}\n.jsd-expert-selector .jsd-expert-clear svg, .jsd-expert-picker-row .jsd-expert-clear svg { width: 12px; height: 12px; flex: none; }\n.jsd-expert-selector[data-selected='true'] { gap: 2px; padding-inline-end: 2px; }\n.jsd-expert-selector > .jsd-expert-clear { position: static; margin-inline-start: -2px; }\nbody[data-jsd-workbench] [data-composer-card] .jsd-expert-selector > .jsd-expert-clear {\n  background: transparent; color: var(--dsw-alias-label-secondary); box-shadow: none;\n}\n.jsd-expert-selector:hover > .jsd-expert-clear,\n.jsd-expert-selector:focus-within > .jsd-expert-clear,\n.jsd-expert-picker-row:hover > .jsd-expert-clear,\n.jsd-expert-picker-row:focus-within > .jsd-expert-clear { opacity: .65; pointer-events: auto; }\n.jsd-expert-selector .jsd-expert-clear:hover:not(:disabled), .jsd-expert-picker-row .jsd-expert-clear:hover:not(:disabled),\n.jsd-expert-clear:focus-visible { opacity: 1; background: transparent; }\n.jsd-expert-picker-row { position: relative; }\n.jsd-expert-picker-row[data-current='true'] > div > button { padding-inline-end: 32px; }\n.jsd-expert-picker-row > .jsd-expert-row-clear { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); }\n@media (pointer: coarse) {\n  .jsd-expert-selector .jsd-expert-clear, .jsd-expert-picker-row .jsd-expert-clear { opacity: .65; pointer-events: auto; }\n}\n.jsd-expert-quick-menu { width: 300px; max-width: calc(100vw - 32px); }\n.jsd-expert-quick { padding: 4px; font: 13px/1.6 var(--dsw-font-family); }\n.jsd-expert-quick input { width: 100%; margin-bottom: 8px; }\n.jsd-expert-quick p { padding-inline: 8px; }\n.jsd-expert-welcome { color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); padding: 12px 0; }\n.jsd-expert-welcome .jsd-expert-identity { margin-bottom: 16px; }\n.jsd-expert-welcome p { color: var(--dsw-alias-label-secondary); font-size: 12px; }\n@container (max-width: 1050px) { .jsd-expert-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }\n@container (max-width: 640px) {\n  .jsd-expert-page-header { padding: 24px 20px 16px; padding-left: max(20px, var(--dsh-frame-leading-clearance, 0px)); flex-wrap: wrap; }\n  .jsd-expert-page-header input { width: 100%; }\n  .jsd-experts { padding: 12px 20px 24px; }\n  .jsd-expert-heading { align-items: flex-start; flex-direction: column; gap: 12px; }\n  .jsd-expert-grid { grid-template-columns: minmax(0,1fr); }\n  .jsd-expert-categories { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }\n  .jsd-expert-categories::-webkit-scrollbar { display: none; }\n  .jsd-expert-categories .jsd-expert-button { flex-shrink: 0; }\n}\n@media (max-width: 640px) {\n  .jsd-expert-button { min-height: 44px; }\n  .jsd-expert-identity { flex-wrap: wrap; }\n  .jsd-expert-detail .jsd-expert-primary { width: 100%; }\n}\n.jsd-session-memory > p { margin: 0; color: var(--dsw-alias-label-secondary); }\n.jsd-session-memory .jsd-memory-switch { min-height: 64px; padding-block: 10px; gap: 16px; }\n.jsd-session-memory .jsd-memory-switch + .jsd-memory-switch { border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-session-memory .jsd-memory-feedback { margin: 8px 0 0; overflow-wrap: anywhere; }\n@container jsd-memory (max-width: 520px) {\n  .jsd-memory-header > div { gap: 12px; }\n  .jsd-memory-settings h2 { font-size: 22px; }\n  .jsd-memory-controls { padding-inline: 14px; }\n  .jsd-memory-switch { gap: 16px; }\n  .jsd-memory-switch-copy { max-width: calc(100% - 52px); }\n  .jsd-memory-entry { grid-template-columns: minmax(0, 1fr); gap: 4px; }\n  .jsd-memory-entry-actions { justify-self: end; margin-top: -6px; }\n  .jsd-memory-empty { padding: 18px; }\n  .jsd-memory-editor { padding: 14px; }\n  .jsd-memory-editor-footer > span { flex-basis: 100%; }\n}\n@media (max-width: 520px) {\n  .jsd-memory-settings .jsd-memory-button, .jsd-session-memory .jsd-memory-button { min-height: 44px; }\n  .jsd-memory-settings .jsd-memory-source { min-height: 44px; }\n  .jsd-memory-notice { align-items: flex-start; }\n}\n@media (prefers-reduced-motion: reduce) {\n  .jsd-memory-settings .jsd-memory-button, .jsd-session-memory .jsd-memory-button { transition: none; }\n  .jsd-memory-settings .jsd-memory-button:active:not(:disabled), .jsd-session-memory .jsd-memory-button:active:not(:disabled) { transform: none; }\n}\n/* Enterprise visual layer. Select native public data attributes and our own\n   slots only; upstream CSS-module names and interaction state stay untouched. */\n/* Keep one primary action while the native submission awaits acknowledgement.\n   The sending button stays in place and becomes Stop when admission completes. */\nbody[data-jsd-workbench] [data-composer-card] button:has(> svg > rect):has(~ button[data-sending]) {\n  display: none;\n}\n/* The server does not expose desktop Explorer or physical transcript moves. */\nbody[data-jsd-workbench] div:has(> [data-dsham-open-explorer=\"true\"]),\nbody[data-jsd-workbench] .dsham_moveSessionWrap {\n  display: none;\n}\nbody[data-jsd-workbench] {\n  --dsh-font-family-text-default: 'Noto Sans SC Variable', 'Microsoft YaHei UI', 'PingFang SC', 'Segoe UI', sans-serif;\n  --dsw-font-family-brand: var(--dsw-font-family);\n  --dsw-radius-panel: 20px;\n  --jsd-focus: #262626;\n  --jsd-action: #171717;\n  --jsd-action-hover: #303030;\n  --jsd-action-active: #0a0a0a;\n  --jsd-on-action: #ffffff;\n  --jsd-composer-shadow: rgb(0 0 0 / 4%);\n  --jsd-workspace-wash: none;\n}\n\nbody[data-jsd-workbench][data-ds-dark-theme] {\n  --jsd-focus: #e5e5e5;\n  --jsd-action: #f5f5f5;\n  --jsd-action-hover: #dedede;\n  --jsd-action-active: #d4d4d4;\n  --jsd-on-action: #171717;\n  --jsd-composer-shadow: rgb(0 0 0 / 18%);\n  --jsd-workspace-wash: none;\n}\n\nbody[data-jsd-workbench] [data-conversation-content] {\n  background-image: var(--jsd-workspace-wash);\n}\n\nbody[data-jsd-workbench] [data-conversation-content]:has([data-chat-flow-kind]) {\n  background-image: none;\n}\n\n/* Strong state marks retain inverse ink. The primary-button foreground must\n   not turn a checked switch thumb or a completed step into unreadable marks. */\nbody[data-jsd-workbench] :is([role='switch'], [role='checkbox']) {\n  --dsw-alias-label-primary-foreground: var(--dsw-alias-label-primary-inverted);\n}\nbody[data-jsd-workbench] span[data-state='done'][aria-hidden='true']:has(> svg) {\n  color: var(--dsw-alias-label-primary-inverted);\n}\n\n/* Native send/stop controls have fixed white glyphs upstream. Match only their\n   public composer/ARIA contract, never generated CSS-module class names. */\nbody[data-jsd-workbench] [data-composer-card] button:not([aria-expanded]):not(.jsd-expert-clear):is([aria-busy], :has(> svg > rect[width='10'][height='10'])),\nbody[data-jsd-workbench] .jsd-continue-action {\n  color: var(--jsd-on-action);\n  background: var(--jsd-action);\n  box-shadow: none;\n}\nbody[data-jsd-workbench] [data-composer-card] button:not([aria-expanded]):not(.jsd-expert-clear):is([aria-busy], :has(> svg > rect[width='10'][height='10'])):hover:not(:disabled),\nbody[data-jsd-workbench] .jsd-continue-action:hover:not(:disabled) {\n  background: var(--jsd-action-hover);\n}\nbody[data-jsd-workbench] [data-composer-card] button:not([aria-expanded]):not(.jsd-expert-clear):is([aria-busy], :has(> svg > rect[width='10'][height='10'])):active:not(:disabled),\nbody[data-jsd-workbench] .jsd-continue-action:active:not(:disabled) {\n  background: var(--jsd-action-active);\n}\n\nbody[data-jsd-workbench] [data-composer-card] {\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);\n  box-shadow: 0 4px 24px var(--jsd-composer-shadow), 0 0 0 1px var(--dsw-alias-border-l2);\n  transition: box-shadow 160ms ease;\n}\n\nbody[data-jsd-workbench] [data-composer-card]:focus-within {\n  box-shadow: 0 4px 24px var(--jsd-composer-shadow), 0 0 0 1px var(--jsd-focus), 0 0 0 4px color-mix(in srgb, var(--jsd-focus) 12%, transparent);\n}\n\n.jsd-brand-mark {\n  display: inline-flex;\n  flex: none;\n  color: var(--dsw-alias-state-business-primary);\n}\n\n.jsd-brand-mark img { display: block; }\n.jsd-welcome-description { display: none; }\n.jsd-business-tool .jsd-tool-header {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  line-height: calc(24px + var(--dsh-content-font-delta, 0px));\n}\n.jsd-business-tool .jsd-tool-header-content { min-width: 0; overflow: hidden; }\n.jsd-tool-summary {\n  display: block;\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.jsd-tool-content {\n  padding: 8px 24px;\n  font: var(--dsh-content-font-size, 14px)/1.75 var(--dsw-font-family);\n  overflow-wrap: anywhere;\n}\n.jsd-tool-content p { margin: 0 0 8px; }\n.jsd-brand-name { font-weight: 600; letter-spacing: -.02em; }\n.jsd-page-title {\n  margin: 0 20px 0 0;\n  padding-inline-start: max(0px, calc(var(--dsh-frame-leading-clearance, 0px) - 20px));\n  font: 600 18px/30px var(--dsw-font-family);\n  color: var(--dsw-alias-label-primary);\n  white-space: nowrap;\n}\n\n.jsd-starters {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n  margin-block: 12px;\n  margin-inline: var(--dsh-composer-side-clearance, 16px);\n}\n.jsd-starters button {\n  display: grid;\n  align-content: start;\n  justify-items: start;\n  gap: 8px;\n  min-width: 0;\n  padding: 20px 18px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 12px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n  transition: border-color 160ms ease, box-shadow 160ms ease;\n}\n.jsd-starters button:hover {\n  border-color: var(--jsd-focus);\n  box-shadow: 0 3px 12px var(--jsd-composer-shadow);\n}\n.jsd-starters button:focus-visible {\n  outline: 2px solid var(--jsd-focus);\n  outline-offset: 3px;\n}\n.jsd-starters button:disabled { opacity: .5; cursor: default; }\n.jsd-starter-art { display: block; width: 36px; height: 36px; margin-bottom: 10px; }\n.jsd-starter-art svg { display: block; width: 100%; height: 100%; }\n.jsd-starters strong { font-size: 14px; line-height: 20px; font-weight: 500; }\n.jsd-starter-description { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; text-wrap: pretty; }\n\n.jsd-nav {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  width: 100%;\n  padding: 10px 4px;\n  border-top: 1px solid var(--dsw-alias-border-l1);\n  box-sizing: border-box;\n}\n\n.jsd-nav a {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-height: 42px;\n  padding: 0 8px;\n  border-radius: var(--dsw-radius-sm);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 14px;\n  line-height: 22px;\n  text-decoration: none;\n  transition: background-color 160ms ease, color 160ms ease;\n}\n\n.jsd-nav a:hover {\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.jsd-nav a:focus-visible,\n.jsd-resource a:focus-visible,\n.jsd-continue-action:focus-visible {\n  outline: 2px solid var(--jsd-focus);\n  outline-offset: 2px;\n}\n\n.jsd-nav[data-wide='false'] { grid-template-columns: 1fr; padding-inline: 0; }\n.jsd-nav[data-wide='false'] a { justify-content: center; padding: 0; }\n.jsd-nav svg { flex: none; width: 16px; height: 16px; }\n\n.jsd-resource {\n  padding: 24px;\n  font: var(--dsh-content-font-size, 14px)/1.8 var(--dsw-font-family);\n  overflow: auto;\n  height: 100%;\n  box-sizing: border-box;\n  color: var(--dsw-alias-label-primary);\n}\n.jsd-resource h2 { margin: 0 0 12px; font-size: 20px; font-weight: 600; }\n.jsd-resource pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }\n.jsd-resource section { margin-block: 20px; }\n.jsd-resource a { color: var(--dsw-alias-link); }\n.jsd-resource small { color: var(--dsw-alias-label-secondary); }\n.jsd-original { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }\n.jsd-original-pdf { display: flex; flex: 1; min-height: 0; flex-direction: column; }\n.jsd-original-pdf[hidden] { display: none; }\n.jsd-pdf-panes { display: flex; flex: 1; min-width: 0; min-height: 0; }\n.jsd-pdf-panes > .jsd-original-pdf { min-width: 0; }\n.jsd-pdf-panes[data-comparing] > .jsd-original-pdf + .jsd-original-pdf {\n  border-inline-start: 1px solid var(--dsw-alias-border-l1);\n}\n.jsd-pdf-panes[data-comparing] > .jsd-original-pdf + .jsd-original-pdf [data-document-zoom-controls] {\n  display: none;\n}\n.jsd-pdf-pane-label {\n  padding: 4px 10px;\n  font-size: 12px;\n  color: var(--dsw-alias-label-secondary);\n}\n.jsd-translation-modes .jsd-pdf-mode-button { display: grid; place-items: center; width: 28px; height: 26px; padding: 0; }\n.jsd-compare-button > span { display: block; width: 14px; height: 11px; border: 1px solid currentColor; border-radius: 2px; }\n.jsd-compare-button > span::before { content: \"\"; display: block; width: 1px; height: 100%; margin: auto; background: currentColor; }\n.jsd-translation-modes { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; }\n.jsd-translation-modes button, .jsd-translation-action { padding: 3px 7px; border-radius: 4px; }\n.jsd-translation-modes button, .jsd-translation-actions button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }\n.jsd-translation-modes button:hover { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-translation-modes button[aria-pressed=\"true\"], .jsd-translation-action:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.jsd-translation-actions .jsd-translation-action:disabled { color: var(--dsw-alias-label-secondary); cursor: default; }\n.jsd-pdf-languages { position: relative; border-inline-start: 1px solid var(--dsw-alias-border-l1); }\n.jsd-pdf-languages summary {\n  display: grid;\n  place-items: center;\n  width: 25px;\n  height: 26px;\n  border-radius: 4px;\n  list-style: none;\n  cursor: pointer;\n}\n.jsd-pdf-languages summary::-webkit-details-marker { display: none; }\n.jsd-pdf-languages summary:hover, .jsd-pdf-languages[open] summary {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.jsd-pdf-languages summary span {\n  width: 5px;\n  height: 5px;\n  margin-block-start: -3px;\n  border: solid currentColor;\n  border-width: 0 1px 1px 0;\n  transform: rotate(45deg);\n}\n.jsd-pdf-language-form {\n  position: absolute;\n  z-index: 2;\n  inset-block-start: calc(100% + 6px);\n  inset-inline-end: 0;\n  display: grid;\n  gap: 8px;\n  width: 168px;\n  padding: 10px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 6px;\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-pdf-language-form label, .jsd-pdf-language-field { display: grid; grid-template-columns: 4em minmax(0,1fr); align-items: center; gap: 8px; }\n.jsd-pdf-language-field > div { position: relative; }\n.jsd-pdf-language-form .jsd-pdf-language-trigger {\n  width: 100%;\n  text-align: start;\n}\n.jsd-pdf-language-trigger::after { content: \"⌄\"; float: inline-end; }\n.jsd-pdf-language-menu {\n  position: absolute;\n  z-index: 3;\n  inset-inline-end: 0;\n  inset-block-start: calc(100% + 4px);\n  min-width: max(100%, 136px);\n  padding: 4px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 6px;\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-pdf-language-items { max-height: min(210px, 36vh); overflow: auto; }\n.jsd-pdf-language-menu button { display: block; width: 100%; text-align: start; }\n.jsd-pdf-language-form .jsd-pdf-language-menu button:not(:hover):not([aria-pressed=\"true\"]) { background: transparent; }\n.jsd-pdf-language-form .jsd-pdf-more-languages { border-top: 1px solid var(--dsw-alias-border-l2); }\n.jsd-translation-actions .jsd-translation-action {\n  display: grid;\n  place-items: center;\n  min-width: 68px;\n  height: 26px;\n  padding: 0 6px;\n  white-space: nowrap;\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.jsd-pdf-language-form select, .jsd-pdf-page-range input {\n  min-width: 0;\n  padding: 4px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 4px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: inherit;\n  font: inherit;\n}\n.jsd-pdf-page-range { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 6px; }\n.jsd-pdf-language-form button {\n  justify-self: end;\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.jsd-pdf-language-form button:disabled { opacity: .5; cursor: default; }\n.jsd-pdf-batch-progress {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 8px;\n  padding: 5px 16px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n.jsd-pdf-batch-progress button {\n  padding: 2px 4px;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-link);\n  font: inherit;\n  cursor: pointer;\n}\n.jsd-translation-feedback { padding: 4px 12px; font-size: 12px; color: var(--dsw-alias-label-secondary); }\n.jsd-pdf-translation-confirmation {\n  box-sizing: border-box;\n  width: min(360px, calc(100vw - 32px));\n  padding: 18px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 8px;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n}\n.jsd-pdf-translation-confirmation::backdrop { background: rgb(0 0 0 / 25%); }\n.jsd-pdf-translation-confirmation h2 { margin: 0; font-size: 16px; }\n.jsd-pdf-translation-confirmation p { margin: 8px 0 16px; }\n.jsd-pdf-translation-confirmation > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }\n.jsd-pdf-translation-confirmation button {\n  min-height: 30px;\n  padding: 4px 10px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 4px;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n}\n.jsd-pdf-translation-confirmation button:last-child { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-original-toolbar {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);\n  align-items: center;\n  gap: 8px;\n  padding: 12px 16px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-1);\n  font-size: 13px;\n}\n.jsd-original-toolbar > .jsd-translation-modes { grid-column: 2; justify-self: center; }\n.jsd-translation-actions {\n  grid-column: 3;\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  justify-self: end;\n}\n@container (max-width: 380px) {\n  .jsd-original-toolbar { grid-template-columns: minmax(0, 1fr) auto; }\n  .jsd-original-toolbar > .jsd-translation-modes { grid-column: 1 / -1; grid-row: 2; }\n  .jsd-translation-actions { grid-column: 2; grid-row: 1; }\n}\n.jsd-chat-translation {\n  display: inline-flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 4px 8px;\n  margin-block-start: 4px;\n  padding: 2px 6px;\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-interactive-bg-hover);\n  font-size: 12px;\n}\n.jsd-translation-meter {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding-inline: 6px;\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.jsd-translation-meter progress {\n  width: 40px;\n  height: 4px;\n  accent-color: currentColor;\n}\n.jsd-chat-translation > button {\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n}\n.jsd-original-toolbar .jsd-original-download {\n  display: inline-grid;\n  flex: none;\n  align-self: center;\n  place-items: center;\n  width: 24px;\n  height: 24px;\n  border-radius: var(--dsw-radius-sm);\n  color: var(--dsw-alias-label-secondary);\n  text-decoration: none;\n}\n.jsd-original-toolbar .jsd-original-download:hover {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n.jsd-original-download:focus-visible {\n  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -2px;\n}\n/* Keep the native primary action's layout seat; the empty paused state uses\n   the input extension to place Continue in that same seat. */\nbody[data-jsd-workbench] [data-composer-card]:has(.jsd-continue-action) button[aria-busy]:disabled:not([aria-expanded]):not(.jsd-continue-action) {\n  visibility: hidden;\n}\n.jsd-continue-action {\n  position: absolute;\n  right: 8px;\n  bottom: 8px;\n  z-index: 1;\n  display: grid;\n  place-items: center;\n  width: 34px;\n  height: 34px;\n  padding: 0;\n  border: 0;\n  border-radius: 999px;\n  corner-shape: round;\n  background: var(--jsd-action);\n  color: var(--jsd-on-action);\n  cursor: pointer;\n}\n.jsd-continue-action > svg:not(.jsd-continue-spinner) { transform: scale(1.5); }\n.jsd-continue-action:hover:not(:disabled) { background: var(--jsd-action-hover); }\n.jsd-continue-action:disabled { opacity: .4; cursor: default; }\n.jsd-continue-action[aria-busy='true']:disabled { opacity: 1; cursor: progress; }\n.jsd-continue-spinner { animation: jsd-continue-spin 800ms linear infinite; }\n@keyframes jsd-continue-spin { to { transform: rotate(360deg); } }\n\n/* Group the empty welcome and input in the native composer's slots.\n   Keep the input mounted and keep active conversations under native geometry.\n   Public slot/data attributes are used instead of generated CSS-module names. */\n@media (min-width: 1024px) {\n  body[data-jsd-workbench] { margin: 0; padding: 0; box-sizing: border-box; background: var(--dsw-alias-bg-base); }\n  body[data-jsd-workbench] #root {\n    box-sizing: border-box;\n    height: 100dvh;\n    min-height: 0;\n    overflow: hidden;\n    border: 0;\n    border-radius: 0;\n    box-shadow: none;\n  }\n  body[data-jsd-workbench] #root > div { height: 100%; min-height: 0; }\n  body[data-jsd-workbench] [data-conversation-content] { background-color: var(--dsw-alias-bg-layer-1); }\n  body[data-jsd-workbench] [data-content-phase='hero'] { --dsh-composer-card-max-width: 700px; }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-conversation-scroll] { justify-content: flex-start; }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-composer-seat] { flex: 1; }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-chain-overlay-fallback='conversation.composer'] > div {\n    flex: 1;\n    min-height: 580px;\n    justify-content: center;\n    padding: 20px 0 32px;\n  }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-chain-overlay-fallback='conversation.composer'] > div > div:has([data-slot='conversation.hero.brand.mark']) {\n    height: auto;\n    flex: none;\n    margin: 0;\n  }\n  body[data-jsd-workbench] [data-content-phase='hero'] [data-chain-overlay-fallback='conversation.composer'] > div:has(.jsd-starters) > div:has([data-slot='conversation.hero.brand.mark']) { margin-bottom: 16px; }\n  body[data-jsd-workbench] div:has(> span > [data-slot='conversation.hero.brand.mark']) { flex-direction: column; gap: 24px; font-size: 24px; line-height: 34px; font-weight: 600; }\n  body[data-jsd-workbench] .jsd-hero-mark { padding: 12px; border-radius: 24px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 8px 32px var(--jsd-composer-shadow); }\n  body[data-jsd-workbench] .jsd-hero-mark img { width: 48px; height: 48px; }\n  body[data-jsd-workbench] .jsd-starters { flex: none; margin-block: 0 16px; padding-bottom: 0; gap: 12px; }\n  .jsd-starters .jsd-welcome-description { display: block; grid-column: 1 / -1; margin: -4px 0 20px; color: var(--dsw-alias-label-secondary); font-size: 14px; line-height: 24px; text-align: center; }\n  body[data-jsd-workbench] .jsd-starters button { gap: 8px; min-height: 126px; padding: 18px; border-color: var(--dsw-alias-border-l1); border-radius: 14px; box-shadow: 0 3px 14px var(--jsd-composer-shadow); }\n  body[data-jsd-workbench] .jsd-starters button:hover:not(:disabled) { border-color: var(--dsw-alias-border-l4); background: var(--dsw-alias-bg-layer-1); box-shadow: 0 6px 24px var(--jsd-composer-shadow); }\n  .jsd-starters .jsd-starter-art { width: 30px; height: 30px; margin-bottom: 4px; }\n  body[data-jsd-workbench] [data-composer-card] { border-radius: 16px; }\n  body[data-jsd-workbench] [data-slot='sidebar.brand.mark'] .jsd-brand-mark { margin-inline-end: 8px; }\n  body[data-jsd-workbench] .jsd-brand-name { font-size: 14px; }\n  body[data-jsd-workbench] .jsd-page-title { font-size: 14px; font-weight: 500; color: var(--dsw-alias-label-secondary); }\n}\n\n@media (max-width: 767px) {\n  .jsd-starters { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-block: 6px; }\n  .jsd-starters button { grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 1px 12px; padding: 12px 14px; }\n  .jsd-starter-art { grid-row: span 2; width: 30px; height: 30px; margin: 0; }\n  .jsd-page-title { font-size: 16px; margin-right: 8px; }\n  .jsd-resource { padding: 16px; }\n  .jsd-nav a { min-height: 44px; }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  body[data-jsd-workbench] [data-composer-card], .jsd-nav a, .jsd-starters button { transition: none; }\n  .jsd-continue-spinner { animation: none; }\n}\n\n/* Citation chrome stays inline; the native message owns all layout and media. */\n.jsd-cited-answer { display: contents; }\nbody[data-jsd-workbench] .jsd-cited-answer code[data-dsh-markdown-file-mention] {\n  display: inline;\n  font: inherit;\n  font-size: inherit !important;\n  background: none;\n  border: 0;\n  padding: 0;\n}\nbody[data-jsd-workbench] :is(\n  a[data-dsh-web-source],\n  a.jsd-source-link,\n  button[data-ref-chip=\"file\"]\n) {\n  display: inline-block;\n  box-sizing: border-box;\n  max-width: min(100%, 28em);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: var(--dsw-alias-label-secondary, inherit);\n  background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12));\n  border: 0;\n  border-radius: 5px;\n  cursor: pointer;\n  font-family: inherit;\n  font-size: .78em;\n  font-weight: 400;\n  line-height: 1.65;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  vertical-align: middle;\n  text-decoration: none;\n  padding: 1px 7px;\n  margin-inline: 2px;\n\n  & > svg { display: none; }\n  &:hover { color: var(--dsw-alias-label-primary, inherit); text-decoration: none; }\n  &:focus-visible {\n    text-decoration: none;\n    outline: 2px solid var(--dsw-alias-label-secondary, currentColor);\n    outline-offset: 2px;\n  }\n}\nbody[data-jsd-workbench] [data-web=\"fetch\"] > a[data-dsh-web-source] {\n  align-self: flex-start;\n}\nbody[data-jsd-workbench] .jsd-briefing-period,\nbody[data-jsd-workbench] .jsd-briefing-entry-error {\n  font-size: 12px;\n  line-height: 1.7;\n  white-space: normal;\n  overflow-wrap: anywhere;\n}\n\n/* The experiment and spectrum pickers share the native modal and workbench tokens. */\n.jsd-business-picker-tabs {\n  display: flex; flex: none; gap: 4px; margin: 0 24px 14px; padding: 3px;\n  align-self: flex-start; max-width: calc(100% - 48px); overflow-x: auto;\n  border-radius: 8px; background: var(--dsw-alias-bg-layer-2);\n}\n.jsd-business-picker-tabs button {\n  flex: none; min-width: 66px; min-height: 32px; padding: 4px 12px; border: 1px solid transparent;\n  border-radius: 6px; color: var(--dsw-alias-label-secondary); background: transparent;\n  font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer;\n}\n.jsd-business-picker-tabs button[aria-selected=\"true\"] {\n  border-color: var(--dsw-alias-border-l2);\n  color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-1); font-weight: 500;\n}\n.jsd-business-picker-tabs button:hover:not([aria-selected=\"true\"]):not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-business-picker-tabs button:focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: -2px; }\n.jsd-business-picker-panel:not([hidden]) { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }\n.jsd-spectrum-dialog {\n  width: min(816px, 100%); max-height: 100%; gap: 0; padding: 0;\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-spectrum-picker { min-height: 0; overflow: hidden; }\n.jsd-spectrum-picker > :first-child { flex: none; padding: 18px 20px 14px 24px; }\n.jsd-spectrum-picker > :first-child h2 { font-size: 20px; font-weight: 600; line-height: 28px; }\n.jsd-spectrum-picker > :first-child button { width: 32px; height: 32px; }\n.jsd-spectrum-picker > div + div { min-height: 0; margin: 0; padding: 0; }\n.jsd-spectrum-workspace { min-height: 0; overflow: auto; overscroll-behavior: contain; }\n.jsd-spectrum-filters {\n  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 10rem) auto;\n  gap: 8px; padding: 0 24px 14px;\n}\n.jsd-spectrum-workspace :is(.jsd-spectrum-filters, .jsd-spectrum-filter-fields) :is(input, select) {\n  box-sizing: border-box; width: 100%; min-width: 0; min-height: 40px; padding: 7px 11px;\n  border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; font: inherit; font-size: 14px; color: inherit;\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-spectrum-workspace input::placeholder { color: var(--dsw-alias-label-secondary); opacity: 1; }\n.jsd-spectrum-filter-actions { display: flex; gap: 6px; }\n.jsd-spectrum-filter-actions button { min-width: 40px; min-height: 40px; padding: 0 8px; border-color: var(--dsw-alias-border-l2); white-space: nowrap; }\n.jsd-spectrum-filter-toggle { justify-content: flex-start; min-width: 88px; }\n.jsd-spectrum-filter-toggle[aria-expanded=\"true\"] { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-spectrum-filter-count { min-width: 1ch; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }\n.jsd-spectrum-filter-fields:not([hidden]) {\n  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 0 24px 14px;\n}\n.jsd-spectrum-filter-fields label { display: grid; min-width: 0; gap: 4px; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n.jsd-spectrum-filter-fields label :is(input, select) { color: var(--dsw-alias-label-primary); }\n.jsd-spectrum-filter-group { grid-column: 1 / -1; min-width: 0; padding: 0; margin: 0; border: 0; }\n.jsd-spectrum-filter-group legend { padding: 0; margin-bottom: 5px; font-size: 12px; color: var(--dsw-alias-label-primary); }\n.jsd-spectrum-filter-group > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }\n.jsd-spectrum-search { position: relative; min-width: 0; }\n.jsd-spectrum-search > svg {\n  position: absolute; inset-inline-start: 12px; top: 12px; color: var(--dsw-alias-label-secondary);\n  pointer-events: none;\n}\n.jsd-spectrum-filters .jsd-spectrum-search > svg + input { padding-inline-start: 36px; }\n.jsd-spectrum-picker :is(input, select):focus-visible { outline: 2px solid var(--jsd-focus); outline-offset: -2px; }\n.jsd-spectrum-results {\n  display: flex; flex-direction: column; min-width: 0; min-height: 0;\n  height: clamp(238px, 42dvh, 342px); border-top: 1px solid var(--dsw-alias-border-l2);\n}\n.jsd-spectrum-results[data-compact=\"true\"] { height: 194px; }\n.jsd-spectrum-pane-header {\n  display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px;\n  min-height: 43px; padding: 0 20px; color: var(--dsw-alias-label-secondary);\n  font-size: 12px; font-variant-numeric: tabular-nums;\n}\n.jsd-spectrum-pane-header h3 { margin: 0; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600; }\n.jsd-spectrum-results > .jsd-spectrum-pane-header { justify-content: flex-start; gap: 10px; padding-inline-start: 22px; }\n.jsd-spectrum-results-total { margin-inline-start: auto; white-space: nowrap; }\n.jsd-spectrum-chart-list {\n  flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 7px 8px 12px;\n}\n.jsd-spectrum-chart {\n  box-sizing: border-box; display: flex; align-items: flex-start; gap: 10px; min-height: 48px; margin: 1px 0;\n  padding: 9px 10px; border-radius: 7px; cursor: pointer;\n}\n.jsd-spectrum-chart:hover, .jsd-spectrum-chart[data-selected=\"true\"] { background: var(--dsw-alias-interactive-bg-hover); }\n.jsd-spectrum-chart[data-selected=\"true\"]:hover { background: var(--dsw-alias-interactive-bg-active); }\n.jsd-spectrum-chart:has(input:disabled) { cursor: default; }\n.jsd-spectrum-chart > input, .jsd-spectrum-page-checkbox { flex: none; width: 15px; height: 15px; }\n.jsd-spectrum-chart > input { margin: 3px 0 0; }\n.jsd-spectrum-page-checkbox { margin: 0; cursor: pointer; }\n.jsd-spectrum-page-checkbox:disabled { cursor: default; }\n.jsd-spectrum-picker input[type=\"checkbox\"] { accent-color: var(--dsw-alias-button-primary-fill); }\n.jsd-spectrum-chart > span { min-width: 0; }\n.jsd-spectrum-chart strong, .jsd-spectrum-chart small { display: block; overflow-wrap: anywhere; }\n.jsd-spectrum-chart strong { font-size: 14px; line-height: 20px; font-weight: 500; }\n.jsd-spectrum-chart small, .jsd-spectrum-hint, .jsd-spectrum-empty { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; }\n.jsd-spectrum-chart small { margin-top: 2px; }\n.jsd-spectrum-empty { margin: 0; padding: 12px 8px; }\n.jsd-spectrum-pagination button {\n  flex: none; min-width: 30px; min-height: 30px; padding: 3px; color: var(--dsw-alias-label-secondary);\n}\n.jsd-spectrum-pagination {\n  display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 7px;\n  padding: 2px 16px 5px; color: var(--dsw-alias-label-secondary); font-size: 12px; font-variant-numeric: tabular-nums;\n}\n.jsd-spectrum-footer {\n  box-sizing: border-box; display: flex; flex: none; align-items: center; justify-content: space-between; gap: 10px 16px;\n  min-height: 63px; padding: 10px 24px; border-top: 1px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-bg-layer-1);\n}\n.jsd-spectrum-footer-summary { min-width: 0; display: grid; gap: 2px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.5; }\n.jsd-spectrum-actions { display: flex; flex: none; align-items: center; gap: 6px; }\n.jsd-spectrum-actions button { min-height: 38px; padding: 6px 14px; white-space: nowrap; }\n.jsd-spectrum-actions .jsd-expert-primary { min-width: 92px; }\n.jsd-spectrum-notice {\n  display: flex; align-items: center; gap: 8px; margin: 0 24px 12px; padding: 8px 10px;\n  border-radius: 7px; background: var(--dsw-alias-bg-layer-2); font-size: 13px; line-height: 1.5;\n}\n.jsd-spectrum-notice > span { min-width: 0; overflow-wrap: anywhere; }\n.jsd-spectrum-notice button { flex: none; }\n.jsd-spectrum-entry-error { font-size: 13px; line-height: 1.7; color: var(--dsw-alias-label-primary); }\n.jsd-spectrum-original { display: block; width: 100%; height: auto; object-fit: contain; }\n.jsd-spectrum-facts { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 16px; font-size: 13px; line-height: 1.7; margin-block: 20px; }\n.jsd-spectrum-facts dt { color: var(--dsw-alias-label-secondary); }\n.jsd-spectrum-facts dd { margin: 0; overflow-wrap: anywhere; }\n.jsd-spectrum-source-page { margin: 24px 0; }\n.jsd-spectrum-source-page figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; margin-bottom: 10px; }\n.jsd-spectrum-source-page img { display: block; width: 100%; height: auto; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: white; }\n.jsd-spectrum-picker button:disabled { opacity: .45; cursor: default; }\n@media (max-width: 640px) {\n  .jsd-business-picker-tabs { margin: 0 16px 12px; max-width: calc(100% - 32px); }\n  .jsd-business-picker-tabs button { min-width: 52px; padding-inline: 8px; }\n  .jsd-spectrum-picker > :first-child { padding: 14px 12px 12px 16px; }\n  .jsd-spectrum-picker > :first-child h2 { font-size: 18px; }\n  .jsd-spectrum-filters { grid-template-columns: minmax(0, 1fr) auto; padding: 0 16px 12px; }\n  .jsd-spectrum-search { grid-column: 1 / -1; }\n  .jsd-spectrum-filter-fields:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 16px 12px; }\n  .jsd-spectrum-results { height: clamp(169px, 37dvh, 285px); }\n  .jsd-spectrum-results[data-compact=\"true\"] { height: 155px; }\n  .jsd-spectrum-pane-header { min-height: 39px; padding: 0 16px; }\n  .jsd-spectrum-footer { min-height: 60px; flex-wrap: wrap; padding: 8px 16px; }\n  .jsd-spectrum-actions { margin-inline-start: auto; }\n  .jsd-spectrum-notice { margin-inline: 16px; }\n}\n\n.jsd-starter-owner { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }\n.jsd-starter-note { grid-column: 1 / -1; margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; text-align: center; }\n.jsd-starters[data-task-starts] button { grid-template-columns: minmax(0, 1fr); }\n.jsd-expert-summary { cursor: pointer; color: var(--dsw-alias-label-secondary); font-size: 12px; }\n\n\n/* Business lists and expert selection share a compact, flat working surface. */\n.jsd-expert-grid { display: flex; flex-direction: column; gap: 0; border-top: 1px solid var(--dsw-alias-border-l1); }\n.jsd-expert-card {\n  display: grid;\n  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr) auto;\n  column-gap: 20px;\n  row-gap: 6px;\n  padding: 16px 0;\n  border: 0;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  border-radius: 0;\n  box-shadow: none;\n}\n.jsd-expert-card-top { grid-column: 1; grid-row: 1 / 3; align-self: start; }\n.jsd-expert-card > p { grid-column: 2; margin: 0; min-height: 0; overflow-wrap: anywhere; }\n.jsd-expert-card .jsd-expert-tags { grid-column: 2; }\n.jsd-expert-card .jsd-expert-tags > span { padding: 0; background: transparent; font-size: 12px; }\n.jsd-expert-card .jsd-expert-tags > span + span::before { content: '·'; margin-right: 5px; }\n.jsd-expert-card-bottom { grid-column: 3; grid-row: 1 / 3; margin: 0; padding: 0; border: 0; align-self: center; }\n.jsd-expert-card .jsd-expert-avatar { width: 32px; height: 32px; border-radius: 0; background: transparent; }\n.jsd-expert-page-header input { max-width: 100%; }\n.jsd-expert-error { border: 0; border-left: 2px solid var(--dsw-alias-border-l2); background: transparent; overflow-wrap: anywhere; }\nbody[data-jsd-workbench] .jsd-starters button {\n  min-height: 68px;\n  padding: 12px;\n  border-radius: 6px;\n  border-color: var(--dsw-alias-border-l1);\n  box-shadow: none;\n}\nbody[data-jsd-workbench] .jsd-starters button:hover:not(:disabled) { box-shadow: none; }\nbody[data-jsd-workbench] .jsd-hero-mark { padding: 0; border-radius: 0; box-shadow: none; }\n@container (max-width: 720px) {\n  .jsd-expert-card { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }\n  .jsd-expert-card-top { grid-column: 1 / -1; grid-row: 1; }\n  .jsd-expert-card > p, .jsd-expert-card .jsd-expert-tags { grid-column: 1; }\n  .jsd-expert-card-bottom { grid-column: 2; grid-row: 2 / 4; }\n}\n@media (max-width: 767px) {\n  body[data-jsd-workbench] .jsd-starters button { min-height: 60px; }\n  .jsd-expert-card-bottom > .jsd-expert-button { min-height: 44px; }\n}\n\n/* Keep all expert and general starter cards structurally consistent. */\nbody[data-jsd-workbench] .jsd-starters[data-task-starts] button { align-content: start; gap: 6px; min-height: 100px; }\nbody[data-jsd-workbench] .jsd-starters[data-task-starts] button strong { font-size: 14px; line-height: 20px; }\nbody[data-jsd-workbench] .jsd-starters[data-task-starts] .jsd-starter-description { line-height: 20px; }\n.jsd-translation-reader-frame {\n  display: block;\n  width: 100%;\n  height: 100%;\n  flex: 1 1 auto;\n  min-height: 0;\n  border: 0;\n}\n\n.jsd-presentation-preview {\n  container-type: inline-size;\n  display: flex;\n  flex: 1 1 0;\n  flex-direction: column;\n  min-height: 0;\n  min-width: 0;\n}\n\n.jsd-presentation-toolbar {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);\n  align-items: center;\n  min-height: 38px;\n  gap: 4px 8px;\n  padding: 3px 8px;\n  border-bottom: 1px solid var(--dsw-alias-border-l1);\n  font: 13px/22px var(--dsw-font-family);\n}\n\n.jsd-presentation-toolbar > .jsd-translation-modes {\n  grid-column: 2;\n  justify-self: center;\n}\n\n.jsd-presentation-download {\n  grid-column: 3;\n  justify-self: end;\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  padding-inline: 4px;\n  color: inherit;\n  white-space: nowrap;\n}\n\n@container (max-width: 280px) {\n  .jsd-presentation-download {\n    grid-column: 1 / -1;\n  }\n}\n\n.jsd-presentation-panes {\n  display: grid;\n  flex: 1 1 0;\n  min-height: 0;\n  grid-template-columns: minmax(0, 1fr);\n}\n\n.jsd-presentation-panes[data-view=\"comparison\"] {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n}\n\n.jsd-presentation-pane {\n  min-height: 0;\n  min-width: 0;\n  overflow: hidden;\n}\n\n.jsd-presentation-panes[data-view=\"comparison\"] > .jsd-presentation-pane + .jsd-presentation-pane {\n  border-inline-start: 1px solid var(--dsw-alias-border-l1);\n}\n\n.jsd-presentation-status {\n  display: grid;\n  justify-items: center;\n  padding: 16px;\n}\n\n.jsd-translation-dock-marker { display: none; }\n.jsd-translation-transcript {\n  flex: 0 0 auto;\n  align-self: center;\n  width: var(--dsh-chat-content-width, calc(100% - 32px));\n  max-width: calc(100% - 24px);\n  padding-block: 12px;\n  min-width: 0;\n}\n\n.jsd-chat-translation-results {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 4px;\n  padding: 8px 0;\n}\n\n.jsd-chat-translation-results .jsd-chat-translation {\n  margin: 0;\n  overflow-wrap: anywhere;\n}\n\n.jsd-chat-translation-results a {\n  color: inherit;\n}\n\n[data-content-phase='hero'] [data-conversation-scroll]:has(> .jsd-translation-transcript) {\n  justify-content: flex-start;\n}\n\nbody[data-jsd-workbench] [data-content-phase='hero'] [data-conversation-scroll]:has(> .jsd-translation-transcript) [data-composer-seat] {\n  flex: 0 0 auto;\n  margin-top: auto;\n}\n\nbody[data-jsd-workbench] [data-content-phase='hero'] [data-conversation-scroll]:has(> .jsd-translation-transcript) [data-chain-overlay-fallback='conversation.composer'] > div {\n  min-height: 0;\n  padding-block: 8px 12px;\n}\n\n[data-content-phase='hero'] [data-conversation-scroll]:has(> .jsd-translation-transcript)\n  [data-chain-overlay-fallback='conversation.composer'] > div > div:has([data-slot='conversation.hero.brand.mark']),\n[data-content-phase='hero'] [data-conversation-scroll]:has(> .jsd-translation-transcript)\n  [data-chain-overlay-fallback='conversation.composer'] > div > div:has([data-slot='conversation.hero.brand.mark']) + div,\n[data-conversation-scroll]:has(> .jsd-translation-transcript) .jsd-starters {\n  display: none;\n}\n.jsd-translation-links {\n  margin: 0;\n  padding-inline-start: 1.25em;\n  overflow-wrap: anywhere;\n}\n\n.translation-multi {\n  display: grid;\n  gap: 12px;\n  min-width: 0;\n  color: inherit;\n  font-size: 13px;\n  line-height: 1.45;\n}\n.translation-multi-toolbar, .translation-multi-file, .translation-multi-languages,\n.translation-multi-fields, .translation-multi-footer {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 8px 12px;\n}\n.translation-multi-toolbar { justify-content: space-between; }\n.translation-multi-footer { justify-content: flex-end; }\n.translation-multi-list {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  max-height: min(42vh, 350px);\n  overflow: auto;\n  border-block: 1px solid color-mix(in srgb, currentColor 14%, transparent);\n}\n.translation-multi-row { padding: 9px 2px; overflow-wrap: anywhere; }\n.translation-multi-row + .translation-multi-row {\n  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);\n}\n.translation-multi-name { flex: 1 1 150px; }\n.translation-multi-status { color: color-mix(in srgb, currentColor 76%, transparent); }\n.translation-multi-error, .translation-multi-status[data-error='true'] { color: #b64c40; }\n.translation-multi-field { display: grid; gap: 3px; }\n.translation-multi input[type='number'] { width: 78px; }\n.translation-multi select, .translation-multi input[type='number'] {\n  max-width: 12rem;\n  min-height: 30px;\n  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);\n  border-radius: 5px;\n  background: Canvas;\n  color: CanvasText;\n  font: inherit;\n  padding: 2px 6px;\n}\n.translation-multi-options { margin: 5px 0 0 25px; }\n.translation-multi-options > summary { cursor: pointer; width: fit-content; }\n.translation-multi-fields { align-items: end; margin-top: 5px; }\n.translation-multi-select { width: 9rem; }\n.translation-multi a, .translation-multi-link {\n  color: var(--app-primary, var(--dsw-alias-link, #262626));\n  background: transparent;\n  border: 0;\n  cursor: pointer;\n  padding: 0;\n  font: inherit;\n}\n.translation-multi-primary {\n  min-height: 32px;\n  padding: 2px 12px;\n  border: 0;\n  border-radius: 6px;\n  background: var(--app-action, var(--dsw-alias-button-primary-fill, #171717));\n  color: var(--app-on-action, var(--dsw-alias-label-primary-foreground, #fff));\n  cursor: pointer;\n  font: inherit;\n}\n.translation-multi-primary:not(:disabled):hover {\n  background: var(--app-action-hover, var(--dsw-alias-button-primary-hover, #303030));\n}\n.translation-multi-primary:disabled { opacity: .5; cursor: default; }\n"};
   const sourceLinks = (()=>{/** Presentation only: retain immutable destinations and use the native Markdown renderer. */
 function shortSourceTitle(value = '') {
   return String(value).replace(/\.pdf$/i,'').replace(/^(?:PMC\d+|W\d+)[_\s-]+/i,'')
@@ -73,10 +73,11 @@ function sourceLinkLabel(label, url) {
   topic=shortSourceTitle(topic);
   return topic+(page&&/^[1-9]\d*$/.test(page)?' · 第'+page+'页':'');
 }
-function normalizeOriginalLinks(text, origin='http://localhost', renderLink, renderOtherLink) {
+function normalizeOriginalLinks(text, origin='http://localhost', renderLink, renderOtherLink, renderImage) {
   let base=null, fence=false;
   const address=String.raw`(?:jsd-resource:[A-Za-z0-9_-]{1,2048}|(?:https?:\/\/|\/(?:api\/v1|projects|experiments)\/)(?:\\[^\r\n]|[^\s<>\x60\x00()\\]|\((?:[^()\s]|\([^()\s]*\))*\))+)`;
   const definitionPattern=new RegExp(String.raw`^(\s{0,3}\[(?:\\.|[^\]\\])+\]:[ \t]*<?)(${address})(?=>|\s|$)`);
+  const wrappedLinkPattern=new RegExp(String.raw`^\[(?:\\.|[^\]\\])+\]\((${address})\)$`);
   return String(text).split('\n').map(line=>{
     if(/^\s*(```|~~~)/.test(line)){fence=!fence;return line;}
     if(fence) return line;
@@ -88,9 +89,27 @@ function normalizeOriginalLinks(text, origin='http://localhost', renderLink, ren
     const protectedLinks=[];
     const raw=value=>{const token='\u0000SOURCE'+protectedLinks.length+'\u0000';protectedLinks.push(value);return token;};
     const save=(label,url,title)=>raw(renderLink ? renderLink(label,url,title) : '['+labelText(label)+']('+url.href+')');
-    // Images and inline programs are content, never bibliographic references.
+    // Preserve code except when the model quotes a complete spectrum evidence link.
     line=line.replace(/(`+)([^`]*?)\1|!\[(?:\\.|[^\]\\])*\]\((?:\\.|[^)\\])*\)/g,
-      value=>/^`#page=[1-9]\d*`$/.test(value) ? value : raw(value));
+      (value,ticks,body)=>{
+        if(!ticks)return raw(renderImage?.(value) ?? value);
+        if(/^`#page=[1-9]\d*`$/.test(value))return value;
+        if(ticks==='`') {
+          const target=wrappedLinkPattern.exec(body)?.[1];
+          const url=target && originalAddress(target,origin);
+          if(url?.pathname.startsWith('/api/v1/agents/business/images/SPECTRUM/')) {
+            const locator=new URLSearchParams(url.hash.slice(1));
+            if(locator.get('page')===url.searchParams.get('page')
+              && /^[eq]?[a-f0-9]{24}$/.test(locator.get('evidence')||'')) {
+              try {
+                const ref=JSON.parse(url.searchParams.get('ref'));
+                if(typeof ref?.revision==='string' && ref.revision.trim())return body;
+              } catch {}
+            }
+          }
+        }
+        return raw(value);
+      });
     // A streaming Markdown destination must finish before it becomes a citation.
     line=line.replace(/\[(?:\\.|[^\]\\\n])*\]\([^\n)]*$/g,raw);
     const linkPattern=new RegExp(String.raw`(📄[ \t]*)?\[((?:\\.|[^\]\\\n])*)\]\(\s*<?(${address})>?(?:[ \t]+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'))?\s*\)`,'g');
@@ -190,7 +209,7 @@ function explicitCitationLabel(label, title) {
 
 /** A display projection only; stored answers and immutable evidence URLs are untouched. */
 function projectSourceBlocks(blocks, origin='http://localhost', names=new Map()) {
-  const sources=[], links=[], byDocument=new Map(), citations=[], otherCitations=[];
+  const sources=[], links=[], byDocument=new Map(), citations=[], otherCitations=[], spectrumImages=[];
   const projected=blocks.map(block=>{
     if(block.kind!=='text') return block;
     const text=normalizeOriginalLinks(block.text,origin,(label,url,linkTitle)=>{
@@ -220,6 +239,13 @@ function projectSourceBlocks(blocks, origin='http://localhost', names=new Map())
       const token='\u0000LINK'+otherCitations.length+'\u0000';
       otherCitations.push({url:link.url,text:'['+markdownSourceLabel(explicitCitationLabel(link.label,link.title))+']('+businessDestination(target,origin)+')'});
       return token;
+    },image=>{
+      const match=/^!\[([^\]\r\n]*)\]\((?:\.\/)?spectrum-([a-f0-9-]{36})-page-([1-9]\d*)\.png\)$/.exec(image);
+      if(!match)return image;
+      const [,alt,id,page]=match;
+      const token='\u0000SPECTRUM_IMAGE'+spectrumImages.length+'\u0000';
+      spectrumImages.push({image,alt,id,page});
+      return token;
     });
     // Opaque retrieval IDs following a real citation are diagnostics, not prose.
     const readable=text.replace(/(\u0000CITE\d+\u0000)[ \t]*[（(]\s*`?q[a-f0-9]{24}`?(?:[、,，;；\s]+`?q[a-f0-9]{24}`?)*\s*[）)]/g,'$1')
@@ -247,9 +273,145 @@ function projectSourceBlocks(blocks, origin='http://localhost', names=new Map())
     });
     return compact===block.text ? block : {...block,text:compact};
   });
-  return {blocks:projected,sources,links};
+  if(!spectrumImages.length)return {blocks:projected,sources,links};
+  const pageLinks=new Map();
+  for(const citation of citations) {
+    const url=new URL(citation.url);
+    const id=/^\/api\/v1\/agents\/business\/images\/SPECTRUM\/([a-f0-9-]{36})$/.exec(url.pathname)?.[1];
+    const page=url.searchParams.get('page'), fragment=new URLSearchParams(url.hash.slice(1));
+    if(!id || page!==fragment.get('page') || !/^[eq]?[a-f0-9]{24}$/.test(fragment.get('evidence')||''))continue;
+    let ref;
+    try { ref=JSON.parse(url.searchParams.get('ref')); } catch { continue; }
+    if(ref?.type!=='SPECTRUM' || ref.id!==id || typeof ref.revision!=='string' || !ref.revision.trim())continue;
+    const key=id+':'+page, previous=pageLinks.get(key);
+    if(!pageLinks.has(key))pageLinks.set(key,{url:url.href,revision:ref.revision});
+    else if(previous?.revision!==ref.revision)pageLinks.set(key,null);
+  }
+  const restored=projected.map(block=>{
+    if(block.kind!=='text' || !block.text.includes('\u0000SPECTRUM_IMAGE'))return block;
+    const text=block.text.replace(/\u0000SPECTRUM_IMAGE(\d+)\u0000/g,(token,index)=>{
+      const entry=spectrumImages[Number(index)];
+      if(!entry)return token;
+      const {image,alt,id,page}=entry;
+      const source=pageLinks.get(id+':'+page);
+      return source ? '[!['+markdownSourceLabel(alt || '图谱原图')+']('+source.url+')]('+source.url+')' : image;
+    });
+    return text===block.text ? block : {...block,text};
+  });
+  return {blocks:restored,sources,links};
 }
-;return {normalizeOriginalLinks,sourceLinkLabel,shortSourceTitle,projectSourceBlocks,originalAddress,legacyCitationId,describeSourceLink,workspaceFileDestination};})();
+
+/** Resolve only references included in the authorized answer payload. */
+function withVerifiedCitations(text, citations, origin) {
+  const authorized = new Map(citations.map(citation => [citation.evidenceId, citation]));
+  return text.replace(/\[E:([a-zA-Z0-9_-]+)\]/g, (_, id) => {
+    const citation = authorized.get(id);
+    if (!citation) return '';
+    const source = originalAddress(citation.url, origin)
+      || describeSourceLink(citation.title, citation.url, origin);
+    const url = source instanceof URL ? source : source?.url && new URL(source.url, origin);
+    const title = labelText(citation.title).replace(/[\\*]/g, '');
+    if (!url || url.origin !== origin || !title) return title ? '（' + title + '）' : '';
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    fragment.set('evidence', id);
+    url.hash = fragment.toString();
+    return '[' + title + '](' + url.href.replace(/[()]/g, char => char === '(' ? '%28' : '%29') + ')';
+  });
+}
+
+function createCitedAnswer(React) {
+  const h = React.createElement;
+  const sourceTitles = new Map();
+  const titleAtPage = (title, address) => {
+    const page = new URLSearchParams(address.hash.slice(1)).get('page');
+    if (!/^[1-9]\d*$/.test(page || '')) return title;
+    const suffix = new RegExp('(?:\\s*[·・]\\s*)?(?:第\\s*' + page + '\\s*页|p\\s*' + page + ')$', 'i');
+    return title.replace(suffix, '').trimEnd() + ' · 第 ' + page + ' 页';
+  };
+
+  return function CitedAnswer({blocks, origin, render, compact = false, receipt = null, additionalSources = []}) {
+    const [names, setNames] = React.useState(() => new Map());
+    const projection = React.useMemo(() => projectSourceBlocks(blocks, origin, names), [blocks, origin, names]);
+    const {sources, links} = projection;
+    const endpoints = [...new Set(links.filter(link => link.endpoint).map(link => link.endpoint))].join(',');
+    React.useEffect(() => {
+      let active = true;
+      for (const endpoint of endpoints.split(',').filter(Boolean)) {
+        if (!sourceTitles.has(endpoint)) sourceTitles.set(endpoint, fetch(endpoint, {credentials: 'same-origin'})
+          .then(response => response.ok ? response.json() : null)
+          .then(value => typeof value?.data?.name === 'string' ? value.data.name.replace(/\s+/g, ' ').trim() : '')
+          .catch(() => ''));
+        void sourceTitles.get(endpoint).then(name => {
+          if (active && name) setNames(previous => previous.get(endpoint) === name ? previous
+            : new Map([...previous, [endpoint, name]]));
+        });
+      }
+      return () => { active = false; };
+    }, [endpoints]);
+
+    const content = render(projection.blocks);
+    if (!blocks.some(block => block.kind === 'text') && !additionalSources.length) return content;
+    const showSourceTitle = event => {
+      const link = event.target.closest?.('a[data-jsd-citation="paper"]');
+      const address = link && originalAddress(link.href, origin);
+      const id = address?.pathname.match(/^\/api\/v1\/knowledge\/documents\/([a-f0-9-]{36})\/versions\//)?.[1];
+      if (!id) return;
+      if (!sourceTitles.has(id)) sourceTitles.set(id, fetch('/api/v1/knowledge/documents/' + id, {credentials: 'same-origin'})
+        .then(response => response.ok ? response.json() : null)
+        .then(value => value?.data?.title ? shortSourceTitle(value.data.title) : '')
+        .catch(() => ''));
+      void sourceTitles.get(id).then(title => {
+        if (!title || !link.isConnected) return;
+        link.title = titleAtPage(title, address);
+        link.setAttribute('aria-label', '查看 ' + link.textContent.trim() + '：' + link.title);
+      });
+    };
+    const annotate = node => {
+      const selector = compact ? 'a[href]:not([download])' : 'a[data-dsh-markdown-link][href]:not([download])';
+      node?.querySelectorAll(selector).forEach(link => {
+        if (link.closest('code,pre,[data-markdown-variant="compact"],.operation-assistant-sources') || link.querySelector('img')) return;
+        if (legacyCitationId(link.href, origin)) {
+          link.setAttribute('data-jsd-citation', 'paper');
+          link.removeAttribute('target');
+          link.title = link.textContent.trim() || '论文原文';
+          link.setAttribute('aria-label', '查看论文原文：' + link.title);
+          return;
+        }
+        const item = sources.find(candidate => candidate.locations.some(place => place.url === link.href));
+        const address = originalAddress(link.href, origin);
+        const other = address ? null : links.find(candidate => candidate.url === link.href)
+          ?? describeSourceLink(link.textContent, link.href, origin, link.title, names);
+        if (other) {
+          link.title = other.title + '\n' + other.url;
+          link.setAttribute('aria-label', '查看' + (other.kind === 'project' ? '项目：'
+            : other.kind === 'business' ? '业务资料：' : '网页来源：') + other.title);
+          link.setAttribute('data-jsd-citation', other.kind);
+        } else if (address) {
+          const title = titleAtPage(item?.title || link.textContent.trim() || '原文', address);
+          link.title = title;
+          link.setAttribute('aria-label', '查看 ' + link.textContent.trim() + '：' + title);
+          link.setAttribute('data-jsd-citation', 'paper');
+          if (compact) {
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+          }
+        }
+      });
+    };
+    const locations = compact ? [...new Map([
+      ...sources.flatMap(source => source.locations.map(location => [location.url, source.title])),
+      ...additionalSources.map(source => [source.url, source.title]),
+    ])] : [];
+    return h('div', {className: 'jsd-cited-answer', ref: annotate,
+      onPointerOverCapture: showSourceTitle, onFocusCapture: showSourceTitle},
+      content,
+      locations.length > 0 && h('ul', {className: 'operation-assistant-sources', 'aria-label': '知识库来源'},
+        locations.map(([href, title]) => h('li', {key: href},
+          h('a', {href, target: '_blank', rel: 'noopener noreferrer'}, titleAtPage(title, new URL(href, origin)))))),
+      receipt);
+  };
+}
+;return {normalizeOriginalLinks,sourceLinkLabel,originalAddress,legacyCitationId,workspaceFileDestination,createCitedAnswer};})();
   const browserCrypto = (()=>{/** Verify image bytes even on LAN HTTP, where SubtleCrypto is unavailable. */
 function sha256Hex(buffer, cryptoApi = globalThis.crypto) {
   const hex = bytes => Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
@@ -528,7 +690,7 @@ function readBriefingEntry(address) {
 }
 ;return {readBriefingEntry};})();
   const expertsUI = (()=>{/** WorkBuddy-style discovery on native main/menu/modal seats; execution stays native. */
-function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,tasks}) {
+function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,DisclosureRow,tasks}) {
   const h=React.createElement,{useState,useEffect,useSyncExternalStore}=React;
   const PANEL='enterprise-experts',listeners=new Set();
   let dialog=null;
@@ -729,10 +891,26 @@ function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,tasks}) {
       h(MenuItemButton,{separatorBefore:true,onSelect:()=>{onClose();scope.layout.selectPanel(PANEL);}},'↗ 召唤更多专家'),
       sessionId && h('p',{className:'jsd-expert-note'},'切换专家会新开会话'));
   }
-  function Selector({sessionId}) {
+  function Selector({sessionId,events}) {
     const {expert,error,retry,loading}=useExpert(sessionId),[open,setOpen]=useState(false);
     const [clearing,setClearing]=useState(false),[clearError,setClearError]=useState('');
     const pending=React.useRef(false);
+    const endedTurn=useSyncExternalStore(listener=>events?.subscribe(listener) || (()=>{}),()=>{
+      const boundary=events?.getSnapshot().entries.findLast(row=>row.type==='event'
+        && ['turn/start','turn/end'].includes(row.event.type))?.event;
+      return boundary?.type==='turn/end'?boundary.data.turn:null;
+    });
+    const [named,setNamed]=useState(null);
+    useEffect(()=>{
+      setNamed(null);
+      if (endedTurn===null || expert || !sessionId) return;
+      const controller=new AbortController();
+      api('run-state',{session_id:sessionId},controller.signal).then(({run})=>{
+        if (!controller.signal.aborted && run?.named_expert?.turn===endedTurn)
+          setNamed({sessionId,turn:endedTurn,name:run.named_expert.name});
+      }).catch(()=>{});
+      return ()=>controller.abort();
+    },[sessionId,endedTurn,expert]);
     async function clear() {
       if(pending.current)return;
       pending.current=true;setClearing(true);setClearError('');setOpen(false);
@@ -741,7 +919,7 @@ function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,tasks}) {
     }
     return h('div',{className:'jsd-expert-selector','data-selected':Boolean(expert)},
       h(Menu,{open,onClose:()=>setOpen(false),side:'top',portal:true,autoFocus:false,listClassName:'jsd-expert-quick-menu',
-        anchor:action(h(React.Fragment,null,expert?h(Avatar,{expert,small:true}):h(ExpertIcon),h('span',null,expert?.name || '专家'),
+        anchor:action(h(React.Fragment,null,expert?h(Avatar,{expert,small:true}):h(ExpertIcon),h('span',null,expert?.name || '智能协作'),
           h('svg',{width:10,height:10,viewBox:'0 0 12 12',fill:'none',stroke:'currentColor',strokeWidth:1.2,'aria-hidden':true},
             h('path',{d:'m3 4.5 3 3 3-3',strokeLinecap:'round',strokeLinejoin:'round'}))),
           ()=>setOpen(!open),{disabled:loading || clearing,'aria-label':expert?'当前专家：'+expert.name+'，选择专家':'选择专家','aria-expanded':open})},
@@ -749,15 +927,64 @@ function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,tasks}) {
       expert && action(h(ClearIcon),clear,
         {disabled:loading || clearing,'aria-label':'取消专家选择',title:'取消专家选择',className:'jsd-expert-clear','data-pending':clearing}),
       expert?.enabled===false && h('span',{role:'status'},'已停用'),
+      !expert && named?.sessionId===sessionId && named.turn===endedTurn &&
+        h('span',{className:'jsd-tool-summary'},'本轮 · '+named.name),
       clearError && action('重试',clear,{title:clearError}),
       error && action('重试',retry,{title:error}));
+  }
+  function RetryWithExpert({sessionId,callId,onClose}) {
+    const {catalog,error}=useCatalog();
+    const [expertId,setExpertId]=useState(''),[busy,setBusy]=useState(false),[failure,setFailure]=useState('');
+    const pending=React.useRef(false);
+    async function submit(event) {
+      event.preventDefault();
+      if (!expertId || pending.current) return;
+      pending.current=true;setBusy(true);setFailure('');
+      try {
+        const result=await api('experts',{action:'retry',session_id:sessionId,call_id:callId,expert_id:expertId});
+        await scope.uiWorkspace.openSession(result.session_id);
+        onClose();
+      } catch (cause) {
+        setFailure(cause.code==='EXPERT_RETRY_UNAVAILABLE'?'本轮仍在运行或原始请求不可用。':feedback(cause));
+      } finally {
+        pending.current=false;setBusy(false);
+      }
+    }
+    return h('form',{onSubmit:submit,className:'jsd-collaboration-retry'},
+      h('select',{'aria-label':'改用专家',value:expertId,disabled:busy || !catalog,onChange:event=>setExpertId(event.target.value)},
+        h('option',{value:''},catalog?'选择专家':'正在加载专家…'),
+        (catalog?.experts || []).filter(expert=>expert.enabled).map(expert=>h('option',{key:expert.id,value:expert.id},expert.name))),
+      h('button',{type:'submit',disabled:busy || !expertId,className:'jsd-expert-button'},busy?'正在重试…':'开始重试'),
+      action('取消',onClose,{disabled:busy}),
+      (failure || error) && h('span',{role:'alert'},failure || error));
+  }
+  function CollaborationResult({block,phase,sessionId,callId,useDisclosure}) {
+    const {expanded,toggle}=useDisclosure();
+    const [choosing,setChoosing]=useState(false);
+    const rows=phase==='result' && block.meta?.collaboration && Array.isArray(block.meta.tasks)?block.meta.tasks:[];
+    const status={selected:'已应用规则',completed:'已完成',incomplete:'未完成',stopped:'已停止',blocked:'前置任务未完成'};
+    const mode=rows.length ? block.meta.mode : undefined;
+    const title=mode==='consult'?'已加载专家规则':mode==='delegate'?'已委派专家':'智能协作';
+    return h(DisclosureRow,{className:'jsd-business-tool',contentClassName:'jsd-tool-header',
+      contentLayoutClassName:'jsd-tool-header-content',title,open:expanded,onToggle:toggle,
+      expandable:phase==='result',expandOnRowClick:true,running:phase!=='result',
+      collapsedContent:h('span',{className:'jsd-tool-summary'},rows.length?' · '+rows.map(row=>row.name).join('、'):
+        phase==='result'?' · 未完成':' · 处理中')},
+      h('div',{className:'jsd-tool-content'},rows.map((row,index)=>h('section',{key:index},
+        h('strong',null,row.name+' · '+(status[row.status] || '未完成')),
+        h('p',null,row.task))),
+        choosing?h(RetryWithExpert,{sessionId,callId,onClose:()=>setChoosing(false)}):
+          action('改用专家并重试',()=>setChoosing(true),{disabled:!sessionId})));
   }
   scope.slots.inject('main',()=>scope.slots.register({name:'main',key:PANEL},ExpertCenter));
   scope.slots.inject('sidebar.panellist',()=>scope.slots.register({name:'sidebar.panellist',id:PANEL,order:-20,label:()=> '专家中心'},ExpertIcon));
   scope.slots.inject('shell.overlay',()=>scope.slots.register({name:'shell.overlay',id:PANEL},Overlay));
   scope.slots.inject('conversation.input.left',()=>scope.slots.register({name:'conversation.input.left',id:'enterprise-expert-selector',order:-20,
-    inject:sessionId=>({sessionId}),
+    inject:sessionId=>({sessionId,events:scope.sessions.binding?.(sessionId)?.eventSource}),
   },Selector));
+  if (DisclosureRow) scope.slots.inject('tool.call.toolview',()=>scope.slots.register({
+    name:'tool.call.toolview',key:'collaborate_experts',inject:sessionId=>({sessionId}),
+  },CollaborationResult));
   return {useExpert,startTask:id=>tasks.startWorkbenchTask(id,summon),fillTask:(sessionId,prompt)=>{
     const binding=scope.sessions.binding(sessionId);
     if(!binding || scope.conversation.input.requestDraftInitialization(binding,{prompt,whenDraftExists:'append'})!=='applied')return false;
@@ -1674,6 +1901,288 @@ function catalogPickerSources(scope, {React, marker, icons, replaceBusinessRefer
   });
 }
 ;return {registerBusinessPicker,catalogPickerSources};})();
+  const translationUI = (()=>{const endpoint = '/api/v1/translations';
+const languages = ('en zh-CN ja ko zh-HK zh-TW pl ru es pt pt-BR fr ms id tk tl vi kk de nl ga it el sv da no is fi uk cs ro hu sk hr et lv lt be mk sq sr sl ca bg mt sw am om ti ht la lo ml gu th my ta te or hy mn ka km bs lb rm tr si uz ky tg ab aa af ak an av ee ay oj oc os pi ba eu br ch ce cv tn nr ng fo fj fy lg kg kl cu gn ia hz ki rn rw gl kr kw kv xh co cr qu ku kj li ln gv mg mh mi nv na ny nn sc se sm sg sn eo gd so st tt ty to tw wa cy ve vo ie ho ig io iu ik ii yo za ts zu').split(' ');
+const displayNames = new Intl.DisplayNames(['zh-CN'], {type: 'language'});
+const languageLabels = {'zh-CN': '简体中文', 'zh-TW': '繁体中文（台湾）', 'zh-HK': '繁体中文（香港）'};
+const languageOptions = languages.map((value) => ({value, label: languageLabels[value] || displayNames.of(value)}));
+const rangeOptions = [{value: 'all', label: '整篇'}, {value: 'range', label: '指定页码'}];
+const supported = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|md|markdown|png|jpe?g|gif|webp|bmp|tiff?|wav|mp3|m4a|aac|flac|ogg|opus)$/i;
+const audio = /\.(wav|mp3|m4a|aac|flac|ogg|opus)$/i;
+const pending = new Set(['SUBMITTING', 'READY', 'RUNNING', 'QUEUED', 'RETRY_WAIT']);
+
+function asRequest(row, targetLanguage) {
+  const {documentId, versionId, uploadId, pdf, name, sourceLanguage, firstPage, lastPage, batchId} = row;
+  return {documentId, versionId, uploadId, pdf, name, sourceLanguage, targetLanguage, firstPage, lastPage, batchId};
+}
+
+function translationQuery(values) {
+  return new URLSearchParams(Object.entries(values).filter(([, value]) => value != null && value !== '').map(
+    ([key, value]) => [key, String(value)],
+  )).toString();
+}
+
+function createTranslationSession() {
+  let state;
+  const listeners = new Set();
+  return {
+    initialize(initial) { state ??= initial; },
+    read: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    update(changes) {
+      state = {...state, ...(typeof changes === 'function' ? changes(state) : changes)};
+      listeners.forEach((listener) => listener());
+    },
+  };
+}
+
+function api(base) {
+  async function call(path, {method = 'GET', body, signal} = {}) {
+    const init = {method, credentials: 'include', cache: 'no-store', signal, headers: {}};
+    if (method === 'POST') {
+      const csrf = await fetch(base + '/api/v1/auth/csrf', initForRead(signal));
+      const token = csrf.ok ? (await csrf.json()).data?.token : null;
+      if (!token) throw new Error('登录状态已失效，请刷新后重试');
+      init.headers['X-XSRF-TOKEN'] = token;
+      if (body instanceof FormData) init.body = body;
+      else {
+        init.headers['Content-Type'] = 'application/json';
+        init.body = JSON.stringify(body);
+      }
+    }
+    const response = await fetch(base + endpoint + path, init);
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload || payload.data == null) throw new Error(payload?.message || '暂时无法处理，请重试');
+    return payload.data;
+  }
+  return {
+    check: (row, signal) => call('/check?' + translationQuery({...row, sourceLanguage: 'en', targetLanguage: 'zh-CN'}), {signal}),
+    upload(file, signal) {
+      const body = new FormData();
+      body.append('file', file);
+      return call('/uploads', {method: 'POST', body, signal});
+    },
+    submit: (row) => call('/jobs', {method: 'POST', body: row}),
+    status: (row, signal) => call('/jobs?' + translationQuery(row), {signal}),
+  };
+}
+
+function initForRead(signal) {
+  return {credentials: 'include', cache: 'no-store', signal};
+}
+
+function localProblem(file, pdf) {
+  if (!supported.test(file.name)) return '暂不支持此文件格式';
+  if (audio.test(file.name)) return '音频需要先在知识库生成转写';
+  if (!file.size) return '文件没有内容';
+  if (file.size > (pdf ? 128 : 512) * 1024 * 1024) return '文件超过翻译大小限制';
+  return '';
+}
+
+function rowLabel(row) {
+  if (row.error) return row.error;
+  if (row.checking) return '正在检查…';
+  if (row.status === 'SUCCEEDED') return '已完成';
+  if (row.status === 'FAILED') return row.failedPages ? `有 ${row.failedPages} 页翻译失败` : '翻译失败';
+  if (row.status === 'SUBMITTING') return '提交中…';
+  if (row.status === 'READY' || row.status === 'QUEUED') return '排队中';
+  if (row.status === 'RETRY_WAIT') return '等待重试';
+  if (row.status === 'RUNNING') return `翻译中 ${row.progress || 0}%`;
+  return row.pageCount ? `${row.pageCount} 页` : '';
+}
+
+function validRange({range, firstPage, lastPage, pageCount}) {
+  return !range || Number.isInteger(firstPage) && Number.isInteger(lastPage)
+    && firstPage > 0 && lastPage >= firstPage && (!pageCount || lastPage <= pageCount);
+}
+
+// Both hosts supply their own React instance.
+function createMultiFileTranslation(React, Select) {
+  const {createElement: h, useEffect, useMemo, useState, useSyncExternalStore} = React;
+  function selectField(label, value, onChange, options, searchable = false) {
+    return h('label', {className: 'translation-multi-field'}, label, Select
+      ? h(Select, {'aria-label': label, className: 'translation-multi-select', size: 'small', value, options, onChange,
+        showSearch: searchable, optionFilterProp: 'label', listHeight: 240, popupMatchSelectWidth: searchable ? 184 : true})
+      : h('select', {'aria-label': label, value, onChange: (event) => onChange(event.target.value)},
+        options.map(({value: key, label: name}) => h('option', {key, value: key}, name))));
+  }
+  function languageField(label, value, onChange) {
+    return selectField(label, value, onChange, languageOptions, true);
+  }
+
+  return function MultiFileTranslation({sources, base = '', initialTargetLanguage = 'zh-CN', initialSourceLanguage = 'en',
+    initialRange, retainedSession, renderConversationResults, onSubmitSettled, autoSubmit = false}) {
+    const client = useMemo(() => api(base), [base]);
+    const [localSession] = useState(createTranslationSession);
+    const session = retainedSession || localSession;
+    if (!session.read()) {
+      const rows = sources.map((source, index) => {
+        const problem = source.issue || (source.file ? localProblem(source.file, source.pdf) : '');
+        const range = source.pdf && initialRange;
+        return {...source, key: index, checked: !problem && source.selected !== false, blocked: problem,
+          checking: !problem && !source.file, sourceLanguage: initialSourceLanguage, customSource: false,
+          range: Boolean(range), firstPage: range?.firstPage, lastPage: range?.lastPage};
+      });
+      session.initialize({rows, target: initialTargetLanguage, defaultSource: initialSourceLanguage, started: false});
+    }
+    const {rows, target, defaultSource, started} = useSyncExternalStore(session.subscribe, session.read);
+    const replace = (key, changes) => session.update(({rows}) => ({
+      rows: rows.map((row) => row.key === key ? {...row, ...changes} : row),
+    }));
+
+    useEffect(() => {
+      const controller = new AbortController();
+      async function checkRows() {
+        const queue = session.read().rows.filter((row) => row.checking);
+        await Promise.all(Array.from({length: Math.min(4, queue.length)}, async () => {
+          for (let row = queue.shift(); row && !controller.signal.aborted; row = queue.shift()) {
+            try {
+              const value = await client.check(asRequest(row, target), controller.signal);
+              if (!controller.signal.aborted) replace(row.key, {checking: false, pageCount: value.pageCount});
+            } catch (error) {
+              if (!controller.signal.aborted) replace(row.key, {blocked: error.message, checking: false, checked: false});
+            }
+          }
+        }));
+      }
+      void checkRows();
+      return () => controller.abort();
+    }, [client, session]);
+
+    const submitting = rows.some((row) => row.status === 'SUBMITTING');
+    const active = Boolean(renderConversationResults) && rows.some((row) => pending.has(row.status) && row.status !== 'SUBMITTING');
+    useEffect(() => {
+      if (!active) return;
+      const controller = new AbortController();
+      let timer;
+      async function refresh() {
+        const queue = session.read().rows.filter((row) => pending.has(row.status) && row.status !== 'SUBMITTING');
+        await Promise.all(Array.from({length: Math.min(4, queue.length)}, async () => {
+          for (let row = queue.shift(); row && !controller.signal.aborted; row = queue.shift()) {
+            try {
+              const value = await client.status(asRequest(row, target), controller.signal);
+              if (controller.signal.aborted) return;
+              if (pending.has(value.status) || value.status === 'SUCCEEDED' || value.status === 'FAILED') {
+                replace(row.key, {...value, error: '', lookupFailures: 0});
+              } else {
+                replace(row.key, {status: 'FAILED', error: '翻译任务已失效，请重试'});
+              }
+            } catch (error) {
+              if (controller.signal.aborted) return;
+              const failures = (row.lookupFailures || 0) + 1;
+              replace(row.key, failures >= 3 ? {status: 'FAILED', error: error.message, lookupFailures: 0} :
+                {lookupFailures: failures, error: '暂时无法读取进度，正在重试…'});
+            }
+          }
+        }));
+        if (!controller.signal.aborted) timer = setTimeout(refresh, 2000);
+      }
+      timer = setTimeout(refresh, 1500);
+      return () => { controller.abort(); clearTimeout(timer); };
+    }, [active, client, target, session]);
+
+    async function run(row) {
+      let current = row;
+      try {
+        if (row.file && !row.uploadId) {
+          const uploadId = await client.upload(row.file);
+          current = {...row, uploadId, file: undefined};
+          replace(row.key, {uploadId, file: undefined});
+        }
+        const value = await client.submit(asRequest(current, target));
+        replace(row.key, {...value, error: ''});
+      } catch (error) {
+        replace(row.key, {status: 'FAILED', error: error.message});
+      }
+    }
+
+    async function submit(files) {
+      if (onSubmitSettled && session.read().rows.some((row) => row.status === 'SUBMITTING')) return;
+      const keys = new Set(files.map((file) => file.key));
+      session.update(({rows}) => ({started: true, rows: rows.map((row) => keys.has(row.key)
+        ? {...row, status: 'SUBMITTING', error: '', lookupFailures: 0} : row)}));
+      const queue = [...files];
+      await Promise.all(Array.from({length: Math.min(3, queue.length)}, async () => {
+        for (let row = queue.shift(); row; row = queue.shift()) await run(row);
+      }));
+      onSubmitSettled?.(!session.read().rows.some((row) => row.checked && row.status === 'FAILED'));
+    }
+
+    function changeDefault(value) {
+      session.update(({rows}) => ({defaultSource: value,
+        rows: rows.map((row) => row.customSource ? row : {...row, sourceLanguage: value})}));
+    }
+
+    const selected = rows.filter((row) => row.checked);
+    const completed = selected.filter((row) => row.status === 'SUCCEEDED');
+    const failed = selected.filter((row) => row.status === 'FAILED');
+    const selectable = rows.filter((row) => !row.blocked);
+    const allSelected = Boolean(selectable.length && selectable.length === selected.length);
+    const invalid = selected.some((row) => row.checking || row.sourceLanguage === target || !validRange(row));
+    useEffect(() => {
+      if (autoSubmit && !session.read().started && selected.length && !invalid) void submit(selected);
+    });
+
+    const correcting = selected.some((row) => row.sourceLanguage === target || !validRange(row));
+    if (renderConversationResults && (started || (autoSubmit && !correcting))) {
+      const unfinished = rows.filter((row) => row.status !== 'SUCCEEDED' && (row.checked || (autoSubmit && row.blocked)));
+      return h(React.Fragment, null,
+        unfinished.length > 0 && h('section', {className:'jsd-chat-translation-results', 'aria-label':'翻译进度'},
+          unfinished.map((row) => h('div', {key:row.key,className:'jsd-chat-translation','data-translation-status':row.status},
+            h('span',null,row.name),
+            h('span',{role:'status'},row.blocked || rowLabel(row) || '提交中…'),
+            row.status === 'FAILED' && h('button',{type:'button',onClick:()=>void submit([row])},'重试')))),
+        renderConversationResults(completed.map((row) => [translationQuery(asRequest(row, target)), row.name])));
+    }
+
+    const visible = started ? selected.filter((row) => row.status === 'SUBMITTING' || row.status === 'FAILED') : rows;
+    if (started && !visible.length) return null;
+    return h('section', {className: 'translation-multi', 'aria-label': '翻译文件'},
+      h('div', {className: 'translation-multi-toolbar'},
+        h('strong', {role: 'status'}, started ? submitting ? '提交中…' : `${failed.length} 个文件提交失败` : `已选 ${selected.length} 个文件`),
+        !started && selectable.length > 1 && h('button', {type:'button', className:'translation-multi-link',
+          onClick: () => session.update(({rows}) => ({rows: rows.map((row) => ({
+            ...row, checked: !row.blocked && !allSelected,
+          }))}))}, allSelected ? '取消全选' : '全选')),
+      !started && h('div', {className: 'translation-multi-languages'},
+        languageField('原文语言', defaultSource, changeDefault),
+        languageField('目标语言', target, (value) => session.update({target: value}))),
+      h('ul', {className: 'translation-multi-list'}, visible.map((row) => {
+        const canEdit = !started && row.checked && !row.blocked && !row.checking;
+        return h('li', {key: row.key, className: 'translation-multi-row'},
+          h('div', {className: 'translation-multi-file'},
+            !started && h('input', {type: 'checkbox', checked: row.checked, disabled: Boolean(row.blocked),
+              'aria-label': '选择 ' + row.name, onChange: (event) => replace(row.key, {checked: event.target.checked})}),
+            h('span', {className: 'translation-multi-name'}, row.name),
+            h('span', {className: 'translation-multi-status', 'data-error': Boolean(row.blocked || row.status === 'FAILED')},
+              row.blocked || rowLabel(row))),
+          canEdit && h('details', {className: 'translation-multi-options'},
+            h('summary', null, '文件选项'),
+            h('div', {className: 'translation-multi-fields'},
+              languageField('此文件的原文语言', row.sourceLanguage, (value) => replace(row.key, {sourceLanguage: value, customSource: true})),
+              row.pdf && selectField('范围', row.range ? 'range' : 'all', (value) => replace(row.key, {
+                range: value === 'range', firstPage: value === 'range' ? 1 : undefined,
+                lastPage: value === 'range' ? row.pageCount || 1 : undefined,
+              }), rangeOptions),
+              row.range && ['firstPage', 'lastPage'].map((field) => h('label', {key: field, className: 'translation-multi-field'},
+                field === 'firstPage' ? '起始页' : '结束页', h('input', {type: 'number', min: 1, max: row.pageCount,
+                  value: row[field] ?? '', onChange: (e) => replace(row.key, {[field]: e.target.value === '' ? undefined : Number(e.target.value)})}))))),
+          !started && row.checked && (row.sourceLanguage === target || !validRange(row)) && h('span', {className: 'translation-multi-error'},
+            row.sourceLanguage === target ? '请选择不同的原文和目标语言' : '请核对起始页和结束页'),
+          row.status === 'FAILED' && h('button', {type: 'button', className: 'translation-multi-link',
+            disabled: submitting, onClick: () => void submit([row])}, '重试'));
+      })),
+      (!started || failed.length > 1) && h('div', {className: 'translation-multi-footer'},
+        !started && h('button', {type: 'button', className: 'translation-multi-primary',
+          disabled: !selected.length || invalid, onClick: () => void submit(selected)}, '提交翻译'),
+        failed.length > 1 && h('button', {type: 'button', className: 'translation-multi-link',
+          disabled: submitting, onClick: () => void submit(failed)}, '重试失败文件')));
+  };
+}
+;return {MultiFileTranslation:createMultiFileTranslation(React),createTranslationSession};})();
   const base = '/agent/';
   async function api(action, body, signal) {
     const response = await fetch(base + 'business/' + action, { method: 'POST',
@@ -2370,15 +2879,34 @@ function catalogPickerSources(scope, {React, marker, icons, replaceBusinessRefer
             comparing && h('span',{className:'jsd-pdf-pane-label'},targetLanguage.name),
             renderPdf(translatedAddress, translationContent.content))));
   }
+  function registerCollaborationHistory(scope) {
+    const slot = 'conversation.chat.node';
+    scope.slots.inject(slot, () => {
+      let native, dispose;
+      const sync = () => {
+        const entry = scope.slots.entries(slot).find(item =>
+          item.options.key === 'context' && (item.options.priority || 0) === 0);
+        if (entry === native) return;
+        native = entry;
+        dispose?.();
+        dispose = entry && scope.slots.register({name:slot,key:'context',priority:-100,
+          inject:entry.inject,locale:entry.locale,store:entry.store}, props => {
+          const {node} = props;
+          const content = node.data.content.filter(block =>
+            block.type !== 'tool-removal' || block.toolName !== 'collaborate_experts');
+          if (content.length === node.data.content.length) return h(entry.component,props);
+          if (!content.length) return null;
+          return h(entry.component,{...props,node:{...node,data:{...node.data,content}}});
+        });
+      };
+      const unsubscribe = scope.slots.subscribe(slot,sync);
+      sync();
+      return () => {unsubscribe();dispose?.();};
+    });
+  }
   function registerSourceMarkdown(scope) {
     const {MarkdownDelegateProvider,useMarkdownDelegate}=require('@deepseek-ai/dsh-client-ui-primitives');
-    const sourceTitles=new Map();
-    const sourceTitleAtPage=(title,address)=>{
-      const page=new URLSearchParams(address.hash.slice(1)).get('page');
-      if(!/^[1-9]\d*$/.test(page||''))return title;
-      const pageSuffix=new RegExp('(?:\\s*[·・]\\s*)?(?:第\\s*'+page+'\\s*页|p\\s*'+page+')$','i');
-      return title.replace(pageSuffix,'').trimEnd()+' · 第 '+page+' 页';
-    };
+    const CitedAnswer=sourceLinks.createCitedAnswer(React);
     // Separate seats retain the native child components without redeclaring
     // slots owned by ui-chat. The wrapper only projects assistant text.
     const seats = {
@@ -2395,71 +2923,16 @@ function catalogPickerSources(scope, {React, marker, icons, replaceBusinessRefer
         function ReadableSources(props) {
           const markdownDelegate=useMarkdownDelegate();
           const data=props.node.data;
-          const [names,setNames]=React.useState(()=>new Map());
-          const {blocks,sources,links}=React.useMemo(()=>sourceLinks.projectSourceBlocks(data.blocks,location.origin,names),[data.blocks,names]);
-          const projectEndpoints=[...new Set(links.filter(link=>link.endpoint).map(link=>link.endpoint))].join(',');
-          React.useEffect(()=>{
-            let active=true;
-            for(const endpoint of projectEndpoints.split(',').filter(Boolean)) {
-              if(!sourceTitles.has(endpoint))sourceTitles.set(endpoint,fetch(endpoint,{credentials:'same-origin'})
-                .then(response=>response.ok ? response.json() : null)
-                .then(value=>typeof value?.data?.name==='string' ? value.data.name.replace(/\s+/g,' ').trim() : '')
-                .catch(()=>''));
-              void sourceTitles.get(endpoint).then(name=>{
-                if(active&&name)setNames(previous=>previous.get(endpoint)===name ? previous : new Map([...previous,[endpoint,name]]));
-              });
-            }
-            return ()=>{active=false;};
-          },[projectEndpoints]);
           const renderSlot=React.useCallback((name,owner,options)=>
             props.renderSlot(seats[name] || name,owner,options),[props.renderSlot]);
-          const native=h(entry.component,{...props,renderSlot,node:{...props.node,data:{...data,blocks}}});
-          if(!blocks.some(block=>block.kind==='text')) return native;
-          const showSourceTitle=event=>{
-            const link=event.target.closest?.('a[data-jsd-citation="paper"]');
-            if(!link)return;
-            const address=sourceLinks.originalAddress(link.href,location.origin);
-            const id=address?.pathname.match(/^\/api\/v1\/knowledge\/documents\/([a-f0-9-]{36})\/versions\//)?.[1];
-            if(!id)return;
-            if(!sourceTitles.has(id)) sourceTitles.set(id,fetch('/api/v1/knowledge/documents/'+id,{credentials:'same-origin'})
-              .then(response=>response.ok ? response.json() : null)
-              .then(value=>String(value?.data?.title||'').replace(/\.pdf$/i,'').replace(/^(?:PMC\d+|W\d+)[_\s-]+/i,'').replace(/[_\s]+/g,' ').trim())
-              .catch(()=>''));
-            void sourceTitles.get(id).then(title=>{
-              if(!title||!link.isConnected)return;
-              link.title=sourceTitleAtPage(title,address);
-              link.setAttribute('aria-label','查看 '+link.textContent.trim()+'：'+link.title);
-            });
-          };
-          return h('div',{className:'jsd-cited-answer',ref:node=>{
-            node?.querySelectorAll('a[data-dsh-markdown-link][href]:not([download])').forEach(link=>{
-              // Inline programs and linked images retain their native treatment.
-              if(link.closest('code,pre,[data-markdown-variant="compact"]')||link.querySelector('img'))return;
-              if(sourceLinks.legacyCitationId(link.href,location.origin)) {
-                link.setAttribute('data-jsd-citation','paper');
-                link.removeAttribute('target');
-                link.title=link.textContent.trim() || '论文原文';
-                link.setAttribute('aria-label','查看论文原文：'+link.title);
-                return;
-              }
-              const item=sources.find(candidate=>candidate.locations.some(place=>place.url===link.href));
-              const address=sourceLinks.originalAddress(link.href,location.origin);
-              const other=address ? null : links.find(candidate=>candidate.url===link.href)
-                ?? sourceLinks.describeSourceLink(link.textContent,link.href,location.origin,link.title,names);
-              if(other) {
-                link.title=other.title+'\n'+other.url;
-                link.setAttribute('aria-label','查看'+(other.kind==='project' ? '项目：' : other.kind==='business' ? '业务资料：' : '网页来源：')+other.title);
-                link.setAttribute('data-jsd-citation',other.kind);
-                return;
-              }
-              if(!address)return;
-              const title=sourceTitleAtPage(item?.title || link.textContent.trim() || '原文',address);
-              link.title=title;link.setAttribute('aria-label','查看 '+link.textContent.trim()+'：'+title);
-              link.setAttribute('data-jsd-citation','paper');
-            });
-          },onPointerOverCapture:showSourceTitle,onFocusCapture:showSourceTitle},
-            h(MarkdownDelegateProvider,{...markdownDelegate,resolveFileUrl:sourceLinks.workspaceFileDestination},native),
-            h('div',{'data-jsd-translation-receipt':''}));
+          return h(CitedAnswer,{
+            blocks:data.blocks,origin:location.origin,receipt:h('div',{'data-jsd-translation-receipt':''}),
+            render:blocks=>{
+              const native=h(entry.component,{...props,renderSlot,node:{...props.node,data:{...data,blocks}}});
+              return blocks.some(block=>block.kind==='text')
+                ? h(MarkdownDelegateProvider,{...markdownDelegate,resolveFileUrl:sourceLinks.workspaceFileDestination},native)
+                : native;
+            }});
         }
         dispose=scope.slots.register({name:'conversation.chat.node',key:'assistant-step',priority:-100,
           children:Object.fromEntries(Object.values(seats).map(name=>[name,{kind:'single',scope:'session'}])),
@@ -2491,23 +2964,7 @@ function catalogPickerSources(scope, {React, marker, icons, replaceBusinessRefer
         [originalPdfSlot]:{kind:'keyed',scope:'session',inject:{hooks:{tabInfo:(_standard,info)=>info}}},
       },
     },OriginalBody));
-    // Each child slot has one owner. Reuse the native registration in our own
-    // seat, including its viewing store, locale and tab lifetime injection.
-    // Subscribe because the native lazy renderer may register after this entry.
-    scope.slots.inject(originalPdfSlot, () => {
-      let current, dispose;
-      const sync = () => {
-        const entry = scope.slots.entriesOfSlot('sidebar.right.tab.document')
-          .find(item => item.options.key === nativePdfKey);
-        if (entry === current) return;
-        dispose?.(); current = entry;
-        dispose = entry && scope.slots.register({name:originalPdfSlot,key:nativePdfKey,
-          store:entry.store,inject:entry.inject,locale:entry.locale},entry.component);
-      };
-      const unsubscribe = scope.slots.subscribe('sidebar.right.tab.document',sync);
-      sync();
-      return () => {unsubscribe();dispose?.();};
-    });
+    registerNativePdfSlot(scope, originalPdfSlot);
     scope.effect(() => {
       const open = event => {
         if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -2537,6 +2994,25 @@ function catalogPickerSources(scope, {React, marker, icons, replaceBusinessRefer
       return () => document.removeEventListener('click',open,true);
     });
   }
+  function registerNativePdfSlot(scope, slot) {
+    // Each child slot has one owner. Reuse the native registration in our own
+    // seat, including its viewing store, locale and tab lifetime injection.
+    // Subscribe because the native lazy renderer may register after this entry.
+    scope.slots.inject(slot, () => {
+      let current, dispose;
+      const sync = () => {
+        const entry = scope.slots.entriesOfSlot('sidebar.right.tab.document')
+          .find(item => item.options.key === nativePdfKey);
+        if (entry === current) return;
+        dispose?.(); current = entry;
+        dispose = entry && scope.slots.register({name:slot,key:nativePdfKey,
+          store:entry.store,inject:entry.inject,locale:entry.locale},entry.component);
+      };
+      const unsubscribe = scope.slots.subscribe('sidebar.right.tab.document',sync);
+      sync();
+      return () => {unsubscribe();dispose?.();};
+    });
+  }
   function ResourceBody({ useTabInfo }) {
     const {tab} = useTabInfo();
     const token = tab.navigation.address.split('/').at(-1);
@@ -2564,137 +3040,266 @@ function catalogPickerSources(scope, {React, marker, icons, replaceBusinessRefer
   function knowledgePdfPath(path) {
     return /^\/api\/v1\/knowledge\/documents\/[a-f0-9-]{36}\/versions\/[a-f0-9-]{36}\/content$/.test(path);
   }
+  function translationReaderQuery(href) {
+    const address = new URL(href, location.origin);
+    if (address.origin !== location.origin || address.pathname !== '/render/translation' || address.hash) return '';
+    const query = address.searchParams;
+    const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+    if (query.get('watch') !== '1' || !uuid.test(query.get('uploadId') || '')) return '';
+    if (!['true','false'].includes(query.get('pdf')) ||
+        (query.get('pdf') === 'true' && !uuid.test(query.get('batchId') || ''))) return '';
+    const parameters = new Set(['uploadId','name','pdf','sourceLanguage','targetLanguage','watch','batchId','firstPage','lastPage']);
+    for (const key of query.keys()) if (!parameters.has(key) || query.getAll(key).length !== 1) return '';
+    return query.toString();
+  }
+  function openTranslationResult(scope, query) {
+    return scope.sidebarRight.openResource('dsh-resource://enterprise-translation/'+encode(query));
+  }
   function registerTranslationCommands(scope) {
+    const tabKey = '@jsd-aird/translation-result';
+    const officePdfSlot = '@jsd-aird/translation.pdf';
+    const {IconCompareSplitOutlineRegular, IconDownloadOutlineRegular} = require('@deepseek-ai/dsh-client-ui-primitives');
+    function translationQueryOf(address) {
+      const token = address.split('/').at(-1);
+      try {
+        const query = decode(token);
+        return typeof query === 'string' ? query : '';
+      } catch {
+        return '';
+      }
+    }
+    function PresentationPane({query, side, label, hidden, useTabInfo, renderSlot}) {
+      const {tab} = useTabInfo();
+      const signal = React.useMemo(()=>AbortSignal.any([tab.signal]),[tab.signal]);
+      const paneTabInfo = React.useCallback(() => {
+        const info = useTabInfo();
+        return {...info, tab:{...info.tab, id:info.tab.id+'-translation-'+side, signal}};
+      }, [useTabInfo, side, signal]);
+      const [bytes, setBytes] = useState();
+      const [status, setStatus] = useState('正在生成预览…');
+      const [attempt, setAttempt] = useState(0);
+      const [failed, setFailed] = useState(false);
+      useEffect(()=>{
+        const controller = new AbortController();
+        const requestSignal = AbortSignal.any([controller.signal, signal]);
+        let timer;
+        async function load() {
+          try {
+            if (side === 'content') {
+              const job = await fetch('/api/v1/translations/jobs?'+query,{signal:requestSignal});
+              if (!job.ok) throw new Error('无法读取翻译进度');
+              const value = (await job.json()).data;
+              if (['READY','QUEUED','RUNNING','RETRY_WAIT'].includes(value.status)) {
+                setStatus(value.status === 'RUNNING' ? '翻译中 '+value.progress+'%' : '等待翻译…');
+                timer = setTimeout(load, 2000);
+                return;
+              }
+              if (value.status !== 'SUCCEEDED') throw new Error('翻译未完成');
+            }
+            setStatus('正在生成预览…');
+            const response = await fetch(base+'business/translation-preview/'+side+'?'+query,{signal:requestSignal});
+            if (!response.ok) throw new Error('暂时无法预览此演示文稿');
+            const data = new Uint8Array(await response.arrayBuffer());
+            if (!requestSignal.aborted) setBytes(data);
+          } catch (error) {
+            if (requestSignal.aborted) return;
+            setStatus(error.message);
+            setFailed(true);
+          }
+        }
+        void load();
+        return ()=>{controller.abort();clearTimeout(timer);};
+      }, [attempt, query, side, signal]);
+      return h('section',{hidden,'aria-label':label,className:'jsd-presentation-pane'},
+        bytes ? renderSlot(officePdfSlot,{
+          resourceAddress:tab.navigation.address+'/'+side,content:{kind:'bytes',data:bytes},wrap:false,
+          scrollportRef:()=>{},addResource:()=>{},setResources:()=>{},
+        },{entryKey:nativePdfKey,hookContext:paneTabInfo}) : h('div',{className:'jsd-presentation-status'},
+          h('p',{role:failed ? 'alert' : 'status'},status),
+          failed && button('重试',()=>{setFailed(false);setAttempt(value=>value+1);})));
+    }
+    function PresentationTranslation({query,useTabInfo,renderSlot}) {
+      const [view,setView] = useState('content');
+      const [showOriginal,setShowOriginal] = useState(false);
+      const params = new URLSearchParams(query);
+      const label = (key,fallback) => {
+        const language = params.get(key) || fallback;
+        return Object.hasOwn(pdfLanguages,language) ? pdfLanguages[language].code : language.toUpperCase();
+      };
+      const sourceLabel = label('sourceLanguage','en'), targetLabel = label('targetLanguage','zh-CN');
+      const downloadLabel = {original:'下载原文件',content:'下载译文',comparison:'下载对照'}[view];
+      const switchView = next => {
+        setView(next);
+        if (next !== 'content') setShowOriginal(true);
+      };
+      return h('div',{className:'jsd-presentation-preview'},
+        h('div',{className:'jsd-presentation-toolbar'},
+          h('div',{className:'jsd-translation-modes',role:'group','aria-label':'阅读模式'},
+            ...[['original',sourceLabel],['content',targetLabel],['comparison','双栏对照']].map(([mode,title])=>
+              button(mode === 'comparison' ? h(IconCompareSplitOutlineRegular,{size:15}) : title,()=>switchView(mode),
+                {key:mode,title,'aria-label':title,'aria-pressed':view === mode,className:'jsd-pdf-mode-button'}))),
+          h('a',{href:'/api/v1/translations/'+view+'?'+query,download:'',className:'jsd-presentation-download',
+            title:downloadLabel,'aria-label':downloadLabel},h(IconDownloadOutlineRegular,{size:15}))),
+        h('div',{className:'jsd-presentation-panes','data-view':view},
+          showOriginal && h(PresentationPane,{query,side:'original',label:sourceLabel,hidden:view === 'content',useTabInfo,renderSlot}),
+          h(PresentationPane,{query,side:'content',label:targetLabel,hidden:view === 'original',useTabInfo,renderSlot})));
+    }
+    function TranslationResultTab({useTabInfo,renderSlot}) {
+      const {tab} = useTabInfo();
+      const query = translationQueryOf(tab.navigation.address);
+      if (!query) return h('p',{role:'alert',className:'jsd-resource'},'译文地址无效');
+      const name = new URLSearchParams(query).get('name');
+      if (/\.pptx?$/i.test(name || '')) return h(PresentationTranslation,{key:query,query,useTabInfo,renderSlot});
+      return h('iframe',{
+        className:'jsd-translation-reader-frame',title:name ? '译文 · '+name : '译文',
+        src:'/render/translation?'+query,
+      });
+    }
+    scope.effect(()=>scope.sidebarRightTabs.register({id:tabKey,kind:'enterprise-translation',
+      patterns:['dsh-resource://enterprise-translation/**'],
+      title:address=>{
+        const query = translationQueryOf(address);
+        return new URLSearchParams(query).get('name') || '译文';
+      }}));
+    scope.slots.inject('sidebar.right.pane.tab',()=>scope.slots.register({
+      name:'sidebar.right.pane.tab',key:tabKey,children:{
+        [officePdfSlot]:{kind:'keyed',scope:'session',inject:{hooks:{tabInfo:(_standard,info)=>info}}},
+      },
+    },TranslationResultTab));
+    registerNativePdfSlot(scope, officePdfSlot);
+    function renderTranslationLinks(links) {
+      if (!links.length) return null;
+      return h('ul',{'aria-label':'译文',className:'jsd-translation-links'},links.map(([query,name])=>
+        h('li',{key:query},h('a',{href:'/render/translation?'+query,className:'jsd-source-link',onClick:event=>{
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          void openTranslationResult(scope,query);
+        }},name))));
+    }
+    function TranslationLinks({turn,sessionId}) {
+      const [links,setLinks] = useState([]);
+      const number = turn.turn;
+      React.useEffect(()=>{
+        const controller = new AbortController();
+        api('run-translations',{session_id:sessionId,turn:number},controller.signal).then(value=>{
+          if (controller.signal.aborted) return;
+          setLinks(value.files.flatMap(file=>{
+            const query = translationReaderQuery(file.url);
+            return query ? [[query,file.name]] : [];
+          }));
+        }).catch(()=>{});
+        return ()=>controller.abort();
+      },[sessionId,number]);
+      return renderTranslationLinks(links);
+    }
+    scope.slots.inject('conversation.chat.turnTail',()=>scope.slots.register({
+      name:'conversation.chat.turnTail',id:'enterprise-translation-links',
+      inject:sessionId=>({sessionId}),
+    },TranslationLinks));
     const eventName = 'jsd-translation-task';
-    const keyFor = id => 'jsd-translation-task:'+id;
-    const read = id => sessionStorage.getItem(keyFor(id));
-    const publish = (id, task) => {
-      sessionStorage.setItem(keyFor(id), JSON.stringify(task));
+    const tasksBySession = new Map();
+    const emptyTasks = [];
+    function tasksFor(sessionId) {
+      return tasksBySession.get(sessionId) ?? emptyTasks;
+    }
+    function publish(sessionId, tasks) {
+      if (tasks.length) tasksBySession.set(sessionId, tasks);
+      else tasksBySession.delete(sessionId);
       window.dispatchEvent(new Event(eventName));
-    };
-    async function choicesFor(sessionId, signal) {
+    }
+    async function choicesFor(sessionId) {
       const conversation = document.querySelector('[data-conversation-session="'+CSS.escape(sessionId)+'"]');
       const links = Array.from(conversation?.querySelectorAll('.jsd-cited-answer a[data-jsd-citation="paper"]') || []).reverse();
       const choices = await Promise.all(links.map(async link => {
         let address = originalUrl(link.href), label = link.title || link.textContent.trim();
         const id = sourceLinks.legacyCitationId(link.href, location.origin);
         if (!address && id) {
-          const value = await api('citation-original', {evidence_id:id}, signal).catch(()=>null);
+          const value = await api('citation-original', {evidence_id:id}).catch(()=>null);
           address = originalUrl(value?.url);
           label = value?.label || label;
         }
-        return address && knowledgePdfPath(address.pathname) ? {path:address.pathname,label,href:link.href} : null;
+        return address && knowledgePdfPath(address.pathname) ? {path:address.pathname,label} : null;
       }));
       return [...new Map(choices.filter(Boolean).reverse().map(choice=>[choice.path,choice])).values()].reverse();
     }
-    function parse(line) {
+    function parseCitationTranslation(line) {
       const command = /^\/翻译(?:\s|$)/.test(line);
-      if (!command && !/^(?:请(?:帮我)?\s*)?(?:(?:把|将).{0,100}?(?:论文|文献|PDF).{0,30}?翻(?:译)?(?:成|为)|翻译(?:一下)?(?:刚才|上面|这)?(?:那篇|这篇)?(?:论文|文献|PDF))/i.test(line)) return;
+      const citation = /^(?:请\s*)?(?:帮我\s*)?(?:(?:把|将).{0,100}?(?:论文|文献|PDF).{0,30}?翻(?:译)?(?:成|为)|翻译(?:一下)?(?:刚才|上面|这)?(?:那篇|这篇)?(?:论文|文献|PDF))/i.test(line);
+      if (!command && !citation) return;
       const names = Object.entries(pdfLanguages).sort(([,a],[,b])=>b.name.length-a.name.length);
-      const targetText = line.split(/翻(?:译)?(?:成|为)/).at(-1);
+      const [sourceText, ...target] = line.split(/翻(?:译)?(?:成|为)|译(?:成|为)/);
+      const targetText = target.at(-1) ?? line;
       const language = names.find(([,item])=>targetText.includes(item.name))?.[0] ??
-        (/繁体/.test(targetText) ? 'zh-TW' : /日语/.test(targetText) ? 'ja' : /韩语/.test(targetText) ? 'ko' : 'zh-CN');
+        (/繁体/.test(targetText) ? 'zh-TW' : /日语/.test(targetText) ? 'ja' : /韩语/.test(targetText) ? 'ko' :
+          /英语/.test(targetText) ? 'en' : 'zh-CN');
+      const namedSource = target.length && /(?:从|由)([^，。]+)$/.exec(sourceText)?.[1];
+      const sourceLanguage = namedSource && names.find(([,item])=>namedSource.includes(item.name))?.[0]
+        || (language==='en' ? 'zh-CN' : 'en');
       const page = line.match(/第\s*(\d+)\s*(?:[-–—至到]\s*(?:第\s*)?(\d+)\s*)?页/);
-      return {languages:{sourceLanguage:language==='en' ? 'zh-CN' : 'en',targetLanguage:language},
-        range:page ? {firstPage:Number(page[1]),lastPage:Number(page[2] || page[1])} : null};
+      return {initialSourceLanguage:sourceLanguage,initialTargetLanguage:language,
+        initialRange:page ? {firstPage:Number(page[1]),lastPage:Number(page[2] || page[1])} : undefined};
     }
-    async function start(sessionId, line, signal) {
-      const choices = await choicesFor(sessionId, signal);
-      if (signal?.aborted) return {kind:'error'};
-      if (!choices.length) return {kind:'error',text:'当前对话没有可翻译的论文引用。'};
-      publish(sessionId,{...parse(line),choices,selected:choices.length===1 ? choices[0] : null,
-        pending:choices.length===1});
+    async function startCitationTranslation(sessionId, line) {
+      const choices = await choicesFor(sessionId);
+      const sources = choices.map(choice => {
+        const [,documentId,versionId] = choice.path.match(/\/documents\/([^/]+)\/versions\/([^/]+)/);
+        return {name:choice.label,pdf:true,documentId,versionId,selected:choices.length === 1};
+      });
+      if (!sources.length) return {kind:'error',text:'当前对话没有可翻译的论文引用或附件。'};
+      const task = {id:browserCrypto.generateBrowserUUID(),sources,settings:parseCitationTranslation(line),
+        autoSubmit:choices.length===1,state:translationUI.createTranslationSession()};
+      publish(sessionId,[...tasksFor(sessionId),task]);
       return {kind:'success'};
     }
     const claim = (sessionId, line) => ({
-      name:'翻译',token:'/翻译 ',hint:'翻译对话中的论文',
-      submit:(args)=>start(sessionId,line ?? '/翻译 '+args),
+      name:'翻译',token:'/翻译 ',hint:'翻译论文引用',
+      submit:args=>startCitationTranslation(sessionId,line ?? '/翻译 '+args),
     });
     scope.effect(()=>scope.inputTriggers.registerSource({
-      trigger:'/',name:'论文翻译',matchPlainEnter:true,
+      trigger:'/',name:'论文翻译',
+      matchPlainEnter:(line,envelope)=>!envelope.attachments && Boolean(parseCitationTranslation(line)),
       async candidates(_session,{query}) {
-        return '翻译'.startsWith(query) ? [{name:'翻译',label:'翻译',value:'翻译',description:'翻译对话中的论文'}] : [];
+        return '翻译'.startsWith(query) ? [{name:'翻译',label:'翻译',value:'翻译',description:'翻译引用或附件'}] : [];
       },
-      onPick({session}) {return {claim:claim(session.sessionId)};},
-      async matchClaim({sessionId},token) {return token==='/翻译' ? claim(sessionId) : undefined;},
-      async matchEnter({sessionId},line,signal,envelope) {
-        if (!parse(line)) return;
-        if (envelope.attachments) throw new Error('请先移除附件，再翻译对话中的论文。');
-        return {claim:{...claim(sessionId,line),submit:()=>start(sessionId,line,signal)}};
+      // Keep the command as draft text so attachments added before sending use the native turn.
+      onPick() {return {text:'/翻译 '};},
+      async matchEnter({sessionId},line,_signal,envelope) {
+        if (!envelope?.attachments && parseCitationTranslation(line)) return {claim:claim(sessionId,line)};
       },
     }));
-    function TranslationTask({sessionId}) {
-      const raw = React.useSyncExternalStore(callback=>{
+    function TranslationTasks({sessionId}) {
+      const tasks = React.useSyncExternalStore(callback=>{
         window.addEventListener(eventName,callback);
         return ()=>window.removeEventListener(eventName,callback);
-      },()=>read(sessionId));
-      const task = raw ? JSON.parse(raw) : null;
-      const [receiptHost,setReceiptHost] = useState(null);
-      useEffect(()=>{
-        if (!task) {setReceiptHost(null); return;}
-        const conversation = document.querySelector('[data-conversation-session="'+CSS.escape(sessionId)+'"]');
-        if (!conversation) return;
-        const controller = new AbortController();
-        const legacyPaths = new Map();
-        function locate() {
-          const links = Array.from(conversation.querySelectorAll('.jsd-cited-answer a[data-jsd-citation="paper"]'));
-          const choice = task.selected;
-          const link = choice ? links.findLast(item=>item.href===choice.href ||
-            originalUrl(item.href)?.pathname===choice.path || legacyPaths.get(item.href)===choice.path) : links.at(-1);
-          setReceiptHost(link?.closest('.jsd-cited-answer')?.querySelector('[data-jsd-translation-receipt]') ?? null);
-          if (link || !choice) return;
-          for (const item of links) {
-            const href = item.href;
-            const evidenceId = sourceLinks.legacyCitationId(href,location.origin);
-            if (!evidenceId || legacyPaths.has(href)) continue;
-            legacyPaths.set(href,null);
-            void api('citation-original',{evidence_id:evidenceId},controller.signal).then(value=>{
-              legacyPaths.set(href,originalUrl(value.url)?.pathname);
-              if (!controller.signal.aborted) locate();
-            }).catch(()=>{});
-          }
-        }
-        const observer = new MutationObserver(locate);
-        observer.observe(conversation,{childList:true,subtree:true});
-        locate();
-        return ()=>{observer.disconnect(); controller.abort();};
-      },[raw,sessionId]);
-      const receipt = node => receiptHost?.isConnected ? require('react-dom').createPortal(node,receiptHost) : node;
-      const endpoint = task?.selected && translationEndpoint(
-        task.selected.path.replace(/\/content$/, '/pdf-translation/batch'),task.languages);
-      const {batch,batchSubmitting,batchError,confirmation,submitBatch,dismissConfirmation} =
-        usePdfTranslationBatch(endpoint,true);
-      useEffect(()=>{
-        if (!task?.pending || !endpoint) return;
-        publish(sessionId,{...task,pending:false});
-        void submitBatch(endpoint,task.range);
-      },[raw,endpoint]);
-      if (!task) return null;
-      if (!task.selected) return receipt(h('div',{className:'jsd-chat-translation'},'选择论文',
-        task.choices.map(choice=>button(choice.label,()=>publish(sessionId,{...task,selected:choice,pending:true}),
-          {key:choice.path,title:choice.label}))));
-      const status = batchError || (batchSubmitting || task.pending ? '提交中' : confirmation ? '待确认' :
-        batch?.failedPages ? batch.failedPages+' 页失败' : !batch ? '读取进度…' : null);
-      function open() {
-        const address = new URL(task.selected.path,location.origin);
-        address.hash = new URLSearchParams({page:batch.firstPage,sourceLanguage:task.languages.sourceLanguage,
-          targetLanguage:task.languages.targetLanguage,translation:'1'}).toString();
-        scope.sidebarRight.openResource('dsh-resource://enterprise-original/'+encode(address.href));
-      }
-      return receipt(h('div',{className:'jsd-chat-translation',title:task.selected.label},
-        batch?.processing && h(TranslationPageProgress,{batch}),
-        status && h('span',{role:'status'},status),
-        batch && !batch.processing && !batch.failedPages && button('打开译文',open),
-        batch && !batch.processing && batch.failedPages>0 && button('重试失败页',()=>void submitBatch(endpoint,
-          {firstPage:batch.firstPage,lastPage:batch.lastPage}),{'aria-label':'重试失败页'}),
-        batchError && !batch && button('重试',()=>void submitBatch(endpoint,task.range)),
-        confirmation && h(PdfTranslationConfirmation,{confirmation,dismiss:dismissConfirmation,
-          confirm:()=>void submitBatch(endpoint,task.range,true)})));
+      },()=>tasksFor(sessionId));
+      const dock = useRef(null);
+      const [transcript,setTranscript] = useState(null);
+      const hasTasks = tasks.length > 0;
+      React.useLayoutEffect(()=>{
+        if (!hasTasks) return;
+        const composer = dock.current?.closest('[data-conversation-region="composer"]');
+        const scroll = composer?.parentElement;
+        if (!scroll?.matches('[data-conversation-scroll]')) return;
+        const host = document.createElement('div');
+        host.className = 'jsd-translation-transcript';
+        scroll.insertBefore(host,composer);
+        setTranscript(host);
+        return ()=>{
+          host.remove();
+          setTranscript(null);
+        };
+      },[sessionId,hasTasks]);
+      if (!tasks.length) return null;
+      const receipts = tasks.map(task=>h(translationUI.MultiFileTranslation,
+        {key:task.id,sources:task.sources,retainedSession:task.state,...task.settings,
+          autoSubmit:task.autoSubmit,renderConversationResults:renderTranslationLinks}));
+      return h('span',{ref:dock,className:'jsd-translation-dock-marker'},
+        transcript?.isConnected ? require('react-dom').createPortal(receipts,transcript) : null);
     }
     scope.slots.inject('conversation.input.dock',()=>scope.slots.register({
       name:'conversation.input.dock',id:'enterprise-pdf-translation',
       inject:sessionId=>({sessionId}),
-    },TranslationTask));
+    },TranslationTasks));
   }
   function registerInputs(scope) {
     registerTranslationCommands(scope);
@@ -2755,6 +3360,8 @@ function catalogPickerSources(scope, {React, marker, icons, replaceBusinessRefer
       get_compute_context:'读取计算上下文',run_model_training:'建立模型',activate_trained_model:'启用模型',
       get_compute_result:'读取计算结果',get_compute_receipt:'查询操作回执',
       run_prediction:'预测配方表现',run_formula_design:'推荐配方',run_experiment_optimization:'推荐实验方案',
+      list_optimization_tasks:'查找实验优化任务',get_optimization_task:'读取实验优化结果',
+      bind_optimization_task_research_basis:'绑定优化任务文献依据',
       save_experiment_measurements:'保存实测草稿',get_experiment_loop:'读取实验进展',
       continue_experiment_optimization:'继续优化',get_research_briefing_context:'读取项目进展',
       report_check:'核查正式报告',report_save:'保存正式报告',artifact_save:'登记成果',
@@ -2767,12 +3374,19 @@ function catalogPickerSources(scope, {React, marker, icons, replaceBusinessRefer
       try {value = JSON.parse(block.content?.filter(part=>part.type==='text').map(part=>part.text).join('') || '{}');}
       catch {value = {};}
       const rows = value.candidates || value.hits || value.entries || [];
+      const taskList = toolName === 'list_optimization_tasks';
+      const taskResult = toolName === 'get_optimization_task' || toolName === 'bind_optimization_task_research_basis';
+      const taskMethods = {ORTHOGONAL:'正交实验',TAGUCHI:'田口稳健设计',BAYESIAN:'贝叶斯优化',HISTORICAL_SURROGATE:'历史数据代理推荐'};
+      const optimizationLink = (path, label) =>
+        typeof path === 'string' && /^\/assistant\/experiment-optimization(?:\?(?:task=[a-f0-9-]{36}(?:&view=(?:analysis|evidence))?|runId=[a-f0-9-]{36}))?$/.test(path)
+          ? h('a',{href:path,target:'_blank',rel:'noopener',className:'jsd-source-link'},label) : null;
       const businessText = text => String(text || '').replace(/测试实验|验收|测试|模拟|验证/g,
         word => ({验收:'完成检查',测试:'测定',模拟:'研发参考',验证:'评估'})[word] || word);
       const query = businessText(block.args?.text('query'));
       const failed = block.isError || meta.failed || Boolean(value.error);
       const summary = failed ? '操作未完成' : phase !== 'result' ? query || '处理中' :
         toolName==='memory_manage' ? value.summary || '结果待核对' : toolName==='memory_search' ? rows.length+' 条记忆' :
+        taskList && Array.isArray(value.items) ? value.items.length+' 项任务' :
         meta.count !== undefined ? meta.count+' 条结果' : businessText(meta.summary) || '已完成';
       const content = rows.slice(0,8).map((row,index)=>h('section',{key:index},
         h('strong',null,row.title || row.name || row.source?.title || '结果 '+(index+1)),
@@ -2791,7 +3405,11 @@ function catalogPickerSources(scope, {React, marker, icons, replaceBusinessRefer
         open:expanded,expandable:phase==='result',onToggle:toggle,expandOnRowClick:true,
         running:phase!=='result',collapsedContent:h('span',{className:'jsd-tool-summary',title:summary},' · '+summary)},
         h('div',{className:'jsd-tool-content'},
-          failed ? h('p',{role:'status'},errorText) : content.length ? content : h('p',null,
+          failed ? h('p',{role:'status'},errorText) : taskList ? h(React.Fragment,null,
+            Array.isArray(value.items) && value.items.map(item => h('p',{key:item.id},
+              optimizationLink(item.path,item.title),taskMethods[item.method] && ' · '+taskMethods[item.method])),
+            h('p',null,optimizationLink(value.path,'打开任务列表'))) : taskResult ? h('p',null,
+            optimizationLink(value.path,value.title || '打开原任务')) : content.length ? content : h('p',null,
             toolName.startsWith('memory_') ? value.summary || meta.summary || '业务结果已返回' : businessText(value.summary || meta.summary) || '业务结果已返回'),
           sourceError && h('p',{role:'alert'},sourceError),
           (meta.sources || []).map((source,index)=>h('p',{key:'source-'+index},h('a',{href:source.url,className:'jsd-source-link',title:source.label},
@@ -2994,15 +3612,64 @@ function catalogPickerSources(scope, {React, marker, icons, replaceBusinessRefer
       memoryUI.registerMemoryUI(scope,{React,api,Switch,Modal,Toast});
     });
     ctx.inject(['contextMenus'],registerPluginMenuPolicy);
-    ctx.inject(['uiWorkspace','conversation','sessions','layout'],scope=>{
+    ctx.inject(['uiWorkspace','conversation','sessions','layout','workspaces'],scope=>{
       const {Modal,Menu,MenuItemButton,IconSearchOutlineRegular,IconChevronLeftOutlineRegular,
         IconChevronRightOutlineRegular,IconSlidersTwoOutlineRegular,
         IconRefreshOutlineRegular}=require('@deepseek-ai/dsh-client-ui-primitives');
       const icons={search:IconSearchOutlineRegular,previous:IconChevronLeftOutlineRegular,
         next:IconChevronRightOutlineRegular,
         filters:IconSlidersTwoOutlineRegular,reset:IconRefreshOutlineRegular};
-      const expertActions=expertsUI.registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,tasks});
+      const {DisclosureRow}=require('@deepseek-ai/dsh-client-ui-primitives');
+      const expertActions=expertsUI.registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,DisclosureRow,tasks});
       const {useExpert}=expertActions;
+      const entry = new URL(window.location.href);
+      if (entry.searchParams.get('assistantDraft') === '1') {
+        const key = 'jsd.ai-workbench.assistant-draft';
+        let draft;
+        try {
+          draft = JSON.parse(sessionStorage.getItem(key) || 'null');
+        } catch { /* An unavailable draft leaves the workbench ready for input. */ }
+        if (typeof draft?.question === 'string' && draft.question.trim()
+            && draft.question.length <= 3000 && draft.expiresAt >= Date.now()) {
+          const context = typeof draft.context === 'string' && draft.context.length <= 2400 ? draft.context : '';
+          const previous = typeof draft.previous === 'string' && draft.previous.length <= 1200 ? draft.previous : '';
+          const prompt = [draft.question, previous && '前序问题：\n' + previous,
+            context && '本轮已核验的资料与筛选：\n' + context].filter(Boolean).join('\n\n');
+          void api('experts', {action: 'assistant-workspace'}).then(async ({workspace_id}) => {
+            const list = scope.workspaces.list;
+            await new Promise((resolve, reject) => {
+              const sessions = scope.sessions.list;
+              const cleanup = () => {
+                clearTimeout(timeout);
+                stopWorkspaces();
+                stopSessions();
+              };
+              const check = () => {
+                const workspace = list.getSnapshot();
+                if (workspace.phase !== 'ready' || sessions.getSnapshot().phase !== 'ready'
+                    || !workspace.items.some(item => item.workspaceId === workspace_id)) return;
+                cleanup();
+                resolve();
+              };
+              const stopWorkspaces = list.subscribe(check);
+              const stopSessions = sessions.subscribe(check);
+              const timeout = setTimeout(() => {
+                cleanup();
+                reject(new Error('Assistant draft workspace did not load'));
+              }, 30000);
+              check();
+            });
+            await scope.uiWorkspace.openWorkspace(workspace_id, sessionId => {
+              const binding = scope.sessions.binding(sessionId);
+              if (!binding || scope.conversation.input.requestDraftInitialization(binding,
+                {prompt, whenDraftExists: 'append'}) !== 'applied') throw new Error('Unable to fill the workbench draft');
+              sessionStorage.removeItem(key);
+              entry.searchParams.delete('assistantDraft');
+              history.replaceState(history.state, '', entry);
+            });
+          }).catch(error => { console.warn('Assistant draft initialization failed:', error); });
+        }
+      }
       scope.inject(['commandUi','inputTriggers'],commandScope=>{
         const {IconDataOutlineRegular}=require('@deepseek-ai/dsh-client-ui-primitives');
         const pickerOptions={React,marker,icons,
@@ -3017,6 +3684,7 @@ function catalogPickerSources(scope, {React, marker, icons, replaceBusinessRefer
       });
       registerWelcomeCards(scope,expertActions);
     });
+    registerCollaborationHistory(ctx);
     registerSourceMarkdown(ctx);
     ctx.inject(['uiWorkspace'],registerBusinessToolViews);
   }};

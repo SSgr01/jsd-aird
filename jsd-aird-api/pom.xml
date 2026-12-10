@@ -32,6 +32,7 @@
         <twelvemonkeys.version>3.12.0</twelvemonkeys.version>
         <lucene.version>10.5.1</lucene.version>
         <snuggletex.version>1.3.0</snuggletex.version>
+        <flyway.postgresql.transactional.lock>false</flyway.postgresql.transactional.lock>
     </properties>
 
     <dependencyManagement>

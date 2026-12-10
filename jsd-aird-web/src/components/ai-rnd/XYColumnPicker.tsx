@@ -14,6 +14,12 @@ export function XYColumnPicker({ dataset, mode, xColumns, yColumn, onXChange, on
   const statistics = useMemo(() => new Map(dataset.columns.map(column => [column.code, columnValues(dataset,column.code)])), [dataset])
   const values = (code: string) => statistics.get(code) ?? []
   const levels = (code: string) => new Set(values(code)).size
+  const observedRange = (column: HistoryDatasetColumn) => {
+    if (column.kind !== 'NUMERIC') return ''
+    const numeric = values(column.code).map(Number).filter(Number.isFinite)
+    if (!numeric.length) return ''
+    return ` · ${Math.min(...numeric)} 至 ${Math.max(...numeric)}`
+  }
   const fixed = (column: HistoryDatasetColumn) => materialColumn(column) && column.kind === 'NUMERIC' && levels(column.code) === 1
   const minimum = mode === 'modeling' ? 6 : 4
   const selectedY = dataset.columns.find(column => column.code === yColumn)
@@ -36,8 +42,8 @@ export function XYColumnPicker({ dataset, mode, xColumns, yColumn, onXChange, on
     return ''
   }
   const label = (column: HistoryDatasetColumn, side: 'X' | 'Y', reason: string) => <span className="workbench-column-option">
-    <strong>{column.name}{side === 'X' && isUnmappedFormulaColumn(column) ? <Tag color="warning">未绑定材料</Tag> : null}</strong>
-    <small>{column.kind === 'NUMERIC' ? '数值' : '分类'}{column.unit ? ` · ${column.unit}` : ''} · {column.filledCount}/{dataset.rows.length} 条有值 · {levels(column.code)} 种{side === 'X' ? '取值' : '结果'}{side === 'X' && isUnmappedFormulaColumn(column) ? ' · 不能用于配方预测' : ''}</small>
+    <strong>{column.name}{mode === 'optimization' && side === 'X' && isUnmappedFormulaColumn(column) ? <Tag color="warning">未绑定材料</Tag> : null}</strong>
+    <small>{column.kind === 'NUMERIC' ? '数值' : '分类'}{column.unit ? ` · ${column.unit}` : ''}{observedRange(column)} · {column.filledCount}/{dataset.rows.length} 条有值 · {levels(column.code)} 种{side === 'X' ? '取值' : '结果'}</small>
     {side === 'X' && fixed(column) && <small className="field-choice-fixed-label">固定 {String(values(column.code)[0])}{column.unit ?? ''}{lockedXCodes.includes(column.code) ? ' · 已纳入配方' : ''}</small>}
     {reason && <small className="field-choice-reason">{reason}</small>}
   </span>

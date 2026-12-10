@@ -24,6 +24,9 @@ final class BusinessTables {
             identities.add(json.createObjectNode().set("ref", record.ref()));
         }
         var allFields = new LinkedHashSet<String>(); dataset.forEach(row -> flattenKeys(row, "", allFields));
+        if (records.isEmpty() && BusinessExistingData.TABLE_TYPES.contains(type)) {
+            allFields.addAll(BusinessExistingData.tableFields(type));
+        }
         var fields = strings(args.path("fields"));
         if (fields.isEmpty()) fields.addAll(allFields);
         validateFields(fields, allFields);
@@ -82,6 +85,11 @@ final class BusinessTables {
         anchor.put("read_path", "/api/v1/agents/business/query?q=" + java.net.URLEncoder.encode(clean(args).toString(), StandardCharsets.UTF_8) + "&snapshot_hash=" + snapshot);
         if (!records.isEmpty()) anchor.put("path", records.getFirst().path());
         var candidate = json.createObjectNode().put("text", text).put("model_text", "已读取 " + records.size() + " 条授权业务记录；数值、字段类型及结果见本次查询表格或原生分析文件。");
+        if (!file && groups.isEmpty() && args.path("metrics").size() == 1
+                && "count".equals(args.path("metrics").path(0).path("op").asText())
+                && table.size() == 1 && table.path(0).size() == 1) {
+            candidate.set("scalar_count", table.path(0).elements().next());
+        }
         candidate.set("source", source); root.putArray("candidates").add(candidate);
         return service.timed(root);
     }

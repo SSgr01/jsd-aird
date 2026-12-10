@@ -1,4 +1,5 @@
 import { symbols } from '../../../vendor/deepseek-harness/vendor/cordis/lib/index.js';
+import { RemoteError } from '../../../vendor/deepseek-harness/packages/typert/protocol/lib/index.js';
 import { lstat, rm } from 'node:fs/promises';
 import { resolve, isAbsolute } from 'node:path';
 
@@ -49,7 +50,7 @@ export function installSessionLifecycle(ctx, {business, drain, clear}) {
     if (!validId(sessionId)) throw new Error('SESSION_REQUIRED');
     const tasks = ctx.schedule ? await ctx.schedule.catalog() : [];
     if (tasks.some(task => task.target?.kind === 'session' && task.target.sessionId === sessionId))
-      throw new Error('此会话仍关联自动化任务，请先删除对应自动化任务。');
+      throw new RemoteError('gateway/internal', '此会话仍关联自动化任务，请先删除或修改对应任务的目标会话。', {});
     const agent = ctx.agents.get(sessionId), handle = handles.get(sessionId);
     if (agent && handle?.agent !== agent) throw new Error('会话运行实例尚未释放，请停止后重试。');
     // Register a durable fence before cancelling: a late title/event cannot

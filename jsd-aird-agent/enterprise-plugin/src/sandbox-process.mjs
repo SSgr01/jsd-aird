@@ -8,6 +8,15 @@ import { transientControlError } from './control-recovery.mjs';
 const terminal = new Set(['SUCCEEDED', 'FAILED', 'CANCELLED']);
 const processLogs = path => path.split('/').includes('.dsh-process-output');
 const visibleFiles = files => files.filter(file => !processLogs(file.path));
+const transfers = new WeakMap();
+
+async function publishInOrder(fs, operation) {
+  const previous = transfers.get(fs) ?? Promise.resolve();
+  const current = previous.catch(() => {}).then(operation);
+  transfers.set(fs, current);
+  try { return await current; }
+  finally { if (transfers.get(fs) === current) transfers.delete(fs); }
+}
 
 /** Broker transport implementing the native subprocess handle; deadlines and jobs belong to dsh. */
 export class SandboxProcess {
@@ -56,6 +65,7 @@ export class SandboxProcess {
     let submitted, reconciled;
     try {
       this.spec.signal?.throwIfAborted();
+      const anchorSeq = this.agent.session?.snapshotEvents?.().findLast(event => event.type === 'user/message')?.seq;
       const fs=this.ctx.fs, base=await this.ctx.workingDirectory.ensure(this.agent,this.spec.signal);
       const baseTarget=await fs.resolve(base), prefix=relative(fs.root,String(baseTarget.targetKey)).split(sep).join('/');
       const work=await fs.resolve(this.spec.cwd,{cwd:base}), within=relative(String(baseTarget.targetKey),String(work.targetKey));
@@ -151,13 +161,37 @@ export class SandboxProcess {
         if(prefix && !file.path.startsWith(prefix+'/'))throw new Error('SANDBOX_OUTPUT_OUTSIDE_SESSION');
         const target=await fs.resolve(worldRoot+'/'+file.path), bytes=Buffer.from(file.base64,'base64');size+=bytes.length;
         if(incoming.has(file.path)||incoming.size>=50||size>10*1024*1024||sha256(bytes)!==file.sha256)throw new Error('SANDBOX_OUTPUT_INVALID');
-        incoming.set(file.path,{target,bytes});
+        incoming.set(file.path,{target,bytes,sha256:file.sha256});
       }
-      const now=(await fs.snapshot(base,this.spec.signal,{excludeProcessOutput:true})).map(file=>({...file,path:[prefix,file.path].filter(Boolean).join('/')}));
-      if(JSON.stringify(now)!==JSON.stringify(visibleFiles(before)))throw new Error('WORKSPACE_CHANGED_DURING_EXECUTION');
-      this.spec.signal?.throwIfAborted();
-      for(const [path,{target,bytes}] of incoming)if(!processLogs(path))await fs.publish(String(target.targetKey),bytes);
-      for(const file of visibleFiles(before))if(!incoming.has(file.path))await unlink(await fs.checked(worldRoot+'/'+file.path));
+      await publishInOrder(fs, async () => {
+        const original = visibleFiles(before);
+        const beforeByPath = new Map(original.map(file => [file.path, file]));
+        const writes = [...incoming].filter(([path, file]) => !processLogs(path) && file.sha256 !== beforeByPath.get(path)?.sha256);
+        const deletes = original.filter(file => !incoming.has(file.path));
+        const assertUnchanged = async () => {
+          this.spec.signal?.throwIfAborted();
+          const current = await fs.snapshot(base, this.spec.signal, {excludeProcessOutput:true});
+          const files = current.map(file => ({...file, path:[prefix,file.path].filter(Boolean).join('/')}));
+          if (JSON.stringify(files) !== JSON.stringify(original)) throw new Error('WORKSPACE_CHANGED_DURING_EXECUTION');
+        };
+        await assertUnchanged();
+        if (anchorSeq !== undefined && (writes.length || deletes.length)) {
+          const changes = writes.map(([path, {target}]) => ({path:String(target.targetKey), before:beforeByPath.get(path)?.base64 ?? null}));
+          for (const file of deletes) changes.push({path:await fs.checked(worldRoot+'/'+file.path), before:file.base64});
+          try {
+            await this.ctx.parallel('enterprise/sandbox-before-publish', {
+              sessionId:this.agent.id, anchorSeq,
+              callId:sha256(this.payload.run_id+'/'+this.payload.call_id), changes,
+            });
+          } catch (cause) {
+            throw new Error('SANDBOX_FILE_CHECKPOINT_FAILED: 文件快照写入失败，沙箱改动未同步。', {cause});
+          }
+          await assertUnchanged();
+        }
+        this.spec.signal?.throwIfAborted();
+        for (const [, {target,bytes}] of writes) await fs.publish(String(target.targetKey), bytes);
+        for (const file of deletes) await unlink(await fs.checked(worldRoot+'/'+file.path));
+      });
       return {exitCode:outcome.exit_code,signal:null};
     } catch(error) {
       // A lost query or UNKNOWN receipt is not a user cancellation. Leave the

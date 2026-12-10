@@ -197,26 +197,45 @@ public class ResearchKnowledgeService implements ResearchKnowledgeFacade {
         authorize(refs);return recallAuthorized(refs,query,mode,options);
     }
 
-    private record Window(List<DocumentRef> refs,String nextCursor) { }
-    private Window authorizedWindow(String cursor) {
+    private record Window(List<DocumentRef> refs, String nextCursor, boolean titleMatch) { }
+    private Window authorizedWindow(String cursor, String query) {
         int after;
         try {after=cursor==null||cursor.isBlank()?0:Integer.parseInt(cursor);if(after<0||after>100000)throw new IllegalArgumentException();}
         catch(IllegalArgumentException error){throw new ApiException(ApiErrorCode.BAD_REQUEST,"Invalid discovery cursor");}
-        var actor=ActorContext.required();var window=repository.researchDocuments(actor.organizationId(),after,501);
-        var refs=window.stream().limit(500).filter(row->authorization.check(new com.jsd.aird.iam.api.PermissionCheck(
-            actor.organizationId(),actor.userId(),"knowledge.view","KNOWLEDGE",row.id(),"READ")).allowed())
+        var actor = ActorContext.required();
+        if (after == 0 && query != null) {
+            var matches = repository.researchTitleMatches(actor.organizationId(), KnowledgeService.discoveryQueries(query))
+                .stream().filter(this::canRead).map(row -> new DocumentRef(row.id(), row.publicationId())).toList();
+            if (matches.size() == 1) return new Window(matches, null, true);
+        }
+        var window=repository.researchDocuments(actor.organizationId(),after,501);
+        var refs=window.stream().limit(500).filter(this::canRead)
             .map(row->new DocumentRef(row.id(),row.publicationId())).toList();
-        return new Window(refs,window.size()>500?Integer.toString(after+500):null);
+        return new Window(refs,window.size()>500?Integer.toString(after+500):null, false);
+    }
+
+    private boolean canRead(KnowledgeRepository.ResearchDocument row) {
+        var actor = ActorContext.required();
+        return authorization.check(new com.jsd.aird.iam.api.PermissionCheck(
+            actor.organizationId(), actor.userId(), "knowledge.view", "KNOWLEDGE", row.id(), "READ")).allowed();
     }
     private String windowRevision(Window window) {return sha(mapper.valueToTree(window).toString());}
     @Override public void validateWindow(String cursor,String revision) {
+        validateWindow(cursor, revision, null);
+    }
+    @Override public void validateWindow(String cursor,String revision,String query) {
         authorize(List.of());
-        if(!windowRevision(authorizedWindow(cursor)).equals(revision))
+        if(!windowRevision(authorizedWindow(cursor,query)).equals(revision))
             throw new ApiException(ApiErrorCode.VERSION_CONFLICT,"RETRIEVAL_SNAPSHOT_CHANGED: restart search at offset 0");
     }
     @Override public Recall discoverRecall(String query,String cursor,String mode,RecallOptions options) {
-        authorize(List.of());var window=authorizedWindow(cursor);
-        var raw=recallAuthorized(window.refs(),query,mode,options,true);var trace=new LinkedHashMap<>(raw.trace());
+        authorize(List.of());
+        boolean lookupTitle = "auto".equals(mode) && options.metadata();
+        var window = authorizedWindow(cursor, lookupTitle ? query : null);
+        var raw = recallAuthorized(window.refs(), query, mode, options, true, window.titleMatch());
+        var trace = new LinkedHashMap<>(raw.trace());
+        trace.put("title_lookup", lookupTitle);
+        trace.put("title_match", window.titleMatch());
         trace.put("scope","AUTHORIZED_LIBRARY");trace.put("coverage",window.nextCursor()!=null?"MORE_LIBRARY_WINDOWS_AVAILABLE":"CURRENT_WINDOW_COMPLETE");
         trace.put("window_revision",windowRevision(window));
         return new Recall(raw.channels(),trace,window.nextCursor());
@@ -227,6 +246,11 @@ public class ResearchKnowledgeService implements ResearchKnowledgeFacade {
     }
 
     private Recall recallAuthorized(List<DocumentRef> documents,String query,String mode,RecallOptions options,boolean discovery) {
+        return recallAuthorized(documents, query, mode, options, discovery, false);
+    }
+
+    private Recall recallAuthorized(List<DocumentRef> documents, String query, String mode, RecallOptions options,
+                                    boolean discovery, boolean titleMatch) {
         com.jsd.aird.kb.api.ResearchTextMatch.terms(query);
         if(!Set.of("auto","phrase","all","any").contains(mode)||options.limit()<1||options.limit()>100)throw new ApiException(ApiErrorCode.BAD_REQUEST);
         var actor=ActorContext.required();var trace=new LinkedHashMap<String,Object>();var channels=new ArrayList<RecallChannel>();
@@ -248,8 +272,9 @@ public class ResearchKnowledgeService implements ResearchKnowledgeFacade {
         trace.put("coverage_note","Current-index recall is a bounded candidate window; empty results do not prove absence in the full text. Immutable lexical matches retain their complete range.");
         if(!allowed.isEmpty()) {
             if(publishedRecall==null)throw new IllegalStateException("Published recall component unavailable");
-            var raw=publishedRecall.recall(new com.jsd.aird.kb.api.KnowledgeSearchFacade.SearchRequest(actor.organizationId(),query,true,options.limit(),List.of(),List.of(),List.of(),List.of(),query,
-                new com.jsd.aird.kb.api.KnowledgeSearchFacade.RecallOptions(options.bm25(),options.vector(),options.metadata(),Math.max(1,options.limit()/2)),allowed));
+            var request = new com.jsd.aird.kb.api.KnowledgeSearchFacade.SearchRequest(actor.organizationId(),query,true,options.limit(),List.of(),List.of(),List.of(),List.of(),query,
+                new com.jsd.aird.kb.api.KnowledgeSearchFacade.RecallOptions(options.bm25(),options.vector(),options.metadata(),Math.max(1,options.limit()/2)),allowed);
+            var raw = titleMatch ? publishedRecall.recallTitle(request) : publishedRecall.recall(request);
             trace.put("queries",raw.trace().queries());trace.put("timings",raw.trace().timings());trace.put("fallbacks",raw.trace().fallbacks());
             trace.put("embedding_calls",raw.trace().queries().stream().filter(t->"EMBEDDING_BATCH".equals(t.channel())&&!"UNAVAILABLE".equals(t.status())).count());
             // Discovery channels may return lightweight rows. Hydrate canonical anchors once before

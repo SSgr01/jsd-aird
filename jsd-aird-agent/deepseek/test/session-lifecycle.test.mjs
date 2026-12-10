@@ -28,7 +28,10 @@ test('a removed conversation leaves through native navigation once; live convers
   const effects=[], handled={current:false};
   const React={createElement:()=>null,createContext:()=>({}),useRef:()=>handled,
     useEffect:fn=>effects.push(fn)};
-  runInNewContext(readFileSync(new URL('../../enterprise-plugin/src/client.js',import.meta.url),'utf8').replace('/* @onboarding-ui */ null','({registerEnterpriseOnboarding(){}})'),{
+  const client = readFileSync(new URL('../../enterprise-plugin/src/client.js',import.meta.url),'utf8')
+    .replace('/* @onboarding-ui */ null','({registerEnterpriseOnboarding(){}})')
+    .replace('/* @source-links */ null','({createCitedAnswer(){}})');
+  runInNewContext(client,{
     window:{__ModuleLoader__:{load:definition=>{plugin=definition.factory(name=>name==='react'?React:{});}}},
   });
   const scope={slots:{inject:(_name,fn)=>fn(),register:(spec,view)=>{options=spec;component=view;}},
@@ -59,6 +62,8 @@ test('only required plugin routes and safe settings pass the enterprise gateway'
   assert.equal(checkPluginRequest('/api/dsh-rewind/preview','POST',{sessionId:'session-a',seq:4}),'session-a');
   for(const [path,method,body] of [
     ['/api/dsh-rewind/preview','POST',{sessionId:'../other',seq:4}],
+    ['/api/dsh-rewind/preview','POST',{sessionId:'session-assistant-private',seq:4}],
+    ['/api/dsh-rewind/candidates','POST',{sessionId:'session-research-child-private'}],
     ['/api/michengai/dsh-archive-manager/update','POST',{}],
     ['/api/michengai/dsh-archive-manager/open-in-explorer','POST',{path:'C:/'}],
     ['/api/michengai/dsh-archive-manager/online-update','POST',{enabled:true}],

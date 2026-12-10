@@ -1,12 +1,12 @@
 diff --git a/lib/workspace.js b/lib/workspace.js
-index 592f8caa4559eecee94483db16f3550554e7884d..52564f71c19287cb633560efde0748ea999e6b59 100644
+index 592f8caa4559eecee94483db16f3550554e7884d..fab19325a0063b30d18c0ac9ce78fa61b2d6591b 100644
 --- a/lib/workspace.js
 +++ b/lib/workspace.js
 @@ -797,8 +797,10 @@ var ArchiveWorkspaceRegistry = class extends WorkspaceRegistry {
    }
    /** 串行化后的删除主体（级联路径复用：它已持有操作链，绝不能再入队）。 */
    async deleteSessionCore(sessionId, descendantHeaders) {
-+    await this.ctx.parallel("enterprise/session-before-delete", sessionId);
++    await this.ctx.serial("enterprise/session-before-delete", sessionId);
      if (!await this.sessionKnown(sessionId)) {
        await this.cleanupUnknownArchivedSession(sessionId);
 +      await this.ctx.parallel("enterprise/session-deleted", sessionId);

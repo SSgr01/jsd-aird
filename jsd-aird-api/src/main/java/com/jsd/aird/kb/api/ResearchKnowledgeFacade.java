@@ -56,6 +56,7 @@ public interface ResearchKnowledgeFacade {
     }
     default List<Candidate> replay(List<Handle> handles) { throw new UnsupportedOperationException(); }
     default void validateWindow(String cursor,String revision) { throw new UnsupportedOperationException("Window authority unavailable"); }
+    default void validateWindow(String cursor, String revision, String query) { validateWindow(cursor, revision); }
     default Result parents(List<SourceRef> children,int count,int chars,int budget) { return new Result(List.of(),Map.of("parent_status","UNAVAILABLE"),null); }
     default Result parentContext(SourceRef source,int cursor,int chars) { return new Result(List.of(),Map.of("parent_status","NOT_APPLICABLE"),null); }
     Result search(List<DocumentRef> documents, String query, int offset);

@@ -91,15 +91,18 @@ test('release aliases merge into one default registration and can resume after a
   const sessionQuery = {async listSessions() {
     return [
       {header:{id:'history',cwd:join(old,'default')}},
+      {header:{id:'ungrouped',cwd:join(data,'default')}},
       {header:{id:'child',cwd:join(old,'default'),origin:'subagent'}},
       {header:{id:'other-session',cwd:other}},
     ];
   }};
-  await assert.rejects(reconcileDefaultWorkspace(registry,sessionQuery,workspace), /interrupted/);
+  const options = {home:base, membership:id=>id === 'legacy' ? [...oldMembership]
+    : order.find(item=>item.id === id)?.sessionIds ?? []};
+  await assert.rejects(reconcileDefaultWorkspace(registry,sessionQuery,workspace,options), /interrupted/);
   assert.ok(order.includes(alias));
   interrupted = false;
-  await reconcileDefaultWorkspace(registry,sessionQuery,workspace);
-  await reconcileDefaultWorkspace(registry,sessionQuery,workspace);
+  await reconcileDefaultWorkspace(registry,sessionQuery,workspace,options);
+  await reconcileDefaultWorkspace(registry,sessionQuery,workspace,options);
   assert.deepEqual(order, [workspace, unrelated]);
   assert.equal(workspace.title, '实验记录');
   assert.deepEqual(workspace.sessionIds, ['current-session','history']);

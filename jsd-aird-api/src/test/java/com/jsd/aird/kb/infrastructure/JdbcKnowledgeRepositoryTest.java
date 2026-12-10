@@ -42,7 +42,10 @@ class JdbcKnowledgeRepositoryTest {
         assertThat(sql.getAllValues().getFirst().indexOf("d.id IN (")).isLessThan(sql.getAllValues().getFirst().indexOf("), corpus AS"));
         assertThat(sql.getAllValues().getLast().indexOf("d.id IN (")).isLessThan(sql.getAllValues().getLast().indexOf("ORDER BY e.embedding"));
         assertThat(args.getAllValues().getFirst()).containsSubsequence(org,category,document,48,48);
-        assertThat(args.getAllValues().getLast()).startsWith(org,category,document).endsWith(org,48,48,48);
+        assertThat(args.getAllValues().getLast()).startsWith(org,category,document).endsWith(48).hasSize(7);
+        assertThat(sql.getAllValues().getFirst()).contains("t.chunk_id = c.id AND t.term = q.term");
+        assertThat(sql.getAllValues().getLast()).contains("e.chunk_id = c.id")
+                .doesNotContain("WITH nearest AS MATERIALIZED");
         assertThat((String[]) args.getAllValues().getLast()[5]).containsExactly("qwen3", "qwen3");
         assertThat(sql.getAllValues().getLast().indexOf("e.embedding_model = q.embedding_model"))
                 .isLessThan(sql.getAllValues().getLast().indexOf("ORDER BY e.embedding"));

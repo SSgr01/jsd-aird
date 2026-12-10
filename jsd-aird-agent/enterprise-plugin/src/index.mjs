@@ -40,7 +40,7 @@ import { assistantRoutingPurpose, routeAssistant } from './assistant-routing.mjs
 import { createUserMessage, createAssistantMessage, BlockAssembler } from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 
 export const name = 'jsd-enterprise';
-export const inject = ['tools', 'agents', 'sessions', 'sessionPersistence', 'sessionQuery', 'sessionProjectionCache', 'systemPrompt', 'webServer', 'sessionController', 'llm', 'agentDefaultModel', 'connection', 'workspaceRegistry', 'agentPresets', 'workingDirectory', 'attachments', 'fs', 'web', 'schedule', 'tokenMeter', 'subagents'];
+export const inject = ['tools', 'agents', 'sessions', 'sessionPersistence', 'sessionQuery', 'sessionProjectionCache', 'systemPrompt', 'webServer', 'sessionController', 'llm', 'agentDefaultModel', 'connection', 'workspaceRegistry', 'storageDomain', 'agentPresets', 'workingDirectory', 'attachments', 'fs', 'web', 'schedule', 'tokenMeter', 'subagents'];
 
 /** Host-owned adapter. Identity and tool-call keys never come from model arguments. */
 export async function apply(ctx) {
@@ -172,7 +172,10 @@ export async function apply(ctx) {
   installTaskDirectories(ctx);
   const prepareWorkspace = () => bootStage('workspace_ms', async () => {
     const workspace = await ensureDefaultWorkspace(ctx.workspaceRegistry,executionRoot);
-    await reconcileDefaultWorkspace(ctx.workspaceRegistry,ctx.sessionQuery,workspace).catch(error => {
+    await reconcileDefaultWorkspace(ctx.workspaceRegistry,ctx.sessionQuery,workspace, {
+      home:process.env.DSH_HOME,
+      membership:id=>ctx.storageDomain.get('workspace').table('workspaces').get(id)?.sessionIds ?? [],
+    }).catch(error => {
       ctx.logger.warn(`Default workspace reconciliation pending: ${String(error)}`);
     });
     return workspace;
@@ -813,8 +816,14 @@ export async function apply(ctx) {
           const kind = {delete:'remove',promote:'steer'}[body.action?.kind] || body.action?.kind;
           if (!['edit','remove','steer'].includes(kind)) throw new Error('NATIVE_QUEUE_ACTION_REQUIRED');
           const action = kind === 'edit' ? {kind,content:[{type:'text',text:body.action.text}]} : {kind};
-          value = await ctx.sessionController.updateQueue({sessionId,itemId:body.item_id,action});        } else if (action === 'authorize') value = {allowed:true};
-        else if (action === 'state') {
+          value = await ctx.sessionController.updateQueue({sessionId,itemId:body.item_id,action});
+        } else if (action === 'authorize') {
+          if (body.purpose === 'rewind-query') {
+            const resolved = await ctx.sessionController.resolveAgent(sessionId);
+            if ('error' in resolved) throw resolved.error;
+          }
+          value = {allowed:true};
+        } else if (action === 'state') {
           await reconcileRunSession(sessionId);
           value = await ctx.sessionController.state({ sessionId }, signal);
         }

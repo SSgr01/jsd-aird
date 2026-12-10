@@ -5,8 +5,8 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@michengai/dsh-archive-manager@1.2.8': fc2830b1dd121f01918da91efc8a69f0497aefe6b595db072a8abdbfae280fc7
-  dsh-rewind-plugin@0.21.2: cb9209681070544b32af2f03be3e24b20637b286f7a4f3daf64c351611bff85a
+  '@michengai/dsh-archive-manager@1.2.8': f948ce7922865c8464045bf2f8aaeaf44f41dd4e63504d6a3d01383d037347f2
+  dsh-rewind-plugin@0.21.2: 8114c88c6c9e4849eb14c2f94562fb8671573ca6fdaab27e490857ac883e0f6e
 
 importers:
 
@@ -14,10 +14,10 @@ importers:
     dependencies:
       '@michengai/dsh-archive-manager':
         specifier: 1.2.8
-        version: 1.2.8(patch_hash=fc2830b1dd121f01918da91efc8a69f0497aefe6b595db072a8abdbfae280fc7)
+        version: 1.2.8(patch_hash=f948ce7922865c8464045bf2f8aaeaf44f41dd4e63504d6a3d01383d037347f2)
       dsh-rewind-plugin:
         specifier: 0.21.2
-        version: 0.21.2(patch_hash=cb9209681070544b32af2f03be3e24b20637b286f7a4f3daf64c351611bff85a)
+        version: 0.21.2(patch_hash=8114c88c6c9e4849eb14c2f94562fb8671573ca6fdaab27e490857ac883e0f6e)
       ws:
         specifier: 8.21.3
         version: 8.21.3
@@ -122,8 +122,8 @@ packages:
 
 snapshots:
 
-  '@michengai/dsh-archive-manager@1.2.8(patch_hash=fc2830b1dd121f01918da91efc8a69f0497aefe6b595db072a8abdbfae280fc7)': {}
+  '@michengai/dsh-archive-manager@1.2.8(patch_hash=f948ce7922865c8464045bf2f8aaeaf44f41dd4e63504d6a3d01383d037347f2)': {}
 
-  dsh-rewind-plugin@0.21.2(patch_hash=cb9209681070544b32af2f03be3e24b20637b286f7a4f3daf64c351611bff85a): {}
+  dsh-rewind-plugin@0.21.2(patch_hash=8114c88c6c9e4849eb14c2f94562fb8671573ca6fdaab27e490857ac883e0f6e): {}
 
   ws@8.21.3: {}

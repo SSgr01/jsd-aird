@@ -14,6 +14,34 @@ import static org.mockito.Mockito.*;
 import static org.assertj.core.api.Assertions.*;
 
 class ResearchNavigationTest {
+    @Test void titleDiscoveryUsesTheAuthorizedPublicationWithoutEnumeratingTheLibrary() {
+        var repo = mock(KnowledgeRepository.class);
+        var authorization = mock(AuthorizationService.class);
+        var index = mock(KnowledgeSearchFacade.class);
+        var document = new KnowledgeRepository.ResearchDocument(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "catalyst selection authors.pdf");
+        var query = "catalyst selection";
+        var org = UUID.randomUUID();
+        when(repo.researchTitleMatches(org, List.of(query))).thenReturn(List.of(document));
+        when(authorization.check(any())).thenReturn(new com.jsd.aird.iam.api.PermissionDecision(true, "knowledge.view", "ALLOW", "ALL", "allowed"));
+        when(index.recallTitle(any())).thenReturn(new KnowledgeSearchFacade.RecallResult(List.of(),
+            new KnowledgeSearchFacade.RetrievalTrace("TITLE_MATCH", 0, 0, 1, List.of()), List.of()));
+        var service = new ResearchKnowledgeService(repo, mock(KnowledgeGovernanceService.class),
+            mock(StructuredDocumentCodec.class), index, authorization, new ObjectMapper());
+        ActorContext.set(new Actor(org, UUID.randomUUID(), "reader", "USER"));
+        try {
+            var result = service.discoverRecall(query, null, "auto", new ResearchKnowledgeFacade.RecallOptions(true, true, true, 48));
+            assertThat(result.trace()).containsEntry("title_match", true).containsEntry("current_documents", 1);
+            assertThat(result.next_cursor()).isNull();
+            service.validateWindow(null, (String) result.trace().get("window_revision"), query);
+            verify(index).recallTitle(argThat(request -> request.allowedDocumentIds().equals(Set.of(document.id()))));
+            verify(index, never()).recall(any());
+            verify(repo, never()).researchDocuments(any(), anyInt(), anyInt());
+        } finally {
+            ActorContext.clear();
+        }
+    }
+
     @Test void libraryLiteralDiscoveryUsesTheIndexWithoutExpandingEveryPublication() {
         var mapper=new ObjectMapper();
         var repo=mock(KnowledgeRepository.class);

@@ -16,12 +16,13 @@ async function listen(server) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-test('a failed enterprise activation is discarded and the next host can create sessions and read files', {timeout:120000}, async t => {
+test('native hosts recover from startup failure and reopen persisted sessions for rewind queries', {timeout:180000}, async t => {
   const root = await mkdtemp(join(realpathSync.native(tmpdir()), 'aird-host-startup-'));
   const user = { organization_id:randomUUID(), actor_id:randomUUID(), auth_version:1,
     expires_at:4e9, ticket:'test-ticket' };
   const bytes = Uint8Array.of(0, 32, 128, 255);
   let controlAvailable = false;
+  let ownershipDenied = false;
   let fileAccess;
   const services = createServer(async (req, res) => {
     let status = 200, value = {};
@@ -31,7 +32,10 @@ test('a failed enterprise activation is discarded and the next host can create s
     else if (req.url.endsWith('/catalog')) {
       status = controlAvailable ? 200 : 503;
       value = {tools:[], instructions:''};
-    } else if (req.url.endsWith('/ownership')) fileAccess = JSON.parse(Buffer.concat(chunks));
+    } else if (req.url.endsWith('/ownership')) {
+      fileAccess = JSON.parse(Buffer.concat(chunks));
+      if (ownershipDenied) status = 403;
+    }
     res.writeHead(status, {'content-type':'application/json'}).end(JSON.stringify(value));
   });
   const serviceUrl = await listen(services);
@@ -44,11 +48,14 @@ test('a failed enterprise activation is discarded and the next host can create s
     JSD_AIRD_PUBLIC_URL:'http://workbench.invalid', JSD_AIRD_HARNESS_JAVA_URL:serviceUrl,
     JSD_AIRD_HARNESS_CONTROL_URL:serviceUrl, JSD_AIRD_DSH_ROOT:join(root, 'hosts'),
     JSD_AIRD_DSH_EXECUTION_ROOT:join(root, 'execution'), JSD_AIRD_DSH_START_TIMEOUT_MS:'50000'});
-  const server = gateway(config);
-  const baseUrl = await listen(server);
-  t.after(async () => {
+  let server = gateway(config);
+  let baseUrl = await listen(server);
+  const closeGateway = async () => {
     await new Promise(resolve => server.close(resolve));
     await hostsClosed;
+  };
+  t.after(async () => {
+    await closeGateway();
     await new Promise(resolve => services.close(resolve));
     await rm(root, {recursive:true, force:true, maxRetries:4, retryDelay:100});
   });
@@ -76,4 +83,38 @@ test('a failed enterprise activation is discarded and the next host can create s
   assert.equal(manifest.result.ok, true);
   assert.deepEqual(new Uint8Array(await parts.get(manifest.attachments[0].part).arrayBuffer()), bytes);
   assert.deepEqual(fileAccess, {session_id:sessionId, profile:'agent', purpose:'file-export'});
+
+  await closeGateway();
+  server = gateway(config);
+  baseUrl = await listen(server);
+
+  const rewind = (action, body) => fetch(`${baseUrl}/agent/api/dsh-rewind/${action}`, {
+    method: 'POST', headers, body: JSON.stringify({sessionId, ...body}),
+  });
+  ownershipDenied = true;
+  const denied = await rewind('preview', {seq: 0});
+  assert.equal(denied.status, 403);
+  await denied.body.cancel();
+  ownershipDenied = false;
+
+  const preview = await rewind('preview', {seq: 0});
+  assert.equal(preview.status, 200);
+  const impact = await preview.json();
+  assert.equal(impact.error?.code, 'rewind/failed');
+  assert.match(impact.error.message, /no session event at seq 0|session event at seq 0 is not a human user message/);
+
+  const candidates = await rewind('candidates');
+  assert.equal(candidates.status, 200);
+  assert.deepEqual(await candidates.json(), {ok: true, value: {candidates: []}});
+
+  const scheduled = await rpc('schedule/create', {request:{
+    title:'Test schedule', prompt:'Synthetic test', timing:{kind:'at',at:'2099-04-05T01:02:03Z'},
+    target:{kind:'session',sessionId},
+  }});
+  const task = (await scheduled.json()).result;
+  assert.equal(task.ok,true,JSON.stringify(task));
+  const deletion = await rpc('workspaceRegistry/deleteSession', {sessionId});
+  const blocked = (await deletion.json()).result;
+  assert.equal(blocked.ok,false);
+  assert.match(blocked.error.message,/仍关联自动化任务/);
 });

@@ -151,7 +151,7 @@ export function enterprisePatch(config) {
     { id: 'ui-model-selection', disabled: false },
     { id: 'ui-schedule', disabled: false },
     { id: 'ui-workspace-archive-manager', config: { updater: false, onlineUpdate: false } },
-    { id: 'dsh-rewind-plugin', config: { fileCheckpointingEnabled: true } },
+    { id: 'dsh-rewind-plugin', config: { fileCheckpointingEnabled: true, maxFileBytes: 10 * 1024 * 1024 } },
     { id: 'session-title-llm', disabled: false, config: {
       targetWords: 5, targetCjkCharacters: 10, maxInputBytes: 4096, maxOutputTokens: 4096,
       timeoutMs: 60000,

@@ -18,6 +18,5 @@ def initial_run_state(principal):
         "required_artifacts": [],
         "started_at": None,
         "last_text": "",
-        "approvals": {},
         "error": None,
     }

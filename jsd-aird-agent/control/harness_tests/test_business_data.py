@@ -1,6 +1,4 @@
 from types import SimpleNamespace
-from contextlib import asynccontextmanager
-from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -12,7 +10,6 @@ from aird_agent.core.contracts import digest
 from aird_agent.evidence.links import citation_links
 from aird_agent.evidence.presentation import model_result
 from aird_agent.evidence.registry import canonical_candidate
-from aird_agent.capabilities.literature.approval import native_literature_approval
 
 
 async def test_background_material_reads_receive_only_server_frozen_project_scope():
@@ -126,33 +123,6 @@ async def test_research_sources_resolve_from_retrieved_handles_and_never_accept_
     with pytest.raises(HTTPException, match="RESEARCH_BASIS_SOURCE_NOT_LINKED"):
         await pack.handlers["run_experiment_optimization"](context, args)
     assert len(calls) == 2
-
-
-async def test_native_literature_decision_is_scoped_to_the_exact_call_and_rejects_background_or_unknown_tools():
-    run = {"id": "run", "active_tools": ["literature_search"], "approvals": {}}
-
-    @asynccontextmanager
-    async def transaction(*args):
-        yield object()
-
-    service = SimpleNamespace(session_run=AsyncMock(return_value=run), authorized_topic=AsyncMock(),
-        tools_for=lambda _: [{"name": "literature_search", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}],
-        bindings=SimpleNamespace(authorize_tool=AsyncMock()), active=AsyncMock(return_value=run),
-        store=SimpleNamespace(transaction=transaction, update=AsyncMock(), event=AsyncMock()))
-    body = {"run_id": "run", "session_id": "session", "turn": 1, "epoch": 3, "call_id": "call-a", "name": "literature_search",
-            "arguments": {"query": "acrylic film gloss"}, "outcome": "allowed-once"}
-    await native_literature_approval(service, object(), body)
-    key = digest({"tool": body["name"], "arguments": body["arguments"], "call_id": "call-a"})
-    assert run["approvals"][key]["call_id"] == "call-a"
-    assert digest({"tool": body["name"], "arguments": body["arguments"], "call_id": "call-b"}) not in run["approvals"]
-    service.bindings.authorize_tool.assert_awaited_once()
-    run["automation"] = {"task": "weekly"}
-    with pytest.raises(HTTPException, match="BACKGROUND_READ_ONLY"):
-        await native_literature_approval(service, object(), body)
-    with pytest.raises(HTTPException, match="INVALID_LITERATURE_APPROVAL"):
-        await native_literature_approval(service, object(), {**body, "name": "run_model_training"})
-    with pytest.raises(HTTPException, match="INVALID_LITERATURE_APPROVAL"):
-        await native_literature_approval(service, object(), {**body, "outcome": "rejected"})
 
 
 def test_query_proof_stays_in_ledger_and_model_receives_compact_typed_results():

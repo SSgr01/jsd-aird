@@ -1,4 +1,5 @@
 import { SheetsEditor } from '@/features/template-workspace/editor-runtime';
+import { WorkspaceFrame, WorkspaceMaximizeButton } from '@/components/workspace/WorkspaceFrame';
 import { FormModal } from '@/components/form-dialog/FormModal';
 import { ArrowLeftOutlined, DownloadOutlined, SaveOutlined } from '@ant-design/icons';
 import {
@@ -817,7 +818,7 @@ export function ProductionUploadWorkspacePage() {
     </>
   );
   return (
-    <section ref={workspaceRootRef} className="workspace-shell template-business-workspace quality-excel-workspace production-upload-workspace">
+    <WorkspaceFrame maximizable ref={workspaceRootRef} className="workspace-shell template-business-workspace quality-excel-workspace production-upload-workspace">
       {holder}
       <header className="workspace-header">
         <div className="workspace-identity">
@@ -840,10 +841,12 @@ export function ProductionUploadWorkspacePage() {
         </div>
         <Space className="production-workspace-actions production-desktop-actions" wrap>
           {workspaceActions()}
+          <WorkspaceMaximizeButton />
         </Space>
       </header>
       <Space className="production-mobile-actions" wrap>
         {workspaceActions()}
+        <WorkspaceMaximizeButton />
       </Space>
       <nav className="workspace-view-tabs" aria-label="生产单文件工作区">
         <Tabs
@@ -1178,6 +1181,6 @@ export function ProductionUploadWorkspacePage() {
           </Form.Item>
         </Form>
       </FormModal>
-    </section>
+    </WorkspaceFrame>
   );
 }

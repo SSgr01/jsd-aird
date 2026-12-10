@@ -1886,6 +1886,7 @@ export function ExperimentWorkspacePage({
     return (
       <DataWorkbenchShell
         maximizable
+        editorFullscreen
         rootRef={workspaceRootRef}
         breadcrumb="实验中心 / 实验记录"
         title={detail.summary.title}

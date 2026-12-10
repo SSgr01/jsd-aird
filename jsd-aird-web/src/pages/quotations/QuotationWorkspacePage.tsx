@@ -395,7 +395,7 @@ export function QuotationWorkspacePage() {
       : originalWorkbook
     : workbook;
   return <>
-    <DataWorkbenchShell breadcrumb="报价记录 / 报价工作空间" title={detail.summary.quotationNo}
+    <DataWorkbenchShell maximizable breadcrumb="报价记录 / 报价工作空间" title={detail.summary.quotationNo}
       leading={<Button type="text" icon={<ArrowLeftOutlined />}
         onClick={goBack}>返回</Button>}
       meta={<><span className="workspace-meta-item">V{selectedVersion?.versionNo ?? detail.versionNo}</span>

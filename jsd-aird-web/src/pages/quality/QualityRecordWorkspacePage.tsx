@@ -1,4 +1,5 @@
 import { SheetsEditor, DocsEditor } from '@/features/template-workspace/editor-runtime';
+import { WorkspaceFrame, WorkspaceMaximizeButton } from '@/components/workspace/WorkspaceFrame';
 import {
   ArrowLeftOutlined,
   DownloadOutlined,
@@ -452,7 +453,7 @@ export function QualityRecordWorkspacePage() {
   const saveState: SaveState = saving ? 'SAVING' : dirty ? 'DIRTY' : 'SAVED';
 
   return (
-    <section className="workspace-shell template-business-workspace quality-excel-workspace">
+    <WorkspaceFrame maximizable className="workspace-shell template-business-workspace quality-excel-workspace">
       {holder}
       {modalHolder}
       <header className="workspace-header">
@@ -517,6 +518,7 @@ export function QualityRecordWorkspacePage() {
               </Button>}
             </>
           )}
+          <WorkspaceMaximizeButton />
         </Space>
       </header>
       <nav className="workspace-view-tabs" aria-label="品管数据页面">
@@ -672,7 +674,7 @@ export function QualityRecordWorkspacePage() {
           </main>
         </div>
       </div>
-    </section>
+    </WorkspaceFrame>
   );
 }
 

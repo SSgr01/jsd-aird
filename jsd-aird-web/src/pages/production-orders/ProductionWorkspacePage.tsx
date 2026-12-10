@@ -1,4 +1,5 @@
 import { StatusTag } from '@/components/status/StatusTag';
+import { WorkspaceFrame, WorkspaceMaximizeButton } from '@/components/workspace/WorkspaceFrame';
 import { FormModal } from '@/components/form-dialog/FormModal';
 import { DocsEditor, SheetsEditor } from '@/features/template-workspace/editor-runtime';
 import { ContentLoading } from '@/components/loading/ContentLoading';
@@ -436,7 +437,7 @@ export function ProductionWorkspacePage() {
 
   return (
     <div className="production-workspace-host">
-    <section ref={workspaceRootRef} className="workspace-shell production-workspace">
+    <WorkspaceFrame maximizable ref={workspaceRootRef} className="workspace-shell production-workspace">
       <header className="workspace-header">
         <Space className="production-workspace-identity" wrap>
           <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/production-orders/list')}>返回</Button>
@@ -480,6 +481,7 @@ export function ProductionWorkspacePage() {
           {workspace.status === 'DRAFT' && <WorkspaceReviewActions type="PRODUCTION_ORDER" id={orderId || ''}
             saved={!dirty && !saving} onStatusChange={setReviewStatus} />}
           {canSubmit && <Button type="primary" icon={<SendOutlined />} disabled={workspace.status !== 'DRAFT' || workspace.reconciliationRequired || reviewStatus !== 'APPROVED'} onClick={submit}>提交生产单</Button>}
+          <WorkspaceMaximizeButton />
         </Space>
       </header>
 
@@ -740,7 +742,7 @@ export function ProductionWorkspacePage() {
           </Space>
         ) : null}
       </Modal>
-    </section>
+    </WorkspaceFrame>
     <Alert type="info" showIcon message="AI 助手" description="当前演示环境未配置 AI 助手。" />
     </div>
   );

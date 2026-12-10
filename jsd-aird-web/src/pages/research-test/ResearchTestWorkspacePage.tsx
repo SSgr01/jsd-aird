@@ -1,4 +1,5 @@
 import { StatusTag } from '@/components/status/StatusTag';
+import { WorkspaceFrame, WorkspaceMaximizeButton } from '@/components/workspace/WorkspaceFrame';
 import { DocsEditor, SheetsEditor } from '@/features/template-workspace/editor-runtime';
 import { ContentLoading } from '@/components/loading/ContentLoading';
 import { trackSnapshot, useWorkspaceLoadGeneration } from '@/features/template-workspace/workspace-loading';
@@ -401,7 +402,7 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
   if (!detail || !snapshot) return <ContentLoading label="下载文档…" />;
   const editable = canUpdate && editableStatuses.includes(detail.summary.status) && view === 'edit';
   return (
-    <section className="workspace-shell template-business-workspace research-test-workspace">
+    <WorkspaceFrame maximizable className="workspace-shell template-business-workspace research-test-workspace">
       <header className="workspace-header">
         <div className="workspace-identity">
           <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => nav(returnTo)}>
@@ -467,6 +468,7 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
           {canArchive && detail.summary.status === 'PUBLISHED' && (
             <Button onClick={() => void action('archive')}>归档</Button>
           )}
+          <WorkspaceMaximizeButton />
         </Space>
       </header>
       <Tabs
@@ -555,6 +557,6 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
             : undefined
         }
       />
-    </section>
+    </WorkspaceFrame>
   );
 }

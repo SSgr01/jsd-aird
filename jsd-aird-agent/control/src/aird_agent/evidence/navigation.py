@@ -2,10 +2,17 @@
 
 import copy
 
+from fastapi import HTTPException
+
 from aird_agent.core.contracts import digest
 from aird_agent.evidence.delivery import covered, delivery_result, delivery_snapshot
 from aird_agent.evidence.metadata import attach_metadata
 from aird_agent.evidence.models import SourceRef
+
+
+def remember_knowledge_failure(run, scope, code):
+    failures = [entry for entry in run.get("knowledge_failed_scopes", []) if entry[0] != scope]
+    run["knowledge_failed_scopes"] = [*failures, [scope, code]][-32:]
 
 
 def retrieval_progress(result, known):
@@ -53,20 +60,24 @@ async def cached_host(runtime, principal, run, action, args):
     ]
     signature = digest([identity, key_args])
     search = action in {"knowledge_search", "private_source_search"}
-    timeout_scope = None
+    failure_scope = None
     if action == "knowledge_search":
-        timeout_scope = digest([
+        failure_scope = digest([
             identity, run["epoch"], args.get("retrieval_scope"), args.get("context_refs"), args.get("topic_id"),
         ])
-        if timeout_scope in current.get("knowledge_timeout_scopes", []):
+        failure = dict(current.get("knowledge_failed_scopes", [])).get(failure_scope)
+        if failure is None and failure_scope in current.get("knowledge_timeout_scopes", []):
+            failure = "RETRIEVAL_TIMEOUT"
+        if failure:
+            reason = "超时" if failure == "RETRIEVAL_TIMEOUT" else "服务暂时不可用"
             return {
                 "candidates": [],
                 "retrieval_status": "PARTIAL",
                 "retrieval_notice": (
-                    "本轮在同一知识库范围的检索已超时，覆盖不完整。"
+                    f"本轮在同一知识库范围的检索{reason}，覆盖不完整。"
                     "请停止换词重试，用已取得的资料回答并说明缺口。"
                 ),
-                "trace": {"fulltext_coverage": False, "candidate_count": 0, "fallbacks": ["PRIOR_RETRIEVAL_TIMEOUT"]},
+                "trace": {"fulltext_coverage": False, "candidate_count": 0, "fallbacks": [f"PRIOR_{failure}"]},
             }
     snapshot_key = digest([identity, {k: v for k, v in key_args.items() if k != "offset"}])
     progress_key = digest(
@@ -83,8 +94,6 @@ async def cached_host(runtime, principal, run, action, args):
     # A stalled page cannot be replayed indefinitely. An unseen query/window
     # still reaches the host: it may produce new evidence and resolve the stall.
     if entry and not args.get("refresh") and current.get("navigation_stalls", {}).get(progress_key, 0) >= 3:
-        from fastapi import HTTPException
-
         raise HTTPException(
             409, "READ_NO_PROGRESS: switch to outline/context, read new quote spans or advance offset/window"
         )
@@ -117,8 +126,6 @@ async def cached_host(runtime, principal, run, action, args):
                     run["id"],
                 )
             except Exception as error:
-                from fastapi import HTTPException
-
                 if search and isinstance(error, HTTPException) and error.status_code in (404, 409):
                     await invalidate_search(runtime, principal, run, snapshot_key)
                     raise HTTPException(
@@ -131,8 +138,6 @@ async def cached_host(runtime, principal, run, action, args):
         if search:
             result["trace"].update(retrieval_progress(result, current["evidence"]))
         if not candidates and "outline" not in action:
-            from fastapi import HTTPException
-
             raise HTTPException(409, "READ_NO_PROGRESS: cached empty result; change query or source/window")
         async with runtime.store.transaction(principal, run["id"]) as conn:
             active = await runtime.active(principal, run["id"], run["epoch"], conn)
@@ -151,11 +156,15 @@ async def cached_host(runtime, principal, run, action, args):
         request["rewrite_budget_reserved"] = True
     try:
         result = await runtime.host_call(principal, action, request, run["id"])
-    except Exception as error:
-        from fastapi import HTTPException
-
-        if isinstance(error, HTTPException) and "RETRIEVAL_SNAPSHOT_CHANGED" in str(error.detail):
+    except HTTPException as error:
+        if "RETRIEVAL_SNAPSHOT_CHANGED" in str(error.detail):
             await invalidate_search(runtime, principal, run, snapshot_key)
+        code = getattr(error, "tool_error", {}).get("error_code")
+        if failure_scope and code in {"RETRIEVAL_TIMEOUT", "BUSINESS_UNAVAILABLE"}:
+            async with runtime.store.transaction(principal, run["id"]) as conn:
+                active = await runtime.active(principal, run["id"], run["epoch"], conn)
+                remember_knowledge_failure(active, failure_scope, code)
+                await runtime.store.update(principal, "run", active, conn)
         raise
     # Snapshots contain handles/versions/positions only. They are never exposed as editable tool arguments.
     ranking = result.pop("ranking_snapshot", None)
@@ -175,13 +184,11 @@ async def cached_host(runtime, principal, run, action, args):
     ids = set(eid for group in groups.values() for eid in group["ids"])
     async with runtime.store.transaction(principal, run["id"]) as conn:
         current = await runtime.active(principal, run["id"], run["epoch"], conn)
-        if (timeout_scope and not ids and result.get("retrieval_status") == "PARTIAL"
+        if (failure_scope and not ids and result.get("retrieval_status") == "PARTIAL"
                 and {"BM25_TIMEOUT", "VECTOR_TIMEOUT", "RETRIEVAL_DEADLINE_EXCEEDED"}.intersection(
                     result.get("trace", {}).get("fallbacks", [])
                 )):
-            timed_out = current.get("knowledge_timeout_scopes", [])
-            if timeout_scope not in timed_out:
-                current["knowledge_timeout_scopes"] = [*timed_out, timeout_scope][-32:]
+            remember_knowledge_failure(current, failure_scope, "RETRIEVAL_TIMEOUT")
         new_content = bool(ids - known_ids) or (search and unseen_search_spans(result, args.get("query", ""), current))
         stalls = current.setdefault("navigation_stalls", {})
         blocked = (not args.get("refresh") and stalls.get(progress_key, 0) >= 3
@@ -203,8 +210,6 @@ async def cached_host(runtime, principal, run, action, args):
                 del snapshots[next(iter(snapshots))]
         await runtime.store.update(principal, "run", current, conn)
     if blocked:
-        from fastapi import HTTPException
-
         raise HTTPException(
             409, "READ_NO_PROGRESS: no new evidence; read existing source quotes or advance the source window"
         )

@@ -40,7 +40,7 @@ import { assistantRoutingPurpose, routeAssistant } from './assistant-routing.mjs
 import { createUserMessage, createAssistantMessage, BlockAssembler } from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 
 export const name = 'jsd-enterprise';
-export const inject = ['tools', 'agents', 'sessions', 'sessionQuery', 'sessionProjectionCache', 'systemPrompt', 'webServer', 'sessionController', 'llm', 'agentDefaultModel', 'connection', 'workspaceRegistry', 'agentPresets', 'workingDirectory', 'attachments', 'fs', 'web', 'schedule', 'tokenMeter', 'subagents'];
+export const inject = ['tools', 'agents', 'sessions', 'sessionPersistence', 'sessionQuery', 'sessionProjectionCache', 'systemPrompt', 'webServer', 'sessionController', 'llm', 'agentDefaultModel', 'connection', 'workspaceRegistry', 'agentPresets', 'workingDirectory', 'attachments', 'fs', 'web', 'schedule', 'tokenMeter', 'subagents'];
 
 /** Host-owned adapter. Identity and tool-call keys never come from model arguments. */
 export async function apply(ctx) {
@@ -175,9 +175,10 @@ export async function apply(ctx) {
     await reconcileDefaultWorkspace(ctx.workspaceRegistry,ctx.sessionQuery,workspace).catch(error => {
       ctx.logger.warn(`Default workspace reconciliation pending: ${String(error)}`);
     });
+    return workspace;
   });
   const readCatalog = () => bootStage('catalog_ms', () => business('catalog', { profile:'agent' }));
-  await prepareWorkspace();
+  const workspace=await prepareWorkspace();
   const expertActions = installExperts(ctx,{business,executionRoot});
   const startConversions = conversionLauncher(ctx,{business,executionRoot});
   const folders=new FolderConversionRuntime(ctx,{business,executionRoot,
@@ -240,7 +241,7 @@ export async function apply(ctx) {
     if(end?.data.reason.kind==='completed')
       await business('complete',{run_id:run.id,epoch:run.epoch,session_id:sessionId,turn:run.dsh_turn});
   }
-  const briefings = new NativeBriefings(ctx,{business,executionRoot,asBackground,reconcileSession:reconcileRunSession});
+  const briefings = new NativeBriefings(ctx,{business,executionRoot,workspace,asBackground,reconcileSession:reconcileRunSession});
   installBriefingPeriods(ctx,{binding:agent=>runs.get(agent.id)});
   // A recovered native timer may fire while the enterprise plugin initializes.
   // Hold activation and model admission until all guards and projections exist.
@@ -873,7 +874,10 @@ export async function apply(ctx) {
   }}));
   if(identity.scope==='folder-conversion' && !interactiveIdentity) { /* Folder leases do not install research automations. */ }
   else if(backgroundIdentity) await bootStage('briefing_sync_ms', () => asBackground(()=>briefings.sync()));
-  else briefings.plan = await readBriefingState();
+  else {
+    briefings.plan = await readBriefingState();
+    await briefings.reconcileWorkspace();
+  }
   initialized();
   if (cpu) process.stderr.write(JSON.stringify({ event:'workbench_plugin_boot',
     before_apply_ms:Math.round(appliedAt), before_apply_cpu_ms:Math.round((cpu.user + cpu.system) / 1000),

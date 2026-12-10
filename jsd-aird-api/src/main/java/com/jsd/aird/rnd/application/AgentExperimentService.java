@@ -232,6 +232,11 @@ public class AgentExperimentService implements AgentExperimentFacade {
         return result;
     }
 
+    @Override public void authorizeHistoricalVersion(UUID experimentId, UUID versionId) {
+        var experiment = detail(experimentId);
+        authorizedVersion(experimentId, versionId == null ? experiment.currentVersionId() : versionId);
+    }
+
     @Override public void validateSource(JsonNode source, String excerpt) {
         if (!"BUSINESS_RECORD".equals(source.path("kind").asText())
                 || !"EXPERIMENT".equals(source.path("resource_type").asText())) throw new ApiException(ApiErrorCode.BAD_REQUEST);

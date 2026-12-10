@@ -6,6 +6,7 @@ import com.jsd.aird.iam.api.AuthorizationService;
 import com.jsd.aird.rnd.api.ExperimentDraftFacade;
 import com.jsd.aird.rnd.application.port.ExperimentRepository;
 import com.jsd.aird.rnd.domain.ExperimentModels;
+import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.json.JsonCanonicalizer;
 import com.jsd.aird.shared.security.*;
@@ -19,6 +20,27 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 class AgentExperimentServiceTest {
+    @Test void authorizesHistoricalExperimentVersionWithoutBuildingItsOverview() {
+        var org = ActorContext.required().organizationId();
+        var detail = mock(ExperimentModels.Detail.class);
+        when(detail.currentVersionId()).thenReturn(version);
+        when(repository.detail(org, experiment)).thenReturn(Optional.of(detail));
+        when(repository.version(org, experiment, version)).thenReturn(Optional.of(mock(ExperimentModels.Version.class)));
+
+        service.authorizeHistoricalVersion(experiment, version);
+        service.authorizeHistoricalVersion(experiment, null);
+        verify(repository, times(2)).version(org, experiment, version);
+        verify(detail, never()).summary();
+
+        assertThatThrownBy(() -> service.authorizeHistoricalVersion(experiment, UUID.randomUUID()))
+            .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.errorCode()).isEqualTo(ApiErrorCode.VERSION_CONFLICT));
+        clearInvocations(repository);
+        doThrow(new ApiException(ApiErrorCode.DATA_SCOPE_DENIED)).when(authorization).require(any());
+        assertThatThrownBy(() -> service.authorizeHistoricalVersion(experiment, version))
+            .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.errorCode()).isEqualTo(ApiErrorCode.DATA_SCOPE_DENIED));
+        verifyNoInteractions(repository);
+    }
+
     @Test void sourceChecksLoadAuthorizedExperimentOnceAndStillObserveEditsAndRevocation() {
         var org = ActorContext.required().organizationId();
         var model = json.createObjectNode().put("plan", "60℃保持2小时");
@@ -67,7 +89,7 @@ class AgentExperimentServiceTest {
         assertThatThrownBy(() -> projection.page(experiment, version(model), query.put("section", "overview")))
             .isInstanceOf(ApiException.class);
     }
-    final ObjectMapper json = new ObjectMapper();
+    final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
     final ExperimentDraftFacade drafts = mock(ExperimentDraftFacade.class);
     final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     final TemplateDataImportFacade templates = mock(TemplateDataImportFacade.class);

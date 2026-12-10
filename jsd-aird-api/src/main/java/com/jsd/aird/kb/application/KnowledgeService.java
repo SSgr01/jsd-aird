@@ -50,6 +50,7 @@ import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.security.ActorContext;
 import com.jsd.aird.shared.resource.OperationBudget;
+import com.jsd.aird.shared.resource.ResourceFailures;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -658,9 +659,20 @@ public class KnowledgeService implements KnowledgeSearchFacade {
             bm25Channel(organizationId,variants,request.aiOnly(),request.categoryIds(),request.allowedDocumentIds()));
         var vectorFuture = channelTask("VECTOR", request.options().vector(), () ->
             vectorChannel(organizationId,vectorQueries,request.aiOnly(),request.categoryIds(),request.allowedDocumentIds()));
-        ChannelResult bm25, vector;
-        try { bm25 = awaitChannel(bm25Future, "BM25"); vector = awaitChannel(vectorFuture, "VECTOR"); }
-        finally { bm25Future.task().cancel(true); vectorFuture.task().cancel(true); }
+        var discoveryQueries = metadataQueries(request);
+        var metadataFuture = channelTask("DOCUMENT_METADATA", request.options().metadata(),
+            () -> discoveryChannel(request, discoveryQueries, false));
+        var tagFuture = channelTask("DOCUMENT_TAG", request.options().metadata(),
+            () -> discoveryChannel(request, discoveryQueries, true));
+        ChannelResult bm25, vector, metadata, tags;
+        try {
+            bm25 = awaitChannel(bm25Future, "BM25");
+            vector = awaitChannel(vectorFuture, "VECTOR");
+            metadata = awaitChannel(metadataFuture, "DOCUMENT_METADATA");
+            tags = awaitChannel(tagFuture, "DOCUMENT_TAG");
+        } finally {
+            List.of(bm25Future, vectorFuture, metadataFuture, tagFuture).forEach(pending -> pending.task().cancel(true));
+        }
         var fallbacks = new ArrayList<String>(); fallbacks.addAll(bm25.fallbacks()); fallbacks.addAll(vector.fallbacks());
         var traces = new ArrayList<KnowledgeSearchFacade.QueryTrace>(); traces.addAll(bm25.traces()); traces.addAll(vector.traces());
         var timings = new LinkedHashMap<String,Long>(); timings.putAll(bm25.timings()); timings.putAll(vector.timings());
@@ -690,36 +702,16 @@ public class KnowledgeService implements KnowledgeSearchFacade {
             }
             timings.put("phraseDbMs",elapsedMs(started));
         }
-        if (request.options().metadata() && hasBudget()) {
-        var metadataQueries = new LinkedHashSet<String>();
-        metadataQueries.addAll(discoveryQueries(request.originalQuery()));
-        metadataQueries.addAll(discoveryQueries(request.query()));
-        request.queryVariants().forEach(v->addQuery(metadataQueries,v)); request.requiredFacts().forEach(v->addQuery(metadataQueries,v.retrievalQuery()));
-        request.retrievalTerms().forEach(t->{addQuery(metadataQueries,t.text());t.aliases().forEach(v->addQuery(metadataQueries,v));});
-        long started = System.nanoTime();
-        try {
-            var values = repository.searchPublishedMetadata(organizationId,List.copyOf(metadataQueries),request.aiOnly(),request.categoryIds(),request.allowedDocumentIds(),request.options().metadataLimit());
-            // An explicit title/author/identifier match represents a document.
-            // It must survive fusion with broad chunk-level semantic matches.
-            phaseChannel(organizationId,"METADATA",String.join(" | ",metadataQueries),3,values,channels);
-            values.forEach(row->ids.add(row.chunkId()));
-            traces.add(queryTrace(String.join(" | ",metadataQueries),"DOCUMENT_METADATA","SUCCEEDED",values,started,""));
-        } catch(RuntimeException error) {
-            fallbacks.add("DOCUMENT_METADATA_ERROR");traces.add(queryTrace(String.join(" | ",metadataQueries),"DOCUMENT_METADATA","FAILED",List.of(),started,safeTraceError(error)));
+        for (var result : List.of(metadata, tags)) {
+            fallbacks.addAll(result.fallbacks());
+            traces.addAll(result.traces());
+            timings.putAll(result.timings());
         }
-        timings.put("metadataSearchMs",elapsedMs(started));
-        started = System.nanoTime();
-        try {
-            OperationBudget.check();
-            var values = repository.searchPublishedTags(organizationId,List.copyOf(metadataQueries),request.aiOnly(),request.categoryIds(),request.allowedDocumentIds(),request.options().metadataLimit());
-            phaseChannel(organizationId,"TAG",String.join(" | ",metadataQueries),3,values,channels);
-            values.forEach(row->ids.add(row.chunkId()));
-            traces.add(queryTrace(String.join(" | ",metadataQueries),"DOCUMENT_TAG","SUCCEEDED",values,started,""));
-        } catch(RuntimeException error) {
-            fallbacks.add("DOCUMENT_TAG_ERROR");traces.add(queryTrace(String.join(" | ",metadataQueries),"DOCUMENT_TAG","FAILED",List.of(),started,safeTraceError(error)));
-        }
-        timings.put("tagSearchMs",elapsedMs(started));
-        } else traces.add(new KnowledgeSearchFacade.QueryTrace(request.query(), "DOCUMENT_METADATA", hasBudget()?"SKIPPED_CONFIG":"SKIPPED_DEADLINE", 0, 0, "", List.of()));
+        var discoveryQuery = String.join(" | ", discoveryQueries);
+        if (!metadata.rows().isEmpty()) phaseChannel(organizationId,"METADATA",discoveryQuery,3,metadata.rows(),channels);
+        if (!tags.rows().isEmpty()) phaseChannel(organizationId,"TAG",discoveryQuery,3,tags.rows(),channels);
+        metadata.rows().forEach(row -> ids.add(row.chunkId()));
+        tags.rows().forEach(row -> ids.add(row.chunkId()));
         if (!hasBudget()) fallbacks.add("RETRIEVAL_DEADLINE_EXCEEDED");
         var factCandidates = request.requiredFacts().stream().map(f->new KnowledgeSearchFacade.FactCandidateSet(f.label(),f.retrievalQuery(),List.copyOf(facts.getOrDefault(f.retrievalQuery(),Set.of())))).toList();
         return new KnowledgeSearchFacade.RecallResult(channels,new KnowledgeSearchFacade.RetrievalTrace("RAW_BM25_VECTOR_PHRASE_METADATA",
@@ -729,6 +721,40 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     }
 
     private boolean hasBudget() { return !Thread.currentThread().isInterrupted() && OperationBudget.remainingMillis() > 0; }
+
+    private List<String> metadataQueries(KnowledgeSearchFacade.SearchRequest request) {
+        var queries = new LinkedHashSet<String>();
+        queries.addAll(discoveryQueries(request.originalQuery()));
+        queries.addAll(discoveryQueries(request.query()));
+        request.queryVariants().forEach(v -> addQuery(queries, v));
+        request.requiredFacts().forEach(v -> addQuery(queries, v.retrievalQuery()));
+        request.retrievalTerms().forEach(t -> {
+            addQuery(queries, t.text());
+            t.aliases().forEach(v -> addQuery(queries, v));
+        });
+        return List.copyOf(queries);
+    }
+
+    private ChannelResult discoveryChannel(KnowledgeSearchFacade.SearchRequest request, List<String> queries, boolean tags) {
+        var channel = tags ? "DOCUMENT_TAG" : "DOCUMENT_METADATA";
+        var timing = tags ? "tagSearchMs" : "metadataSearchMs";
+        var query = String.join(" | ", queries);
+        long started = System.nanoTime();
+        try {
+            OperationBudget.check();
+            var rows = tags
+                ? repository.searchPublishedTags(request.organizationId(), queries, request.aiOnly(),
+                    request.categoryIds(), request.allowedDocumentIds(), request.options().metadataLimit())
+                : repository.searchPublishedMetadata(request.organizationId(), queries, request.aiOnly(),
+                    request.categoryIds(), request.allowedDocumentIds(), request.options().metadataLimit());
+            return new ChannelResult(List.of(), List.of(queryTrace(query, channel, "SUCCEEDED", rows, started, "")),
+                List.of(), Map.of(timing, elapsedMs(started)), rows);
+        } catch (RuntimeException error) {
+            var code = ResourceFailures.code(error) == ApiErrorCode.OPERATION_TIMEOUT ? "TIMEOUT" : "ERROR";
+            return new ChannelResult(List.of(), List.of(queryTrace(query, channel, "FAILED", List.of(), started, safeTraceError(error))),
+                List.of(channel + "_" + code), Map.of(timing, elapsedMs(started)));
+        }
+    }
 
     private record PendingChannel(FutureTask<ChannelResult> task, long deadline) { }
 
@@ -1188,12 +1214,19 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     private record ChannelResult(List<KnowledgeRepository.RankedChunk> ranks,
                                  List<KnowledgeSearchFacade.QueryTrace> traces,
                                  List<String> fallbacks,
-                                 Map<String, Long> timings) {
+                                 Map<String, Long> timings,
+                                 List<KnowledgeRepository.SearchRow> rows) {
+        private ChannelResult(List<KnowledgeRepository.RankedChunk> ranks, List<KnowledgeSearchFacade.QueryTrace> traces,
+                              List<String> fallbacks, Map<String, Long> timings) {
+            this(ranks, traces, fallbacks, timings, List.of());
+        }
+
         private ChannelResult {
             ranks = ranks == null ? List.of() : List.copyOf(ranks);
             traces = traces == null ? List.of() : List.copyOf(traces);
             fallbacks = fallbacks == null ? List.of() : List.copyOf(fallbacks);
             timings = timings == null ? Map.of() : Map.copyOf(timings);
+            rows = rows == null ? List.of() : List.copyOf(rows);
         }
     }
 

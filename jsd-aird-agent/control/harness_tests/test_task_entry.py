@@ -45,7 +45,28 @@ def test_assistant_declarations_share_existing_tools_and_remove_file_options():
     assert set(tools) == TOOL_NAMES
     assert tools["business_read"]["additionalProperties"] is False
     assert "include_file" not in tools["business_read"]["properties"]
+    assert "not" not in tools["business_read"]["properties"]["section"]
     assert tools["business_query"]["properties"]["output"]["enum"] == ["rows"]
+
+
+async def test_assistant_rejects_raw_page_reads_before_dispatch(settings, principal):
+    from aird_agent.capabilities.business_data import business_pack
+
+    run = {"profile": "assistant", "assistant_route": {"route": "answer"},
+           "pack_ids": [business_pack().id], "pack_versions": {"business-data": 1}}
+    store = AsyncMock()
+    store.get.return_value = run
+    service = Service(settings, store, host=Host())
+    try:
+        with pytest.raises(HTTPException) as failure:
+            await service._tool(principal, str(uuid4()), 1, "page-read", "business_read", {
+                "ref": {"type": "SPECTRUM", "id": str(uuid4())}, "section": "page",
+            })
+        assert failure.value.status_code == 422
+        assert failure.value.detail["code"] == "INVALID_TOOL_ARGUMENTS"
+        assert failure.value.detail["path"] == ["section"]
+    finally:
+        await service.http.aclose()
 
 
 def test_assistant_route_requires_one_valid_decision():

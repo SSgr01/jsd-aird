@@ -21,6 +21,7 @@ public interface KnowledgeRepository {
     void insertDocument(NewDocument document);
     void insertVersion(NewVersion version);
     Optional<DocumentRow> findDocument(UUID organizationId, UUID documentId);
+    Map<UUID, UUID> currentPublicationIds(UUID organizationId, Set<UUID> documentIds);
     List<DocumentRow> listDocuments(UUID organizationId, String keyword, String status,
                                     String scope, UUID categoryId, String lifecycleStatus, String reviewStatus,
                                     int page, int size);

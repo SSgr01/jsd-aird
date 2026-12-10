@@ -16,5 +16,6 @@ public interface AgentExperimentFacade {
     ObjectNode receipt(String operationKey, ObjectNode arguments);
     ObjectNode reconcileReceipt(String operationKey, ObjectNode arguments);
     default ObjectNode receipt(String operationKey) { return receipt(operationKey, null); }
+    void authorizeHistoricalVersion(UUID experimentId, UUID versionId);
     void validateSource(JsonNode source, String excerpt);
 }

@@ -44,6 +44,7 @@ function failureMessage(value) {
   if (Object.hasOwn(reportErrors, message)) return reportErrors[message];
   const code = message.split(':', 1)[0];
   if (Object.hasOwn(reportErrors, code)) return reportErrors[code];
+  if (code === 'READ_NO_PROGRESS') return '检索没有找到新的资料。可以读取已找到的原文，或根据已有资料回答并说明缺口。';
   if (/^(?:FILE_REQUIRED|NOT_FOUND|AMBIGUOUS)/.test(message)) return '尚未找到可读取的明确记录，请确认资料或重新查找。';
   if (/^VERSION_CONFLICT|^RETRIEVAL_SNAPSHOT_CHANGED/.test(message)) return '记录版本已变化，请重新查找并读取固定版本。';
   if (/^BUSINESS_VALIDATION:/.test(message)) return message.replace(/^BUSINESS_VALIDATION:\s*/, '业务参数需要调整：');

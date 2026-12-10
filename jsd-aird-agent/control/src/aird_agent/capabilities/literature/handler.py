@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import httpx
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from aird_agent.capabilities.literature import review_ledger
 from aird_agent.capabilities.literature.acquisition import acquired_source
@@ -71,13 +72,25 @@ class LiteratureTools:
                     "image_analysis_hint": "调用原生read_image(file_path=business_file.path)才会把原图传给视觉模型。结合此证据正文、图注及页码核对；预览看不清时以view=detail重新读取高清PDF页，再调用read_image。注意image中的实际尺寸及降采样信息；仍无法辨认时说明限制，不猜测键型、立体构型或公式符号。"}
         if name in {"knowledge_search", "document_read", "document_outline", "table_read"}:
             context = self.context_request(run)
-            if name == "knowledge_search" and args.get("documents"):
+            if name == "knowledge_search" and "documents" in args:
                 from aird_agent.server.contracts import PublicationRef
-                requested = [PublicationRef.model_validate(ref).model_dump(mode="json") for ref in args["documents"]]
-                fixed = (run.get("retrieval_scope") or {}).get("knowledge_documents")
-                if fixed and any(ref not in fixed for ref in requested):
-                    raise HTTPException(403, "RETRIEVAL_FILTER_CANNOT_EXPAND")
-                context["retrieval_scope"] = {**(run.get("retrieval_scope") or {}), "knowledge_documents": requested}
+
+                args = dict(args)
+                documents = args.pop("documents")
+                try:
+                    requested = [
+                        PublicationRef.model_validate(ref).model_dump(mode="json") for ref in documents
+                        if not all(isinstance(ref.get(key), str) and not ref[key].strip()
+                                   for key in ("document_id", "publication_id"))
+                    ]
+                except ValidationError:
+                    raise HTTPException(422, "限定文献时请使用检索结果中的文档 ID 和发布版本 ID。"
+                                             "首次按题名或主题检索时请省略 documents。") from None
+                if requested:
+                    fixed = (run.get("retrieval_scope") or {}).get("knowledge_documents")
+                    if fixed and any(ref not in fixed for ref in requested):
+                        raise HTTPException(403, "RETRIEVAL_FILTER_CANNOT_EXPAND")
+                    context["retrieval_scope"] = {**(run.get("retrieval_scope") or {}), "knowledge_documents": requested}
             result = await cached_host(
                 self.runtime, principal, run, name,
                 {**args, **context, "topic_id": run.get("topic_id")},

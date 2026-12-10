@@ -1,5 +1,6 @@
 import { createUserMessage } from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 import { createHash } from 'node:crypto';
+import { realpath } from 'node:fs/promises';
 
 /** Continue only while durable coverage advances; refusals cannot spin a loop. */
 export function briefingCoverageContinuation(coverage, events, turn, runId) {
@@ -97,8 +98,8 @@ export function beginBriefingPeriod({agent, turn, signal}, decision) {
 }
 
 export class NativeBriefings {
-  constructor(ctx,{business,executionRoot,asBackground,reconcileSession}) {
-    Object.assign(this,{ctx,business,executionRoot,asBackground,reconcileSession});
+  constructor(ctx,{business,executionRoot,workspace,asBackground,reconcileSession}) {
+    Object.assign(this,{ctx,business,executionRoot,workspace,asBackground,reconcileSession});
     this.turns=new Map();
   }
   async sync({install=false}={}) {
@@ -118,7 +119,7 @@ export class NativeBriefings {
       catch(error) {if(error.code!=='session/not-found')throw error;}
       const definition=briefingDefaults.find(item=>item.id===task.builtin_id);
       if(!state) {
-        await this.ctx.sessionController.create({sessionId:task.session_id,cwd:this.executionRoot,agentPreset:'enterprise'});
+        await this.ctx.sessionController.create({sessionId:task.session_id,workspaceId:this.workspace.id,agentPreset:'enterprise'});
         await this.ctx.sessionController.rename({sessionId:task.session_id,title:definition.title});
       }
       const attempt=await this.business('builtin-start',{builtin_id:task.builtin_id,session_id:task.session_id});
@@ -137,11 +138,29 @@ export class NativeBriefings {
       task.native_id=task.native.id; task.status=task.native.status;
     }
     this.plan=await this.business('builtin-sync',{tasks:tasks.map(({native,...task})=>task)});
+    await this.reconcileWorkspace();
     if(this.reconcileSession) {
       const pending=await this.business('builtin-pending',{});
       for(const sessionId of pending.sessions) await this.reconcileSession(sessionId);
     }
     return this.plan;
+  }
+  async reconcileWorkspace() {
+    const tasks=Object.values(this.plan?.tasks || {});
+    if (!tasks.length) return;
+    const accounted=new Set(this.ctx.workspaceRegistry.list().flatMap(workspace=>workspace.sessionIds));
+    for (const {session_id:sessionId} of tasks) {
+      if (accounted.has(sessionId)) continue;
+      try {
+        const stored=await this.ctx.sessionPersistence.stat(sessionId);
+        if (!stored?.header.cwd) continue;
+        const cwd=await realpath(stored.header.cwd);
+        if (cwd===this.workspace.path) await this.workspace.attachSession(sessionId);
+        else if (cwd===await realpath(this.executionRoot)) await this.workspace.attachSession(sessionId,cwd);
+      } catch (error) {
+        this.ctx.logger.warn(`Briefing workspace registration pending for ${sessionId}: ${String(error)}`);
+      }
+    }
   }
   owns(sessionId) {
     return Object.values(this.plan?.tasks || {}).some(task=>task.session_id===sessionId && ['active','paused','ended'].includes(task.status));

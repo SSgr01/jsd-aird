@@ -70,6 +70,7 @@ class DocumentMetadataTest {
         var service=service();var chunk=UUID.randomUUID();var sourceNode=UUID.randomUUID();
         var document=mock(KnowledgeRepository.DocumentRow.class);when(document.currentPublicationId()).thenReturn(pub);
         when(kb.findDocument(org,doc)).thenReturn(Optional.of(document));
+        when(kb.currentPublicationIds(org, Set.of(doc))).thenReturn(Map.of(doc, pub));
         var anchor=new KnowledgeRepository.ChunkAnchorRow(1,null,null,null,List.of(),null,null,null,
             "{\"page\":1}","[]",List.of(),List.of(sourceNode));
         var row=new KnowledgeRepository.SearchRow(chunk,doc,version,"original.pdf","original.pdf",1,null,"Original text",1,0,anchor);

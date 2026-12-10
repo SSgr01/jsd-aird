@@ -42,8 +42,8 @@ class JdbcKnowledgeRepositoryTest {
         assertThat(sql.getAllValues().getFirst().indexOf("d.id IN (")).isLessThan(sql.getAllValues().getFirst().indexOf("), corpus AS"));
         assertThat(sql.getAllValues().getLast().indexOf("d.id IN (")).isLessThan(sql.getAllValues().getLast().indexOf("ORDER BY e.embedding"));
         assertThat(args.getAllValues().getFirst()).containsSubsequence(org,category,document,48,48);
-        assertThat(args.getAllValues().getLast()).startsWith(org,category,document,48);
-        assertThat((String[]) args.getAllValues().getLast()[6]).containsExactly("qwen3", "qwen3");
+        assertThat(args.getAllValues().getLast()).startsWith(org,category,document).endsWith(org,48,48,48);
+        assertThat((String[]) args.getAllValues().getLast()[5]).containsExactly("qwen3", "qwen3");
         assertThat(sql.getAllValues().getLast().indexOf("e.embedding_model = q.embedding_model"))
                 .isLessThan(sql.getAllValues().getLast().indexOf("ORDER BY e.embedding"));
     }
@@ -250,12 +250,15 @@ class JdbcKnowledgeRepositoryTest {
         assertThat(sql.getAllValues().get(0)).contains(
                 "unnest(?::int[], ?::int[], ?::text[], ?::text[])",
                 "family_matches", "matching_terms AS NOT MATERIALIZED", "count(*) OVER (",
+                "JOIN kb.bm25_revision_stat", "sum(s.total_token_length) / sum(s.chunk_count)",
                 "PARTITION BY query_ordinal, analyzer_version",
-                "PARTITION BY query_ordinal", "rank_no <= ?", "c.chunk_role = 'CHILD'");
+                "PARTITION BY query_ordinal", "rank_no <= ?", "c.chunk_role = 'CHILD'")
+                .doesNotContain("eligible_chunks");
         assertThat(sql.getAllValues().get(1)).contains(
                 "unnest(?::int[], ?::text[], ?::text[])", "CROSS JOIN LATERAL",
                 "PARTITION BY query_ordinal", "e.embedding IS NOT NULL",
-                "count(*) >= q.candidate_limit", "WHERE NOT (SELECT available FROM enough)");
+                "eligible_documents AS NOT MATERIALIZED", "OFFSET 0",
+                "count(*) >= ?", "WHERE NOT (SELECT available FROM enough)");
         assertThat(sql.getAllValues().get(2)).contains(
                 "c.source_anchors_jsonb", "c.review_node_ids_jsonb", "c.source_node_keys_jsonb",
                 "c.id IN (", "?,?)");
@@ -292,7 +295,8 @@ class JdbcKnowledgeRepositoryTest {
         var sql = ArgumentCaptor.forClass(String.class);
         var args = ArgumentCaptor.forClass(Object[].class);
         verify(jdbc).query(sql.capture(), any(org.springframework.jdbc.core.RowMapper.class), args.capture());
-        assertThat(sql.getValue()).contains("matched_documents AS MATERIALIZED", "ORDER BY c.chunk_no,c.id LIMIT 1");
+        assertThat(sql.getValue()).contains("bibliography_matches AS MATERIALIZED",
+                "matched_documents AS MATERIALIZED", "ON f.id=p.file_object_id", "ORDER BY c.chunk_no,c.id LIMIT 1");
         assertThat(sql.getValue().replaceAll("\\s+", "")).contains(
                 "d.current_version_no", "d.current_publication_id", "p.status='CURRENT'",
                 "c.review_revision_id=p.review_revision_id", "c.chunk_role='CHILD'",
@@ -300,11 +304,9 @@ class JdbcKnowledgeRepositoryTest {
                 "kb.document_ai_grant", "g.organization_id=d.organization_id", "g.status='APPROVED'",
                 "normalize(term,NFKC)",
                 "metadata_snapshot_jsonb->>'title'", "v.original_name");
-        assertThat(args.getValue()).hasSize(5);
-        assertThat(args.getValue()[1]).isEqualTo(organizationId);
-        assertThat(args.getValue()[2]).isEqualTo(categoryId);
-        assertThat(args.getValue()[3]).isEqualTo(documentId);
-        assertThat(args.getValue()[4]).isEqualTo(25);
+        assertThat(args.getValue()).hasSize(7);
+        assertThat(args.getValue()).containsSubsequence(organizationId, organizationId, categoryId, documentId,
+                organizationId, 25);
     }
 
     private KnowledgeRepository.ChunkWrite chunk(String key, String parent, String role, int number,

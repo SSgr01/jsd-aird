@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from aird_agent.evidence.navigation import cached_host, context_for
 from aird_agent.evidence.registry import register_candidates
+from aird_agent.hosts.jsd.host import HostToolError
 
 
 def candidate(text, role="MATCH"):
@@ -178,6 +179,31 @@ async def test_empty_timeout_stops_reranking_same_library_scope(principal):
     run["epoch"] += 1
     await cached_host(runtime, principal, run, "knowledge_search", {"query": "new turn"})
     assert runtime.host_call.await_count == 3
+
+
+@pytest.mark.parametrize(("status", "code"), [(504, "RETRIEVAL_TIMEOUT"), (503, "BUSINESS_UNAVAILABLE")])
+async def test_failed_host_call_stops_retries_in_same_scope(principal, status, code):
+    run = {"id": str(uuid4()), "epoch": 1, "scope_hash": "scope", "evidence": {}}
+    runtime = runtime_for(run)
+    runtime.host_call = AsyncMock(side_effect=[
+        HostToolError(status, code, "original failure"),
+        {"candidates": [candidate("evidence from selected document")], "trace": {}},
+    ])
+    with pytest.raises(HostToolError, match="original failure"):
+        await cached_host(runtime, principal, run, "knowledge_search", {"query": "first terms"})
+    result = await cached_host(runtime, principal, run, "knowledge_search", {
+        "query": "another spelling", "cursor": "500", "refresh": True,
+    })
+    assert result["retrieval_status"] == "PARTIAL"
+    assert result["trace"]["fallbacks"] == [f"PRIOR_{code}"]
+    assert "停止换词重试" in result["retrieval_notice"]
+    assert runtime.host_call.await_count == 1
+
+    result = await cached_host(runtime, principal, run, "knowledge_search", {
+        "query": "exact term", "retrieval_scope": {"knowledge_documents": [{"document_id": "selected"}]},
+    })
+    assert result["candidates"][0]["text"] == "evidence from selected document"
+    assert runtime.host_call.await_count == 2
 
 
 async def test_empty_success_and_partial_with_evidence_allow_a_new_query(principal):

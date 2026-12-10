@@ -22,9 +22,6 @@ class ResearchNavigationTest {
         var authorization=mock(AuthorizationService.class);
         var index=mock(KnowledgeSearchFacade.class);
         var docId=UUID.randomUUID();var publicationId=UUID.randomUUID();
-        var doc=mock(KnowledgeRepository.DocumentRow.class);
-        when(doc.currentPublicationId()).thenReturn(publicationId);
-        when(repo.findDocument(any(),eq(docId))).thenReturn(Optional.of(doc));
         when(repo.researchDocuments(any(),eq(0),eq(501))).thenReturn(List.of(
             new KnowledgeRepository.ResearchDocument(docId,publicationId,UUID.randomUUID(),"resin.pdf")));
         when(authorization.check(any())).thenReturn(new com.jsd.aird.iam.api.PermissionDecision(true,"knowledge.view","ALLOW","ALL","allowed"));
@@ -40,6 +37,8 @@ class ResearchNavigationTest {
                     .containsEntry("fulltext_coverage",false);
             }
             verify(index,times(3)).recall(any());
+            verify(repo,never()).findDocument(any(),any());
+            verify(repo,never()).currentPublicationIds(any(),anySet());
             verifyNoInteractions(codec,governance);
         } finally {ActorContext.clear();}
     }
@@ -77,7 +76,12 @@ class ResearchNavigationTest {
         var service = new ResearchKnowledgeService(repo,governance,codec,(com.jsd.aird.kb.api.KnowledgeSearchFacade)null,authorization,mapper);
         ActorContext.set(new Actor(UUID.randomUUID(),UUID.randomUUID(),"test"));
         try {
-            var row = service.read(ref,6,1).candidates().getFirst();
+            var page = service.read(ref,6,1);
+            var row = page.candidates().getFirst();
+            assertThat(row.node_offset()).isEqualTo(6);
+            assertThat(page.trace()).containsEntry("total_nodes",14);
+            assertThat(page.next_offset()).isEqualTo(7);
+            assertThat(service.read(ref,Integer.MAX_VALUE,20).candidates()).isEmpty();
             assertThat(row.text()).isEqualTo("1 | 2H | 2.2 | H");
             assertThat(row.table_context().path("header_node_keys").get(0).asText()).isEqualTo(rowKeys.getFirst());
             var first = service.context(row.source(),0,0,0);
@@ -135,9 +139,8 @@ class ResearchNavigationTest {
         when(view.sourceNodes()).thenReturn(List.of());
         when(governance.publishedContent(ref.document_id(),ref.publication_id())).thenReturn(view);
         when(repo.isAiApproved(any(),eq(ref.document_id()))).thenReturn(true);
-        var current=mock(KnowledgeRepository.DocumentRow.class);
-        when(current.currentPublicationId()).thenReturn(UUID.randomUUID());
-        when(repo.findDocument(any(),eq(ref.document_id()))).thenReturn(Optional.of(current));
+        when(repo.currentPublicationIds(any(),eq(Set.of(ref.document_id()))))
+            .thenReturn(Map.of(ref.document_id(), UUID.randomUUID()));
         var wrong=mock(KnowledgeRepository.SearchRow.class);
         when(wrong.documentId()).thenReturn(ref.document_id());when(wrong.chunkId()).thenReturn(UUID.randomUUID());
         when(wrong.versionId()).thenReturn(UUID.randomUUID());when(wrong.content()).thenReturn("Current-only wrong value");
@@ -146,7 +149,10 @@ class ResearchNavigationTest {
         var nodes=new ArrayList<StructuredDocumentCodec.ProjectedNode>();
         for(int i=0;i<5;i++) nodes.add(new StructuredDocumentCodec.ProjectedNode(UUID.randomUUID(),List.of(UUID.randomUUID()),i==2?"Frequency sweep 0.1 to 100 rad/s":i==1?"Frequency analysis":"Neighbor "+i,"paragraph",List.of(),Map.of()));
         when(codec.project(any(),any())).thenReturn(new StructuredDocumentCodec.Projection("",nodes));
-        var service=new ResearchKnowledgeService(repo,governance,codec,analyzer,provider,authorization,mapper,1024);
+        var index=mock(KnowledgeSearchFacade.class);
+        when(index.recall(any())).thenReturn(new KnowledgeSearchFacade.RecallResult(List.of(),
+            new KnowledgeSearchFacade.RetrievalTrace("RAW_CHANNELS",0,0,0,List.of()),List.of()));
+        var service=new ResearchKnowledgeService(repo,governance,codec,index,authorization,mapper);
         ActorContext.set(new Actor(UUID.randomUUID(),UUID.randomUUID(),"synthetic","USER"));
         try {
             var all=service.search(List.of(ref),"frequency sweep",0,"all");
@@ -154,6 +160,8 @@ class ResearchNavigationTest {
             assertThat(all.candidates().getFirst().source().publication_id()).isEqualTo(ref.publication_id().toString());
             assertThat(service.search(List.of(ref),"frequency sweep",0,"any").candidates()).hasSize(2);
             assertThat(service.search(List.of(ref),"frequency sweep",0,"phrase").candidates()).hasSize(1);
+            assertThat(service.search(List.of(ref),"frequency sweep",0,"auto").candidates()).isNotEmpty();
+            verify(repo).currentPublicationIds(any(),eq(Set.of(ref.document_id())));
             var context=service.context(all.candidates().getFirst().source(),1,1,0);
             assertThat(context.candidates()).hasSize(3);
             assertThat(context.candidates().stream().filter(c->"MATCH".equals(c.role())).count()).isEqualTo(1);

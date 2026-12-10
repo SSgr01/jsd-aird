@@ -125,3 +125,52 @@ async def test_tool_filter_cannot_expand_explicit_user_publications(principal, t
         await tool.dispatch(principal, run, {}, "knowledge_search", {
             "query": "test", "documents": [{"document_id": str(uuid4()), "publication_id": str(uuid4())}],
         }, "call")
+
+
+@pytest.mark.parametrize("scope_mode", ["automatic", "fixed", "model_selected"])
+@pytest.mark.asyncio
+async def test_knowledge_search_ignores_blank_document_placeholders(principal, tmp_path, monkeypatch, scope_mode):
+    from aird_agent.capabilities.literature import handler
+
+    selected = {"document_id": str(uuid4()), "publication_id": str(uuid4())}
+    scope = {"knowledge_documents": [selected]} if scope_mode == "fixed" else {}
+    run = {"id": str(uuid4()), "retrieval_scope": scope}
+    tool = object.__new__(handler.LiteratureTools)
+    tool.settings = SimpleNamespace(storage_root=tmp_path)
+    tool.context_request = lambda state: {"retrieval_scope": state["retrieval_scope"]}
+    tool.runtime = object()
+    host = AsyncMock(side_effect=HTTPException(503, "host probe"))
+    monkeypatch.setattr(handler, "cached_host", host)
+    documents = [{"document_id": "", "publication_id": ""}]
+    if scope_mode == "model_selected":
+        documents.append(selected)
+
+    with pytest.raises(HTTPException, match="host probe"):
+        await tool.dispatch(principal, run, {}, "knowledge_search", {"query": "test", "documents": documents}, "call")
+
+    host.assert_awaited_once()
+    forwarded = host.await_args.args[4]
+    assert "documents" not in forwarded
+    expected = {} if scope_mode == "automatic" else {"knowledge_documents": [selected]}
+    assert forwarded["retrieval_scope"] == expected
+    assert run["retrieval_scope"] == scope
+
+
+@pytest.mark.asyncio
+async def test_knowledge_search_rejects_incomplete_document_reference(principal, tmp_path, monkeypatch):
+    from aird_agent.capabilities.literature import handler
+
+    run = {"id": str(uuid4())}
+    tool = object.__new__(handler.LiteratureTools)
+    tool.settings = SimpleNamespace(storage_root=tmp_path)
+    tool.context_request = lambda _: {}
+    host = AsyncMock()
+    monkeypatch.setattr(handler, "cached_host", host)
+
+    with pytest.raises(HTTPException, match="省略 documents") as error:
+        await tool.dispatch(principal, run, {}, "knowledge_search", {
+            "query": "test", "documents": [{"document_id": str(uuid4()), "publication_id": ""}],
+        }, "call")
+
+    assert error.value.status_code == 422
+    host.assert_not_awaited()

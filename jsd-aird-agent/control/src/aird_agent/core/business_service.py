@@ -96,7 +96,8 @@ class BusinessService:
         from jsonschema import ValidationError, validate
 
         run = await self.store.get(principal, "run", rid)
-        if run.get("profile") == "assistant":
+        profile = run.get("profile")
+        if profile == "assistant":
             from aird_agent.hosts.jsd.assistant_profile import TOOL_NAMES
             if (native or delegated_expert_id is not None or name not in TOOL_NAMES
                     or (run.get("assistant_route") or {}).get("route") != "answer"):
@@ -134,6 +135,9 @@ class BusinessService:
                 "private_document_search", "private_document_read", "private_document_outline"})
         try:
             validate(arguments, spec["parameters"])
+            if profile == "assistant" and name == "business_read":
+                # Strict model tool schemas do not support `not`.
+                validate(arguments, {"properties": {"section": {"not": {"const": "page"}}}})
         except ValidationError as error:
             # Describe the public contract, never echo submitted values or a schema traceback.
             detail = {"code": "INVALID_TOOL_ARGUMENTS", "path": list(error.absolute_path),

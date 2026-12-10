@@ -55,10 +55,6 @@ def assistant_tools(tools):
             tool["description"] = "按已查到的 ref 读取授权业务记录及登记字段。实验可用 section=outline 或 content 定位内容。"
             for field in ("include_file", "file_id", "page"):
                 properties.pop(field, None)
-            if "section" in properties:
-                properties["section"] = {
-                    **properties["section"], "not": {"const": "page"},
-                }
         elif tool["name"] == "business_query":
             tool["description"] = (
                 "查询业务表格或统计。单一记录总数使用 metrics=[{\"op\":\"count\"}]，省略 field、fields、group_by。"

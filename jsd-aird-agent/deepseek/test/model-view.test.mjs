@@ -73,6 +73,12 @@ test('tool cards link only the records returned by that call, with duplicate ver
   assert.deepEqual(card.sources,[{url:'/correct?version_id=fixed',label:'目标实验 · 实验记录·V2'}]);
 });
 
+test('stalled literature searches show a specific message to users and the model', () => {
+  const raw = {error: 'READ_NO_PROGRESS: cached empty result', retryable: false};
+  assert.match(modelResult(raw).error, /检索没有找到新的资料/);
+  assert.match(presentation('knowledge_search', raw).summary, /检索没有找到新的资料/);
+});
+
 test('model receives verified record entrances without unrelated ledger links', () => {
   const value=modelResult({candidates:[{evidence_id:'current',text:'Actual project fact',source:{title:'项目'}}],
     citation_links:{current:{url:'/projects/actual',label:'项目'},other:{url:'/unrelated',label:'无关'}}});

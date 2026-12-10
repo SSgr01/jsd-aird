@@ -171,7 +171,7 @@ public class ResearchKnowledgeService implements ResearchKnowledgeFacade {
         var allowed = window.stream().filter(row -> authorization.check(new com.jsd.aird.iam.api.PermissionCheck(
             actor.organizationId(), actor.userId(), "knowledge.view", "KNOWLEDGE", row.id(), "READ")).allowed())
             .map(row -> new DocumentRef(row.id(), row.publicationId())).toList();
-        var result = searchAuthorized(allowed, query, offset, mode);
+        var result = searchAuthorized(allowed, query, offset, mode, "auto".equals(mode));
         var trace = new LinkedHashMap<>(result.trace());
         trace.put("scope", "AUTHORIZED_LIBRARY");
         trace.put("coverage", page.size() > 500 ? "MORE_LIBRARY_WINDOWS_AVAILABLE" : "CURRENT_WINDOW_COMPLETE");
@@ -180,7 +180,11 @@ public class ResearchKnowledgeService implements ResearchKnowledgeFacade {
     }
 
     private Result searchAuthorized(List<DocumentRef> documents,String query,int offset,String mode) {
-        var raw=recallAuthorized(documents,query,mode,new RecallOptions(true,true,true,48));
+        return searchAuthorized(documents, query, offset, mode, false);
+    }
+
+    private Result searchAuthorized(List<DocumentRef> documents,String query,int offset,String mode,boolean discovery) {
+        var raw=recallAuthorized(documents,query,mode,new RecallOptions(true,true,true,48),discovery);
         var channels=raw.channels().stream().map(c->new com.jsd.aird.shared.retrieval.RankFusion.Channel<>(c.name(),c.weight(),c.candidates())).toList();
         var ranked=com.jsd.aird.shared.retrieval.RankFusion.fuse(channels,c->com.jsd.aird.shared.evidence.EvidenceProtocol.evidenceId(mapper.valueToTree(c.source())),60)
             .stream().map(r->new Candidate(r.value().text(),r.value().source(),r.score(),r.value().node_offset(),r.value().role(),r.value().table_context())).toList();
@@ -227,11 +231,14 @@ public class ResearchKnowledgeService implements ResearchKnowledgeFacade {
         if(!Set.of("auto","phrase","all","any").contains(mode)||options.limit()<1||options.limit()>100)throw new ApiException(ApiErrorCode.BAD_REQUEST);
         var actor=ActorContext.required();var trace=new LinkedHashMap<String,Object>();var channels=new ArrayList<RecallChannel>();
         var indexedRefs=new LinkedHashMap<UUID,DocumentRef>();var canonicalRefs=new ArrayList<DocumentRef>();
+        var currentPublications = !discovery && "auto".equals(mode) && !documents.isEmpty()
+            ? repository.currentPublicationIds(actor.organizationId(),
+                documents.stream().map(DocumentRef::document_id).collect(java.util.stream.Collectors.toSet()))
+            : Map.<UUID, UUID>of();
         for(var ref:new LinkedHashSet<>(documents)) {
-            var current=repository.findDocument(actor.organizationId(),ref.document_id()).map(KnowledgeRepository.DocumentRow::currentPublicationId).orElse(null);
             // Discovery is a bounded index search in every mode. Exhaustive
             // literal matching belongs to explicitly selected publications.
-            if((discovery||"auto".equals(mode))&&ref.publication_id().equals(current))indexedRefs.put(ref.document_id(),ref);else canonicalRefs.add(ref);
+            if(discovery || ref.publication_id().equals(currentPublications.get(ref.document_id())))indexedRefs.put(ref.document_id(),ref);else canonicalRefs.add(ref);
         }
         var allowed=Set.copyOf(indexedRefs.keySet());
         trace.put("match_mode",mode);trace.put("current_documents",indexedRefs.size());trace.put("canonical_documents",canonicalRefs.size());
@@ -259,8 +266,11 @@ public class ResearchKnowledgeService implements ResearchKnowledgeFacade {
                     var ref=indexedRefs.get(row.documentId());
                     // indexedSources already checks the body, anchor and fixed
                     // version once per distinct source, before this projection.
-                    if(ref==null||!canonicalSources.containsKey(row.chunkId()))continue;
-                    values.add(new Candidate(row.content(),canonicalSources.get(row.chunkId()),row.retrievalScore()));
+                    var source = canonicalSources.get(row.chunkId());
+                    if(ref==null||source==null)continue;
+                    if (!ref.publication_id().toString().equals(source.publication_id()))
+                        throw new ApiException(ApiErrorCode.VERSION_CONFLICT,"检索来源版本已变化");
+                    values.add(new Candidate(row.content(),source,row.retrievalScore()));
                 }
                 channels.add(new RecallChannel(entry.name(),entry.weight(),values));
             }
@@ -278,27 +288,38 @@ public class ResearchKnowledgeService implements ResearchKnowledgeFacade {
     public Result read(DocumentRef ref, int offset, int limit) {
         authorize(List.of(ref));
         if (offset < 0 || limit < 1 || limit > 20) throw new ApiException(ApiErrorCode.BAD_REQUEST);
-        var result=project(ref);
-        return withMetadata(new Result(result.stream().skip(offset).limit(limit).toList(),Map.of("total_nodes",result.size(),"publication_id",ref.publication_id()),offset+limit<result.size()?offset+limit:null));
+        var page = project(ref, offset, limit);
+        return withMetadata(new Result(page.candidates(), Map.of("total_nodes", page.totalNodes(), "publication_id", ref.publication_id()),
+            (long) offset + limit < page.totalNodes() ? offset + limit : null));
     }
 
     private List<Candidate> project(DocumentRef ref) {
+        return project(ref, 0, Integer.MAX_VALUE).candidates();
+    }
+
+    private record ProjectedPage(List<Candidate> candidates, int totalNodes) { }
+
+    private ProjectedPage project(DocumentRef ref, int offset, int limit) {
         var view = governance.publishedContent(ref.document_id(), ref.publication_id());
         var nodes = codec.project(view.confirmedDocument(), view.excludedReviewNodeIds()).nodes();
+        if (offset >= nodes.size()) return new ProjectedPage(List.of(), nodes.size());
+        int end = offset + Math.min(limit, nodes.size() - offset);
         var tableContexts = new HashMap<String, JsonNode>();
         collectTableContexts(view.confirmedDocument(), new HashSet<>(view.excludedReviewNodeIds()), tableContexts);
         var sourceNodes = new HashMap<UUID, KnowledgeGovernanceRepository.SourceNodeView>();
         view.sourceNodes().forEach(node -> sourceNodes.put(node.sourceNodeKey(), node));
         var book = currentBibliography(List.of(view.publication().versionId())).get(view.publication().versionId());
-        var result = nodes.stream().map(node -> {
+        var result = new ArrayList<Candidate>(end - offset);
+        for (int index = offset; index < end; index++) {
+            var node = nodes.get(index);
             var locator = mapper.createObjectNode().put("reviewNodeId", node.reviewNodeId().toString());
             locator.set("sourceNodeKeys", mapper.valueToTree(node.sourceNodeKeys()));
             if (!node.sourceNodeKeys().isEmpty() && sourceNodes.containsKey(node.sourceNodeKeys().getFirst()))
                 locator.set("original", sourceNodes.get(node.sourceNodeKeys().getFirst()).sourceAnchor());
-            return new Candidate(node.text(), source(ref, view.publication().versionId(), node.reviewNodeId().toString(), locator,
-                view.originalName(), node.text(), book), 1, nodes.indexOf(node), null, tableContexts.get(node.reviewNodeId().toString()));
-        }).toList();
-        return result;
+            result.add(new Candidate(node.text(), source(ref, view.publication().versionId(), node.reviewNodeId().toString(), locator,
+                view.originalName(), node.text(), book), 1, index, null, tableContexts.get(node.reviewNodeId().toString())));
+        }
+        return new ProjectedPage(List.copyOf(result), nodes.size());
     }
 
     // Table membership comes from the confirmed structure, never page proximity,

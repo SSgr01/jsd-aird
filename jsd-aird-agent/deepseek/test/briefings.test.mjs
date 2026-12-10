@@ -6,6 +6,9 @@ import {sessionFormatCatalog} from '../../../vendor/deepseek-harness/packages/se
 import {createUserMessage,createSystemMessage,LlmAdapter} from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
+import {mkdir,mkdtemp,realpath,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
 import {mountAgentLoopTestDependencies,mountAgentLoopTestHarness} from '../../../vendor/deepseek-harness/packages/test-support/agent-loop-testkit/lib/index.js';
 
 function restore(session) {
@@ -163,7 +166,13 @@ test('built-ins are created paused and a lost response never creates twice',asyn
   const plan={tasks:Object.fromEntries(briefingDefaults.map(definition=>[definition.id,{
     builtin_id:definition.id,session_id:'session-'+definition.id,native_id:null,status:'INSTALLING',
   }]))};
-  const ctx={sessionController:{projections:async()=>undefined,create:async()=>{sessions++;},rename:async()=>{}},
+  const workspace={id:'default-workspace',sessionIds:[]};
+  const ctx={workspaceRegistry:{list:()=>[workspace]},sessionController:{projections:async()=>undefined,create:async request=>{
+    sessions++;
+    assert.equal(request.workspaceId,workspace.id);
+    assert.equal(request.cwd,undefined);
+    workspace.sessionIds.push(request.sessionId);
+  },rename:async()=>{}},
     schedule:{catalog:async()=>native,createPaused:async request=>{
       creates++;
       const task={id:'task-'+creates,status:'paused',target:request.target};
@@ -171,7 +180,7 @@ test('built-ins are created paused and a lost response never creates twice',asyn
       if(creates===1)throw new Error('response lost');
       return task;
     }}};
-  const adapter=new NativeBriefings(ctx,{executionRoot:'managed',asBackground:fn=>fn(),business:async(action,body)=>{
+  const adapter=new NativeBriefings(ctx,{workspace,asBackground:fn=>fn(),business:async(action,body)=>{
     if(action==='builtin-start')return {claimed:true};
     if(action==='builtin-sync')for(const task of body.tasks)plan.tasks[task.builtin_id]=task;
     return structuredClone(plan);
@@ -185,6 +194,26 @@ test('built-ins are created paused and a lost response never creates twice',asyn
   await adapter.sync({install:true});
   assert.equal(plan.tasks['project-morning'].status,'active');
   assert.equal(creates,3);
+});
+
+test('existing built-in briefing sessions join the default workspace using their original ids',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'aird-briefing-workspace-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const executionRoot=await realpath(root);
+  const defaultDirectory=join(executionRoot,'default');
+  await mkdir(defaultDirectory);
+  const attached=[];
+  const workspace={id:'default',path:defaultDirectory,sessionIds:[],attachSession:async(id,...args)=>{
+    workspace.sessionIds.push(id);attached.push([id,...args]);
+  }};
+  const directories={morning:executionRoot,weekly:defaultDirectory};
+  const ctx={workspaceRegistry:{list:()=>[workspace,{sessionIds:['review']}]},sessionPersistence:{stat:async id=>
+    directories[id] ? {header:{cwd:directories[id]}} : undefined}};
+  const briefings=new NativeBriefings(ctx,{executionRoot,workspace});
+  briefings.plan={tasks:{morning:{session_id:'morning'},weekly:{session_id:'weekly'},review:{session_id:'review'},missing:{session_id:'missing'}}};
+  await briefings.reconcileWorkspace();
+  await briefings.reconcileWorkspace();
+  assert.deepEqual(attached,[['morning',executionRoot],['weekly']]);
 });
 
 test('an uncertain creation stays pending when native readback finds no task',async()=>{

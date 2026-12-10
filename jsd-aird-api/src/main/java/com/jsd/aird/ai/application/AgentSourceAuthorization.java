@@ -83,6 +83,12 @@ public class AgentSourceAuthorization {
             // still belong to this experiment and remain currently readable.
             if ("EXPERIMENT".equals(type)) ref.set("version_id", source.path("version_id"));
             if (!seen.add(ref.toString())) continue;
+            if ("EXPERIMENT".equals(type)) {
+                String version = ref.path("version_id").asText("");
+                experiments.authorizeHistoricalVersion(UUID.fromString(ref.path("id").asText()),
+                    version.isBlank() ? null : UUID.fromString(version));
+                continue;
+            }
             var args = ref.objectNode(); args.set("ref", ref);
             var result = businessData.getObject().invoke("business_read", args);
             if (!result.path("candidates").isArray() || result.path("candidates").isEmpty())

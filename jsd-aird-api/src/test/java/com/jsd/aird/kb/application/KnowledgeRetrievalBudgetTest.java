@@ -72,6 +72,41 @@ class KnowledgeRetrievalBudgetTest {
         verify(embeddings,never()).embedQueryVectors(anyList(), any());
     }
 
+    @Test void metadataAndTagsRunBeforeSlowBm25Finishes() throws Exception {
+        var discoveries = new CountDownLatch(2);
+        var bm25Finished = new CountDownLatch(1);
+        var row = new KnowledgeRepository.SearchRow(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+            "Resin Handbook", "resin.pdf", 1, "Results", "Published evidence", 1, 1);
+        when(repository.batchBm25Rank(any(), anyList(), anyBoolean(), anyList(), anyInt())).thenAnswer(call -> {
+            if (discoveries.await(4, TimeUnit.SECONDS)) bm25Finished.countDown();
+            return List.of(new KnowledgeRepository.RankedChunk(0, row.chunkId(), 1, 1));
+        });
+        when(repository.searchPublishedMetadata(eq(org), anyList(), eq(true), anyList(), isNull(), eq(24)))
+            .thenAnswer(call -> {
+                discoveries.countDown();
+                return List.of(row);
+            });
+        when(repository.searchPublishedTags(eq(org), anyList(), eq(true), anyList(), isNull(), eq(24)))
+            .thenAnswer(call -> {
+                discoveries.countDown();
+                throw new org.springframework.dao.QueryTimeoutException("statement timed out");
+            });
+        var request = new KnowledgeSearchFacade.SearchRequest(org, "resin", true, 12, List.of(), List.of(),
+            List.of(), List.of(), "resin", new KnowledgeSearchFacade.RecallOptions(true, true, true, 24));
+        try (var executor = Executors.newFixedThreadPool(4)) {
+            var service = service(executor);
+            ReflectionTestUtils.setField(service, "channelTimeoutMs", 1000L);
+            var result = service.recall(request);
+            assertThat(bm25Finished.getCount()).isZero();
+            assertThat(result.channels()).anySatisfy(channel -> {
+                assertThat(channel.name()).isEqualTo("METADATA");
+                assertThat(channel.hits()).extracting(KnowledgeSearchFacade.SearchHit::content)
+                    .containsExactly("Published evidence");
+            });
+            assertThat(result.trace().fallbacks()).contains("DOCUMENT_TAG_TIMEOUT").doesNotContain("BM25_TIMEOUT");
+        }
+    }
+
     @Test void sqlTimeoutDoesNotLaunchMorePhraseQueriesEvenWithTimeRemaining() {
         when(repository.batchBm25Rank(any(),anyList(),anyBoolean(),anyList(),anyInt()))
             .thenThrow(new org.springframework.dao.QueryTimeoutException("statement timed out"));

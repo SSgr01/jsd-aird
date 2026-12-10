@@ -8,13 +8,14 @@ TOOLS = [
     tool("tool_search", "按关键词发现可用工具；返回工具说明并启用相关能力。", {"query": STRING}, ["query"]),
     tool(
         "knowledge_search",
-        "默认按当前权限搜索知识库候选，支持256字符内的完整标题和自然语言，match_mode默认auto。已定位文献后用documents固定版本缩小查询，any/all/phrase用于定向匹配；限制仅本次生效，不能扩大本轮限制。不解析OR/AND语法。next_offset翻结果，next_cursor翻库窗口；空候选不代表全文没有内容。",
+        "默认按当前权限搜索知识库候选，支持256字符内的完整标题和自然语言，match_mode默认auto。首次检索时省略documents。已定位文献后才用检索返回的两个UUID限定固定版本，any/all/phrase用于定向匹配；限制仅本次生效，不能扩大本轮限制。不解析OR/AND语法。next_offset翻结果，next_cursor翻库窗口；空候选不代表全文没有内容。",
         {
             "query": {"type": "string", "maxLength": 256},
             "match_mode": {"type": "string", "enum": ["auto", "phrase", "all", "any"]},
             "offset": INTEGER,
             "cursor": {"type": "string", "maxLength": 16},
-            "documents": {"type": "array", "minItems": 1, "maxItems": 100, "items": {
+            "documents": {"type": "array", "description": "可选。只在已有检索结果时填写真实的文档和发布版本 UUID。",
+                          "maxItems": 100, "items": {
                 "type": "object", "additionalProperties": False,
                 "properties": {"document_id": STRING, "publication_id": STRING},
                 "required": ["document_id", "publication_id"],

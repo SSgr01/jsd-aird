@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   runtime: { revision: 0, reads: vi.fn(), mounts: 0, dirty: () => {}, text: 'before' },
 }));
 vi.mock('@/services/production-orders/production-order-api', () => ({ productionOrderApi: mocks.order }));
-vi.mock('@/services/production-orders/production-upload-api', () => ({ productionOrderRecordApi: mocks.record, productionUploadApi: {}, productionStageLabel: (s: string) => s }));
+vi.mock('@/services/production-orders/production-upload-api', () => ({ productionOrderRecordApi: mocks.record, productionUploadApi: { fields: vi.fn().mockResolvedValue([]) }, productionStageLabel: (s: string) => s }));
 vi.mock('@/services/experiments/experiment-api', () => mocks.experiment);
 vi.mock('@/features/template-workspace/preload-editor', () => ({ preloadWorkspaceEditor: vi.fn() }));
 vi.mock('@/components/auth/usePermission', () => ({ usePermission: () => true }));

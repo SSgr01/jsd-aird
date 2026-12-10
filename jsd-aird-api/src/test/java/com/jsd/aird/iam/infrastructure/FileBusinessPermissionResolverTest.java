@@ -12,6 +12,30 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class FileBusinessPermissionResolverTest {
+    @Test void returnSlipFileQueriesBindEveryPlaceholder() {
+        var jdbc = mock(JdbcTemplate.class);
+        var auth = mock(AuthorizationService.class);
+        var policy = mock(BusinessDataAccess.class);
+        var org = UUID.randomUUID();
+        var file = UUID.randomUUID();
+        var actor = new Actor(org, UUID.randomUUID(), "reader");
+        doReturn(List.of(actor.userId())).when(jdbc).query(contains("ops.file_object"), any(RowMapper.class), eq(org), eq(file));
+        when(jdbc.queryForList(anyString(), any(Object[].class))).thenAnswer(invocation -> {
+            String sql = invocation.getArgument(0);
+            Object[] args = Arrays.copyOfRange(invocation.getArguments(), 1, invocation.getArguments().length);
+            assertThat(args).hasSize((int) sql.chars().filter(ch -> ch == '?').count());
+            return List.of();
+        });
+        when(jdbc.query(contains("source_owner"), any(RowMapper.class), any(Object[].class))).thenAnswer(invocation -> {
+            String sql = invocation.getArgument(0);
+            Object[] args = Arrays.copyOfRange(invocation.getArguments(), 2, invocation.getArguments().length);
+            assertThat(args).hasSize((int) sql.chars().filter(ch -> ch == '?').count());
+            return List.of();
+        });
+
+        assertThat(new FileBusinessPermissionResolver(jdbc, auth, List.of(policy)).mayRead(actor, file)).isFalse();
+    }
+
     @Test void departmentKnowledgeDocumentDownloadChecksDocumentScope() {
         var jdbc = mock(JdbcTemplate.class);
         var auth = mock(AuthorizationService.class);

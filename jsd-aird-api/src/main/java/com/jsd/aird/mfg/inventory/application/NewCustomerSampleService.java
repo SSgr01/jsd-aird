@@ -59,7 +59,7 @@ public class NewCustomerSampleService {
         return inventory.updateSample(id, new InventoryService.SampleUpdateInput(sample.revision(), sample.dispatchNo(),
                 sample.businessDate(), sample.specification(), sample.packageQuantity(), customerId, recipient, phone, address, sample.courierCompany(),
                 sample.trackingNo(), sample.clientContact(), sample.clientContactPhone(), sample.senderName(),
-                sample.customerRequirement(), sample.customerFeedback(), sample.status()));
+                sample.customerRequirement(), sample.customerFeedback(), sample.status(),sample.batchNo(),sample.storageLocation()));
     }
 
     @Transactional
@@ -92,7 +92,8 @@ public class NewCustomerSampleService {
         return inventory.createSample(new InventoryService.SampleInput(sample.dispatchNo(), sample.businessDate(),
                 sample.productId(), sample.scope(), sample.quantityKg(), sample.specification(), sample.packageQuantity(), customerId, recipient, phone, address,
                 sample.courierCompany(), sample.trackingNo(), sample.clientContact(), sample.clientContactPhone(),
-                sample.senderName(), sample.customerRequirement(), sample.customerFeedback(), sample.status()), idempotencyKey);
+                sample.senderName(), sample.customerRequirement(), sample.customerFeedback(), sample.status(),
+                sample.batchNo(),sample.storageLocation()), idempotencyKey);
     }
 
     private static String required(String value, String label) {

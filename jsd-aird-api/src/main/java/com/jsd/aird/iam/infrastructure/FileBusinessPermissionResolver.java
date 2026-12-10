@@ -54,6 +54,11 @@ public class FileBusinessPermissionResolver {
              WHERE organization_id = ? AND (source_file_id = ? OR original_source_file_id = ?)
             UNION ALL SELECT 'project.reference.view', id FROM core.project_reference
              WHERE organization_id = ? AND file_object_id = ? AND status = 'ACTIVE'
+            UNION ALL SELECT 'production.upload.view', upload_id FROM mfg.production_return_slip
+             WHERE organization_id = ? AND file_id = ?
+            UNION ALL SELECT 'production.upload.view', upload_id FROM mfg.production_return_slip slip
+             WHERE organization_id = ? AND EXISTS (SELECT 1 FROM jsonb_array_elements(slip.audit_jsonb) event
+                 WHERE event->>'action' = 'PHOTO_REPLACED' AND event->'detail'->>'oldFileId' = ?)
             """;
 
     private final JdbcTemplate jdbc;
@@ -75,6 +80,14 @@ public class FileBusinessPermissionResolver {
         var creator = jdbc.query("SELECT created_by FROM ops.file_object WHERE organization_id = ? AND id = ? AND status <> 'DELETED'",
                 (rs, row) -> rs.getObject(1, UUID.class), actor.organizationId(), fileId);
         if (creator.isEmpty()) return false;
+        var stocktakePhoto = jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM mfg.inventory_stocktake_photo photo
+                  JOIN mfg.inventory_stocktake stocktake ON stocktake.id=photo.stocktake_id
+                  WHERE stocktake.organization_id=? AND photo.file_id=?)
+                """, Boolean.class, actor.organizationId(), fileId);
+        if (Boolean.TRUE.equals(stocktakePhoto))
+            return authorization.check(new PermissionCheck(actor.organizationId(), actor.userId(),
+                    "inventory.view", "INVENTORY", null, "READ")).allowed();
         if (!businessAccess.isEmpty()) {
             var sources=jdbc.queryForList("""
                 SELECT 'QUALITY_'||upper(business_type) type,id FROM quality.data_record WHERE organization_id=? AND source_file_id=? AND deleted=false
@@ -87,9 +100,14 @@ public class FileBusinessPermissionResolver {
                 UNION SELECT 'PROJECT_DOCUMENT',d.id FROM mdm.project_document d JOIN mdm.project p ON p.id=d.project_id WHERE p.organization_id=? AND d.file_object_id=? AND d.deleted=false AND p.deleted=false
                 UNION SELECT 'PROJECT_REFERENCE',id FROM core.project_reference WHERE organization_id=? AND file_object_id=? AND status='ACTIVE'
                 UNION SELECT 'SPECTRUM',id FROM spc.chart_asset WHERE organization_id=? AND file_object_id=? AND status<>'DELETED'
+                UNION SELECT 'PRODUCTION_UPLOAD',upload_id FROM mfg.production_return_slip WHERE organization_id=? AND file_id=?
+                UNION SELECT 'PRODUCTION_UPLOAD',upload_id FROM mfg.production_return_slip slip
+                    WHERE organization_id=? AND EXISTS (SELECT 1 FROM jsonb_array_elements(slip.audit_jsonb) event
+                        WHERE event->>'action'='PHOTO_REPLACED' AND event->'detail'->>'oldFileId'=? )
                 """, actor.organizationId(),fileId,actor.organizationId(),fileId,actor.organizationId(),fileId,
                 actor.organizationId(),fileId,fileId,fileId,fileId,actor.organizationId(),fileId,actor.organizationId(),fileId,
-                actor.organizationId(),fileId,actor.organizationId(),fileId,actor.organizationId(),fileId,actor.organizationId(),fileId);
+                actor.organizationId(),fileId,actor.organizationId(),fileId,actor.organizationId(),fileId,actor.organizationId(),fileId,
+                actor.organizationId(),fileId,actor.organizationId(),fileId.toString());
             for(var source:sources) {
                 String type=source.get("type").toString();UUID id=(UUID)source.get("id");
                 for(var policy:businessAccess)if(policy.resourceTypes().contains(type)
@@ -97,12 +115,20 @@ public class FileBusinessPermissionResolver {
                     && policy.allowed(actor,type,id,"DOWNLOAD",JsonNodeFactory.instance.objectNode()))return true;
             }
         }
-        var args = new Object[33];
-        for (var index = 0; index < 32; index += 2) {
+        var args = new Object[37];
+        for (var index = 0; index < 28; index += 2) {
             args[index] = actor.organizationId();
             args[index + 1] = fileId;
         }
+        args[28] = actor.organizationId();
+        args[29] = fileId;
+        args[30] = fileId;
+        args[31] = actor.organizationId();
         args[32] = fileId;
+        args[33] = actor.organizationId();
+        args[34] = fileId;
+        args[35] = actor.organizationId();
+        args[36] = fileId.toString();
         List<Association> associations = jdbc.query(ASSOCIATIONS,
                 (rs, row) -> new Association(rs.getString(1), rs.getObject(2, UUID.class)), args);
         for (var association : associations) {

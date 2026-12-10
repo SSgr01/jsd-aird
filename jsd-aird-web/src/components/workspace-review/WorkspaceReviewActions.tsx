@@ -66,7 +66,10 @@ export function WorkspaceReviewActions({ type, id, saved, enabled = true, publis
       setState(next);
       statusChanged.current?.(next.status);
       if (action === 'reject') { setRejectOpen(false); setRejectReason(''); }
-      message.success(action === 'submit' ? '已提交审核' : action === 'approve' ? '审核已通过' : '已驳回');
+      message.success(action === 'submit'
+        ? type === 'PRODUCTION_UPLOAD' ? '已提交审核，原料库存已扣减' : '已提交审核'
+        : action === 'approve' ? '审核已通过'
+          : type === 'PRODUCTION_UPLOAD' ? '已驳回，原料库存已冲回' : '已驳回');
     } catch (error) {
       if (isCurrent()) message.error(error instanceof Error ? error.message : '审核操作失败');
     } finally {

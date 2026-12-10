@@ -76,6 +76,8 @@ export const permissionLabels: Record<string, string> = {
   'quotation.delete': '删除报价记录（quotation.delete）',
   'inventory.view': '查看库存（inventory.view）',
   'inventory.create': '新增库存业务（inventory.create）',
+  'inventory.stocktake.confirm': '确认月度盘点实盘数（inventory.stocktake.confirm）',
+  'inventory.stocktake.review': '审核月度盘点差额（inventory.stocktake.review）',
   'inventory.update': '维护库存策略（inventory.update）',
   'inventory.reverse': '冲销库存流水（inventory.reverse）',
   'data.view': '查看数据中心',

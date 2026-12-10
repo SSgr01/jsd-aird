@@ -149,12 +149,11 @@ export function ProductionOrderListPage() {
     const request = beginListRequest();
     setLoading(true);
     try {
-      const result = await productionUploadApi.list({
+      const result = await productionUploadApi.listViewable({
         keyword: keyword || undefined,
         status: status || undefined,
         format,
         projectId: projectId || undefined,
-        viewableOnly: true,
         page: page.current,
         size: page.pageSize,
       }, request.signal);

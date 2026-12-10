@@ -181,6 +181,7 @@ const route = {
         { path: '/inventory/production', name: '生产库存表', icon: <OrderedListOutlined /> },
         { path: '/inventory/samples', name: '发样记录表', icon: <InboxOutlined /> },
         { path: '/inventory/shipments', name: '出货记录表', icon: <UnorderedListOutlined /> },
+        { path: '/inventory/stocktakes', name: '月度盘点', icon: <CheckSquareOutlined /> },
       ],
     },
     {

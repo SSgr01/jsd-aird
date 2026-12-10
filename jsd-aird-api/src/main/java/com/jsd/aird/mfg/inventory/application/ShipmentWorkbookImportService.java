@@ -34,7 +34,7 @@ public class ShipmentWorkbookImportService {
 
     public record Detail(String shipmentNo, LocalDate businessDate, String productName, String customerName,
                          String batchNo, String specification, BigDecimal packageQuantity,
-                         String courierCompany, String note) {}
+                         String courierCompany, String note, String storageLocation) {}
 
     @Transactional
     public List<Shipment> importWorkbook(String shipmentNo, List<Detail> details) {
@@ -83,7 +83,7 @@ public class ShipmentWorkbookImportService {
             }
             inputs.add(new InventoryService.ShipmentInput(number, row.businessDate(), productId, Scope.PRODUCTION,
                     row.packageQuantity(), customerId, null, row.note(), null, row.batchNo(),
-                    row.specification(), null, null, null, row.courierCompany(), null, "PENDING"));
+                    row.specification(), null, null, null, row.courierCompany(), null, "PENDING",row.storageLocation()));
         }
         return inventory.importShipment(number, inputs);
     }

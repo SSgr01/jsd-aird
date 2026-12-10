@@ -2,7 +2,7 @@ import dayjs from 'dayjs';
 import * as XLSX from 'xlsx';
 import { generateUUID } from '@/utils/uuid';
 
-const columns = ['客户名', '品名', '批次号', '规格', '数量', '总数量', '快递公司', '备注'];
+const columns = ['客户名', '品名', '批次号', '规格', '数量', '总数量', '快递公司', '备注', '库位'];
 const cellText = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
 
@@ -19,7 +19,7 @@ export function shipmentWorkbookTemplate(): XLSX.WorkBook {
     columns,
   ]);
   sheet['!cols'] = [{ wch: 25 }, { wch: 26 }, { wch: 24 }, { wch: 14 },
-    { wch: 12 }, { wch: 14 }, { wch: 20 }, { wch: 32 }];
+    { wch: 12 }, { wch: 14 }, { wch: 20 }, { wch: 32 }, { wch: 22 }];
   XLSX.utils.book_append_sheet(workbook, sheet, '出货记录');
   return workbook;
 }
@@ -50,6 +50,8 @@ export function parseShipmentWorkbook(
     const customerName = value(0);
     const productName = value(1);
     if (!customerName || !productName) throw new Error(`第 ${rowNo} 行：客户名和品名不能为空`);
+    if (!/^[!-~]{1,64}$/.test(value(2))) throw new Error(`第 ${rowNo} 行：批号须为最多 64 位英文、数字或符号`);
+    if (!value(8)) throw new Error(`第 ${rowNo} 行：库位不能为空`);
     const specification = Number(value(3));
     const packageQuantity = Number(value(4));
     if (!Number.isFinite(specification) || specification <= 0 || !Number.isFinite(packageQuantity) || packageQuantity <= 0)
@@ -60,7 +62,7 @@ export function parseShipmentWorkbook(
     return [{
       shipmentNo, businessDate, productName, customerName,
       batchNo: value(2), specification: String(specification),
-      packageQuantity, courierCompany: value(6), note: value(7),
+      packageQuantity, courierCompany: value(6), note: value(7), storageLocation: value(8),
     }];
   });
   if (!details.length) throw new Error('导入文件没有出货明细');

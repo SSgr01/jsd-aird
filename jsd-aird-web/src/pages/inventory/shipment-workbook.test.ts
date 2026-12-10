@@ -5,9 +5,9 @@ import { isShipmentWorkbook, parseShipmentWorkbook, shipmentWorkbookTemplate } f
 const rows = [
   ['出货记录表'],
   ['日期', '2025-03-07'],
-  ['客户名', '品名', '批次号', '规格', '数量', '总数量', '快递公司', '备注'],
-  ['华福', 'DSP', 'B-1', 2, 3, '', '顺丰', '原始备注'],
-  ['华福', 'DSP', 'B-2', 1.5, 2, 3, '', ''],
+  ['客户名', '品名', '批次号', '规格', '数量', '总数量', '快递公司', '备注', '库位'],
+  ['华福', 'DSP', 'B-1', 2, 3, '', '顺丰', '原始备注', 'A-01'],
+  ['华福', 'DSP', 'B-2', 1.5, 2, 3, '', '', 'A-02'],
 ];
 
 describe('出货记录表附件格式', () => {
@@ -29,12 +29,17 @@ describe('出货记录表附件格式', () => {
       shipmentNo: result.shipmentNo, businessDate: '2025-03-07',
       productName: 'DSP', customerName: '华福', packageQuantity: 3, specification: '2', note: '原始备注',
     });
-    expect(result.details[1]).toMatchObject({ shipmentNo: result.shipmentNo, batchNo: 'B-2' });
+    expect(result.details[1]).toMatchObject({ shipmentNo: result.shipmentNo, batchNo: 'B-2', storageLocation: 'A-02' });
   });
 
   it('按用户确认的日期格式读取 B2', () => {
     const sheet = XLSX.utils.aoa_to_sheet(rows.map((row, index) => index === 1 ? ['日期', '2025.03-07'] : row));
     expect(parseShipmentWorkbook(sheet).details[0]?.businessDate).toBe('2025-03-07');
+  });
+
+  it('拒绝缺少库位的明细', () => {
+    const invalid = rows.map((row, index) => index === 3 ? [...row.slice(0, 8), ''] : row);
+    expect(() => parseShipmentWorkbook(XLSX.utils.aoa_to_sheet(invalid))).toThrow('库位不能为空');
   });
 
   it('普通 HTTP 缺少 randomUUID 时仍可生成单号', () => {

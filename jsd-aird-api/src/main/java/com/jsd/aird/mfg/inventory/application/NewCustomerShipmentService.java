@@ -43,9 +43,9 @@ public class NewCustomerShipmentService {
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "出货信息不能为空");
         var shipment = input.shipment();
         var customerName = required(input.customerName(), "客户名称");
-        var recipient = required(shipment.recipientName(), "收件人");
-        var phone = required(shipment.recipientPhone(), "收件人电话");
-        var address = required(shipment.shippingAddress(), "收货地址");
+        var recipient = shipment.recipientName();
+        var phone = shipment.recipientPhone();
+        var address = shipment.shippingAddress();
         validateLengths(customerName, address);
         var actor = ActorContext.required();
         authorization.require(new PermissionCheck(actor.organizationId(), actor.userId(),
@@ -61,41 +61,27 @@ public class NewCustomerShipmentService {
                 shipment.businessDate(), shipment.productId(), shipment.scope(), shipment.packageQuantity(),
                 customerId, shipment.senderName(), shipment.note(), shipment.coaNo(), shipment.batchNo(),
                 shipment.specification(), recipient, phone, address, shipment.courierCompany(), shipment.trackingNo(),
-                shipment.status()),
+                shipment.status(),shipment.storageLocation()),
                 idempotencyKey);
     }
 
     @Transactional
     public Shipment update(UUID id, UpdateInput input) {
-        if (input == null || input.shipment() == null)
-            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "出货信息不能为空");
-        var shipment = input.shipment();
-        var customerName = required(input.customerName(), "客户名称");
-        var recipient = required(shipment.recipientName(), "收件人");
-        var phone = required(shipment.recipientPhone(), "收件人电话");
-        var address = required(shipment.shippingAddress(), "收货地址");
-        validateLengths(customerName, address);
-        var actor = ActorContext.required();
-        authorization.require(new PermissionCheck(actor.organizationId(), actor.userId(),
-                "customer.create", "CUSTOMER", null, "WRITE"));
-        var customerId = createCustomer(customerName, recipient, phone, address);
-        return inventory.updateShipment(id, new InventoryService.ShipmentUpdateInput(shipment.revision(), shipment.shipmentNo(),
-                shipment.businessDate(), customerId, shipment.senderName(), shipment.note(), shipment.batchNo(),
-                recipient, phone, address, shipment.courierCompany(), shipment.trackingNo(), shipment.coaNo(),
-                shipment.status()));
+        throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "出货明细客户不可修改");
     }
 
     private UUID createCustomer(String name, String recipient, String phone, String address) {
         var code = "CH-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
         var customerId = partners.create(new PartnerCommands.SavePartner(code, name,
                 null, address, null, null)).id();
-        contacts.addContact(customerId, new PartnerCommands.SaveContact(recipient, null, null,
-                phone, null, List.of(), null, null, null, null));
+        if (recipient != null && !recipient.isBlank())
+            contacts.addContact(customerId, new PartnerCommands.SaveContact(recipient, null, null,
+                    phone, null, List.of(), null, null, null, null));
         return customerId;
     }
 
     private static void validateLengths(String name, String address) {
-        if (name.length() > 20 || address.length() > 500)
+        if (name.length() > 20 || (address != null && address.length() > 500))
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "客户名称或地址过长");
     }
 

@@ -37,7 +37,7 @@ export function ProjectMaterialsTab({ projectId }: Props) {
     setLoading(true);
     void Promise.allSettled([
       readQuality ? qualityApi.uploads({ projectId, page: 1, size: 100 }) : Promise.resolve({ items: [] }),
-      readProduction ? productionUploadApi.list({ projectId, viewableOnly: true, page: 1, size: 100 }) : Promise.resolve({ items: [] }),
+      readProduction ? productionUploadApi.listViewable({ projectId, page: 1, size: 100 }) : Promise.resolve({ items: [] }),
       readReports ? listResearchTests('REPORT', { projectId, page: 1, size: 100 }) : Promise.resolve({ items: [] }),
     ]).then(([quality, production, reports]) => {
       if (!active) return;

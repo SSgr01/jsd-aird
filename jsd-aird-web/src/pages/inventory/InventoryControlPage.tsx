@@ -196,8 +196,9 @@ export function InventoryControlPage({ mode }: { mode: ControlMode }) {
         addRecord({ kind: '产品主档', documentNo: createdId, productName: values.name, note: `${scopeLabels[values.scope as InventoryScope]} / ${values.category || '库存产品'}` });
         message.success('产品主档已保存');
       } else if (mode === 'warnings') {
-        await inventoryApi.updatePolicy(values.productId, values.scope, { revision: balances.find(item=>item.productId===values.productId && item.scope===values.scope)?.policyRevision ?? '', packageKg: values.packageKg, lowStockKg: values.lowStockKg });
-        addRecord({ kind: '预警规则', documentNo: values.productId, productName: productName(values.productId), note: `包装 ${values.packageKg || '—'} KG；预警 ${values.lowStockKg} KG` });
+        const balance = balances.find(item => item.productId === values.productId && item.scope === values.scope);
+        await inventoryApi.updatePolicy(values.productId, values.scope, { revision: balance?.policyRevision ?? '', packageKg: balance?.packageKg, lowStockKg: values.lowStockKg });
+        addRecord({ kind: '预警规则', documentNo: values.productId, productName: productName(values.productId), note: `预警 ${values.lowStockKg} KG` });
         message.success('库存预警规则已保存');
       } else if (mode === 'batches' || mode === 'expiry') {
         const documentNo = values.documentNo || `${mode === 'batches' ? 'BAT' : 'EXP'}-${Date.now()}`;
@@ -241,7 +242,7 @@ export function InventoryControlPage({ mode }: { mode: ControlMode }) {
   const title = modeLabels[mode];
   const descriptions: Record<ControlMode, string> = {
     products: '维护库存产品编码、类别和所属库存域，产品编码由系统统一生成。',
-    warnings: '维护包装规格和低库存预警阈值，保存后同步到库存查询。',
+    warnings: '维护低库存预警阈值，保存后同步到库存查询。',
     batches: '维护批次号并以库存流水记录批次入库信息，支持追溯和冲销。',
     expiry: '维护有效期、重测日期和重测结果，临期数据在工作台集中提醒。',
     transfer: '研发库存与生产库存之间执行成对调拨，自动生成出库/入库流水。',
@@ -265,7 +266,7 @@ export function InventoryControlPage({ mode }: { mode: ControlMode }) {
       return <Card title="新增产品主档" extra={<PlusOutlined />}><Row gutter={16}><Col span={8}><Form.Item name="name" label="产品名称" rules={[{ required: true, message: '请输入产品名称' }]}><Input placeholder="请输入产品名称" /></Form.Item></Col><Col span={8}><Form.Item name="category" label="产品类别" rules={[{ required: true, message: '请选择产品类别' }]}><Select options={[{ value: '研发产品', label: '研发产品' }, { value: '生产产品', label: '生产产品' }, { value: '原材料', label: '原材料' }]} placeholder="请选择类别" /></Form.Item></Col><Col span={8}><Form.Item name="scope" label="库存域" rules={[{ required: true, message: '请选择库存域' }]}><Select options={scopeOptions} /></Form.Item></Col></Row><Button type="primary" htmlType="button" icon={<SaveOutlined />} loading={saving} onClick={() => void save()}>保存产品</Button></Card>;
     }
     if (mode === 'warnings') {
-      return <Card title="预警规则维护" extra={<SafetyCertificateOutlined />}><Row gutter={16}><Col span={8}><Form.Item name="scope" label="库存域" rules={[{ required: true }]}><Select options={scopeOptions} /></Form.Item></Col><Col span={8}><Form.Item name="productId" label="产品" rules={[{ required: true, message: '请选择产品' }]}><Select showSearch optionFilterProp="label" options={productOptions(selectedScope)} placeholder="请选择产品" /></Form.Item></Col><Col span={4}><Form.Item name="packageKg" label="包装规格 KG"><InputNumber min={0.000001} precision={6} className="inventory-full" /></Form.Item></Col><Col span={4}><Form.Item name="lowStockKg" label="低库存阈值 KG" rules={[{ required: true, message: '请输入预警阈值' }]}><InputNumber min={0} precision={6} className="inventory-full" /></Form.Item></Col></Row><Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => void save()}>保存规则</Button></Card>;
+      return <Card title="预警规则维护" extra={<SafetyCertificateOutlined />}><Row gutter={16}><Col span={8}><Form.Item name="scope" label="库存域" rules={[{ required: true }]}><Select options={scopeOptions} /></Form.Item></Col><Col span={8}><Form.Item name="productId" label="产品/物料" rules={[{ required: true, message: '请选择产品/物料' }]}><Select showSearch optionFilterProp="label" options={productOptions(selectedScope)} placeholder="请选择产品/物料" /></Form.Item></Col><Col span={8}><Form.Item name="lowStockKg" label="低库存阈值（KG）" rules={[{ required: true, message: '请输入预警阈值' }]}><InputNumber min={0} precision={6} className="inventory-full" /></Form.Item></Col></Row><Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => void save()}>保存规则</Button></Card>;
     }
     if (mode === 'batches' || mode === 'expiry') {
       return <Card title={modeLabels[mode]} extra={<EditOutlined />}><Row gutter={16}><Col span={8}><Form.Item name="scope" label="库存域" rules={[{ required: true }]}><Select options={scopeOptions} /></Form.Item></Col><Col span={8}><Form.Item name="productId" label="产品" rules={[{ required: true, message: '请选择产品' }]}><Select showSearch optionFilterProp="label" options={productOptions(selectedScope)} placeholder="请选择产品" /></Form.Item></Col><Col span={8}><Form.Item name="quantityKg" label="数量 KG" rules={[{ required: true, message: '请输入数量' }]}><InputNumber min={0.000001} precision={6} className="inventory-full" /></Form.Item></Col></Row><Row gutter={16}><Col span={8}><Form.Item name="batchNo" label="批次号" rules={[{ required: true, message: '请输入批次号' }]}><Input placeholder="请输入批次号" /></Form.Item></Col><Col span={8}><Form.Item name="documentNo" label="业务单号"><Input placeholder="可自动生成" /></Form.Item></Col><Col span={8}><Form.Item name="businessDate" label="业务日期" rules={[{ required: true }]}><DatePicker className="inventory-full" /></Form.Item></Col></Row>{mode === 'batches' ? <Row gutter={16}><Col span={8}><Form.Item name="productionDate" label="生产日期"><DatePicker className="inventory-full" /></Form.Item></Col><Col span={16}><Form.Item name="note" label="备注"><Input /></Form.Item></Col></Row> : <Row gutter={16}><Col span={8}><Form.Item name="expiryDate" label="有效期至" rules={[{ required: true, message: '请选择有效期' }]}><DatePicker className="inventory-full" /></Form.Item></Col><Col span={8}><Form.Item name="retestDate" label="重测日期"><DatePicker className="inventory-full" /></Form.Item></Col><Col span={8}><Form.Item name="retestResult" label="重测结果"><Select allowClear options={[{ value: '合格', label: '合格' }, { value: '不合格', label: '不合格' }, { value: '待重测', label: '待重测' }]} /></Form.Item></Col></Row>}<Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => void save()}>保存记录</Button></Card>;
@@ -289,9 +290,9 @@ export function InventoryControlPage({ mode }: { mode: ControlMode }) {
   const balanceColumns = [
     { title: '产品', render: (_: unknown, row: InventoryBalance) => `${row.productCode} · ${row.productName}` },
     { title: '库存域', dataIndex: 'scope', render: (scope: InventoryScope) => scopeLabels[scope] },
-    { title: '当前库存 KG', dataIndex: 'quantityKg' },
+    { title: '当前库存 KG', dataIndex: 'quantityKg', render: (value: number) => <span style={value < 0 ? { color: '#cf1322', fontWeight: 600 } : undefined}>{value}</span> },
     { title: '预警阈值 KG', dataIndex: 'lowStockKg' },
-    { title: '状态', dataIndex: 'alertStatus', render: (value: string) => <Tag color={value === 'NORMAL' ? 'green' : 'orange'}>{value === 'NORMAL' ? '正常' : value === 'LOW_STOCK' ? '低库存' : '无库存'}</Tag> },
+    { title: '状态', dataIndex: 'alertStatus', render: (value: string) => <Tag color={value === 'NEGATIVE_STOCK' ? 'red' : value === 'NORMAL' ? 'green' : 'orange'}>{value === 'NEGATIVE_STOCK' ? '负库存' : value === 'NORMAL' ? '正常' : value === 'LOW_STOCK' ? '低库存' : '无库存'}</Tag> },
   ];
   const transactionColumns = [
     { title: '日期', dataIndex: 'businessDate' },

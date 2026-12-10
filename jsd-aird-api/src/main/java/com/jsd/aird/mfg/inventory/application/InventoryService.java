@@ -54,6 +54,24 @@ public class InventoryService {
     }
     public java.util.List<ProductOption> productOptions(Scope scope,String keyword){return repository.productOptions(actor().organizationId(),scope,keyword,ledgerProductScope(scope,ledgerScope(scope)));}
     @Transactional public ProductOption createProduct(ProductInput input){if(input==null||input.scope()==null)throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"库存域不能为空");var a=actor();var name=required(input.name(),"产品名称").trim();var category=input.category()==null?"成品":input.category();if(!java.util.Set.of("原材料","中间体","成品").contains(category))throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"类别须为原材料、中间体或成品");var existing=repository.productOptionsExact(a.organizationId(),input.scope(),name).stream().filter(product->product.name().equalsIgnoreCase(name)).findFirst();if(existing.isPresent())return existing.get();var product=repository.createProduct(a.organizationId(),name,input.scope(),category,a.userId());audit.append(a.organizationId(),a.userId(),"INVENTORY_PRODUCT_CREATED","INVENTORY_PRODUCT",product.id(),mapper.valueToTree(input));return product;}
+    @Transactional public ProductOption ensureProductionRawMaterial(String code) {
+        var actor = actor();
+        var normalized = required(code, "原料编号").trim();
+        if (normalized.length() > 64) throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "原料编号不能超过64字");
+        var existing = repository.productByCodeAnyStatus(actor.organizationId(), normalized);
+        if (existing.isPresent()) {
+            if (!"ACTIVE".equals(existing.get().status()))
+                throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "该原料编号对应的库存项目已停用");
+            if (!repository.productExists(actor.organizationId(), existing.get().id(), Scope.PRODUCTION))
+                throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "该原料编号已用于其他库存域");
+            return existing.get();
+        }
+        var product = repository.createImportedProduct(actor.organizationId(), normalized, normalized,
+                "原材料", Scope.PRODUCTION, actor.userId());
+        audit.append(actor.organizationId(), actor.userId(), "INVENTORY_PRODUCT_CREATED",
+                "INVENTORY_PRODUCT", product.id(), mapper.valueToTree(product));
+        return product;
+    }
     public Balance balance(UUID product,Scope scope){return repository.balance(actor().organizationId(),product,scope).orElseThrow(()->new ApiException(ApiErrorCode.NOT_FOUND,"库存产品不存在"));}
     @Transactional public Balance updatePolicy(UUID product,Scope scope,PolicyInput input){var a=actor();if(!repository.productExists(a.organizationId(),product,scope))throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"该库存域中产品不存在或已停用");if(input.lowStockKg()==null||input.lowStockKg().signum()<0||input.packageKg()!=null&&input.packageKg().signum()<=0)throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"包装规格必须大于 0，预警阈值不能为负数");repository.lockBalance(a.organizationId(),product,scope,a.userId());com.jsd.aird.shared.json.RevisionToken.require(input.revision(),balance(product,scope).getPolicyRevision());repository.upsertPolicy(a.organizationId(),product,scope,input.packageKg(),input.lowStockKg(),a.userId());audit.append(a.organizationId(),a.userId(),"INVENTORY_POLICY_UPDATED","INVENTORY_POLICY",product,mapper.valueToTree(input));return balance(product,scope);}
     public Page<Transaction> transactions(Scope scope,String keyword,String direction,String reason,int page,int size){return transactions(scope,keyword,direction,reason,null,null,null,null,page,size);}
@@ -90,7 +108,7 @@ public class InventoryService {
                 " KG，当前可用 "+before.stripTrailingZeros().toPlainString()+" KG",
                 java.util.Map.of("requiredKg",command.quantityKg(),"availableKg",before));
         var allocations=allocate(command,allowNegative);
-        var id=UUID.randomUUID();var tx=new Transaction(id,command.productId(),null,null,null,command.scope(),command.direction(),required(command.reason(),"业务原因"),command.quantityKg(),before,after,command.businessDate()==null?LocalDate.now():command.businessDate(),required(command.documentNo(),"业务单号"),command.businessType()==null?"MANUAL":command.businessType(),command.businessId(),null,command.note(),a.userId(),command.actorName(),null,false,lotValue(command.batchNo()),locationValue(command.storageLocation()),command.sourceQuantity()==null?command.quantityKg():command.sourceQuantity(),command.sourceUnit()==null?"KG":command.sourceUnit());
+        var id=UUID.randomUUID();var tx=new Transaction(id,command.productId(),null,null,null,command.scope(),command.direction(),command.reason()==null?"":command.reason().trim(),command.quantityKg(),before,after,command.businessDate()==null?LocalDate.now():command.businessDate(),required(command.documentNo(),"业务单号"),command.businessType()==null?"MANUAL":command.businessType(),command.businessId(),null,command.note(),a.userId(),command.actorName(),null,false,lotValue(command.batchNo()),locationValue(command.storageLocation()),command.sourceQuantity()==null?command.quantityKg():command.sourceQuantity(),command.sourceUnit()==null?"KG":command.sourceUnit());
         try{repository.insertTransaction(a.organizationId(),tx,idempotencyKey);for(var allocation:allocations){var lotBefore=repository.lockLot(a.organizationId(),command.productId(),command.scope(),allocation.batchNo(),allocation.storageLocation(),tx.sourceUnit());var lotAfter=command.direction()==Direction.INBOUND?lotBefore.add(allocation.quantityKg()):lotBefore.subtract(allocation.quantityKg());if(!allowNegative&&lotAfter.signum()<0)throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,"批次库存不足");repository.updateLot(a.organizationId(),command.productId(),command.scope(),allocation.batchNo(),allocation.storageLocation(),lotAfter);repository.insertAllocation(id,a.organizationId(),command.productId(),command.scope(),allocation);}repository.updateBalance(a.organizationId(),command.productId(),command.scope(),after);}catch(DataIntegrityViolationException e){throw integrityFailure(e,"业务单号或幂等键已存在");}
         audit.append(a.organizationId(),a.userId(),"INVENTORY_MOVED","INVENTORY_TRANSACTION",id,mapper.valueToTree(command)); return repository.findTransaction(a.organizationId(),id).orElseThrow();
     }
@@ -125,7 +143,44 @@ public class InventoryService {
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"库位不能为空");
     }
 
-    @Transactional public Transaction updateTransaction(UUID id,TransactionUpdateInput input){var a=actor();repository.lockTransaction(a.organizationId(),id);var original=transaction(id);com.jsd.aird.shared.json.RevisionToken.require(input.revision(),original.getRevision());if(original.reversed()||original.reversalOf()!=null)throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,"已冲销或冲销流水不可编辑");if(input==null||input.businessDate()==null)throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"业务日期不能为空");var documentNo=required(input.documentNo(),"业务单号");var reason=required(input.reason(),"业务原因");try{if(repository.updateTransaction(a.organizationId(),id,input.businessDate(),documentNo,reason,input.note(),input.actorName())==0)throw new ApiException(ApiErrorCode.NOT_FOUND,"库存流水不存在");}catch(DataIntegrityViolationException e){throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,"业务单号或业务原因已存在",e);}audit.append(a.organizationId(),a.userId(),"INVENTORY_TRANSACTION_UPDATED","INVENTORY_TRANSACTION",id,mapper.valueToTree(input));return transaction(id);}
+    @Transactional public Transaction updateTransaction(UUID id,TransactionUpdateInput input){
+        var a=actor();repository.lockTransaction(a.organizationId(),id);var original=transaction(id);
+        com.jsd.aird.shared.json.RevisionToken.require(input.revision(),original.getRevision());
+        if(original.reversed()||original.reversalOf()!=null)throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,"已冲销或冲销流水不可编辑");
+        if(input.businessDate()==null)throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"业务日期不能为空");
+        var documentNo=required(input.documentNo(),"业务单号");var reason=input.reason()==null?"":input.reason().trim();
+        var location=input.storageLocation()==null?original.storageLocation():locationValue(input.storageLocation());
+        if(location.length()>120)throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"库位不能超过 120 字符");
+        if(!"MANUAL".equals(original.businessType()))
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"业务单据生成的流水请在原业务单据中修改");
+        var direction=input.direction()==null?original.direction():input.direction();
+        var batch=input.batchNo()==null?original.batchNo():lotValue(input.batchNo());
+        if(batch.isEmpty())batch="UNASSIGNED";
+        requireMovementLot(batch,location);
+        var unit=input.sourceUnit()==null?original.sourceUnit():input.sourceUnit();
+        var source=input.sourceQuantity()==null?original.sourceQuantity():input.sourceQuantity();
+        var quantity=switch(unit){case "G"->source.movePointLeft(3);case "T"->source.movePointRight(3);case "KG"->source;default->throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"单位只支持 KG、G、T");};
+        if(source.signum()<=0||quantity.signum()<=0||quantity.scale()>6)
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"数量须大于 0，换算后最多 6 位小数");
+        var allocations=repository.allocations(id);
+        if(allocations.size()!=1)throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,"该流水涉及多个批次，不能直接编辑");
+        var oldSigned=original.direction()==Direction.INBOUND?original.quantityKg():original.quantityKg().negate();
+        var newSigned=direction==Direction.INBOUND?quantity:quantity.negate();
+        var balance=repository.lockBalance(a.organizationId(),original.productId(),original.scope(),a.userId());
+        var oldLot=allocations.get(0);
+        var oldLotBalance=repository.lockLot(a.organizationId(),original.productId(),original.scope(),oldLot.batchNo(),oldLot.storageLocation(),original.sourceUnit());
+        var restored=oldLotBalance.subtract(original.direction()==Direction.INBOUND?oldLot.quantityKg():oldLot.quantityKg().negate());
+        var newLotBalance=oldLot.batchNo().equals(batch)&&oldLot.storageLocation().equals(location)
+                ? restored:repository.lockLot(a.organizationId(),original.productId(),original.scope(),batch,location,unit);
+        repository.updateLot(a.organizationId(),original.productId(),original.scope(),oldLot.batchNo(),oldLot.storageLocation(),restored);
+        repository.updateLot(a.organizationId(),original.productId(),original.scope(),batch,location,newLotBalance.add(newSigned));
+        repository.updateBalance(a.organizationId(),original.productId(),original.scope(),balance.add(newSigned.subtract(oldSigned)));
+        try{repository.replaceManualTransaction(a.organizationId(),original,direction,quantity,source,unit,batch,location,
+                input.businessDate(),documentNo,reason,input.note(),input.actorName());}
+        catch(DataIntegrityViolationException e){throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,"业务单号或业务原因已存在",e);}
+        audit.append(a.organizationId(),a.userId(),"INVENTORY_TRANSACTION_UPDATED","INVENTORY_TRANSACTION",id,mapper.valueToTree(input));
+        return transaction(id);
+    }
 
     @Transactional public Sample createSample(SampleInput c,String key){
         var a=actor();var dispatchNo=required(c.dispatchNo(),"发样单号");
@@ -157,8 +212,7 @@ public class InventoryService {
         repository.upsertRecipientPreference(c.customerId(),recipientName,recipientPhone,address);
         return repository.findSample(a.organizationId(),id).orElseThrow();
     }
-    @Transactional public Shipment createShipment(ShipmentInput c,String key){return createShipment(c,key,false);}
-    private Shipment createShipment(ShipmentInput c,String key,boolean imported){
+    @Transactional public Shipment createShipment(ShipmentInput c,String key){
         var a=actor();var shipmentNo=required(c.shipmentNo(),"出货单号");
         if(c.businessDate()==null)throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"业务日期不能为空");
         var idemKey=key==null||key.isBlank()?"SHIPMENT:"+UUID.randomUUID():key;
@@ -176,9 +230,9 @@ public class InventoryService {
         requireLot(c.batchNo(),c.storageLocation());
         if(c.productId()==null||!repository.productExists(a.organizationId(),c.productId(),scope))
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"该库存域中产品不存在或已停用");
-        var recipientName=imported?c.recipientName():required(c.recipientName(),"收件人");
-        var recipientPhone=imported?c.recipientPhone():required(c.recipientPhone(),"收件人电话");
-        var address=imported?c.shippingAddress():required(c.shippingAddress(),"收货地址");
+        var recipientName=c.recipientName();
+        var recipientPhone=c.recipientPhone();
+        var address=c.shippingAddress();
         var customerName=customerName(c.customerId());var status=shipmentStatus(c.status());var id=UUID.randomUUID();
         Transaction tx=null;
         if("COMPLETED".equals(status)){
@@ -210,7 +264,7 @@ public class InventoryService {
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"导入日期与已有出货单日期不一致");
         if(details.stream().anyMatch(item->item.status()!=null&&!"PENDING".equals(item.status())))
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"导入的明细状态必须为未完成");
-        return details.stream().map(item->createShipment(item,null,true)).toList();
+        return details.stream().map(item->createShipment(item,null)).toList();
     }
     @Transactional public java.util.List<Shipment> createShipmentBatch(String shipmentNo,java.util.List<ShipmentInput> details){
         var number=required(shipmentNo,"出货单号");
@@ -392,26 +446,31 @@ public class InventoryService {
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"业务日期不能为空");
         var existing=repository.lockShipment(a.organizationId(),id)
                 .orElseThrow(()->new ApiException(ApiErrorCode.NOT_FOUND,"出货记录不存在"));
-        if("COMPLETED".equals(existing.status()))
-            throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"已完成的出货记录不可修改");
         com.jsd.aird.shared.json.RevisionToken.require(input.revision(),existing.getRevision());
+        if("COMPLETED".equals(existing.status())||existing.transactionId()!=null)
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"已完成的出货记录不可修改");
         requireLot(input.batchNo(),input.storageLocation());
         var shipmentNo=required(input.shipmentNo(),"出货单号");
         if(!shipmentNo.equals(existing.shipmentNo()))
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"明细出货单号不可修改，请在主表中管理出货单");
+        if(!java.util.Objects.equals(input.customerId(),existing.customerId()))
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"出货明细客户不可修改");
         var header=shipmentHeader(shipmentNo);
         if(!header.businessDate().equals(input.businessDate())&&header.completedCount()>0)
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"已有完成明细的出货单不可修改日期");
         var status=input.status()==null?existing.status():shipmentStatus(input.status());
         if("COMPLETED".equals(existing.status())&&"PENDING".equals(status))
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"已完成的出货记录不能改为未完成");
-        var customerName=customerName(input.customerId());
-        var recipientName=required(input.recipientName(),"收件人");
-        var recipientPhone=required(input.recipientPhone(),"收件人电话");
-        var address=required(input.shippingAddress(),"收货地址");
+        var customerName=existing.customerName();
+        var specification=input.specification()==null?existing.specification():input.specification();
+        var packageQuantity=input.packageQuantity()==null?existing.packageQuantity():input.packageQuantity();
+        var totalKg=shipmentTotal(specification,packageQuantity);
+        var recipientName=input.recipientName();
+        var recipientPhone=input.recipientPhone();
+        var address=input.shippingAddress();
         var updated=new Shipment(id,shipmentNo,input.businessDate(),existing.productId(),existing.productName(),
-                existing.scope(),existing.quantityKg(),input.customerId(),customerName,input.senderName(),
-                input.batchNo(),existing.specification(),existing.packageQuantity(),existing.totalQuantityKg(),
+                existing.scope(),totalKg,existing.customerId(),customerName,input.senderName(),
+                input.batchNo(),specification,packageQuantity,totalKg,
                 recipientName,recipientPhone,address,input.courierCompany(),input.trackingNo(),input.note(),
                 existing.status(),existing.transactionId(),existing.operator(),existing.createdAt(),input.coaNo(),input.storageLocation());
         repository.updateShipmentHeaderDate(a.organizationId(),shipmentNo,input.businessDate());
@@ -421,12 +480,13 @@ public class InventoryService {
         if("COMPLETED".equals(status)&&"PENDING".equals(existing.status())){
             validateReleasedCoa(a,input.coaNo());
             var tx=move(new Movement(existing.productId(),existing.scope(),Direction.OUTBOUND,"SHIPMENT",
-                    existing.quantityKg(),input.businessDate(),shipmentDocumentNo(id),"SHIPMENT",id,shipmentNote(shipmentNo,input.note()),null,input.batchNo(),input.storageLocation(),existing.quantityKg(),"KG"),
+                    totalKg,input.businessDate(),shipmentDocumentNo(id),"SHIPMENT",id,shipmentNote(shipmentNo,input.note()),null,input.batchNo(),input.storageLocation(),totalKg,"KG"),
                     "SHIPMENT:"+id,false);
             if(repository.completeShipment(a.organizationId(),id,tx.id())!=1)
                 throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,"出货记录已完成，请刷新后重试");
         }
-        repository.upsertRecipientPreference(input.customerId(),recipientName,recipientPhone,address);
+        if(recipientName!=null&&!recipientName.isBlank()&&recipientPhone!=null&&!recipientPhone.isBlank()&&address!=null&&!address.isBlank())
+            repository.upsertRecipientPreference(input.customerId(),recipientName,recipientPhone,address);
         audit.append(a.organizationId(),a.userId(),"INVENTORY_SHIPMENT_UPDATED","INVENTORY_SHIPMENT",id,mapper.valueToTree(input));
         return repository.findShipment(a.organizationId(),id).orElseThrow();
     }
@@ -451,7 +511,7 @@ public class InventoryService {
     private static String optionalNote(String note){return note==null||note.isBlank()?null:note.trim();}
     private static String shipmentDocumentNo(UUID detailId){return "CH-"+detailId;}
     private static String shipmentNote(String shipmentNo,String note){return "出货单号="+shipmentNo+(note==null||note.isBlank()?"":"；"+note);}
-    private void validate(Movement c){if(c==null||c.productId()==null||c.scope()==null||c.direction()==null)throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"产品、库存域和方向不能为空");if(c.quantityKg()==null||c.quantityKg().signum()<=0)throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"数量必须大于 0");if(!repository.productExists(actor().organizationId(),c.productId(),c.scope()))throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"该库存域中产品不存在或已停用");requireMovementLot(c.batchNo(),c.storageLocation());var unit=c.sourceUnit()==null?"KG":c.sourceUnit();if(!java.util.Set.of("KG","G","T").contains(unit))throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"单位只支持 KG、G、T");var source=c.sourceQuantity()==null?c.quantityKg():c.sourceQuantity();var converted=switch(unit){case "G"->source.movePointLeft(3);case "T"->source.movePointRight(3);default->source;};if(source.signum()<=0||converted.compareTo(c.quantityKg())!=0)throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"数量与单位换算后的 KG 数量不一致");required(c.reason(),"业务原因");required(c.documentNo(),"业务单号");}
+    private void validate(Movement c){if(c==null||c.productId()==null||c.scope()==null||c.direction()==null)throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"产品、库存域和方向不能为空");if(c.quantityKg()==null||c.quantityKg().signum()<=0)throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"数量必须大于 0");if(!repository.productExists(actor().organizationId(),c.productId(),c.scope()))throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"该库存域中产品不存在或已停用");requireMovementLot(c.batchNo(),c.storageLocation());var unit=c.sourceUnit()==null?"KG":c.sourceUnit();if(!java.util.Set.of("KG","G","T").contains(unit))throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"单位只支持 KG、G、T");var source=c.sourceQuantity()==null?c.quantityKg():c.sourceQuantity();var converted=switch(unit){case "G"->source.movePointLeft(3);case "T"->source.movePointRight(3);default->source;};if(source.signum()<=0||converted.compareTo(c.quantityKg())!=0)throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"数量与单位换算后的 KG 数量不一致");required(c.documentNo(),"业务单号");}
     private static String required(String x,String label){if(x==null||x.isBlank())throw new ApiException(ApiErrorCode.VALIDATION_ERROR,label+"不能为空");return x.trim();}
     private static String shipmentStatus(String status){if(status==null)return "PENDING";if(!status.equals("PENDING")&&!status.equals("COMPLETED"))throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"出货状态无效");return status;}
     private static String optionalStatus(String status){if(status==null||status.isBlank())return null;if(!status.equals("PENDING")&&!status.equals("COMPLETED"))throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"状态无效");return status;}
@@ -500,13 +560,17 @@ public class InventoryService {
     public record ShipmentInput(String shipmentNo,LocalDate businessDate,UUID productId,Scope scope,BigDecimal packageQuantity,UUID customerId,String senderName,String note,String coaNo,String batchNo,String specification,String recipientName,String recipientPhone,String shippingAddress,String courierCompany,String trackingNo,String status,String storageLocation){
         public ShipmentInput(String shipmentNo,LocalDate businessDate,UUID productId,Scope scope,BigDecimal packageQuantity,UUID customerId,String senderName,String note,String coaNo,String batchNo,String specification,String recipientName,String recipientPhone,String shippingAddress,String courierCompany,String trackingNo,String status){this(shipmentNo,businessDate,productId,scope,packageQuantity,customerId,senderName,note,coaNo,batchNo,specification,recipientName,recipientPhone,shippingAddress,courierCompany,trackingNo,status,null);}
     }
-    public record TransactionUpdateInput(@jakarta.validation.constraints.NotBlank String revision,LocalDate businessDate,String documentNo,String reason,String note,String actorName){}
+    public record TransactionUpdateInput(@jakarta.validation.constraints.NotBlank String revision,LocalDate businessDate,String documentNo,String reason,String note,String actorName,String storageLocation,Direction direction,String batchNo,BigDecimal sourceQuantity,String sourceUnit){
+        public TransactionUpdateInput(String revision,LocalDate businessDate,String documentNo,String reason,String note,String actorName){this(revision,businessDate,documentNo,reason,note,actorName,null,null,null,null,null);}
+        public TransactionUpdateInput(String revision,LocalDate businessDate,String documentNo,String reason,String note,String actorName,String storageLocation){this(revision,businessDate,documentNo,reason,note,actorName,storageLocation,null,null,null,null);}
+    }
     public record SampleUpdateInput(@jakarta.validation.constraints.NotBlank String revision,String dispatchNo,LocalDate businessDate,String specification,BigDecimal packageQuantity,UUID customerId,String recipientName,String recipientPhone,String sampleAddress,String courierCompany,String trackingNo,String clientContact,String clientContactPhone,String senderName,String customerRequirement,String customerFeedback,String status,String batchNo,String storageLocation){
         public SampleUpdateInput(String revision,String dispatchNo,LocalDate businessDate,String specification,BigDecimal packageQuantity,UUID customerId,String recipientName,String recipientPhone,String sampleAddress,String courierCompany,String trackingNo,String clientContact,String clientContactPhone,String senderName,String customerRequirement,String customerFeedback,String status){this(revision,dispatchNo,businessDate,specification,packageQuantity,customerId,recipientName,recipientPhone,sampleAddress,courierCompany,trackingNo,clientContact,clientContactPhone,senderName,customerRequirement,customerFeedback,status,null,null);}
     }
     private static String sampleStatus(String status){if(status==null)return "PENDING";if(!status.equals("PENDING")&&!status.equals("COMPLETED"))throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"发样状态无效");return status;}
-    public record ShipmentUpdateInput(@jakarta.validation.constraints.NotBlank String revision,String shipmentNo,LocalDate businessDate,UUID customerId,String senderName,String note,String batchNo,String recipientName,String recipientPhone,String shippingAddress,String courierCompany,String trackingNo,String coaNo,String status,String storageLocation){
-        public ShipmentUpdateInput(String revision,String shipmentNo,LocalDate businessDate,UUID customerId,String senderName,String note,String batchNo,String recipientName,String recipientPhone,String shippingAddress,String courierCompany,String trackingNo,String coaNo,String status){this(revision,shipmentNo,businessDate,customerId,senderName,note,batchNo,recipientName,recipientPhone,shippingAddress,courierCompany,trackingNo,coaNo,status,null);}
+    public record ShipmentUpdateInput(@jakarta.validation.constraints.NotBlank String revision,String shipmentNo,LocalDate businessDate,UUID customerId,String senderName,String note,String batchNo,String recipientName,String recipientPhone,String shippingAddress,String courierCompany,String trackingNo,String coaNo,String status,String storageLocation,String specification,BigDecimal packageQuantity){
+        public ShipmentUpdateInput(String revision,String shipmentNo,LocalDate businessDate,UUID customerId,String senderName,String note,String batchNo,String recipientName,String recipientPhone,String shippingAddress,String courierCompany,String trackingNo,String coaNo,String status,String storageLocation){this(revision,shipmentNo,businessDate,customerId,senderName,note,batchNo,recipientName,recipientPhone,shippingAddress,courierCompany,trackingNo,coaNo,status,storageLocation,null,null);}
+        public ShipmentUpdateInput(String revision,String shipmentNo,LocalDate businessDate,UUID customerId,String senderName,String note,String batchNo,String recipientName,String recipientPhone,String shippingAddress,String courierCompany,String trackingNo,String coaNo,String status){this(revision,shipmentNo,businessDate,customerId,senderName,note,batchNo,recipientName,recipientPhone,shippingAddress,courierCompany,trackingNo,coaNo,status,null,null,null);}
     }
     public record PolicyInput(@jakarta.validation.constraints.NotBlank String revision,BigDecimal packageKg,BigDecimal lowStockKg){}
     public record ProductInput(String name,Scope scope,String category){

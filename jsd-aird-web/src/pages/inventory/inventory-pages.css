@@ -386,6 +386,10 @@
     max-width: 100%;
     flex: 0 0 100%;
   }
+  .inventory-sample-entry-modal .ant-row > .ant-col.ant-col-12 {
+    max-width: 50%;
+    flex: 0 0 50%;
+  }
   .inventory-entry-modal .ant-modal-body {
     max-height: calc(100vh - 180px);
     overflow-y: auto;

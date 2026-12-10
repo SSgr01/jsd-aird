@@ -9,7 +9,6 @@ import com.jsd.aird.mfg.inventory.application.InventoryService.SampleInput;
 import com.jsd.aird.mfg.inventory.application.InventoryService.ShipmentInput;
 import com.jsd.aird.mfg.inventory.application.InventoryService.PolicyInput;
 import com.jsd.aird.mfg.inventory.application.InventoryService.ProductInput;
-import com.jsd.aird.mfg.inventory.application.InventoryService.TransactionUpdateInput;
 import com.jsd.aird.mfg.inventory.application.InventoryService.SampleUpdateInput;
 import com.jsd.aird.mfg.inventory.application.InventoryService.ShipmentUpdateInput;
 import com.jsd.aird.mfg.inventory.domain.InventoryModels.*;
@@ -36,7 +35,7 @@ public class InventoryController {
     @GetMapping("/transaction-reasons") ApiResponse<?> transactionReasons(@RequestParam(required=false)Scope scope){return ok(service.transactionReasons(scope));}
     @GetMapping("/transactions/{id}") ApiResponse<?> transaction(@PathVariable UUID id){return ok(service.transaction(id));}
     @PostMapping("/transactions") ApiResponse<?> move(@RequestBody Movement request,@RequestHeader(value="Idempotency-Key",required=false)String key){return ok(service.move(request,key));}
-    @PutMapping("/transactions/{id}") ApiResponse<?> updateTransaction(@PathVariable UUID id,@jakarta.validation.Valid @RequestBody TransactionUpdateInput request){return ok(service.updateTransaction(id,request));}
+    @PutMapping("/transactions/{id}") ApiResponse<?> updateTransaction(@PathVariable UUID id,@RequestBody InventoryService.TransactionUpdateInput request){return ok(service.updateTransaction(id,request));}
     @PostMapping("/transactions/{id}/reverse") ApiResponse<?> reverse(@PathVariable UUID id,@RequestBody(required=false)ReverseRequest request,@RequestHeader(value="Idempotency-Key",required=false)String key){return ok(service.reverse(id,request==null?null:request.note(),key,request==null?null:request.revision()));}
     @GetMapping("/samples") ApiResponse<?> samples(@RequestParam(required=false)String keyword,@RequestParam(required=false)String status,@RequestParam(required=false)@org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE)java.time.LocalDate startDate,@RequestParam(required=false)@org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE)java.time.LocalDate endDate,@RequestParam(defaultValue="1")int page,@RequestParam(defaultValue="20")int size){return ok(service.samples(keyword,status,startDate,endDate,page,size));}
     @DeleteMapping("/samples") ApiResponse<?> deleteSamples(@RequestBody java.util.List<UUID> ids){return ok(service.deleteSamples(ids));}

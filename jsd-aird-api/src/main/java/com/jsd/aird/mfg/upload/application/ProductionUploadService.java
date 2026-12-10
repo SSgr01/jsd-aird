@@ -195,9 +195,13 @@ public class ProductionUploadService {
     @Transactional
     public ProductionUploadRepository.UploadView retry(UUID id,long expectedVersion) {
         var actor = ActorContext.required();
+        var current = get(id);
+        if ("PUBLISHED".equals(current.status())) {
+            throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT, "已发布的生产单不能重新识别");
+        }
         requireEditable(id);
         claimVersion(id,expectedVersion);
-        var current = get(id);
+        current = get(id);
         if (Set.of("QUEUED", "PARSING", "MATCHING_TEMPLATE", "EXTRACTING").contains(current.status())) {
             // Commit cancellation before queueing the replacement job. This
             // prevents the old worker from publishing a result after a retry

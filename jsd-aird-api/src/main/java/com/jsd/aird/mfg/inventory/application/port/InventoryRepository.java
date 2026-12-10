@@ -34,7 +34,11 @@ public interface InventoryRepository {
     void insertAllocation(UUID transactionId,UUID org,UUID product,Scope scope,LotAllocation allocation);
     java.util.List<LotAllocation> allocations(UUID transactionId);
     void insertTransaction(UUID org,Transaction tx,String idempotencyKey);
-    int updateTransaction(UUID org,UUID id,LocalDate businessDate,String documentNo,String reason,String note,String actorName);
+    int updateTransaction(UUID org,UUID id,LocalDate businessDate,String documentNo,String reason,String note,String actorName,String storageLocation);
+    int updateAllocationLocation(UUID org,UUID transactionId,String oldLocation,String newLocation);
+    void replaceManualTransaction(UUID org,Transaction original,Direction direction,BigDecimal quantityKg,
+                                  BigDecimal sourceQuantity,String sourceUnit,String batchNo,String location,
+                                  LocalDate businessDate,String documentNo,String reason,String note,String actorName);
     java.util.List<String> transactionReasons(UUID org,Scope scope,com.jsd.aird.iam.api.RecordDataScope dataScope);
     Optional<Transaction> findTransaction(UUID org,UUID id);
     Optional<Transaction> findByIdempotency(UUID org,String key);
@@ -84,6 +88,7 @@ public interface InventoryRepository {
     int updateShipment(UUID org,UUID id,Shipment shipment);
     Optional<UUID> productIdByCode(UUID org,String code);
     Optional<ProductOption> productByCode(UUID org,String code);
+    Optional<ProductOption> productByCodeAnyStatus(UUID org,String code);
     ProductOption createImportedProduct(UUID org,String code,String name,String category,Scope scope,UUID actor);
     void updateImportedCategory(UUID org,UUID product,String category);
     void insertImport(UUID id,UUID org,String status,JsonNode rows,JsonNode errors,UUID actor,String fileSha256);

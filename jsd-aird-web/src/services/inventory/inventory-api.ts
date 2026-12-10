@@ -75,6 +75,88 @@ export interface InventoryLot {
   updatedAt: string;
   lastBusinessDate?: string;
 }
+export interface StocktakeHeader {
+  id: string;
+  documentNo: string;
+  month: string;
+  scope: InventoryScope;
+  status: 'OPEN' | 'CLOSED';
+  countedAt: string;
+  closedAt?: string;
+  total: number;
+  confirmed: number;
+  reviewStatus: 'DRAFT' | 'SUBMITTED' | 'REJECTED' | 'APPROVED';
+  submittedBy?: string;
+  submittedAt?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewComment?: string;
+}
+export interface StocktakeLine {
+  id: string;
+  lineNo: number;
+  productId: string;
+  productCode: string;
+  productName: string;
+  batchNo: string;
+  storageLocation: string;
+  snapshotKg: number;
+  recognizedKg?: number;
+  recognitionIssue?: string;
+  recognitionConfidence?: number;
+  recognizedFileId?: string;
+  actualKg?: number;
+  adjustmentKg?: number;
+  transactionId?: string;
+  confirmedBy?: string;
+  confirmedAt?: string;
+}
+export interface StocktakeDetail {
+  header: StocktakeHeader;
+  lines: StocktakeLine[];
+  photos: { fileId: string; status: 'PENDING' | 'DONE' | 'FAILED'; issue?: string; uploadedAt: string }[];
+  reviewEvents: { id: string; action: 'SUBMITTED' | 'APPROVED' | 'REJECTED'; actorId: string; actorName: string; occurredAt: string; comment?: string }[];
+}
+export interface StocktakeImportResult {
+  detail: StocktakeDetail;
+  imported: number;
+  skippedBlank: number;
+  skippedConfirmed: number;
+  skippedInvalid: number[];
+}
+export const stocktakeApi = {
+  async list() { return (await httpClient.get<ApiResponse<StocktakeHeader[]>>('/api/v1/inventory/stocktakes')).data.data; },
+  async get(id: string) { return (await httpClient.get<ApiResponse<StocktakeDetail>>(`/api/v1/inventory/stocktakes/${id}`)).data.data; },
+  async create(month: string, scope: InventoryScope) {
+    return (await httpClient.post<ApiResponse<StocktakeDetail>>('/api/v1/inventory/stocktakes', { month, scope })).data.data;
+  },
+  async recognize(id: string, fileId: string) {
+    return (await httpClient.post<ApiResponse<StocktakeDetail>>(`/api/v1/inventory/stocktakes/${id}/photos`, { fileId }, { timeout: 120000 })).data.data;
+  },
+  async importExcel(id: string, file: File) {
+    const body = new FormData();
+    body.append('file', file);
+    return (await httpClient.post<ApiResponse<StocktakeImportResult>>(`/api/v1/inventory/stocktakes/${id}/excel-import`, body, { timeout: 120000 })).data.data;
+  },
+  async confirm(id: string, lineNo: number, actualKg: number) {
+    return (await httpClient.post<ApiResponse<StocktakeDetail>>(`/api/v1/inventory/stocktakes/${id}/lines/${lineNo}/confirm`, { actualKg })).data.data;
+  },
+  async confirmAll(id: string, lines: { lineNo: number; actualKg: number }[]) {
+    return (await httpClient.post<ApiResponse<StocktakeDetail>>(`/api/v1/inventory/stocktakes/${id}/confirm-all`, { lines }, { timeout: 120000 })).data.data;
+  },
+  async submitReview(id: string) {
+    return (await httpClient.post<ApiResponse<StocktakeDetail>>(`/api/v1/inventory/stocktakes/${id}/submit-review`)).data.data;
+  },
+  async approve(id: string) {
+    return (await httpClient.post<ApiResponse<StocktakeDetail>>(`/api/v1/inventory/stocktakes/${id}/approve`, undefined, { timeout: 120000 })).data.data;
+  },
+  async reject(id: string, reason: string) {
+    return (await httpClient.post<ApiResponse<StocktakeDetail>>(`/api/v1/inventory/stocktakes/${id}/reject`, { reason })).data.data;
+  },
+  async close(id: string) {
+    return (await httpClient.post<ApiResponse<StocktakeDetail>>(`/api/v1/inventory/stocktakes/${id}/close`)).data.data;
+  },
+};
 export interface SampleDispatch {
   revision: string;
   id: string;
@@ -143,14 +225,6 @@ export interface ShipmentHeader {
   completedCount: number;
   totalQuantityKg: number;
 }
-export interface InventoryTransactionUpdateInput {
-  revision: string;
-  businessDate: string;
-  documentNo: string;
-  reason: string;
-  note?: string;
-  actorName?: string;
-}
 export interface SampleDispatchUpdateInput {
   revision: string;
   dispatchNo: string;
@@ -177,6 +251,8 @@ export interface ShipmentUpdateInput {
   shipmentNo: string;
   businessDate: string;
   customerId: string;
+  specification: string;
+  packageQuantity: number;
   senderName?: string;
   batchNo?: string;
   storageLocation?: string;
@@ -285,20 +361,27 @@ export const inventoryApi = {
       )
     ).data.data;
   },
+  async updateTransaction(id: string, input: {
+    revision: string;
+    businessDate: string;
+    documentNo: string;
+    reason: string;
+    actorName: string;
+    storageLocation: string;
+    note: string;
+    direction: InventoryDirection;
+    batchNo: string;
+    sourceQuantity: number;
+    sourceUnit: 'KG' | 'G' | 'T';
+  }) {
+    return (await httpClient.put<ApiResponse<InventoryTransaction>>(`/api/v1/inventory/transactions/${id}`, input)).data.data;
+  },
   async reverse(id: string, revision: string, note?: string) {
     return (
       await httpClient.post<ApiResponse<InventoryTransaction>>(
         `/api/v1/inventory/transactions/${id}/reverse`,
         { note, revision },
         { headers: { 'Idempotency-Key': `REVERSAL:${id}` } },
-      )
-    ).data.data;
-  },
-  async updateTransaction(id: string, input: InventoryTransactionUpdateInput) {
-    return (
-      await httpClient.put<ApiResponse<InventoryTransaction>>(
-        `/api/v1/inventory/transactions/${id}`,
-        input,
       )
     ).data.data;
   },

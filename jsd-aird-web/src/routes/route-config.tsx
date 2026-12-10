@@ -28,6 +28,7 @@ const SampleRecordsPage = routePage(async () => ({ default: (await import('@/pag
 const ShipmentRecordsPage = routePage(async () => ({ default: (await import('@/pages/inventory/InventoryPages')).ShipmentRecordsPage }));
 const ShipmentDetailsPage = routePage(async () => ({ default: (await import('@/pages/inventory/InventoryPages')).ShipmentDetailsPage }));
 const InventoryControlPage = routePage(async () => ({ default: (await import('@/pages/inventory/InventoryControlPage')).InventoryControlPage }));
+const MonthlyStocktakePage = routePage(async () => ({ default: (await import('@/pages/inventory/MonthlyStocktakePage')).MonthlyStocktakePage }));
 const KnowledgeDocumentPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeDocumentPage')).KnowledgeDocumentPage }));
 const KnowledgeLibraryPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeLibraryPage')).KnowledgeLibraryPage }));
 const KnowledgeReviewPage = routePage(async () => ({ default: (await import('@/pages/knowledge/KnowledgeReviewPage')).KnowledgeReviewPage }));
@@ -152,6 +153,8 @@ const applicationRoutes: RouteObject[] = [
       { path: 'quality/records/:id', element: <PagePermissionGate permission="quality.view"><QualityRecordWorkspacePage /></PagePermissionGate> },
       { path: 'inventory', element: <Navigate to="/inventory/query" replace /> },
       { path: 'inventory/query', element: <InventoryQueryPage /> },
+      { path: 'inventory/stocktakes', element: <MonthlyStocktakePage /> },
+      { path: 'inventory/stocktakes/:id', element: <MonthlyStocktakePage /> },
       { path: 'inventory/rnd', element: <InventoryLedgerPage key="inventory-rnd" scope="RND" /> },
       {
         path: 'inventory/production',
@@ -251,6 +254,7 @@ registerRoutePreload('/quality/upload', QualityUploadPage.preload);
 registerRoutePreload('/quality/view', QualityDataPage.preload);
 registerRoutePreload('/quality/records/:id', QualityRecordWorkspacePage.preload);
 registerRoutePreload('/inventory/query', InventoryQueryPage.preload);
+registerRoutePreload('/inventory/stocktakes', MonthlyStocktakePage.preload);
 registerRoutePreload('/inventory/rnd', InventoryLedgerPage.preload);
 registerRoutePreload('/inventory/production', InventoryLedgerPage.preload);
 registerRoutePreload('/inventory/samples', SampleRecordsPage.preload);

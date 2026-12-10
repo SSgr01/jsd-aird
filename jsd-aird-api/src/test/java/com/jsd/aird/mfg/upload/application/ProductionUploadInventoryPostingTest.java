@@ -16,6 +16,7 @@ import com.jsd.aird.mfg.inventory.domain.InventoryModels.Direction;
 import com.jsd.aird.mfg.inventory.domain.InventoryModels.Movement;
 import com.jsd.aird.mfg.inventory.domain.InventoryModels.ProductOption;
 import com.jsd.aird.mfg.inventory.domain.InventoryModels.Scope;
+import com.jsd.aird.mfg.inventory.domain.InventoryModels.Transaction;
 import com.jsd.aird.mfg.upload.application.port.ProductionUploadRepository;
 import com.jsd.aird.shared.security.Actor;
 import com.jsd.aird.shared.security.ActorContext;
@@ -57,6 +58,9 @@ class ProductionUploadInventoryPostingTest {
                 .thenReturn(List.of());
         when(inventory.createProduct(new InventoryService.ProductInput("UA-275", Scope.PRODUCTION, "原材料")))
                 .thenReturn(new ProductOption(productId, "PD-001", "UA-275", "原材料", "ACTIVE"));
+        var posted = mock(Transaction.class);
+        when(posted.id()).thenReturn(UUID.randomUUID());
+        when(inventory.move(any(), anyString(), eq(true))).thenReturn(posted);
 
         new ProductionUploadInventoryPosting(uploads, inventoryRepository, inventory, jdbc).onSubmit(uploadId);
 
@@ -91,13 +95,16 @@ class ProductionUploadInventoryPostingTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
         when(inventoryRepository.productOptionsExact(organization, Scope.PRODUCTION, "UA-275"))
                 .thenReturn(List.of(new ProductOption(productId, "PD-001", "UA-275", "原材料", "ACTIVE")));
+        var posted = mock(Transaction.class);
+        when(posted.id()).thenReturn(UUID.randomUUID());
+        when(inventory.move(any(), anyString(), eq(true))).thenReturn(posted);
 
         new ProductionUploadInventoryPosting(uploads, inventoryRepository, inventory, jdbc).onSubmit(uploadId);
 
         verify(inventory, never()).createProduct(any());
         verify(inventory).move(org.mockito.ArgumentMatchers.argThat((Movement movement) ->
                 movement.productId().equals(productId)
-                        && movement.quantityKg().compareTo(new BigDecimal("2.5")) == 0
+                        && movement.quantityKg().compareTo(new BigDecimal("3.0")) == 0
                         && "LOT-1".equals(movement.batchNo())), anyString(), eq(true));
     }
 }

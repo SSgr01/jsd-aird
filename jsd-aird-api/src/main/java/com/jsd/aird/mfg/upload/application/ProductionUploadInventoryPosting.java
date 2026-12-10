@@ -57,12 +57,16 @@ public class ProductionUploadInventoryPosting implements WorkspaceReviewLifecycl
                     ? inventory.createProduct(new ProductInput(name, Scope.PRODUCTION, "原材料"))
                     : matches.getFirst();
             var documentNo = "PS-" + UUID.randomUUID();
-            inventory.move(new Movement(product.id(), Scope.PRODUCTION, Direction.OUTBOUND,
+            var posted = inventory.move(new Movement(product.id(), Scope.PRODUCTION, Direction.OUTBOUND,
                     "生产单投料", material.quantityKg(), LocalDate.now(), documentNo,
                     BUSINESS_TYPE, resourceId, "生产单=" + upload.originalName() + "；原料=" + name,
                     null, material.batch().isBlank() ? "LEGACY" : material.batch(),
                     "UNASSIGNED", material.quantityKg(), "KG"),
                     "production-upload:" + resourceId + ":" + material.key() + ":" + documentNo, true);
+            jdbc.update("INSERT INTO mfg.production_return_slip_line(upload_id,line_key,planned_transaction_id) "
+                    + "VALUES (?,?,?) ON CONFLICT (upload_id,line_key) DO UPDATE "
+                    + "SET planned_transaction_id=excluded.planned_transaction_id",
+                    resourceId, material.key(), posted.id());
         }
     }
 
@@ -74,6 +78,7 @@ public class ProductionUploadInventoryPosting implements WorkspaceReviewLifecycl
             inventory.reverse(id, "生产单审核驳回，冲回投料库存",
                     "production-upload:reject:" + id, transaction.getRevision());
         }
+        jdbc.update("DELETE FROM mfg.production_return_slip_line WHERE upload_id=?", resourceId);
     }
 
     private List<UUID> activeTransactions(UUID organizationId, UUID uploadId) {

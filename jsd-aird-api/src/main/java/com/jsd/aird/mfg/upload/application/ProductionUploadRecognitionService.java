@@ -615,7 +615,8 @@ public class ProductionUploadRecognitionService {
         for (var item : result.path("items")) {
             if (fieldCode.equals(item.path("fieldCode").asText(""))) {
                 var value = itemValue(item);
-                if (value != null && value.isValueNode() && !value.isNull()) return value.asText("").trim();
+                var text = singleCellText(value);
+                if (!text.isBlank()) return text;
             }
         }
         return "";
@@ -628,17 +629,27 @@ public class ProductionUploadRecognitionService {
             var dataPath = binding.path("dataPath").asText("");
             if (dataPath.isBlank()) continue;
             var value = data.at(dataPath);
-            if (value.isValueNode() && !value.isNull()) {
-                var text = value.asText("").trim();
-                if (!text.isBlank()) return text;
-            }
+            var text = singleCellText(value);
+            if (!text.isBlank()) return text;
         }
         return "";
     }
 
     private String firstResultValue(JsonNode result, JsonNode mapping, String fieldCode) {
         var itemValue = firstValue(result, fieldCode);
-        return itemValue.isBlank() ? firstMappedValue(result.path("data"), mapping, fieldCode) : itemValue;
+        var value = itemValue.isBlank() ? firstMappedValue(result.path("data"), mapping, fieldCode) : itemValue;
+        return "PRODUCTION.ORDER_NO".equals(fieldCode) ? orderNumberText(value) : value;
+    }
+
+    static String orderNumberText(String value) {
+        if (value == null) return "";
+        var text = value.trim();
+        if (!text.matches("[+-]?\\d+(?:\\.\\d+)?[eE][+-]?\\d+")) return text;
+        try {
+            return new java.math.BigDecimal(text).stripTrailingZeros().toPlainString();
+        } catch (NumberFormatException ignored) {
+            return text;
+        }
     }
 
     private LocalDate firstMappedDate(JsonNode data, JsonNode mapping, String fieldCode) {
@@ -730,8 +741,12 @@ public class ProductionUploadRecognitionService {
         return "";
     }
 
-    private LocalDate parseDate(JsonNode value) {
+    static LocalDate parseDate(JsonNode value) {
         if (value == null || value.isNull()) return null;
+        if (value.isArray()) {
+            var scalar = singleCellValue(value);
+            return scalar == null ? null : parseDate(scalar);
+        }
         if (value.isNumber()) {
             // Excel's default 1900 date system (including its historical
             // 1900-leap-year compatibility offset).
@@ -762,6 +777,26 @@ public class ProductionUploadRecognitionService {
         if (item.hasNonNull("value")) return item.get("value");
         if (item.hasNonNull("normalizedValue")) return item.get("normalizedValue");
         return null;
+    }
+
+    static String singleCellText(JsonNode value) {
+        var scalar = singleCellValue(value);
+        if (scalar == null) return "";
+        if (scalar.isNumber()) return scalar.decimalValue().stripTrailingZeros().toPlainString();
+        return scalar.asText("").trim();
+    }
+
+    private static JsonNode singleCellValue(JsonNode value) {
+        if (value == null || value.isNull() || value.isMissingNode()) return null;
+        if (!value.isArray()) return value.isValueNode() ? value : null;
+        JsonNode found = null;
+        for (var child : value) {
+            var scalar = singleCellValue(child);
+            if (scalar == null || scalar.asText("").isBlank()) continue;
+            if (found != null && !found.asText().equals(scalar.asText())) return null;
+            found = scalar;
+        }
+        return found;
     }
 
     private ArrayNode photoItems(List<InstanceDocumentRecognitionClient.ValueItem> items) {

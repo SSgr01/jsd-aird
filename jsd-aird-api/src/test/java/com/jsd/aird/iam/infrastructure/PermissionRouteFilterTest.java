@@ -691,11 +691,32 @@ class PermissionRouteFilterTest {
         assertThat(codeWithProjectId("GET", "/api/v1/production-uploads", projectId)).isEqualTo("project.materials.view");
         assertThat(code("GET", "/api/v1/quality/uploads")).isEqualTo("quality.upload.view");
         assertThat(code("GET", "/api/v1/production-uploads")).isEqualTo("production.upload.view");
+        assertThat(code("GET", "/api/v1/production-orders/records")).isEqualTo("production.view");
+        assertThat(resourceType("GET", "/api/v1/production-orders/records"))
+                .isEqualTo("PRODUCTION_UPLOAD");
+        assertThat(code("GET", "/api/v1/production-orders/records/" + meetingId))
+                .isEqualTo("production.view");
+        assertThat(resourceType("GET", "/api/v1/production-orders/records/" + meetingId))
+                .isEqualTo("PRODUCTION_UPLOAD");
+        assertThat(code("GET", "/api/v1/production-orders/records/" + meetingId + "/versions"))
+                .isEqualTo("production.view");
+        assertThat(code("PUT", "/api/v1/production-orders/records/batch"))
+                .isEqualTo("production.view.update");
+        assertThat(code("POST", "/api/v1/production-orders/records/" + meetingId + "/publish"))
+                .isEqualTo("production.view.publish");
+        assertThat(codeWithProjectId("GET", "/api/v1/production-orders/records", projectId))
+                .isEqualTo("project.materials.view");
         assertThat(code("POST", "/api/v1/production-uploads")).isEqualTo("production.upload.create");
         assertThat(code("POST", "/api/v1/production-uploads/" + meetingId + "/retry"))
                 .isEqualTo("production.upload.create");
         assertThat(code("DELETE", "/api/v1/production-uploads/" + meetingId))
                 .isEqualTo("production.upload.delete");
+        assertThat(code("GET", "/api/v1/production-uploads/" + meetingId + "/return-slip"))
+                .isEqualTo("production.upload.view");
+        assertThat(code("POST", "/api/v1/production-uploads/" + meetingId + "/return-slip/submit"))
+                .isEqualTo("production.view.submit");
+        assertThat(code("POST", "/api/v1/production-uploads/" + meetingId + "/return-slip/approve"))
+                .isEqualTo("production.view.approve");
 
         assertThat(code("POST", "/api/v1/projects/" + projectId + "/meetings")).isEqualTo("project.create");
         assertThat(code("PUT", "/api/v1/projects/" + projectId + "/meetings/" + meetingId)).isEqualTo("project.update");
@@ -965,6 +986,10 @@ class PermissionRouteFilterTest {
                 .isEqualTo("production.view.approve");
         assertThat(code("POST", "/api/v1/workspace-reviews/PRODUCTION_UPLOAD/" + id + "/submit"))
                 .isEqualTo("production.view.submit");
+        assertThat(resourceType("GET", "/api/v1/workspace-reviews/PRODUCTION_UPLOAD/" + id))
+                .isEqualTo("PRODUCTION_UPLOAD");
+        assertThat(resourceType("POST", "/api/v1/workspace-reviews/PRODUCTION_UPLOAD/" + id + "/submit"))
+                .isEqualTo("PRODUCTION_UPLOAD");
         assertThat(code("POST", "/api/v1/workspace-reviews/PRODUCTION_UPLOAD/" + id + "/approve"))
                 .isEqualTo("production.view.approve");
         assertThat(code("POST", "/api/v1/workspace-reviews/PRODUCTION_UPLOAD/" + id + "/reject"))

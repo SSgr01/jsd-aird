@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -24,8 +25,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.UUID;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/production-orders/records")
@@ -40,6 +41,17 @@ public class ProductionOrderRecordController {
         this.service = service;
         this.exportService = exportService;
         this.reviews = reviews;
+    }
+
+    @GetMapping
+    public ApiResponse<ProductionUploadRepository.PageResult<ProductionUploadRepository.UploadView>> list(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String format,
+            @RequestParam(required = false) UUID projectId,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return success(service.list(keyword, status, format, projectId, true, page, size));
     }
 
     @GetMapping("/{id}")

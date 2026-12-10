@@ -11,7 +11,7 @@ class ProductionMaterialReaderTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
-    void readsMaterialRowsAndUsesActualQuantityWhenPresent() throws Exception {
+    void readsPlannedQuantityEvenWhenActualIsPresent() throws Exception {
         var workbook = mapper.readTree("""
                 {"sheets":{"sheet-1":{"cellData":{
                   "5":{"1":{"v":"原料编号"},"2":{"v":"配方比例"},"3":{"v":"实际投料量"},"4":{"v":"批号"}},
@@ -26,7 +26,7 @@ class ProductionMaterialReaderTest {
         assertThat(materials).hasSize(2);
         assertThat(materials.get(0).name()).isEqualTo("UA-275");
         assertThat(materials.get(0).batch()).isEqualTo("20261113");
-        assertThat(materials.get(0).quantityKg()).isEqualByComparingTo(new BigDecimal("8.661"));
+        assertThat(materials.get(0).quantityKg()).isEqualByComparingTo(new BigDecimal("8.660"));
         assertThat(materials.get(1).quantityKg()).isEqualByComparingTo(new BigDecimal("34.660"));
     }
 

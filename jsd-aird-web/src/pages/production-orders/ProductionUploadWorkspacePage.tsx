@@ -19,7 +19,7 @@ import {
   Typography,
   message,
 } from 'antd';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { SaveStateBadge, type SaveState } from '@/components/SaveStateBadge';
@@ -41,6 +41,9 @@ import { WordNativePreview } from '@/features/template-workspace/WordNativePrevi
 import { ProductionUploadFieldManagerPanel } from './ProductionUploadFieldManagerPanel';
 import { ProductionUploadRecognitionStatusBar } from './ProductionUploadRecognitionStatusBar';
 import { ProductionUploadDataPanel } from './ProductionUploadDataPanel';
+import { ProductionReturnSlipPanel } from './ProductionReturnSlipPanel';
+import { withUnambiguousManufactureDate } from './production-date-display';
+import { applyWorkbookClears } from './production-workbook-clears';
 import type { FieldManagerTab } from '@/pages/template-workspace/TemplateFieldManager';
 import {
   ProductionBusinessPanel,
@@ -193,6 +196,7 @@ export function ProductionUploadWorkspacePage() {
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewRefreshToken, setReviewRefreshToken] = useState(0);
   const [cellValues, setCellValues] = useState<Record<string, string>>({});
+  const clearedCellsRef = useRef(new Set<string>());
   const [editorReady, setEditorReady] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -225,6 +229,7 @@ export function ProductionUploadWorkspacePage() {
     setLoading(true);
     setDirty(false);
     setCellValues({});
+    clearedCellsRef.current.clear();
     setSelectedVersion(undefined);
     setEditorReady(false);
     try {
@@ -347,7 +352,8 @@ export function ProductionUploadWorkspacePage() {
         msg.error('工作簿尚未加载完成，为避免覆盖原数据，本次未保存，请稍后重试');
         return false;
       }
-      const nextSnapshot = withBusinessSnapshot(current, businessOverride);
+      const clearedAtSave = new Set(clearedCellsRef.current);
+      const nextSnapshot = withBusinessSnapshot(applyWorkbookClears(current, clearedAtSave), businessOverride);
       await productionOrderRecordApi.saveBatch({
         records: [
           { id: record.id, workbookSnapshot: nextSnapshot, lockVersion: record.lockVersion },
@@ -358,6 +364,12 @@ export function ProductionUploadWorkspacePage() {
       // A later writer may commit between our batch acknowledgement and this GET.
       // Never adopt their newer version as the base of our still-local workbook.
       if (saved.lockVersion !== record.lockVersion + 1) throw new Error('生产单已在其他位置更新，本地内容仍然保留');
+      for (const key of clearedAtSave) {
+        const expected = applyWorkbookClears(saved.workbookSnapshot ?? {}, new Set([key]));
+        if (JSON.stringify(expected) !== JSON.stringify(saved.workbookSnapshot)) {
+          throw new Error('清空的单元格未保存成功，请重试');
+        }
+      }
       savedGenerationRef.current = generation; savedEditorRef.current = { editor, revision };
       setRecord(saved);
       setBusiness(current => current === business ? businessOverride : current);
@@ -687,6 +699,11 @@ export function ProductionUploadWorkspacePage() {
     if (current?.recognitionReview) setRetainedResult(current);
   }, [record]);
 
+  const displayedSnapshot = selectedVersion?.workbookSnapshot ?? snapshot;
+  const editorSnapshot = useMemo(() => displayedSnapshot
+    ? withUnambiguousManufactureDate(displayedSnapshot, record?.recognitionResult)
+    : undefined, [displayedSnapshot, record?.recognitionResult]);
+
   if (loading)
     return (
       <div className="workspace-shell">
@@ -707,7 +724,6 @@ export function ProductionUploadWorkspacePage() {
   const format = formatOf(record.originalName);
   const isExcel = format === 'XLSX';
   const isPhoto = format === 'PHOTO';
-  const displayedSnapshot = selectedVersion?.workbookSnapshot ?? snapshot;
   const isWorkbook = isExcel || (isPhoto && isWorkbookSnapshot(displayedSnapshot));
   const storedRecognitionResult = (isExcel || (isPhoto && !!record.selectedTemplateVersionId))
     ? record.recognitionResult
@@ -987,22 +1003,27 @@ export function ProductionUploadWorkspacePage() {
               onSelect={setSelectedVersion}
               getLabel={() => '发布版本'}
             />
-          ) : view === 'material' || view === 'attachments' ? (
+          ) : view === 'material' ? (
+            <section className="quality-record-editor production-business-panel-shell">
+              <div className="quality-record-editor-title">
+                <Typography.Title level={4} style={{ margin: 0 }}>实际投料单</Typography.Title>
+              </div>
+              <ProductionReturnSlipPanel uploadId={record.id} published={record.status === 'PUBLISHED'} canEdit={canUpdate} />
+            </section>
+          ) : view === 'attachments' ? (
             <section className="quality-record-editor production-business-panel-shell">
               <div className="quality-record-editor-title">
                 <Typography.Title level={4} style={{ margin: 0 }}>
-                  {view === 'material' ? '实际投料单' : '工艺附件'}
+                  工艺附件
                 </Typography.Title>
                 <Typography.Text type="secondary">
-                  {view === 'material'
-                    ? '上传并查看实际投料单图片'
-                    : '上传、下载并管理生产工艺文件'}
+                  上传、下载并管理生产工艺文件
                 </Typography.Text>
               </div>
               <ProductionBusinessPanel
                 value={business}
                 editable={editable}
-                section={view === 'material' ? 'material' : 'attachments'}
+                section="attachments"
                 onAttachmentsChange={async (next) => Boolean(await saveDraft(next, true))}
                 onChange={(next) => {
                   setBusiness(next);
@@ -1045,7 +1066,7 @@ export function ProductionUploadWorkspacePage() {
                   >
                     <SheetsEditor
                       ref={editorRef}
-                      snapshot={displayedSnapshot}
+                      snapshot={editorSnapshot ?? displayedSnapshot}
                       bindings={[]}
                       editable={editable}
                       onReady={() => setEditorReady(true)}
@@ -1053,9 +1074,12 @@ export function ProductionUploadWorkspacePage() {
                         if (editorReady) markDirty();
                       }}
                       onCellChange={(change) => {
+                        const key = `${change.sheetId}|${change.address}`;
+                        if (change.value == null || change.value === '') clearedCellsRef.current.add(key);
+                        else clearedCellsRef.current.delete(key);
                         setCellValues((current) => ({
                           ...current,
-                          [`${change.sheetId}|${change.address}`]: change.value == null ? '' : String(change.value),
+                          [key]: change.value == null ? '' : String(change.value),
                         }));
                       }}
                       onEditorValue={() => undefined}

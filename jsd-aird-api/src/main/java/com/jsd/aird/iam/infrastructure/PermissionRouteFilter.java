@@ -374,7 +374,10 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             var action = read ? "view" : path.endsWith("/submit") ? "submit"
                     : path.endsWith("/approve") || ((parts[4].equals("quality_record") || parts[4].equals("production_upload") || parts[4].equals("knowledge_version")) && path.endsWith("/reject")) ? "approve" : null;
             return action == null ? null : permission(prefix + "." + action,
-                    parts[4].equals("project_document") ? "PROJECT_DOCUMENT" : parts[4].equals("quality_record") ? "QUALITY" : parts[4].equals("knowledge_version") ? "KNOWLEDGE" : "PRODUCTION",
+                    parts[4].equals("project_document") ? "PROJECT_DOCUMENT"
+                            : parts[4].equals("quality_record") ? "QUALITY"
+                            : parts[4].equals("knowledge_version") ? "KNOWLEDGE"
+                            : parts[4].equals("production_upload") ? "PRODUCTION_UPLOAD" : "PRODUCTION",
                     read ? "READ" : "WRITE");
         }
 
@@ -454,6 +457,10 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
         if (read && path.equals("/api/v1/quality/uploads") && request.getParameter("projectId") != null)
             return permission("project.materials.view", "PROJECT", "READ");
         if (path.startsWith("/api/v1/production-uploads")) {
+            if (path.contains("/return-slip/") && (path.endsWith("/approve") || path.endsWith("/reject")))
+                return permission("production.view.approve", "PRODUCTION_UPLOAD", "WRITE");
+            if (path.endsWith("/return-slip/submit"))
+                return permission("production.view.submit", "PRODUCTION_UPLOAD", "WRITE");
             if (read) return request.getParameter("projectId") != null
                     ? permission("project.materials.view", "PROJECT", "READ")
                     : permission("production.upload.view", "PRODUCTION_UPLOAD", "READ");
@@ -578,6 +585,20 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
         }
 
         if (path.startsWith("/api/v1/production-orders")) {
+            if (path.equals("/api/v1/production-orders/records")
+                    || path.startsWith("/api/v1/production-orders/records/")) {
+                if (read && path.equals("/api/v1/production-orders/records")
+                        && request.getParameter("projectId") != null)
+                    return permission("project.materials.view", "PROJECT", "READ");
+                if (path.endsWith("/export"))
+                    return permission("production.view.export", "PRODUCTION_UPLOAD", "READ");
+                if (read) return permission("production.view", "PRODUCTION_UPLOAD", "READ");
+                if (path.endsWith("/publish"))
+                    return permission("production.view.publish", "PRODUCTION_UPLOAD", "WRITE");
+                if (method.equals("PUT"))
+                    return permission("production.view.update", "PRODUCTION_UPLOAD", "WRITE");
+                return null;
+            }
             if (path.contains("/export")) return permission("production.export", "PRODUCTION", "READ");
             if (read) return permission("production.view", "PRODUCTION", "READ");
             if (path.endsWith("/submit")) return permission("production.submit", "PRODUCTION", "WRITE");
@@ -720,6 +741,12 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
 
         if (path.startsWith("/api/v1/inventory")) {
             if (read) return permission("inventory.view", "INVENTORY", "READ");
+            if (path.startsWith("/api/v1/inventory/stocktakes/")
+                    && (path.endsWith("/approve") || path.endsWith("/reject") || path.endsWith("/close")))
+                return permission("inventory.stocktake.review", "INVENTORY", "WRITE");
+            if (path.startsWith("/api/v1/inventory/stocktakes/")
+                    && (path.endsWith("/confirm") || path.endsWith("/confirm-all") || path.endsWith("/submit-review")))
+                return permission("inventory.stocktake.confirm", "INVENTORY", "WRITE");
             if (path.endsWith("/reverse")) return permission("inventory.reverse", "INVENTORY", "WRITE");
             if (method.equals("DELETE")) return permission("inventory.update", "INVENTORY", "WRITE");
             if (method.equals("PUT") || method.equals("PATCH")) return permission("inventory.update", "INVENTORY", "WRITE");
@@ -748,6 +775,8 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             return permission("eln.upload.create", "EXPERIMENT", "WRITE");
         if (path.startsWith("/api/v1/files/staged")) {
             var kind = request.getParameter("kind") == null ? "" : request.getParameter("kind").toUpperCase(java.util.Locale.ROOT);
+            if ("STOCKTAKE_PHOTO".equals(kind) || "STOCKTAKE_IMPORT".equals(kind))
+                return permission("inventory.create", "INVENTORY", "WRITE");
             if ("AI_MODELING_CATALOG".equals(kind))
                 return permission("ai.modeling.manage", "AI_MODELING", "WRITE");
             if ("PROJECT_DOCUMENT".equals(kind))
@@ -871,7 +900,8 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             // the request body or the reference record, not reliably in the URL.
             return null;
         }
-        if ((path.equals("/api/v1/quality/uploads") || path.startsWith("/api/v1/production-uploads"))
+        if ((path.equals("/api/v1/quality/uploads") || path.startsWith("/api/v1/production-uploads")
+                || path.equals("/api/v1/production-orders/records"))
                 && request.getParameter("projectId") != null) {
             try { return UUID.fromString(request.getParameter("projectId")); } catch (Exception ignored) { return null; }
         }

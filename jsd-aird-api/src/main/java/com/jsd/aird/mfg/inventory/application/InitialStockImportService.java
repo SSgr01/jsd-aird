@@ -187,7 +187,7 @@ public class InitialStockImportService {
         if(authorization==null)return;
         var actor=ActorContext.required();
         authorization.require(new PermissionCheck(actor.organizationId(),actor.userId(),
-                scope==Scope.RND?"inventory.rnd.import":"inventory.production.import","INVENTORY",null,"WRITE"));
+                scope==Scope.RND?"inventory.rnd.create":"inventory.production.create","INVENTORY",null,"WRITE"));
     }
     private static void error(ArrayNode errors,int row,String field,String message){errors.addObject().put("rowNumber",row).put("field",field).put("message",message);}
     public record ImportView(UUID id,String status,JsonNode rows,JsonNode errors,java.time.Instant committedAt){}

@@ -29,9 +29,8 @@ public final class ProductionMaterialReader {
                 var name = text(cells, row, header.materialColumn());
                 if (name.isBlank()) { blanks++; continue; }
                 blanks = 0;
-                var actual = text(cells, row, header.actualColumn());
                 var planned = text(cells, row, header.plannedColumn());
-                var quantity = number(actual.isBlank() ? planned : actual, name);
+                var quantity = number(planned, name);
                 if (quantity.signum() <= 0) {
                     throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "原料“" + name + "”的投料量必须大于 0");
                 }
@@ -44,9 +43,8 @@ public final class ProductionMaterialReader {
             for (var row : snapshot.path("productionBusiness").path("materialRows")) {
                 var name = row.path("material").asText("").trim();
                 if (name.isBlank()) continue;
-                var actual = row.path("actual").asText("");
                 var planned = row.path("theoretical").asText("");
-                var quantity = number(actual.isBlank() || "0".equals(actual) ? planned : actual, name);
+                var quantity = number(planned, name);
                 if (quantity.signum() <= 0)
                     throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "原料“" + name + "”的投料量必须大于 0");
                 result.add(new Material("business:" + index++, name, row.path("batch").asText(""), quantity));

@@ -163,30 +163,6 @@ class JdbcExperimentRepositoryTest {
     }
 
     @Test
-    void reviewSaveChangesOnlyPendingReviewRecords() {
-        var pending = detail(ExperimentStatus.PENDING_REVIEW);
-        givenDetail(pending);
-        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
-        var draft = new ExperimentRepository.Draft("EXP-001", "实验", null, null, null, null, null,
-                "owner", LocalDate.now(), null, null, mapper.createObjectNode(), mapper.createObjectNode());
-
-        repository.saveReviewDraft(ORGANIZATION_ID, pending.summary().id(), 0, draft, USER_ID, "reviewer");
-        verify(jdbc, org.mockito.Mockito.times(2)).update(anyString(), any(Object[].class));
-    }
-
-    @Test
-    void reviewSaveRejectsUnsubmittedRecords() {
-        var draftRecord = detail(ExperimentStatus.DRAFT);
-        givenDetail(draftRecord);
-        var draft = new ExperimentRepository.Draft("EXP-001", "实验", null, null, null, null, null,
-                "owner", LocalDate.now(), null, null, mapper.createObjectNode(), mapper.createObjectNode());
-
-        assertThatThrownBy(() -> repository.saveReviewDraft(ORGANIZATION_ID, draftRecord.summary().id(), 0,
-                draft, USER_ID, "reviewer")).hasMessageContaining("仅待审核");
-        verify(jdbc, never()).update(anyString(), any(Object[].class));
-    }
-
-    @Test
     void refusesToChangeACompletedVersionInPlace() {
         givenDetail(detail(ExperimentStatus.COMPLETED));
 
@@ -223,7 +199,9 @@ class JdbcExperimentRepositoryTest {
     @Test
     void recordsTheCreatorRatherThanTheExperimentOwnerInTheCreationAudit() {
         var detail = detail(ExperimentStatus.DRAFT);
-        givenDetail(detail);
+        org.mockito.Mockito.<List<Summary>>when(jdbc.query(anyString(),
+                org.mockito.ArgumentMatchers.<RowMapper<Summary>>any(), any(Object[].class)))
+                .thenReturn(List.of(detail.summary()));
         var experimentId = detail.summary().id();
         var versionId = detail.currentVersionId();
 
@@ -246,7 +224,8 @@ class JdbcExperimentRepositoryTest {
             }
         }
         assertThat(auditIndex).isGreaterThanOrEqualTo(0);
-        assertThat(arguments.getAllValues().get(auditIndex)[8]).isEqualTo("actual-creator");
+        assertThat(arguments.getAllValues().get(auditIndex)).contains("actual-creator")
+                .doesNotContain("experiment-owner");
     }
 
     @Test

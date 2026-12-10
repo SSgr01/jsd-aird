@@ -6,7 +6,7 @@ import type { FormulaCandidate, FormulaMaterial } from '@/services/ai-rnd/formul
 
 export function FormulaCandidateTable({ completed, stale = false }: { completed: FormulaCompleted; stale?: boolean }) {
   const { run, context, form } = completed
-  const formulaUnit = run.frozenEvidence?.formulaBasis === 'MASS_PERCENT' ? '%' : 'g'
+  const formulaUnit = (run.frozenEvidence?.formulaBasis ?? context.formulaBasis) === 'MASS_PERCENT' ? '%' : 'g'
   const materials = new Map<string, FormulaMaterial>(context.materialIntersection.map(material => [material.materialId, material]))
   run.candidates.forEach(candidate => candidate.formula.components?.forEach(component => { if (!materials.has(component.materialId)) materials.set(component.materialId, component) }))
   const labels = targetLabels(context.selected, false)

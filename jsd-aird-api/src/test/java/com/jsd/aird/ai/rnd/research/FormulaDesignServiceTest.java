@@ -83,6 +83,7 @@ class FormulaDesignServiceTest {
         when(predictionContext.context(anyList())).thenReturn(base);when(predictions.targetBindings(any(),anyList())).thenReturn(List.of(b));
         var context=service.context(List.of(b.targetId()));
         assertThat(context.path("selected").get(0).path("available").asBoolean()).isTrue();
+        assertThat(context.path("formulaBasis").asText()).isEqualTo("MASS_PERCENT");
         assertThat(context.path("materialIntersection").size()).isEqualTo(2);
         assertThat(context.path("materialIntersection").get(0).path("name").asText()).isEqualTo("树脂 A");
         assertThat(context.path("materialIntersection").get(0).path("sourceColumnName").asText()).isEqualTo("树脂 A比例");
@@ -114,9 +115,85 @@ class FormulaDesignServiceTest {
         when(predictionContext.context(anyList())).thenReturn(base);when(predictions.targetBindings(any(),anyList())).thenReturn(List.of(b));
         var context=service.context(List.of(b.targetId()));
         assertThat(context.path("materialIntersection")).hasSize(2);
+        assertThat(context.path("formulaBasis").asText()).isEqualTo("ABSOLUTE_MASS");
         assertThat(context.path("materialIntersection").get(0).path("supportedRanges").get(0).path("maximum").asInt()).isEqualTo(400);
         assertThat(context.path("requiredInputs")).hasSize(1);
         assertThat(context.path("configurationConflicts")).isEmpty();
+    }
+
+    @Test void keepsOriginalColumnKeysForAPhaseConvertedRecipe() throws Exception {
+        var binding = workbenchBinding();
+        var scheme = binding.frozenInputScheme().deepCopy();
+        var rows = json.createArrayNode();
+        var values = rows.addObject().putObject("values");
+        for (int index = 0; index < 2; index++) {
+            var field = (ObjectNode) scheme.path("fields").get(index);
+            var code = "synthesis:" + field.path("code").asText() + "|g|mass_amount";
+            field.put("code", code);
+            values.put(code, index == 0 ? 40 : 60);
+        }
+        var dictionary = WorkbenchFormulaSupport.dictionary(json, scheme, rows);
+        when(binding.frozenInputScheme()).thenReturn(scheme);
+        when(binding.frozenDictionary()).thenReturn(dictionary);
+
+        assertThat(dictionary.path("compositionStatus").asText()).isEqualTo("COMPLETE");
+        var firstField = service.frozenModelBinding(binding).path("inputScheme").path("fields").get(0);
+        assertThat(firstField.path("code").asText()).startsWith("synthesis:formula:").endsWith("|g|mass_amount");
+        assertThat(firstField.path("encoding").path("formulaMaterialId").asText()).isEqualTo(firstField.path("materialId").asText());
+    }
+
+    @Test void unboundTrainingColumnsAreAvailableForFormulaPrediction() throws Exception {
+        ActorContext.set(ActorContext.developmentDefault());
+        var binding = workbenchBinding();
+        var scheme = binding.frozenInputScheme().deepCopy();
+        var fields = scheme.path("fields");
+        var rows = json.createArrayNode();
+        var values = rows.addObject().putObject("values");
+        var domain = (ObjectNode) binding.modelDomain().deepCopy();
+        var features = domain.putArray("features");
+        for (int index = 0; index < 2; index++) {
+            var field = (ObjectNode) fields.get(index);
+            var code = "synthesis:ratio-unmapped:dataset:ingredient-" + index + "|g|mass_amount";
+            field.put("code", code).put("mappingStatus", "UNMAPPED").remove("materialId");
+            features.add(code);
+            values.put(code, index == 0 ? 40 : 60);
+        }
+        features.add("temperature");
+        when(binding.frozenInputScheme()).thenReturn(scheme);
+        when(binding.frozenDictionary()).thenReturn(WorkbenchFormulaSupport.dictionary(json, scheme, rows));
+        when(binding.modelDomain()).thenReturn(domain);
+        var base = json.createObjectNode();
+        base.putArray("targets").addObject().put("targetId", binding.targetId().toString());
+        base.putArray("selected").addObject().put("targetId", binding.targetId().toString());
+        base.set("requiredInputs", fields.deepCopy());
+        when(predictionContext.context(anyList())).thenReturn(base);
+        when(predictions.targetBindings(any(), anyList())).thenReturn(List.of(binding));
+
+        var context = service.context(List.of(binding.targetId()));
+        assertThat(context.path("selected").get(0).path("unavailableReasons")).isEmpty();
+        assertThat(context.path("formulaBasis").asText()).isEqualTo("MASS_PERCENT");
+        assertThat(context.path("requiredInputs")).hasSize(1);
+        var materials = context.path("materialIntersection");
+        assertThat(materials).hasSize(2);
+        assertThat(materials.get(0).path("sourceColumnName").asText()).isEqualTo(fields.get(0).path("name").asText());
+        var request = json.createObjectNode().put("formulaBasis", "MASS_PERCENT").put("targetTotal", 100);
+        var components = request.putObject("baselineFormula").put("basis", "MASS_PERCENT")
+                .put("recordedTotal", 100).putArray("components");
+        var variables = request.putObject("searchSpace").putArray("variableMaterials");
+        request.putObject("fixedInputs").put("temperature", 25);
+        var encoded = service.frozenModelBinding(binding).path("inputScheme").path("fields");
+        for (int index = 0; index < 2; index++) {
+            var key = materials.get(index).path("materialId").asText();
+            assertThat(key).isEqualTo("column:" + fields.get(index).path("code").asText());
+            assertThat(encoded.get(index).path("encoding").path("formulaMaterialId").asText()).isEqualTo(key);
+            components.addObject().put("materialId", key).put("ratio", index == 0 ? 40 : 60)
+                    .put("unit", "PERCENT").put("amountKnown", true);
+            variables.addObject().put("materialId", key).put("minimum", 20).put("maximum", 80);
+        }
+        ReflectionTestUtils.invokeMethod(service, "validateFormulaRequest", request, List.of(binding));
+        ((ObjectNode) components.get(1)).put("ratio", 50);
+        assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(service, "validateFormulaRequest", request, List.of(binding)))
+                .hasMessageContaining("材料比例合计");
     }
 
     @Test void explainsIncompleteProportionsAndSingleRatioTargets()throws Exception {
@@ -144,6 +221,9 @@ class FormulaDesignServiceTest {
         var space=request.putObject("searchSpace");var variables=space.putArray("variableMaterials");
         for(var id:List.of(a,c))variables.addObject().put("materialId",id).put("minimum",20).put("maximum",80);
         ReflectionTestUtils.invokeMethod(service,"validateFormulaRequest",request,List.of(b));
+        var gramRequest = request.deepCopy().put("formulaBasis", "ABSOLUTE_MASS");
+        assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(service, "validateFormulaRequest", gramRequest, List.of(b)))
+                .hasMessageContaining("质量百分比");
         var candidate=json.createObjectNode();candidate.set("formula",formula.deepCopy());candidate.putObject("inputs").put("temperature",25);
         assertThat((Boolean)ReflectionTestUtils.invokeMethod(service,"candidateMatchesRequest",candidate,request,payload)).isTrue();
         candidate.withObject("inputs").put("temperature",30);

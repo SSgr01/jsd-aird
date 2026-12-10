@@ -40,13 +40,21 @@ describe('formula input and result consistency', () => {
     expect(restored.materials.resin).toEqual({ mode: 'VARIABLE', minimum: 60, maximum: 80 })
   })
   it('accepts gram ranges without a 100 percent constraint', () => {
-    const context = formulaContext(['dry-gloss']), form = syncFormulaForm({ ...emptyFormulaForm(), targets: ['dry-gloss'] }, context)
+    const context = { ...formulaContext(['dry-gloss']), formulaBasis: 'ABSOLUTE_MASS' as const }
+    const form = syncFormulaForm({ ...emptyFormulaForm(), targets: ['dry-gloss'] }, context)
     form.materials.resin = { mode: 'FIXED', ratio: 180 }; form.materials.additive = { mode: 'VARIABLE', minimum: 40, maximum: 80 }
     expect(formulaSpaceError(form, context)).toBe('')
     const request = buildFormulaRequest(form, context)
     expect(request.formulaBasis).toBe('ABSOLUTE_MASS')
     expect(request.baselineFormula.components.map(item => item.unit)).toEqual(['g', 'g'])
     expect(request.targetTotal).toBe(240)
+  })
+  it('resets saved gram ranges when changing to a percent model', () => {
+    const context = formulaContext(['dry-gloss'])
+    const form = { ...emptyFormulaForm(), materials: { resin: { mode: 'FIXED' as const, ratio: 200 } } }
+    const updated = syncFormulaForm(form, context)
+    expect(updated.formulaBasis).toBe('MASS_PERCENT')
+    expect(updated.materials.resin).toEqual({ mode: 'VARIABLE', minimum: 60, maximum: 80 })
   })
   it('evaluates a target class by its probability and ordinal goals by the correct cumulative probability', () => {
     const binary = { ...formulaTargets[0]!, valueType: 'BINARY' as const, classes: ['未干', '表干'] }

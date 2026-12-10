@@ -27,6 +27,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 import static com.jsd.aird.ai.rnd.research.FormulaDesignContracts.*;
@@ -85,6 +86,12 @@ public class FormulaDesignService {
             if (definitions.size() > 1) conditionConflicts.add(json.createObjectNode().put("fieldCode",code).set("definitions",json.valueToTree(definitions)));
         });
         root.set("configurationConflicts", conditionConflicts);
+        var bases = formulaBases(bindings);
+        if (bases.size() == 1) root.put("formulaBasis", bases.iterator().next());
+        if (bases.size() > 1) conditionConflicts.addObject().put("fieldCode", "FORMULA_BASIS")
+                .set("definitions", json.valueToTree(bases));
+        if (bindings.stream().flatMap(binding -> WorkbenchFormulaSupport.materialStages(binding.frozenInputScheme()).stream())
+                .distinct().count() > 1) conditionConflicts.addObject().put("fieldCode", "FORMULA_STAGE");
         var requiredInputs = (ArrayNode) root.path("requiredInputs");
         for (int index = requiredInputs.size() - 1; index >= 0; index--) {
             var field = requiredInputs.path(index);
@@ -97,7 +104,7 @@ public class FormulaDesignService {
         var materials = commonMaterials(bindings);
         var ratioCodes=new LinkedHashSet<String>();
         for(var b:bindings)if(WorkbenchFormulaSupport.supports(b.contractVersion()))
-            for(var field:b.frozenInputScheme().path("fields"))if(WorkbenchFormulaSupport.materialId(field)!=null)
+            for(var field:b.frozenInputScheme().path("fields"))if(WorkbenchFormulaSupport.formulaKey(field)!=null)
                 ratioCodes.add(field.path("code").asText());
         var conditions=json.createArrayNode();
         for(var field:root.path("requiredInputs")){
@@ -107,13 +114,13 @@ public class FormulaDesignService {
         materials.forEach(m -> {
             var ranges = json.createArrayNode();
             for (var b : bindings) for(var field:b.frozenInputScheme().path("fields"))
-                if(m.path("materialId").asText().equals(WorkbenchFormulaSupport.materialId(field)))
+                if(m.path("materialId").asText().equals(WorkbenchFormulaSupport.formulaKey(field)))
                     addRange(ranges,b,field.path("code").asText());
             ((ObjectNode)m).set("supportedRanges",ranges);
         });
         var commonIds=new LinkedHashSet<String>();materials.forEach(m->commonIds.add(m.path("materialId").asText()));
         if(bindings.stream().anyMatch(b->WorkbenchFormulaSupport.supports(b.contractVersion())
-                && !commonIds.containsAll(WorkbenchFormulaSupport.materialIds(b.frozenInputScheme()))))
+                && !commonIds.containsAll(WorkbenchFormulaSupport.formulaKeys(b.frozenInputScheme()))))
             root.withArray("configurationConflicts").addObject().put("fieldCode","FORMULA_MATERIALS");
         for (var field : root.path("requiredInputs")) if (field instanceof ObjectNode f && "NUMBER".equals(f.path("valueType").asText()) && f.path("supportedRanges").isEmpty()) {
             var alias = switch (f.path("code").asText()) {
@@ -162,6 +169,8 @@ public class FormulaDesignService {
         target.set("operators",operators(binding.valueType()));
         target.set("classes",binding.classes()==null?json.createArrayNode():binding.classes());
         if (binding.unit()!=null) target.put("unit",binding.unit());
+        var bases = formulaBases(List.of(binding));
+        if (bases.size() == 1) target.put("formulaBasis", bases.iterator().next());
         if (binding.modelId()!=null) target.put("modelVersionId",binding.modelId().toString());
         if (binding.definition().has("modelSource")) target.set("modelSource", binding.definition().path("modelSource").deepCopy());
         for (var key : List.of("testMethod","testStage","positiveClass","decisionThreshold"))
@@ -176,7 +185,7 @@ public class FormulaDesignService {
                 var id = raw.path("materialId").asText();
                 if(binding.modelDomain()!=null&&binding.modelDomain().path("features").isArray()&&!binding.modelDomain().path("features").isEmpty()){
                     boolean learned=false;
-                    for(var field:binding.frozenInputScheme().path("fields"))if(id.equals(WorkbenchFormulaSupport.materialId(field)))
+                    for(var field:binding.frozenInputScheme().path("fields"))if(id.equals(WorkbenchFormulaSupport.formulaKey(field)))
                         for(var feature:binding.modelDomain().path("features"))if(feature.asText().equals(field.path("code").asText())){learned=true;break;}
                     if(!learned)continue;
                 }
@@ -184,7 +193,7 @@ public class FormulaDesignService {
                 if (first) {
                     var material = raw.deepCopy();
                     for(var field:binding.frozenInputScheme().path("fields"))
-                        if(id.equals(WorkbenchFormulaSupport.materialId(field)) && material instanceof ObjectNode o)o.set("sourceColumnName",field.path("name"));
+                        if(id.equals(WorkbenchFormulaSupport.formulaKey(field)) && material instanceof ObjectNode o)o.set("sourceColumnName",field.path("name"));
                     materials.put(id,material);
                 }
             }
@@ -202,7 +211,18 @@ public class FormulaDesignService {
         }
     }
 
-    private boolean usesFormula(PredictionRepository.TargetBinding binding){return !WorkbenchFormulaSupport.materialIds(binding.frozenInputScheme()).isEmpty();}
+    private boolean usesFormula(PredictionRepository.TargetBinding binding){return !WorkbenchFormulaSupport.formulaKeys(binding.frozenInputScheme()).isEmpty();}
+
+    private Set<String> formulaBases(List<PredictionRepository.TargetBinding> bindings) {
+        var bases = new LinkedHashSet<String>();
+        for (var binding : bindings) {
+            for (var field : binding.frozenInputScheme().path("fields")) {
+                if (WorkbenchFormulaSupport.formulaKey(field) != null)
+                    bases.add("MATERIAL_AMOUNT".equals(field.path("semanticType").asText()) ? "ABSOLUTE_MASS" : "MASS_PERCENT");
+            }
+        }
+        return bases;
+    }
 
     public RunAccepted submit(JsonNode body, String idempotencyKey) {
         var actor=actor(); requireKey(idempotencyKey); if(body==null||!body.isObject())throw validation("配方预测请求不能为空");
@@ -250,8 +270,9 @@ public class FormulaDesignService {
         var reasons = json.valueToTree(predictionContext.gateAvailability(binding));
         var out = reasons instanceof ArrayNode a ? a : json.createArrayNode();
         if (binding.modelId()!=null && !usesFormula(binding)) out.add("MODEL_NOT_FORMULA_ENABLED");
+        if (binding.modelId()!=null && formulaBases(List.of(binding)).size() > 1) out.add("MODEL_FORMULA_BASIS_MIXED");
         if(binding.modelId()!=null && WorkbenchFormulaSupport.supports(binding.contractVersion())){
-            if(WorkbenchFormulaSupport.materialId(binding.definition().path("modelSource").path("yColumn"))!=null)out.add("FORMULA_TARGET_IS_RATIO");
+            if(WorkbenchFormulaSupport.formulaKey(binding.definition().path("modelSource").path("yColumn"))!=null)out.add("FORMULA_TARGET_IS_RATIO");
             if(usesFormula(binding) && "INCOMPLETE".equals(binding.frozenDictionary().path("compositionStatus").asText()))out.add("MODEL_FORMULA_INPUTS_INCOMPLETE");
         }
         if (binding.modelId()!=null && usesFormula(binding) && !formulaMaterialsConsistent(binding)) out.add("MODEL_MATERIALS_INCONSISTENT");
@@ -261,7 +282,7 @@ public class FormulaDesignService {
 
     private boolean formulaMaterialsConsistent(PredictionRepository.TargetBinding binding){
         var ids=new LinkedHashSet<String>();binding.frozenDictionary().path("materials").forEach(material->ids.add(material.path("materialId").asText()));
-        return ids.equals(WorkbenchFormulaSupport.materialIds(binding.frozenInputScheme()));
+        return ids.equals(WorkbenchFormulaSupport.formulaKeys(binding.frozenInputScheme()));
     }
     public boolean modelAvailable(PredictionRepository.TargetBinding b){return b.modelId()!=null&&WorkbenchFormulaSupport.supports(b.contractVersion());}
     private boolean available(PredictionRepository.TargetBinding b){return availabilityReasons(b).isEmpty();}
@@ -339,11 +360,18 @@ public class FormulaDesignService {
     }
 
     private void validateFormulaRequest(JsonNode body,List<PredictionRepository.TargetBinding> bindings){
-        boolean mass="ABSOLUTE_MASS".equals(body.path("formulaBasis").asText());
+        var basis = body.path("formulaBasis").asText("MASS_PERCENT");
+        var bases = formulaBases(bindings);
+        if (bases.size() > 1) throw new ApiException(ApiErrorCode.FORMULA_BASIS_UNRESOLVED, "所选模型的配方训练单位不同，请分别生成配方");
+        if (!bases.isEmpty() && !bases.contains(basis)) throw new ApiException(ApiErrorCode.FORMULA_BASIS_UNRESOLVED,
+                "请按所选模型的训练单位提交配方：" + (bases.contains("MASS_PERCENT") ? "质量百分比（%）" : "克（g）"));
+        boolean mass="ABSOLUTE_MASS".equals(basis);
         var total=body.path("targetTotal"); if(!total.isNumber()||!Double.isFinite(total.asDouble())||total.asDouble()<=0)throw new ApiException(ApiErrorCode.FIXED_CONSTRAINT_CONFLICT,"目标合计必须是大于0的有限数值");
-        if(!mass && !"MASS_PERCENT".equals(body.path("formulaBasis").asText("MASS_PERCENT")))throw new ApiException(ApiErrorCode.FORMULA_BASIS_UNRESOLVED,"配方基准无效");
+        if(!mass && !"MASS_PERCENT".equals(basis))throw new ApiException(ApiErrorCode.FORMULA_BASIS_UNRESOLVED,"配方基准无效");
         var formula=body.path("baselineFormula"); var components=formula.path("components"); if(!components.isArray()||components.isEmpty())throw new ApiException(ApiErrorCode.FIXED_CONSTRAINT_CONFLICT,"至少需要一种配方材料");
         if(mass && (!"ABSOLUTE_MASS".equals(formula.path("basis").asText()) || java.util.stream.StreamSupport.stream(components.spliterator(),false).anyMatch(c -> !"g".equalsIgnoreCase(c.path("unit").asText()))))throw new ApiException(ApiErrorCode.FORMULA_BASIS_UNRESOLVED,"配方用量单位应为 g");
+        if(!mass && (!basis.equals(formula.path("basis").asText()) || java.util.stream.StreamSupport.stream(components.spliterator(),false).anyMatch(c -> !Set.of("%", "PERCENT").contains(c.path("unit").asText()))))
+            throw new ApiException(ApiErrorCode.FORMULA_BASIS_UNRESOLVED,"配方用量单位应为 %");
         var tolerance=new java.math.BigDecimal("0.001");
         var recorded=formula.path("recordedTotal"); if(!mass && (!recorded.isNumber()||recorded.decimalValue().subtract(total.decimalValue()).abs().compareTo(tolerance)>0))throw new ApiException(ApiErrorCode.FIXED_CONSTRAINT_CONFLICT,"配方记录的总量与目标合计不一致，请检查比例");
         var sum=java.math.BigDecimal.ZERO; for(var c:components){if(!c.path("amountKnown").asBoolean(false)||!finite(c.path("ratio")))throw new ApiException(ApiErrorCode.FIXED_CONSTRAINT_CONFLICT,"材料用量必须明确填写，空值不能作为搜索条件");if(c.path("ratio").asDouble()<0)throw new ApiException(ApiErrorCode.FIXED_CONSTRAINT_CONFLICT,"材料用量不能为负数");sum=sum.add(c.path("ratio").decimalValue());}
@@ -353,14 +381,14 @@ public class FormulaDesignService {
         for(var binding:bindings)for(var material:binding.frozenDictionary().path("materials"))if(material.hasNonNull("fixedValue")) {
             var id=material.path("materialId").asText();var value=material.path("fixedValue").asDouble();
             for(var component:components)if(id.equals(component.path("materialId").asText())&&Math.abs(component.path("ratio").asDouble()-value)>1e-6)
-                throw new ApiException(ApiErrorCode.MATERIAL_SPACE_CONFLICT,"材料“"+material.path("name").asText()+"”在训练中固定为"+value+"%，本轮请保持原值");
+                throw new ApiException(ApiErrorCode.MATERIAL_SPACE_CONFLICT,"材料“"+material.path("name").asText()+"”在训练中固定为"+value+(mass?" g":"%")+"，本轮请保持原值");
             for(var variable:variableMaterials)if(id.equals(variable.path("materialId").asText())&&(variable.path("minimum").asDouble()!=value||variable.path("maximum").asDouble()!=value))
                 throw new ApiException(ApiErrorCode.MATERIAL_SPACE_CONFLICT,"固定材料不能作为可变比例："+material.path("name").asText());
         }
         for(var variable:variableMaterials){var id=variable.path("materialId").asText();if(!intersection.contains(id))throw new ApiException(ApiErrorCode.MATERIAL_SPACE_CONFLICT,"可变材料不在所选目标共同材料空间");if(!finite(variable.path("minimum"))||!finite(variable.path("maximum"))||variable.path("minimum").asDouble()<0||variable.path("minimum").asDouble()>variable.path("maximum").asDouble())throw new ApiException(ApiErrorCode.MATERIAL_SPACE_CONFLICT,"材料用量范围无效");}
         var fixed=body.path("fixedInputs");var variableInputs=body.path("searchSpace").path("variableInputs");
         for(var binding:bindings)if(WorkbenchFormulaSupport.supports(binding.contractVersion()))for(var field:binding.frozenInputScheme().path("fields")) {
-            var materialId=WorkbenchFormulaSupport.materialId(field);if(materialId==null)continue;
+            var materialId=WorkbenchFormulaSupport.formulaKey(field);if(materialId==null)continue;
             if(!java.util.stream.StreamSupport.stream(components.spliterator(),false).anyMatch(c->materialId.equals(c.path("materialId").asText())))
                 throw new ApiException(ApiErrorCode.MATERIAL_SPACE_CONFLICT,"配方缺少模型使用的材料："+field.path("name").asText());
             var code=field.path("code").asText();
@@ -368,7 +396,7 @@ public class FormulaDesignService {
         }
 
         for(var binding:bindings)for(var field:binding.frozenInputScheme().path("fields"))if(field.path("required").asBoolean()&&!"COMPOSITION".equals(field.path("valueType").asText())
-                && !(WorkbenchFormulaSupport.supports(binding.contractVersion())&&WorkbenchFormulaSupport.materialId(field)!=null)){var code=field.path("code").asText();if("POST_EXPERIMENT".equals(field.path("availabilityStage").asText()))throw new ApiException(ApiErrorCode.INPUT_SPACE_CONFLICT,"实验后字段不能作为配方搜索输入");if((!fixed.has(code)||fixed.path(code).isNull())&&!variableInputs.has(code))throw new ApiException(ApiErrorCode.INPUT_SPACE_CONFLICT,"缺少模型要求的实验前条件："+field.path("name").asText(code));if(variableInputs.has(code)){var range=variableInputs.path(code);if(!finite(range.path("minimum"))||!finite(range.path("maximum"))||range.path("minimum").asDouble()>range.path("maximum").asDouble())throw new ApiException(ApiErrorCode.INPUT_SPACE_CONFLICT,"实验条件范围无效："+field.path("name").asText(code));}}
+                && !(WorkbenchFormulaSupport.supports(binding.contractVersion())&&WorkbenchFormulaSupport.formulaKey(field)!=null)){var code=field.path("code").asText();if("POST_EXPERIMENT".equals(field.path("availabilityStage").asText()))throw new ApiException(ApiErrorCode.INPUT_SPACE_CONFLICT,"实验后字段不能作为配方搜索输入");if((!fixed.has(code)||fixed.path(code).isNull())&&!variableInputs.has(code))throw new ApiException(ApiErrorCode.INPUT_SPACE_CONFLICT,"缺少模型要求的实验前条件："+field.path("name").asText(code));if(variableInputs.has(code)){var range=variableInputs.path(code);if(!finite(range.path("minimum"))||!finite(range.path("maximum"))||range.path("minimum").asDouble()>range.path("maximum").asDouble())throw new ApiException(ApiErrorCode.INPUT_SPACE_CONFLICT,"实验条件范围无效："+field.path("name").asText(code));}}
         if(!body.path("candidateCount").isMissingNode()&&(body.path("candidateCount").asInt()<1||body.path("candidateCount").asInt()>16))throw new ApiException(ApiErrorCode.FIXED_CONSTRAINT_CONFLICT,"候选数量必须在1到16之间");
     }
     private JsonNode normalizeDesignRequest(JsonNode body){

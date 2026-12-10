@@ -89,12 +89,11 @@ public class WorkbenchModelRegistrationService {
         var materialDictionary=WorkbenchFormulaSupport.dictionary(json,scheme,request.path("rows"));
         var selectedCodes=new java.util.HashSet<String>();request.path("xColumns").forEach(column->selectedCodes.add(column.path("code").asText()));
         var missingMaterials=materialDictionary.putArray("missingMaterials");
-        boolean hasMappedMaterial=false;
-        for(var column:request.path("xColumns"))if(WorkbenchFormulaSupport.materialId(column)!=null){hasMappedMaterial=true;break;}
-        if(hasMappedMaterial)for(var column:request.path("materialColumns"))
-            if(WorkbenchFormulaSupport.materialId(column)==null||!selectedCodes.contains(column.path("code").asText()))
+        boolean hasFormulaColumn=!WorkbenchFormulaSupport.formulaKeys(scheme).isEmpty();
+        if(hasFormulaColumn)for(var column:request.path("materialColumns"))
+            if(WorkbenchFormulaSupport.formulaKey(column)==null||!selectedCodes.contains(column.path("code").asText()))
                 missingMaterials.add(column.path("name").asText());
-        if(hasMappedMaterial&&!missingMaterials.isEmpty())materialDictionary.put("compositionStatus","INCOMPLETE");
+        if(hasFormulaColumn&&!missingMaterials.isEmpty())materialDictionary.put("compositionStatus","INCOMPLETE");
         materialDictionary.remove("sha256");materialDictionary.put("sha256",hashing.hash(materialDictionary));
         if(ids.isEmpty()){
             jdbc.update("INSERT INTO ai.prediction_target(id,organization_id,target_code,name,performance_project,value_type,status,created_by,updated_by) VALUES(?,?,?,?,'GENERAL_DATA',?,'ACTIVE',?,?)",

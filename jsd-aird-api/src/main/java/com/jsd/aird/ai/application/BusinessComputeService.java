@@ -162,9 +162,9 @@ public class BusinessComputeService {
             case "FORMULA_DESIGN" -> {
                 contract.putArray("required").add("typedGoals").add("formulaBasis").add("targetTotal").add("baselineFormula").add("searchSpace");
                 fields.put("typedGoals", "数组：[{targetId, expectedModelVersionId, operator, typedValue, mandatory, weight, minimumProbability}]；operator和typedValue按所选目标的operators、类型及单位填写")
-                    .put("formulaBasis", "MASS_PERCENT或ABSOLUTE_MASS；与baselineFormula.basis一致")
+                    .put("formulaBasis", "使用get_compute_context返回的formulaBasis，并与baselineFormula.basis一致；质量百分比模型填MASS_PERCENT，克数模型填ABSOLUTE_MASS。所选模型单位不同则分别提交")
                     .put("targetTotal", "质量比例为100；绝对质量为明确的总克数")
-                    .put("baselineFormula", "{basis, compositionComplete, recordedTotal, components:[{materialId, ratio, unit, amountKnown}]}；材料来自materialIntersection")
+                    .put("baselineFormula", "{basis, compositionComplete, recordedTotal, components:[{materialId, ratio, unit, amountKnown}]}；材料来自materialIntersection；MASS_PERCENT用PERCENT且合计100，ABSOLUTE_MASS用g。固定值及范围沿用训练单位")
                     .put("searchSpace", "{variableMaterials:[{materialId, minimum, maximum}], variableInputs:{输入code:{minimum,maximum}}}")
                     .put("fixedInputs", "对象：其余必需实验前条件，使用requiredInputs中的code及单位")
                     .put("candidateCount", "1至16，省略使用现有服务默认值");

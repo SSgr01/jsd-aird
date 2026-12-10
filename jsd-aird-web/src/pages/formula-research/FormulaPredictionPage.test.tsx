@@ -46,7 +46,10 @@ describe('FormulaPredictionPage', () => {
     await screen.findByText('85.1235')
     expect(submitted?.typedGoals[0]).toMatchObject({ targetId: 'wet-gloss', expectedModelVersionId: 'model-wet', value: 80 })
     expect(submitted?.searchSpace.variableMaterials).toHaveLength(2)
-    expect(screen.getByRole('columnheader', { name: '丙烯酸树脂（g）' })).toBeInTheDocument()
+    expect(submitted?.formulaBasis).toBe('MASS_PERCENT')
+    expect(submitted?.targetTotal).toBe(100)
+    expect(submitted?.baselineFormula.components.map(component => component.unit)).toEqual(['PERCENT', 'PERCENT'])
+    expect(screen.getByRole('columnheader', { name: '丙烯酸树脂（%）' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '温度（°C）' })).toBeInTheDocument()
     expect(screen.getByText('27')).toBeInTheDocument()
     expect(screen.queryByText(/综合分/)).not.toBeInTheDocument()
@@ -77,13 +80,23 @@ describe('FormulaPredictionPage', () => {
     expect(api.submit).not.toHaveBeenCalled()
   })
   it('accepts gram quantities above 100 without a total constraint', async () => {
+    api.context.mockImplementation((ids?: string[]) => Promise.resolve({ ...formulaContext(ids), formulaBasis: 'ABSOLUTE_MASS' }))
     mount(); await select(); fillGoal(); fireEvent.click(screen.getByText(/^材料用量范围/))
+    expect(screen.getByRole('columnheader', { name: '最大用量（g）' })).toBeInTheDocument()
     fireEvent.change(screen.getByRole('spinbutton', { name: '流平剂最小用量' }), { target: { value: '150' } })
     fireEvent.change(screen.getByRole('spinbutton', { name: '流平剂最大用量' }), { target: { value: '200' } })
     expect(screen.getByRole('button', { name: '生成配方方案' })).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: '生成配方方案' }))
     await waitFor(() => expect(api.submit).toHaveBeenCalledOnce())
     expect(submitted?.formulaBasis).toBe('ABSOLUTE_MASS')
+  })
+  it('blocks percent ranges that cannot add up to 100', async () => {
+    mount(); await select(); fillGoal(); fireEvent.click(screen.getByText(/^材料用量范围/))
+    expect(screen.getByRole('columnheader', { name: '最大用量（%）' })).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('spinbutton', { name: '丙烯酸树脂最小用量' }), { target: { value: '80' } })
+    fireEvent.change(screen.getByRole('spinbutton', { name: '流平剂最小用量' }), { target: { value: '30' } })
+    expect(screen.getByText(/无法合计为 100%/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '生成配方方案' })).toBeDisabled()
   })
   it('locks a running request and resumes it on refresh without submitting again', async () => {
     let finish: ((run: ResearchRun) => void) | undefined
@@ -131,6 +144,18 @@ describe('FormulaPredictionPage', () => {
     mount(); await select(); fillGoal(); await select('湿膜'); fillGoal('80', '湿膜')
     expect(await screen.findByText('所选指标的实验条件类型、单位或可选类别不同，请调整指标组合。')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '生成配方方案' })).toBeDisabled(); expect(api.submit).not.toHaveBeenCalled()
+  })
+  it('blocks a joint recipe when models use percent and grams', async () => {
+    api.context.mockImplementation((ids?: string[]) => Promise.resolve({
+      ...formulaContext(ids),
+      configurationConflicts: ids && ids.length > 1
+        ? [{ fieldCode: 'FORMULA_BASIS', definitions: ['MASS_PERCENT', 'ABSOLUTE_MASS'] }]
+        : [],
+    }))
+    mount(); await select(); fillGoal(); await select('湿膜')
+    expect(await screen.findByText('所选模型的配方训练单位不同，请分别生成配方。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '生成配方方案' })).toBeDisabled()
+    expect(api.submit).not.toHaveBeenCalled()
   })
   it('retains numeric zero, boolean false and the real category code in a request', async () => {
     api.context.mockImplementation((ids?: string[]) => { const context = formulaContext(ids); if (ids?.length) context.requiredInputs.push({ code: 'HEATED', name: '是否加热', valueType: 'BOOLEAN', fieldVersionId: 'heated', required: true }, { code: 'SUBSTRATE', name: '基材', valueType: 'CATEGORY', fieldVersionId: 'substrate', required: true, allowedValues: ['PET_100UM_OPTICAL'] }); return Promise.resolve(context) })

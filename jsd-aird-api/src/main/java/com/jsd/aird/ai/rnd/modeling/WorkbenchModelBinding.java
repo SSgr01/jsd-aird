@@ -28,7 +28,7 @@ public final class WorkbenchModelBinding {
         out.putObject("modelBundle").put("url",ref.url()).put("sha256",ref.sha256());
         var scheme=(ObjectNode)b.frozenInputScheme().deepCopy();
         if(formulaPrediction)for(var field:scheme.path("fields")){
-            var id=WorkbenchFormulaSupport.materialId(field);
+            var id=WorkbenchFormulaSupport.formulaKey(field);
             if(id!=null)((ObjectNode)field).withObject("encoding").put("formulaMaterialId",id);
         }
         out.set("inputScheme",scheme);
@@ -36,8 +36,13 @@ public final class WorkbenchModelBinding {
         var dictionary=out.putObject("materialDictionary").put("id",source.path("id").asText())
             .put("version",source.path("version").asInt()).put("sha256",source.path("sha256").asText());
         var materials=dictionary.putArray("materials");
-        for(var raw:source.path("materials"))materials.addObject().put("materialId",raw.path("materialId").asText())
-            .put("code",raw.path("code").asText()).put("encoderIndex",raw.path("encoderIndex").asInt());
+        for (var raw : source.path("materials")) {
+            var key = raw.path("materialId").asText();
+            if (!formulaPrediction && WorkbenchFormulaSupport.isColumnKey(key)) continue;
+            int index = materials.size();
+            materials.addObject().put("materialId", key).put("code", raw.path("code").asText())
+                    .put("encoderIndex", index);
+        }
         out.set("applicabilityDomain",b.modelDomain());
         return out;
     }

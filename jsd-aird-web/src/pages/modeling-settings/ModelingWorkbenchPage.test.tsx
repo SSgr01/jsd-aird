@@ -17,6 +17,7 @@ vi.mock('@/services/ai-rnd/modeling-workbench-api', () => ({
     datasets: vi.fn(),
     dataset: vi.fn(),
     selection: vi.fn(),
+    pairedSelection: vi.fn(),
     batches: vi.fn(),
     experiments: vi.fn(),
     train: vi.fn(),
@@ -331,6 +332,40 @@ describe('ModelingWorkbenchPage', () => {
       selectedRowIdsByDataset: { [dataset.id]: dataset.rows.map(row => row.id), [second.id]: second.rows.map(row => row.id) },
       xColumns: ['temperature'], yColumn: 'gloss',
     }, expect.any(String)))
+  })
+
+  it.each([
+    { name: 'new selection', saved: false, normalizeMaterialAmounts: undefined, expected: true },
+    { name: 'draft without a conversion preference', saved: true, normalizeMaterialAmounts: undefined, expected: true },
+    { name: 'draft with conversion turned off', saved: true, normalizeMaterialAmounts: false, expected: false },
+  ])('uses the expected phase conversion for a $name', async ({ saved, normalizeMaterialAmounts, expected }) => {
+    const secondId = 'dataset-2'
+    const datasetIds = [dataset.id, secondId]
+    vi.mocked(modelingWorkbenchApi.datasets).mockResolvedValue({ items: [
+      { id: dataset.id, name: dataset.name, rowCount: dataset.rowCount, updatedAt: '' },
+      { id: secondId, name: '测试方案', rowCount: dataset.rowCount, updatedAt: '' },
+    ] })
+    vi.mocked(modelingWorkbenchApi.pairedSelection).mockResolvedValue({
+      ...dataset, pairedSamples: true, sourceDatasetIds: datasetIds,
+    })
+    if (saved) {
+      window.localStorage.setItem(workbenchDraftKey, JSON.stringify({
+        datasetIds, pairedSamples: true, normalizeMaterialAmounts,
+      }))
+    }
+
+    await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
+    if (!saved) {
+      fireEvent.click(await screen.findByRole('button', { name: /UV涂层实验/ }))
+      fireEvent.click(await screen.findByRole('button', { name: /测试方案/ }))
+      fireEvent.click(screen.getByRole('checkbox', { name: '关联合成样品与测试方案' }))
+    }
+    expect(await screen.findByRole('checkbox', { name: '配方按阶段换算为质量百分比' }))
+      .toHaveProperty('checked', expected)
+    await loadChosenExperiments()
+    expect(modelingWorkbenchApi.pairedSelection).toHaveBeenCalledWith(
+      datasetIds, { [dataset.id]: ['experiment-dataset-1'], [secondId]: ['experiment-dataset-2'] }, expected,
+    )
   })
 
   it('explains insufficient selected rows and prevents moving to X/Y selection', async () => {

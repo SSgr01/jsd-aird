@@ -70,7 +70,7 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
   const [selectedExperimentIds, setSelectedExperimentIds] = useState<Record<string, string[]>>({})
   const [datasetCache, setDatasetCache] = useState<Record<string, HistoryDataset>>({})
   const [pairedSamples, setPairedSamples] = useState(false)
-  const [normalizeMaterialAmounts, setNormalizeMaterialAmounts] = useState(false)
+  const [normalizeMaterialAmounts, setNormalizeMaterialAmounts] = useState(true)
   const [pairedDataset, setPairedDataset] = useState<HistoryDataset>()
   const [frozenDataset, setFrozenDataset] = useState<HistoryDataset>()
   const [selectedRowIds, setSelectedRowIds] = useState<Record<string, string[]>>({})
@@ -220,7 +220,7 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
           setXColumns(saved.xColumns ?? [])
           setYColumn(saved.yColumn ?? '')
           setPairedSamples(saved.pairedSamples ?? false)
-          setNormalizeMaterialAmounts(saved.normalizeMaterialAmounts ?? false)
+          setNormalizeMaterialAmounts(saved.normalizeMaterialAmounts ?? true)
           if (!userNavigated.current) setActiveStep(saved.runId ? 2 : 0)
           const source = response.items.find(item => availableIds.includes(item.id) && item.sourceType === 'RESEARCH_TABLE')
           if (source && !saved.runId) {

@@ -965,9 +965,18 @@ class FormulaModelV2Service:
                 material_id = field.encoding.get("formulaMaterialId")
                 if material_id is None:
                     continue
-                expected_code = f"formula:{material_id}|g|mass_amount" if formula.basis == "ABSOLUTE_MASS" else f"formula:{material_id}"
-                if material_id not in known or field.code != expected_code or field.value_type != "NUMBER":
-                    raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "模型的材料比例关联不一致，请检查模型输入")
+                code = field.code.split(":", 1)[1] if field.code.startswith(("synthesis:", "test:")) else field.code
+                ratio_code = f"formula:{material_id}"
+                amount_code = f"{ratio_code}|g|mass_amount"
+                column_key = material_id == f"column:{field.code}"
+                unit = (field.unit or "").upper()
+                if formula.basis == "ABSOLUTE_MASS":
+                    matches = (column_key or code == amount_code) and unit == "G"
+                else:
+                    # A converted column keeps its original gram-based key.
+                    matches = (column_key or code in {ratio_code, amount_code}) and unit in {"%", "PERCENT"}
+                if material_id not in known or not matches or field.value_type != "NUMBER":
+                    raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "候选配方单位与模型的训练单位不一致，请检查模型输入")
                 if material_id not in ratios or ratios[material_id] is None:
                     raise FormulaModelError(ErrorCode.INSUFFICIENT_DATA, f"候选配方缺少材料比例：{field.name or field.code}")
                 if field.code in mappings and mappings[field.code] != material_id:

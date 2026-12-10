@@ -154,6 +154,48 @@ async def test_stale_replay_clears_only_navigation_indexes_and_can_restart(princ
     assert "ranking_snapshot" not in runtime.host_call.call_args.args[2]
 
 
+async def test_empty_timeout_stops_reranking_same_library_scope(principal):
+    run = {"id": str(uuid4()), "epoch": 1, "scope_hash": "scope", "evidence": {}}
+    runtime = runtime_for(run)
+    runtime.host_call = AsyncMock(return_value={
+        "candidates": [], "retrieval_status": "PARTIAL", "trace": {"fallbacks": ["BM25_TIMEOUT", "VECTOR_TIMEOUT"]},
+    })
+
+    result = await cached_host(runtime, principal, run, "knowledge_search", {"query": "first terms"})
+    assert result["trace"]["fallbacks"] == ["BM25_TIMEOUT", "VECTOR_TIMEOUT"]
+    result = await cached_host(runtime, principal, run, "knowledge_search", {
+        "query": "new terms", "cursor": "500", "refresh": True,
+    })
+    assert result["retrieval_status"] == "PARTIAL"
+    assert result["trace"]["fallbacks"] == ["PRIOR_RETRIEVAL_TIMEOUT"]
+    assert runtime.host_call.await_count == 1
+
+    runtime.host_call.return_value = {"candidates": [candidate("published evidence")], "trace": {}}
+    result = await cached_host(runtime, principal, run, "knowledge_search", {
+        "query": "new terms", "retrieval_scope": {"knowledge_documents": [{"document_id": "selected"}]},
+    })
+    assert result["candidates"][0]["text"] == "published evidence"
+    run["epoch"] += 1
+    await cached_host(runtime, principal, run, "knowledge_search", {"query": "new turn"})
+    assert runtime.host_call.await_count == 3
+
+
+async def test_empty_success_and_partial_with_evidence_allow_a_new_query(principal):
+    run = {"id": str(uuid4()), "epoch": 1, "scope_hash": "scope", "evidence": {}}
+    runtime = runtime_for(run)
+    runtime.host_call = AsyncMock(side_effect=[
+        {"candidates": [], "trace": {}},
+        {"candidates": [candidate("available evidence")], "retrieval_status": "PARTIAL",
+         "trace": {"fallbacks": ["VECTOR_TIMEOUT"]}},
+        {"candidates": [candidate("another finding")], "trace": {}},
+    ])
+
+    for query in ("no hits", "partial hits", "another finding"):
+        result = await cached_host(runtime, principal, run, "knowledge_search", {"query": query})
+    assert result["candidates"][0]["text"] == "another finding"
+    assert runtime.host_call.await_count == 3
+
+
 
 async def test_host_forwards_complete_titles_without_a_term_limit(settings, principal):
     import httpx

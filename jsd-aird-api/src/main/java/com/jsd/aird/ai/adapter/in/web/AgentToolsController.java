@@ -36,6 +36,8 @@ public class AgentToolsController {
     private final ScholarlyLiteratureFacade scholarly;
     @Value("${app.ai.retrieval.tool-timeout-ms:30000}")
     private long retrievalTimeoutMs = 30000;
+    @Value("${app.ai.retrieval.knowledge-tool-timeout-ms:75000}")
+    private long knowledgeToolTimeoutMs = 75000;
     private static final Set<String> RETRIEVAL_ACTIONS = Set.of("knowledge_search", "retrieval_context",
         "private_source_search", "query_structured_data");
     private com.jsd.aird.rnd.api.AgentExperimentFacade experiments;
@@ -106,8 +108,12 @@ public class AgentToolsController {
         long started = System.nanoTime();
         try (var authorizationReads = com.jsd.aird.shared.security.AuthorizationReadScope.open()) {
         if (RETRIEVAL_ACTIONS.contains(command.action())) {
+            long timeoutMs = switch (command.action()) {
+                case "knowledge_search", "retrieval_context" -> knowledgeToolTimeoutMs;
+                default -> retrievalTimeoutMs;
+            };
             try (var budget = com.jsd.aird.shared.resource.OperationBudget.open(
-                    com.jsd.aird.shared.resource.OperationBudget.Kind.READ, Math.max(100, retrievalTimeoutMs));
+                    com.jsd.aird.shared.resource.OperationBudget.Kind.READ, Math.max(100, timeoutMs));
                  var alarm = new com.jsd.aird.shared.resource.DeadlineInterrupt(
                     com.jsd.aird.shared.resource.OperationBudget.remainingMillis())) {
                 var result = dispatch(ticket, command);

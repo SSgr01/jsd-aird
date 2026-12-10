@@ -6,8 +6,9 @@ import java.util.concurrent.TimeUnit;
 /** A nested operation can shorten a deadline, never extend its caller's deadline. */
 public final class OperationBudget {
     public enum Kind { READ, WRITE, HEAVY, UPLOAD }
+    private record ReadDatabaseLimits(int sqlMillis, int transactionMillis) { }
     private record State(Kind kind,long deadline,java.util.List<AutoCloseable> resources,
-                         Integer sqlMillis,Integer transactionMillis) { }
+                         Integer sqlMillis,Integer transactionMillis,ReadDatabaseLimits readLimits) { }
     private static final ThreadLocal<State> CURRENT=new ThreadLocal<>();
     private OperationBudget(){ }
     public static Scope open(Kind kind,long millis){
@@ -15,7 +16,24 @@ public final class OperationBudget {
         if(previous!=null){deadline=Math.min(deadline,previous.deadline());if(previous.kind().ordinal()<kind.ordinal())kind=previous.kind();}
         var resources=previous==null?new java.util.ArrayList<AutoCloseable>():previous.resources();
         CURRENT.set(new State(kind,deadline,resources,previous==null?null:previous.sqlMillis(),
-                previous==null?null:previous.transactionMillis()));return new Scope(previous,resources);
+                previous==null?null:previous.transactionMillis(),previous==null?null:previous.readLimits()));
+        return new Scope(previous,resources);
+    }
+    public static Scope readDatabaseWork(long operationMillis, int sqlMillis, int transactionMillis) {
+        if (sqlMillis < 1 || transactionMillis < sqlMillis || operationMillis < transactionMillis)
+            throw new IllegalArgumentException("Invalid read database limits");
+        var scope = open(Kind.READ, operationMillis);
+        var state = CURRENT.get();
+        var limits = tighterReadLimits(state.readLimits(), new ReadDatabaseLimits(sqlMillis, transactionMillis));
+        CURRENT.set(new State(state.kind(), state.deadline(), state.resources(), state.sqlMillis(),
+                state.transactionMillis(), limits));
+        return scope;
+    }
+    private static ReadDatabaseLimits tighterReadLimits(ReadDatabaseLimits first, ReadDatabaseLimits second) {
+        if (first == null) return second;
+        if (second == null) return first;
+        return new ReadDatabaseLimits(Math.min(first.sqlMillis(), second.sqlMillis()),
+                Math.min(first.transactionMillis(), second.transactionMillis()));
     }
     /** A dedicated heavy database write can use its own finite limits, but never renew its caller's deadline. */
     public static Scope heavyDatabaseWrite(int sqlMillis,int transactionMillis){
@@ -28,7 +46,8 @@ public final class OperationBudget {
         var state=CURRENT.get();
         CURRENT.set(new State(state.kind(),state.deadline(),state.resources(),
                 state.sqlMillis()==null?sqlMillis:Math.min(sqlMillis,state.sqlMillis()),
-                state.transactionMillis()==null?transactionMillis:Math.min(transactionMillis,state.transactionMillis())));
+                state.transactionMillis()==null?transactionMillis:Math.min(transactionMillis,state.transactionMillis()),
+                state.readLimits()));
         return scope;
     }
     public static Kind kind(){var state=CURRENT.get();return state==null?Kind.WRITE:state.kind();}
@@ -47,7 +66,8 @@ public final class OperationBudget {
                 if(previous.sqlMillis()!=null)sql=sql==null?previous.sqlMillis():Math.min(sql,previous.sqlMillis());
                 if(previous.transactionMillis()!=null)transaction=transaction==null?previous.transactionMillis():Math.min(transaction,previous.transactionMillis());
             }
-            CURRENT.set(new State(kind,deadline,resources,sql,transaction));
+            var readLimits=tighterReadLimits(inherited.readLimits(),previous==null?null:previous.readLimits());
+            CURRENT.set(new State(kind,deadline,resources,sql,transaction,readLimits));
             try(var alarm=new DeadlineInterrupt(remainingMillis())){check();return work.call();}
             finally{
                 for(int i=resources.size()-1;i>=0;i--)try{resources.get(i).close();}catch(Exception ignored){ }
@@ -58,8 +78,27 @@ public final class OperationBudget {
     public static void hold(AutoCloseable resource){var state=CURRENT.get();if(state==null)throw new IllegalStateException("No operation owns this reservation");state.resources().add(resource);}
     public static long remainingMillis(){var state=CURRENT.get();return state==null?Long.MAX_VALUE:Math.max(0,TimeUnit.NANOSECONDS.toMillis(state.deadline()-System.nanoTime()));}
     public static void check(){if(Thread.currentThread().isInterrupted() || remainingMillis()==0)throw new ApiException(ApiErrorCode.OPERATION_TIMEOUT);}
-    public static int sqlMillis(CapacityProperties p){check();var state=CURRENT.get();return (int)Math.max(1,Math.min(remainingMillis(),switch(kind()){case READ->p.readSqlMillis();case HEAVY,UPLOAD->state!=null&&state.sqlMillis()!=null?state.sqlMillis():p.heavySqlMillis();case WRITE->p.writeSqlMillis();}));}
-    public static int transactionMillis(CapacityProperties p){check();var state=CURRENT.get();return (int)Math.max(1,Math.min(remainingMillis(),switch(kind()){case READ->p.readTransactionMillis();case HEAVY,UPLOAD->state!=null&&state.transactionMillis()!=null?state.transactionMillis():p.heavyTransactionMillis();case WRITE->p.writeTransactionMillis();}));}
+    public static int sqlMillis(CapacityProperties p) {
+        check();
+        var state = CURRENT.get();
+        var limit = switch (kind()) {
+            case READ -> state.readLimits() == null ? p.readSqlMillis() : state.readLimits().sqlMillis();
+            case HEAVY, UPLOAD -> state.sqlMillis() == null ? p.heavySqlMillis() : state.sqlMillis();
+            case WRITE -> p.writeSqlMillis();
+        };
+        return (int) Math.max(1, Math.min(remainingMillis(), limit));
+    }
+    public static int transactionMillis(CapacityProperties p) {
+        check();
+        var state = CURRENT.get();
+        var limit = switch (kind()) {
+            case READ -> state.readLimits() == null ? p.readTransactionMillis() : state.readLimits().transactionMillis();
+            case HEAVY, UPLOAD -> state.transactionMillis() == null
+                    ? p.heavyTransactionMillis() : state.transactionMillis();
+            case WRITE -> p.writeTransactionMillis();
+        };
+        return (int) Math.max(1, Math.min(remainingMillis(), limit));
+    }
     public static final class Scope implements AutoCloseable {
         private final State previous;private boolean closed;
         private final java.util.List<AutoCloseable> resources;

@@ -759,6 +759,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<SearchRow> searchPublishedMetadata(UUID org, List<String> queries, boolean aiOnly,
                                                    List<UUID> categories, java.util.Set<UUID> allowed, int limit) {
         return publishedDiscovery(org, queries, aiOnly, categories, allowed, limit, false);
@@ -797,22 +798,28 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                     SELECT DISTINCT term AS raw,lower(regexp_replace(normalize(term,NFKC),'[^a-zA-Z0-9一-龥]','','g')) AS normalized
                     FROM unnest(?::text[]) AS input(term)
                     WHERE length(regexp_replace(normalize(term,NFKC),'[^a-zA-Z0-9一-龥]','','g'))>=2
-                ), matches AS (
-                    SELECT DISTINCT c.id,c.document_id,c.document_version_id,
-                      coalesce(p.metadata_snapshot_jsonb->>'title',d.title) AS title,v.original_name,
-                      c.page_no,c.section,c.content,c.chunk_no,10.0 AS score
+                ), matched_documents AS MATERIALIZED (
+                    SELECT d.id AS document_id,v.id AS document_version_id,p.review_revision_id,
+                      coalesce(p.metadata_snapshot_jsonb->>'title',d.title) AS title,v.original_name
                     FROM kb.document d
                     JOIN kb.document_version v ON v.document_id=d.id AND v.version_no=d.current_version_no
                     JOIN ops.file_object f ON f.id=v.file_object_id AND f.organization_id=d.organization_id AND f.status<>'DELETED'
                     JOIN kb.publication p ON p.id=d.current_publication_id AND p.document_version_id=v.id AND p.status='CURRENT'
-                    JOIN kb.document_chunk c ON c.document_id=d.id AND c.document_version_id=v.id
-                      AND c.review_revision_id=p.review_revision_id AND c.chunk_role='CHILD'
-                    JOIN search_terms ON (
-                """ + match + ") WHERE d.organization_id=? AND d.lifecycle_status='ACTIVE' "
+                    WHERE EXISTS (SELECT 1 FROM search_terms WHERE (
+                """ + match + ")) AND d.organization_id=? AND d.lifecycle_status='ACTIVE' "
                 + aiClause + categoryClause(categoryIds) + documentClause(allowedDocumentIds) + """
-                ), documents AS (
-                    SELECT DISTINCT ON (document_id) * FROM matches ORDER BY document_id,chunk_no,id
-                ) SELECT * FROM documents ORDER BY score DESC,chunk_no,id LIMIT ?
+                )
+                SELECT hit.id,p.document_id,p.document_version_id,p.title,p.original_name,
+                       hit.page_no,hit.section,hit.content,hit.chunk_no,10.0 AS score
+                FROM matched_documents p
+                CROSS JOIN LATERAL (
+                    SELECT c.id,c.page_no,c.section,c.content,c.chunk_no
+                    FROM kb.document_chunk c
+                    WHERE c.document_id=p.document_id AND c.document_version_id=p.document_version_id
+                      AND c.review_revision_id=p.review_revision_id AND c.chunk_role='CHILD'
+                    ORDER BY c.chunk_no,c.id LIMIT 1
+                ) hit
+                ORDER BY score DESC,hit.chunk_no,hit.id LIMIT ?
                 """;
         var args = new java.util.ArrayList<Object>(); args.add(terms.toArray(String[]::new)); args.add(organizationId);
         if (categoryIds != null) args.addAll(categoryIds);
@@ -1100,12 +1107,14 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<RankedChunk> batchBm25Rank(UUID organizationId, List<AnalyzedQuery> queries,
                                            boolean aiOnly, List<UUID> categoryIds, int limit) {
         return batchBm25Rank(organizationId, queries, aiOnly, categoryIds, null, limit);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<RankedChunk> batchBm25Rank(UUID organizationId, List<AnalyzedQuery> queries,
             boolean aiOnly, List<UUID> categoryIds, java.util.Set<UUID> documentIds, int limit) {
         if (documentIds != null && documentIds.isEmpty()) return List.of();
@@ -1132,21 +1141,24 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                 WITH query_terms AS (
                     SELECT DISTINCT * FROM unnest(?::int[], ?::int[], ?::text[], ?::text[])
                         AS q(query_ordinal, family_ordinal, analyzer_version, term)
-                ), matching_terms AS MATERIALIZED (
+                ), matching_terms AS NOT MATERIALIZED (
                     SELECT q.*, t.chunk_id, t.term_frequency
                     FROM query_terms q JOIN kb.chunk_term t ON t.term = q.term
-                ), eligible_chunks AS MATERIALIZED (
-                    SELECT c.id, c.analyzer_version, c.token_length
-                    FROM kb.document_chunk c
-                    JOIN kb.document d ON d.id = c.document_id
-                    JOIN kb.document_version v ON v.id = c.document_version_id
+                ), eligible_documents AS MATERIALIZED (
+                    SELECT d.id, p.document_version_id, p.review_revision_id
+                    FROM kb.document d
+                    JOIN kb.publication p ON p.id = d.current_publication_id AND p.status = 'CURRENT'
+                    JOIN kb.document_version v ON v.id = p.document_version_id
                     JOIN ops.file_object f ON f.id = v.file_object_id
                         AND f.organization_id = d.organization_id AND f.status <> 'DELETED'
-                    JOIN kb.publication p ON p.id = d.current_publication_id
-                        AND p.document_version_id = c.document_version_id
-                        AND p.review_revision_id = c.review_revision_id AND p.status = 'CURRENT'
-                    WHERE d.organization_id = ? AND d.lifecycle_status = 'ACTIVE' AND c.chunk_role = 'CHILD'
+                    WHERE d.organization_id = ? AND d.lifecycle_status = 'ACTIVE'
                 """ + aiClause + categoryClause(categoryIds) + documentClause(documentIds) + """
+                ), eligible_chunks AS MATERIALIZED (
+                    SELECT c.id, c.analyzer_version, c.token_length
+                    FROM eligible_documents d
+                    JOIN kb.document_chunk c ON c.document_id = d.id
+                        AND c.document_version_id = d.document_version_id
+                        AND c.review_revision_id = d.review_revision_id AND c.chunk_role = 'CHILD'
                 ), corpus AS (
                     SELECT analyzer_version, count(*)::double precision AS document_count,
                            avg(token_length)::double precision AS average_document_length
@@ -1206,12 +1218,14 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<RankedChunk> batchVectorRank(UUID organizationId, List<VectorQuery> queries,
                                             boolean aiOnly, List<UUID> categoryIds, int limit, int dimension) {
         return batchVectorRank(organizationId, queries, aiOnly, categoryIds, null, limit, dimension);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<RankedChunk> batchVectorRank(UUID organizationId, List<VectorQuery> queries,
             boolean aiOnly, List<UUID> categoryIds, java.util.Set<UUID> documentIds, int limit, int dimension) {
         if (documentIds != null && documentIds.isEmpty()) return List.of();
@@ -1223,9 +1237,10 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                 ? "AND EXISTS (SELECT 1 FROM kb.document_ai_grant g WHERE g.document_id = d.id AND g.status = 'APPROVED')"
                 : "";
         String type=com.jsd.aird.shared.retrieval.HalfVectorSearch.type(dimension);
-        var dimensionClause=" AND e.embedding_dimension="+dimension+"\n";
         // Resolve publication and access eligibility once per document. Repeating these
         // joins per chunk magnifies cardinality errors from vector_dims predicates.
+        // Apply visibility before the HNSW limit. An exhausted graph scan can underfill
+        // a selective scope, so rank that same scope exactly when it returns too few hits.
         var sql = """
                 WITH eligible_documents AS MATERIALIZED (
                     SELECT d.organization_id, d.id AS document_id, p.document_version_id, p.review_revision_id
@@ -1237,23 +1252,48 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                     WHERE d.organization_id = ? AND d.lifecycle_status = 'ACTIVE'
                 """ + aiClause + categoryClause(categoryIds) + documentClause(documentIds) + """
                 ), query_vectors AS MATERIALIZED (
-                    SELECT query_ordinal, CAST(vector_text AS %s) AS embedding, embedding_model
+                    SELECT query_ordinal, CAST(vector_text AS %1$s) AS embedding, embedding_model,
+                           ?::int AS candidate_limit
                     FROM unnest(?::int[], ?::text[], ?::text[]) AS q(query_ordinal, vector_text, embedding_model)
                 ), scored AS (
                     SELECT q.query_ordinal, hit.chunk_id, hit.score
                     FROM query_vectors q
                     CROSS JOIN LATERAL (
-                        SELECT c.id AS chunk_id, (1 - (e.embedding::%s <=> q.embedding)) AS score
-                        FROM kb.document_chunk_embedding e
-                        JOIN kb.document_chunk c ON c.id=e.chunk_id
-                        JOIN eligible_documents eligible ON c.document_id=eligible.document_id
-                            AND c.document_version_id=eligible.document_version_id
-                            AND c.review_revision_id=eligible.review_revision_id
-                        WHERE c.chunk_role = 'CHILD' AND e.organization_id=eligible.organization_id AND e.embedding IS NOT NULL
-                          AND e.embedding_model = q.embedding_model
-                """ + dimensionClause + """
-                        ORDER BY e.embedding::%s <=> q.embedding
-                        LIMIT ?
+                        WITH nearest AS MATERIALIZED (
+                            SELECT e.chunk_id, (1 - (e.embedding::%1$s <=> q.embedding)) AS score
+                            FROM kb.document_chunk_embedding e
+                            WHERE e.organization_id = (SELECT organization_id FROM eligible_documents LIMIT 1)
+                              AND e.embedding IS NOT NULL
+                              AND e.embedding_model = q.embedding_model
+                              AND e.embedding_dimension = %2$d
+                              AND EXISTS (
+                                  SELECT 1 FROM kb.document_chunk c
+                                  JOIN eligible_documents eligible ON c.document_id=eligible.document_id
+                                      AND c.document_version_id=eligible.document_version_id
+                                      AND c.review_revision_id=eligible.review_revision_id
+                                  WHERE c.id=e.chunk_id AND c.chunk_role = 'CHILD'
+                              ) IS TRUE
+                            ORDER BY e.embedding::%1$s <=> q.embedding
+                            LIMIT q.candidate_limit
+                        ), enough AS MATERIALIZED (
+                            SELECT count(*) >= q.candidate_limit AS available FROM nearest
+                        )
+                        SELECT chunk_id, score FROM nearest WHERE (SELECT available FROM enough)
+                        UNION ALL
+                        (
+                            SELECT e.chunk_id, (1 - (e.embedding::%1$s <=> q.embedding)) AS score
+                            FROM eligible_documents eligible
+                            JOIN kb.document_chunk c ON c.document_id=eligible.document_id
+                                AND c.document_version_id=eligible.document_version_id
+                                AND c.review_revision_id=eligible.review_revision_id
+                            JOIN kb.document_chunk_embedding e ON e.chunk_id=c.id
+                                AND e.organization_id=eligible.organization_id
+                            WHERE NOT (SELECT available FROM enough)
+                              AND c.chunk_role = 'CHILD' AND e.embedding IS NOT NULL
+                              AND e.embedding_model = q.embedding_model AND e.embedding_dimension = %2$d
+                            ORDER BY e.embedding::%1$s <=> q.embedding, e.chunk_id
+                            LIMIT q.candidate_limit
+                        )
                     ) hit
                 ), ranked AS (
                     SELECT query_ordinal, chunk_id, score,
@@ -1267,12 +1307,11 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
         args.add(organizationId);
         if (categoryIds != null) args.addAll(categoryIds);
         if (documentIds != null) args.addAll(documentIds);
+        args.add(limit);
         args.add(safeQueries.stream().map(VectorQuery::ordinal).toArray(Integer[]::new));
         args.add(safeQueries.stream().map(VectorQuery::vector).toArray(String[]::new));
         args.add(safeQueries.stream().map(VectorQuery::model).toArray(String[]::new));
-
-        args.add(limit);
-        return com.jsd.aird.shared.retrieval.HalfVectorSearch.query(jdbc,efSearch,()->jdbc.query(sql.formatted(type,type,type), (rs, ignored) -> new RankedChunk(rs.getInt("query_ordinal"),
+        return com.jsd.aird.shared.retrieval.HalfVectorSearch.query(jdbc,efSearch,()->jdbc.query(sql.formatted(type,dimension), (rs, ignored) -> new RankedChunk(rs.getInt("query_ordinal"),
                 rs.getObject("chunk_id", UUID.class), rs.getDouble("score"), rs.getInt("rank_no")), args.toArray()));
     }
 

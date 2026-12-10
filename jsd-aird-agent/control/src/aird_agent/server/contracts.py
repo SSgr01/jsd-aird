@@ -156,6 +156,7 @@ class HarnessSettings(BaseSettings):
     runtime_secret: SecretStr
     runtime_url: str = "http://127.0.0.1:8092"
     java_url: str = "http://127.0.0.1:8080"
+    knowledge_tool_timeout_seconds: float = Field(default=85, gt=0)
     public_url: str = Field(default="http://localhost:5173", validation_alias=AliasChoices("JSD_AIRD_HARNESS_PUBLIC_URL", "JSD_AIRD_PUBLIC_URL", "public_url"))
     storage_root: Path = Path(".runtime/harness")
     # None uses the Linux default /etc/jsd-aird/experiment-conversion-roots.json.

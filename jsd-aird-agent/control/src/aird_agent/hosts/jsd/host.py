@@ -65,7 +65,10 @@ class JsdHostGateway:
     async def call(self, principal, action, arguments, run_id=None):
         ticket = issue(self.settings.shared_secret.get_secret_value(), principal, "java-tools", run_id=run_id)
         read_only = action in self.READ_ACTIONS
-        seconds = 35 if action in self.RETRIEVAL_ACTIONS else self.http.timeout.read
+        if action in {"knowledge_search", "retrieval_context"}:
+            seconds = self.settings.knowledge_tool_timeout_seconds
+        else:
+            seconds = 35 if action in self.RETRIEVAL_ACTIONS else self.http.timeout.read
         deadline = time.perf_counter() + seconds if seconds is not None else None
         attempts = 0
         try:

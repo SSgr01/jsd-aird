@@ -34,6 +34,22 @@ class KnowledgeVectorRankingPostgresTest {
     @AfterAll static void cleanup() { if (db != null) db.close(); }
     @BeforeEach void clear() { db.clear(); }
 
+    @Test void extendedReadBudgetReachesTheDatabaseAndExpiresWithTheTransaction() throws Exception {
+        var limits = com.jsd.aird.shared.resource.CapacityProperties.defaults();
+        var tx = new org.springframework.transaction.support.TransactionTemplate(
+                new com.jsd.aird.bootstrap.configuration.CapacityConfiguration.BudgetTransactionManager(db.source, limits));
+        tx.setReadOnly(true);
+
+        try (var budget = com.jsd.aird.shared.resource.OperationBudget.readDatabaseWork(60000, 25000, 30000)) {
+            var statementTimeout = com.jsd.aird.shared.resource.OperationBudget.propagate(() ->
+                    tx.execute(status -> com.jsd.aird.shared.retrieval.HalfVectorSearch.query(db.jdbc, 100, () ->
+                            db.jdbc.queryForObject("SHOW statement_timeout", String.class))));
+            assertThat(statementTimeout.call()).isEqualTo("25s");
+        }
+        String ordinaryTimeout = tx.execute(status -> db.jdbc.queryForObject("SHOW statement_timeout", String.class));
+        assertThat(ordinaryTimeout).isEqualTo("5s");
+    }
+
     private Document document(UUID organization) {
         var d = new Document(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
         db.jdbc.update("INSERT INTO kb.document VALUES(?,?,'ACTIVE',?,?)", d.id(), organization, d.publication(), category);

@@ -53,6 +53,21 @@ async def cached_host(runtime, principal, run, action, args):
     ]
     signature = digest([identity, key_args])
     search = action in {"knowledge_search", "private_source_search"}
+    timeout_scope = None
+    if action == "knowledge_search":
+        timeout_scope = digest([
+            identity, run["epoch"], args.get("retrieval_scope"), args.get("context_refs"), args.get("topic_id"),
+        ])
+        if timeout_scope in current.get("knowledge_timeout_scopes", []):
+            return {
+                "candidates": [],
+                "retrieval_status": "PARTIAL",
+                "retrieval_notice": (
+                    "本轮在同一知识库范围的检索已超时，覆盖不完整。"
+                    "请停止换词重试，用已取得的资料回答并说明缺口。"
+                ),
+                "trace": {"fulltext_coverage": False, "candidate_count": 0, "fallbacks": ["PRIOR_RETRIEVAL_TIMEOUT"]},
+            }
     snapshot_key = digest([identity, {k: v for k, v in key_args.items() if k != "offset"}])
     progress_key = digest(
         [
@@ -160,6 +175,13 @@ async def cached_host(runtime, principal, run, action, args):
     ids = set(eid for group in groups.values() for eid in group["ids"])
     async with runtime.store.transaction(principal, run["id"]) as conn:
         current = await runtime.active(principal, run["id"], run["epoch"], conn)
+        if (timeout_scope and not ids and result.get("retrieval_status") == "PARTIAL"
+                and {"BM25_TIMEOUT", "VECTOR_TIMEOUT", "RETRIEVAL_DEADLINE_EXCEEDED"}.intersection(
+                    result.get("trace", {}).get("fallbacks", [])
+                )):
+            timed_out = current.get("knowledge_timeout_scopes", [])
+            if timeout_scope not in timed_out:
+                current["knowledge_timeout_scopes"] = [*timed_out, timeout_scope][-32:]
         new_content = bool(ids - known_ids) or (search and unseen_search_spans(result, args.get("query", ""), current))
         stalls = current.setdefault("navigation_stalls", {})
         blocked = (not args.get("refresh") and stalls.get(progress_key, 0) >= 3

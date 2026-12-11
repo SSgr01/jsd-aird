@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +16,7 @@ async function listen(server) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-test('native hosts recover from startup failure and reopen persisted sessions for rewind queries', {timeout:180000}, async t => {
+test('native hosts recover persisted sessions and handle blank reuse after a release moves the runtime', {timeout:180000}, async t => {
   const root = await mkdtemp(join(realpathSync.native(tmpdir()), 'aird-host-startup-'));
   const user = { organization_id:randomUUID(), actor_id:randomUUID(), auth_version:1,
     expires_at:4e9, ticket:'test-ticket' };
@@ -84,9 +84,42 @@ test('native hosts recover from startup failure and reopen persisted sessions fo
   assert.deepEqual(new Uint8Array(await parts.get(manifest.attachments[0].part).arrayBuffer()), bytes);
   assert.deepEqual(fileAccess, {session_id:sessionId, profile:'agent', purpose:'file-export'});
 
+  const defaultWorkspace = async () => {
+    const response = await rpc('workspace/create', {request:{path:'/workspaces/default'}});
+    const {result} = await response.json();
+    assert.equal(result.ok, true, JSON.stringify(result));
+    return result.value.workspace;
+  };
+  const workspaceSession = async (workspaceId, sessionId) => {
+    const response = await rpc('session/create', {request:{workspaceId, sessionId}});
+    return (await response.json()).result;
+  };
+  const originalWorkspace = await defaultWorkspace();
+  const legacy = await workspaceSession(originalWorkspace.workspaceId);
+  assert.equal(legacy.ok, true, JSON.stringify(legacy));
+  const oldId = legacy.value.sessionId;
+
   await closeGateway();
+  const backup = join(root, 'execution.before-release');
+  await rename(config.executionRoot, backup);
+  await symlink(backup, config.executionRoot, process.platform === 'win32' ? 'junction' : 'dir');
   server = gateway(config);
   baseUrl = await listen(server);
+
+  const currentWorkspace = await defaultWorkspace();
+  assert.notEqual(currentWorkspace.workspaceId, originalWorkspace.workspaceId);
+  assert.ok(currentWorkspace.sessionIds.includes(oldId));
+  const replacement = await workspaceSession(currentWorkspace.workspaceId, oldId);
+  assert.equal(replacement.ok, true, JSON.stringify(replacement));
+  const newId = replacement.value.sessionId;
+  assert.notEqual(newId, oldId);
+  assert.equal((await workspaceSession(currentWorkspace.workspaceId, newId)).value.sessionId, newId);
+  const members = (await defaultWorkspace()).sessionIds;
+  assert.ok(members.includes(oldId) && members.includes(newId));
+  const independentWorkspace = await rpc('workspace/create', {request:{path:'/workspaces'}});
+  const separate = (await independentWorkspace.json()).result.value.workspace;
+  const refused = await workspaceSession(separate.workspaceId, oldId);
+  assert.equal(refused.error.code, 'session/conflict');
 
   const rewind = (action, body) => fetch(`${baseUrl}/agent/api/dsh-rewind/${action}`, {
     method: 'POST', headers, body: JSON.stringify({sessionId, ...body}),

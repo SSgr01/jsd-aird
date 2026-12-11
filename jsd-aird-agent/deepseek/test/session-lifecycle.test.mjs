@@ -4,7 +4,41 @@ import {installSessionLifecycle} from '../../enterprise-plugin/src/session-lifec
 import {checkPluginRequest} from '../src/plugin-policy.mjs';
 import {checkRpc} from '../src/rpc-policy.mjs';
 import {readFileSync} from 'node:fs';
+import {mkdir, mkdtemp, rm, symlink} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {runInNewContext} from 'node:vm';
+import {RemoteError} from '../../../vendor/deepseek-harness/packages/typert/protocol/lib/index.js';
+
+test('blank reuse retries only when both saved paths refer to the same admitted directory', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'aird-session-alias-'));
+  t.after(() => rm(base, {recursive:true,force:true}));
+  const backup = join(base, 'source.before-release'), live = join(base, 'source');
+  const owner = join(backup, 'owner'), cwd = join(owner, 'default');
+  const other = join(owner, 'other'), foreign = join(backup, 'other-owner', 'default');
+  for (const directory of [cwd, other, foreign]) await mkdir(directory, {recursive:true});
+  await symlink(backup, live, process.platform === 'win32' ? 'junction' : 'dir');
+  const sessionId = 'session-old';
+  const request = {workspaceId:'default',sessionId,agentPreset:'enterprise'};
+  const attempts = [];
+  let requestedCwd = cwd, existingCwd = join(live,'owner','default');
+  const sessionController = {async create(input) {
+    attempts.push(input);
+    if (input.sessionId) throw new RemoteError('session/conflict','conflicting cwd',{
+      sessionId,requestedCwd,existingCwd,
+    });
+    return {sessionId:'session-new'};
+  }};
+  installSessionLifecycle({sessionController,effect:fn=>fn(),on:()=>{}},{executionRoot:join(live,'owner')});
+  assert.deepEqual(await sessionController.create(request), {sessionId:'session-new'});
+  assert.deepEqual(attempts, [request,{workspaceId:'default',agentPreset:'enterprise'}]);
+  for (const [requested, existing] of [[other, existingCwd], [foreign, foreign]]) {
+    requestedCwd = requested;
+    existingCwd = existing;
+    await assert.rejects(sessionController.create(request), {code:'session/conflict'});
+  }
+  assert.equal(attempts.length, 4);
+});
 
 test('delete drains the native handle and business writes before the plugin removes files', async () => {
   const events = new Map(), order = [], agent = {id:'session-a'};

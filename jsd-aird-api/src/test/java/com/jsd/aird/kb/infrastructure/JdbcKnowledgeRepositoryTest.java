@@ -30,6 +30,7 @@ class JdbcKnowledgeRepositoryTest {
     void scopedVariantsAreBatchedWithDocumentFilterBeforeRanking() {
         var jdbc=jdbcMock();var repository=new JdbcKnowledgeRepository(jdbc);
         var org=UUID.randomUUID();var document=UUID.randomUUID();var category=UUID.randomUUID();
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).thenReturn(false);
         repository.batchBm25Rank(org,List.of(new KnowledgeRepository.AnalyzedQuery(0,"resin",List.of(
             new KnowledgeRepository.AnalyzedTerm("material-smartcn-v2","resin"))),
             new KnowledgeRepository.AnalyzedQuery(1,"adhesive",List.of(new KnowledgeRepository.AnalyzedTerm("material-smartcn-v2","adhesive")))),
@@ -39,16 +40,36 @@ class JdbcKnowledgeRepositoryTest {
         var sql=ArgumentCaptor.forClass(String.class);var args=ArgumentCaptor.forClass(Object[].class);
         verify(jdbc,times(2)).query(sql.capture(),any(org.springframework.jdbc.core.RowMapper.class),args.capture());
         assertThat(sql.getAllValues()).allSatisfy(value->assertThat(value).contains("d.id IN (", "p.status = 'CURRENT'", "kb.document_ai_grant"));
-        assertThat(sql.getAllValues().getFirst().indexOf("d.id IN (")).isLessThan(sql.getAllValues().getFirst().indexOf("), corpus AS"));
+        assertThat(sql.getAllValues().getFirst().indexOf("d.id IN (")).isLessThan(sql.getAllValues().getFirst().indexOf("eligible_chunks AS MATERIALIZED"));
         assertThat(sql.getAllValues().getLast().indexOf("d.id IN (")).isLessThan(sql.getAllValues().getLast().indexOf("ORDER BY e.embedding"));
         assertThat(args.getAllValues().getFirst()).containsSubsequence(org,category,document,48,48);
         assertThat(args.getAllValues().getLast()).startsWith(org,category,document).endsWith(48).hasSize(7);
-        assertThat(sql.getAllValues().getFirst()).contains("t.chunk_id = c.id AND t.term = q.term");
+        assertThat(sql.getAllValues().getFirst()).contains("posting_probe AS MATERIALIZED", "least(16384, count(*) / 2)",
+                "HAVING count(*) > (SELECT max_complete FROM posting_budget)", "t.term = f.term AND t.chunk_id = c.id");
         assertThat(sql.getAllValues().getLast()).contains("e.chunk_id = c.id")
                 .doesNotContain("WITH nearest AS MATERIALIZED");
         assertThat((String[]) args.getAllValues().getLast()[5]).containsExactly("qwen3", "qwen3");
         assertThat(sql.getAllValues().getLast().indexOf("e.embedding_model = q.embedding_model"))
                 .isLessThan(sql.getAllValues().getLast().indexOf("ORDER BY e.embedding"));
+    }
+
+    @Test
+    void largeScopedVectorSearchKeepsAuthorizationAndSkipsTheExactFallback() {
+        var jdbc = jdbcMock();
+        var repository = new JdbcKnowledgeRepository(jdbc);
+        var org = UUID.randomUUID();
+        var document = UUID.randomUUID();
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).thenReturn(true);
+        repository.batchVectorRank(org, List.of(new KnowledgeRepository.VectorQuery(0, "resin", "[0.1,0.2]", "qwen3")),
+            true, List.of(), java.util.Set.of(document), 48, 2);
+
+        var sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).queryForObject(sql.capture(), eq(Boolean.class), eq(org), eq(document));
+        assertThat(sql.getValue()).contains("OFFSET 1024 LIMIT 1", "d.id IN (", "c.chunk_role = 'CHILD'");
+        verify(jdbc).query(sql.capture(), any(org.springframework.jdbc.core.RowMapper.class), any(Object[].class));
+        assertThat(sql.getValue()).contains("ORDER BY e.embedding::halfvec(2) <=> q.embedding", "d.id IN (",
+            "p.status = 'CURRENT'", "kb.document_ai_grant")
+            .doesNotContain("UNION ALL", "FROM enough");
     }
 
     @Test

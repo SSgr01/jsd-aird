@@ -117,7 +117,7 @@ export function gateway(config) {
       if (pluginRoute(targetPath)) {
         const body = req.method === 'POST' ? await readJson(req) : undefined;
         const sessionId = checkPluginRequest(targetPath, req.method, body);
-        if (sessionId) await hosts.call(host, 'authorize', {session_id:sessionId,purpose:'rewind-query'});
+        if (sessionId) await hosts.call(host, 'authorize', {session_id:sessionId});
         if (body !== undefined) {
           rpcBody = JSON.stringify(body);
           delete headers['transfer-encoding']; headers['content-length'] = Buffer.byteLength(rpcBody);

@@ -44,11 +44,45 @@ class PublishedDiscoveryTest {
             assertThat(repo.searchPublishedMetadata(org,List.of("AX-77"),true,List.of(),Set.of(UUID.randomUUID()),20)).isEmpty();
             assertThat(repo.searchPublishedMetadata(UUID.randomUUID(),List.of("AX-77"),false,List.of(),null,20)).isEmpty();
             assertThat(repo.searchPublishedMetadata(org,List.of("Unpublished draft title"),true,List.of(),null,20)).isEmpty();
+            assertThat(repo.researchTitleMatches(org, List.of("Unpublished draft title"))).isEmpty();
             assertThat(repo.searchPublishedTags(org,List.of("自愈材料"),true,List.of(),Set.of(),20)).isEmpty();
             assertThat(repo.searchPublishedTags(UUID.randomUUID(),List.of("自愈材料"),true,List.of(),null,20)).isEmpty();
+            var title = "Waterborne polyurethane films II catalyst selection Authors";
+            db.jdbc.update("UPDATE kb.document SET title = ? WHERE id = ?", title, doc);
+            db.jdbc.update("UPDATE kb.publication SET metadata_snapshot_jsonb = jsonb_build_object('title', ?::text) WHERE id = ?", title, pub);
+            var cases = List.of(
+                new TitleProbe("full-title", "Waterborne polyurethane films II catalyst selection Authors", 1),
+                new TitleProbe("title-without-authors", "Waterborne polyurethane films II catalyst selection", 1),
+                new TitleProbe("title-case-variant", "WATERBORNE POLYURETHANE FILMS II CATALYST SELECTION", 1),
+                new TitleProbe("body-keyword", "catalyst selection", 0),
+                new TitleProbe("unrelated-question", "What is the oxygen inhibition mechanism?", 0),
+                new TitleProbe("nonexistent-identifier", "ZX-NO-DOCUMENT-754931", 0));
+            for (var probe : cases) {
+                long start = System.nanoTime();
+                var matches = repo.researchTitleMatches(org, List.of(probe.query()));
+                double elapsedMs = (System.nanoTime() - start) / 1_000_000.0;
+                assertThat(matches).as(probe.name()).hasSize(probe.expected());
+                var seeds = repo.searchPublishedTitles(org, List.of(probe.query()), Set.of(doc), 24);
+                assertThat(seeds).as(probe.name()).hasSize(probe.expected());
+                assertThat(seeds).allSatisfy(seed -> {
+                    assertThat(seed.documentId()).isEqualTo(doc);
+                    assertThat(seed.content()).isEqualTo("Authorized evidence");
+                });
+                System.out.printf("title_probe %s candidates=%d seeds=%d lookup_ms=%.2f%n",
+                    probe.name(), matches.size(), seeds.size(), elapsedMs);
+            }
+            var comparison = repo.researchTitleMatches(org, List.of(
+                "Waterborne polyurethane films II catalyst selection",
+                "Waterborne polyurethane films III isocyanate kinetics"));
+            System.out.printf("title_probe comparison-one-title-missing candidates=%d%n", comparison.size());
+            var prefix = repo.researchTitleMatches(org, List.of("Waterborne polyurethane"));
+            System.out.printf("title_probe ordinary-topic-prefix candidates=%d%n", prefix.size());
             db.jdbc.update("UPDATE kb.document_ai_grant SET status='REVOKED'");
             assertThat(repo.searchPublishedTags(org,List.of("自愈材料"),true,List.of(),null,20)).isEmpty();
             assertThat(repo.searchPublishedMetadata(org,List.of("Actual Author"),true,List.of(),null,20)).isEmpty();
+            assertThat(repo.researchTitleMatches(org, List.of("Waterborne polyurethane films II catalyst selection"))).isEmpty();
         }
     }
+
+    private record TitleProbe(String name, String query, int expected) { }
 }

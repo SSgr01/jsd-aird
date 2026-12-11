@@ -21,7 +21,7 @@ index a47dffd578f175587cae85ad7e8726c4b53f5519..5256fcdfcc83dd94087b1ebe53d2fce3
    "popover.noChanges": "\u65E0\u53EF\u8FD8\u539F\u7684\u6587\u4EF6\u53D8\u66F4",
    "popover.backupDisabled": "\u5FEB\u7167\u5907\u4EFD\u5DF2\u5173\u95ED\uFF0C\u8FD8\u539F\u53EF\u80FD\u4E0D\u5145\u5206",
 diff --git a/lib/index.js b/lib/index.js
-index f190d9032587500ea1dfbb323ba48571d7c66272..537b852e66b9caf0eb66afd72a0af37758398f1d 100644
+index f190d9032587500ea1dfbb323ba48571d7c66272..f7f4e4a314178497e5f1f0144254bf2ab29e0e9d 100644
 --- a/lib/index.js
 +++ b/lib/index.js
 @@ -2705,7 +2705,8 @@ async function captureBefore(fs, workingDirectory, store, exec, pending) {
@@ -95,21 +95,54 @@ index f190d9032587500ea1dfbb323ba48571d7c66272..537b852e66b9caf0eb66afd72a0af377
  var REWIND_MARKER_CONTENT = [{ type: "text", text: "(empty message)" }];
  function buildMarker() {
    return createUserMessage({
+@@ -2793,16 +2820,16 @@ function resolveOrError(events, surface, raw) {
+   }
+   return planRewind(events, surface, target);
+ }
+-async function previewImpact(store, session, seq, checkpointingEnabled) {
+-  const plan = resolveOrError(session.snapshotEvents(), session.surface.nodes, `@${seq}`);
++async function previewImpact(store, sessionId, events, surface, seq, checkpointingEnabled) {
++  const plan = resolveOrError(events, surface, `@${seq}`);
+   let impacts;
+   try {
+-    impacts = await store.impactsAfter(session.id, plan.targetSeq);
++    impacts = await store.impactsAfter(sessionId, plan.targetSeq);
+   } catch (error) {
+     if (!(error instanceof UnknownStoreVersionError)) throw error;
+-    throw new Error(t("storeUnsupported", { version: await store.readStoreVersion(session.id) ?? 0 }));
++    throw new Error(t("storeUnsupported", { version: await store.readStoreVersion(sessionId) ?? 0 }));
+   }
+-  const uncovered = await store.uncoveredPaths(session.id).catch(() => []);
++  const uncovered = await store.uncoveredPaths(sessionId).catch(() => []);
+   return { files: impacts, uncovered, backupOff: !checkpointingEnabled };
+ }
+ function isRecord(value) {
 @@ -2814,7 +2841,7 @@ function queryFailure(code, message) {
  function queryResponse(result) {
    return Response.json(result);
  }
 -function createRewindQueryHandler(store, agentsOf, checkpointingEnabled, query) {
-+function createRewindQueryHandler(store, agentsOf, checkpointingEnabled, query, displayPath = (path) => path) {
++function createRewindQueryHandler(store, sessionQuery, checkpointingEnabled, query, displayPath = (path) => path) {
    return async (request) => {
      try {
        if (request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json") {
-@@ -2839,7 +2866,11 @@ function createRewindQueryHandler(store, agentsOf, checkpointingEnabled, query)
+@@ -2831,19 +2858,21 @@ function createRewindQueryHandler(store, agentsOf, checkpointingEnabled, query)
+       if (typeof sessionId !== "string" || sessionId.length === 0) {
+         return queryResponse(queryFailure("rewind/bad-request", "sessionId must be a non-empty string"));
+       }
+-      const agents = agentsOf();
+-      if (agents === void 0) return queryResponse(queryFailure("rewind/agents-unavailable", "agent registry is unavailable"));
+-      const agent = agents.get(sessionId);
+-      if (agent === void 0) return queryResponse(queryFailure("rewind/session-not-found", `session ${sessionId} is not attached`));
+-      const session = agent.session;
++      const { session, events } = await sessionQuery.readSurface(sessionId);
++      if (session.origin === "subagent") return queryResponse(queryFailure("rewind/session-not-found", "Session is unavailable"));
++      const surface = events.map((event) => event.seq);
        if (query === "preview") {
          const seq = payload["seq"];
          if (!Number.isSafeInteger(seq)) return queryResponse(queryFailure("rewind/bad-request", "seq must be an integer"));
 -        return queryResponse({ ok: true, value: await previewImpact(store, session, seq, checkpointingEnabled()) });
-+        const impact = await previewImpact(store, session, seq, checkpointingEnabled());
++        const impact = await previewImpact(store, sessionId, events, surface, seq, checkpointingEnabled());
 +        return queryResponse({ ok: true, value: { ...impact,
 +          files: impact.files.map(item => ({ ...item, path: displayPath(item.path) })),
 +          uncovered: impact.uncovered.map(item => ({ ...item, path: displayPath(item.path) }))
@@ -117,7 +150,12 @@ index f190d9032587500ea1dfbb323ba48571d7c66272..537b852e66b9caf0eb66afd72a0af377
        }
        return queryResponse({
          ok: true,
-@@ -2857,10 +2888,10 @@ function renderFailures(failed) {
+-        value: { candidates: listRewindCandidates(session.snapshotEvents(), session.surface.nodes) }
++        value: { candidates: listRewindCandidates(events.toSorted((a, b) => a.seq - b.seq), surface) }
+       });
+     } catch (error) {
+       return queryResponse(queryFailure("rewind/failed", error instanceof Error ? error.message : String(error)));
+@@ -2857,10 +2886,10 @@ function renderFailures(failed) {
      list: failed.map((f) => t("failures.item", { path: f.path, message: f.message })).join(t("sep.list"))
    });
  }
@@ -130,7 +168,7 @@ index f190d9032587500ea1dfbb323ba48571d7c66272..537b852e66b9caf0eb66afd72a0af377
  }
  async function resolveObservationTarget(fs, path) {
    try {
-@@ -2936,6 +2967,7 @@ async function executeRewind(ctx, store, fs, invocation, rawTarget, mode, inflig
+@@ -2936,6 +2965,7 @@ async function executeRewind(ctx, store, fs, invocation, rawTarget, mode, inflig
      } catch (error) {
        return rewindErrorResult(error);
      }
@@ -138,7 +176,7 @@ index f190d9032587500ea1dfbb323ba48571d7c66272..537b852e66b9caf0eb66afd72a0af377
      const marker = buildMarker();
      let event;
      try {
-@@ -2961,18 +2993,23 @@ async function executeRewind(ctx, store, fs, invocation, rawTarget, mode, inflig
+@@ -2961,18 +2991,23 @@ async function executeRewind(ctx, store, fs, invocation, rawTarget, mode, inflig
        }
        if (outcome !== void 0) {
          await syncRestoreObservations(ctx, fs, agent, outcome);
@@ -164,17 +202,29 @@ index f190d9032587500ea1dfbb323ba48571d7c66272..537b852e66b9caf0eb66afd72a0af377
        }
      }
      return {
-@@ -3295,7 +3332,8 @@ function apply(ctx, config) {
+@@ -3284,10 +3319,9 @@ function apply(ctx, config) {
+       }
+     })();
+   }, { global: true });
+-  ctx.inject(["connection"], (scope) => {
++  ctx.inject(["connection", "sessionQuery"], (scope) => {
+     const connection = scope.connection;
+     if (connection === void 0) return;
+-    const agentsOf = () => scope.get("agents");
+     const checkpointingEnabled = () => isFileCheckpointingEnabled(config);
+     const register = (path, query) => {
+       try {
+@@ -3295,7 +3329,8 @@ function apply(ctx, config) {
            path,
            methods: ["POST"],
            requestBody: "buffered",
 -          fetch: createRewindQueryHandler(store, agentsOf, checkpointingEnabled, query)
-+          fetch: createRewindQueryHandler(store, agentsOf, checkpointingEnabled, query,
++          fetch: createRewindQueryHandler(store, scope.sessionQuery, checkpointingEnabled, query,
 +            path => scope.get("fs")?.processPathFromHostPath(path) ?? path)
          }), `dsh-rewind ${path} route`);
        } catch (error) {
          ctx.logger.error(`[dsh-rewind] route registration failed for ${path}: ${error instanceof Error ? error.message : String(error)}`);
-@@ -3311,6 +3349,9 @@ function apply(ctx, config) {
+@@ -3311,6 +3346,9 @@ function apply(ctx, config) {
      scope.effect(() => () => {
        fsService = void 0;
      }, "dsh-rewind fs capture");

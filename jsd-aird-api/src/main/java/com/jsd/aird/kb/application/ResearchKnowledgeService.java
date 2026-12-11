@@ -87,9 +87,9 @@ public class ResearchKnowledgeService implements ResearchKnowledgeFacade {
                 throw new ApiException(ApiErrorCode.VERSION_CONFLICT, "同一文件版本的书目修订不一致");
         }
         var refs = unique.values().stream().map(s -> new DocumentRef(UUID.fromString(s.document_id()), UUID.fromString(s.publication_id()))).toList();
-        authorize(refs);
+        var views = authorizedViews(refs);
         for (var source : unique.values())
-            if (!governance.publishedContent(UUID.fromString(source.document_id()), UUID.fromString(source.publication_id()))
+            if (!views.get(new DocumentRef(UUID.fromString(source.document_id()), UUID.fromString(source.publication_id())))
                     .publication().versionId().toString().equals(source.version_id()))
                 throw new ApiException(ApiErrorCode.VERSION_CONFLICT);
         var keys = unique.values().stream().filter(s -> s.anchor().has("bibliography_revision"))
@@ -633,8 +633,9 @@ public class ResearchKnowledgeService implements ResearchKnowledgeFacade {
             var doc=repository.findDocument(actor.organizationId(),hit.documentId()).orElseThrow(()->new ApiException(ApiErrorCode.NOT_FOUND));
             refs.put(hit.documentId(),new DocumentRef(hit.documentId(),doc.currentPublicationId()));
         }
-        authorize(List.copyOf(refs.values()));
-        var versions=new HashMap<UUID,UUID>();for(var ref:refs.values())versions.put(ref.document_id(),governance.publishedContent(ref.document_id(),ref.publication_id()).publication().versionId());
+        var views = authorizedViews(List.copyOf(refs.values()));
+        var versions = new HashMap<UUID, UUID>();
+        views.forEach((ref, view) -> versions.put(ref.document_id(), view.publication().versionId()));
         var hydrated=new HashMap<UUID,KnowledgeRepository.SearchRow>();
         if(!hits.isEmpty())repository.loadSearchRows(actor.organizationId(),hits.stream().map(com.jsd.aird.kb.api.KnowledgeSearchFacade.SearchHit::chunkId).toList()).forEach(r->hydrated.put(r.chunkId(),r));
         var result=new LinkedHashMap<UUID,SourceRef>();

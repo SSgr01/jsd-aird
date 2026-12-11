@@ -41,9 +41,13 @@ test('sandbox file additions, edits and deletions appear in the preview and rewi
   const session = {id:'sandbox-session',surface:{nodes:[5]},snapshotEvents:()=>events,append:()=>({seq:30})};
   const agent = {id:session.id,session,status:'idle',inbox:{nextStep:[]}};
   const workingDirectory = {ensure:async()=>'/workspaces'};
-  const ctx = {fs,workingDirectory,connection:{fetch:{register:route=>routes.set(route.path,route.fetch)}},
+  const sessionQuery = {readSurface:async id=>{
+    assert.equal(id, session.id);
+    return {session:{id},events};
+  }};
+  const ctx = {fs,workingDirectory,sessionQuery,connection:{fetch:{register:route=>routes.set(route.path,route.fetch)}},
     commands:{register:spec=>commands.set(spec.name,spec.handler)},
-    get:key=>({fs,agents:new Map([[session.id,agent]])})[key],
+    get:key=>({fs,agents:new Map()})[key],
     inject:(keys,fn)=>{if (!keys.includes('settings')) fn(ctx);},
     effect:fn=>{const result=fn();if (result?.[Symbol.iterator]) for (const _ of result) { /* Register commands. */ }},
     on:(key,fn)=>handlers.set(key,fn),parallel:async (key,data)=>handlers.get(key)?.(data),emit:()=>{}};

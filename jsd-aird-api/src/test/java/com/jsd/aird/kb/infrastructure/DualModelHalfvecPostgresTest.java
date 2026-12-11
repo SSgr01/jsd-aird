@@ -2,6 +2,8 @@ package com.jsd.aird.kb.infrastructure;
 import static org.assertj.core.api.Assertions.*;
 import com.jsd.aird.platform.web.IsolatedPostgres;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jsd.aird.kb.application.port.KnowledgeRepository.VectorQuery;
+import com.jsd.aird.kb.application.port.KnowledgeRepository.RankedChunk;
 import java.util.*;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.Test;
@@ -68,6 +70,22 @@ class DualModelHalfvecPostgresTest {
    }
    System.out.println("isolated_halfvec_benchmark rows=401 queries=10 Recall@10="+(matched/100.0)+" annTotalMs="+annMs+" exactTotalMs="+exactMs);
    assertThat(matched).isGreaterThanOrEqualTo(90);
+   var vectorQueries = new ArrayList<VectorQuery>();
+   for (int i = 0; i < probes.size(); i++) vectorQueries.add(new VectorQuery(i, "", probes.get(i), "qwen"));
+   var documentIds = Set.of(doc);
+   var smallScope = repo.batchVectorRank(org, vectorQueries, true, List.of(), documentIds, 10, 2560);
+   assertThat(smallScope).hasSize(100);
+   db.jdbc.update("""
+       INSERT INTO kb.document_chunk
+       SELECT md5(n::text)::uuid, ?, ?, ?, 'CHILD', NULL, NULL, 1, 'main', 'Unembedded evidence', n
+       FROM generate_series(1000, 1623) AS n
+       """, doc, version, review);
+   var largeScope = repo.batchVectorRank(org, vectorQueries, true, List.of(), documentIds, 10, 2560);
+   var expected = smallScope.stream().collect(java.util.stream.Collectors.groupingBy(RankedChunk::queryOrdinal,
+       java.util.stream.Collectors.mapping(RankedChunk::chunkId, java.util.stream.Collectors.toSet())));
+   long recalled = largeScope.stream().filter(hit -> expected.get(hit.queryOrdinal()).contains(hit.chunkId())).count();
+   System.out.println("adaptive_scope_vector_benchmark queries=10 Recall@10=" + (recalled / 100.0));
+   assertThat(recalled).isGreaterThanOrEqualTo(90);
    db.tx.executeWithoutResult(tx->{
     db.jdbc.execute("SET LOCAL enable_seqscan=off");
     String plan=String.join("\n",db.jdbc.queryForList("EXPLAIN (ANALYZE, BUFFERS) SELECT chunk_id FROM kb.document_chunk_embedding WHERE embedding_dimension=2560 ORDER BY embedding::halfvec(2560) <=> ?::halfvec(2560) LIMIT 10",String.class,vector(2560)));
@@ -75,6 +93,7 @@ class DualModelHalfvecPostgresTest {
    });
    db.jdbc.update("UPDATE kb.document_ai_grant SET status='REVOKED'");
    assertThat(repo.vectorSearch(org,vector(1024),true,List.of(),null,10,1024,"cloud")).isEmpty();
+   assertThat(repo.batchVectorRank(org, vectorQueries, true, List.of(), documentIds, 10, 2560)).isEmpty();
    repo.clearDocumentEmbeddings(org,doc);repo.updateChunkEmbedding(org,chunk,vector(2560),"qwen");
    assertThat(db.jdbc.queryForObject("SELECT count(*) FROM kb.document_chunk_embedding",Integer.class)).isZero();
   }

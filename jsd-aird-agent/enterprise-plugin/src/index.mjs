@@ -220,7 +220,7 @@ export async function apply(ctx) {
     for(const event of events)projection.push(sessionId,event);
     await drainProjection(sessionId);
   }
-  installSessionLifecycle(ctx, {business,
+  installSessionLifecycle(ctx, {business, executionRoot,
     drain: async sessionId => {
       // Await all already queued business receipts after native cancellation.
       await drainProjection(sessionId);
@@ -818,10 +818,6 @@ export async function apply(ctx) {
           const action = kind === 'edit' ? {kind,content:[{type:'text',text:body.action.text}]} : {kind};
           value = await ctx.sessionController.updateQueue({sessionId,itemId:body.item_id,action});
         } else if (action === 'authorize') {
-          if (body.purpose === 'rewind-query') {
-            const resolved = await ctx.sessionController.resolveAgent(sessionId);
-            if ('error' in resolved) throw resolved.error;
-          }
           value = {allowed:true};
         } else if (action === 'state') {
           await reconcileRunSession(sessionId);

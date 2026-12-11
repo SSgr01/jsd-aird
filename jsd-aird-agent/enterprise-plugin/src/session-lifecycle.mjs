@@ -1,13 +1,15 @@
 import { symbols } from '../../../vendor/deepseek-harness/vendor/cordis/lib/index.js';
-import { RemoteError } from '../../../vendor/deepseek-harness/packages/typert/protocol/lib/index.js';
+import { RemoteError, remoteErrorOf } from '../../../vendor/deepseek-harness/packages/typert/protocol/lib/index.js';
 import { lstat, rm } from 'node:fs/promises';
 import { resolve, isAbsolute } from 'node:path';
+import { executionDirectory } from '../../deepseek/src/paths.mjs';
+import { isInternalSessionId } from '../../deepseek/src/session-policy.mjs';
 
 const raw = service => service?.[symbols.original] ?? service;
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(value);
 
 /** Only enterprise boundaries; the installed plugins own deletion and rewind. */
-export function installSessionLifecycle(ctx, {business, drain, clear}) {
+export function installSessionLifecycle(ctx, {business, drain, clear, executionRoot}) {
   const handles = new Map(), deleting = new Set(), writes = new Map();
   const registry = raw(ctx.agents), cache = raw(ctx.sessionProjectionCache);
   function wrap(service, method, decorate) {
@@ -22,6 +24,21 @@ export function installSessionLifecycle(ctx, {business, drain, clear}) {
       else delete service[method];
     });
   }
+  wrap(raw(ctx.sessionController), 'create', original => async function (request) {
+    try {
+      return await Reflect.apply(original, this, [request]);
+    } catch (error) {
+      const conflict = remoteErrorOf(error);
+      const {sessionId, ...fresh} = request;
+      if (conflict?.code !== 'session/conflict' || !sessionId || isInternalSessionId(sessionId)
+          || conflict.details.sessionId !== sessionId || !conflict.details.existingCwd) throw error;
+      const directories = await Promise.all([conflict.details.existingCwd, conflict.details.requestedCwd]
+        .map(path => executionDirectory(executionRoot, path))).catch(() => undefined);
+      if (!directories || directories[0] !== directories[1]) throw error;
+      // Native reuse compares the saved cwd verbatim. Preserve that session and create a new blank.
+      return Reflect.apply(original, this, [fresh]);
+    }
+  });
   for (const method of ['create','resume']) wrap(registry, method, original => async function (...args) {
     const id = args[0]?.sessionId ?? args[0]?.resumeSessionId;
     if (deleting.has(id)) throw new Error('会话正在删除，请新建会话。');

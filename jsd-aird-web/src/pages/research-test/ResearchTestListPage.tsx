@@ -578,7 +578,7 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `${report ? '综合测试报告' : '测试标准方法'}列表_${dayjs().format('YYYYMMDD_HHmmss')}.csv`;
+      anchor.download = `${report ? '综合测试报告' : '测试标准查看'}列表_${dayjs().format('YYYYMMDD_HHmmss')}.csv`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -696,7 +696,7 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
               查看
             </Button></>}>
             {can('update') && <Button type="link" size="small" onClick={() => void openRename(r)}>
-              重命名
+              {report ? '编辑报告' : '编辑标准'}
             </Button>}
             {can('copy') && <Button type="link" size="small" onClick={() => void copy(r)}>
               复制
@@ -713,7 +713,7 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
                 ).catch((e) => message.error(e instanceof Error ? e.message : '下载失败'))
               }
             >
-              下载
+              {report ? '下载报告' : '下载标准'}
             </Button>}
             {can('delete') && <Popconfirm
               title={`确认删除${report ? '该报告' : '该测试标准'}？`}
@@ -729,7 +729,7 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
                 danger
                 disabled={!['DRAFT', 'RETURNED'].includes(r.status)}
               >
-                删除
+                {report ? '删除报告' : '删除标准'}
               </Button>
             </Popconfirm>}
           </RowActions>
@@ -752,7 +752,7 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
     <section className="research-test-page pm-unified-list-page">
       <header className="page-heading">
         <div>
-          <Typography.Title level={2}>{report ? '综合测试报告' : '测试标准方法'}</Typography.Title>
+          <Typography.Title level={2}>{report ? '综合测试报告' : '测试标准查看'}</Typography.Title>
           <Typography.Text type="secondary">统一管理测试文档、发布版本与审核同步。</Typography.Text>
         </div>
         <div className="pm-page-actions">
@@ -979,7 +979,7 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
                       查看
                     </Button>,
                     ...(can('update') ? [<Button key="rename" type="link" onClick={() => void openRename(r)}>
-                      重命名
+                      编辑标准
                     </Button>] : []),
                     ...(can('copy') ? [<Button key="copy" type="link" onClick={() => void copy(r)}>
                       复制
@@ -993,7 +993,7 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
                         )
                       }
                     >
-                      下载
+                      下载标准
                     </Button>] : []),
                     ...(can('delete') ? [<Popconfirm
                       key="delete"
@@ -1009,7 +1009,7 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
                         danger
                         disabled={!['DRAFT', 'RETURNED'].includes(r.status)}
                       >
-                        删除
+                        删除标准
                       </Button>
                     </Popconfirm>] : []),
                   ]}
@@ -1463,13 +1463,13 @@ function ResearchTestReportCard({
           查看
         </Button>
         {canUpdate && <Button type="link" onClick={onRename}>
-          重命名
+          编辑报告
         </Button>}
         {canCopy && <Button type="link" onClick={onCopy}>
           复制
         </Button>}
         {canDownload && <Button type="link" onClick={onExport}>
-          下载
+          下载报告
         </Button>}
         {canDelete && <Popconfirm
           title="确认删除该报告？"
@@ -1480,7 +1480,7 @@ function ResearchTestReportCard({
           onConfirm={onDelete}
         >
           <Button type="link" danger disabled={!['DRAFT', 'RETURNED'].includes(row.status)}>
-            删除
+            删除报告
           </Button>
         </Popconfirm>}
       </div>

@@ -84,17 +84,13 @@ it('skips an unchanged draft save and confirms the already saved revision direct
   expect(editor.mounts).toBe(1);
 });
 
-it('initializes a read-only workbook once after its projection arrives', async () => {
+it('opens a published workbook for editing without waiting for a read-only projection', async () => {
   const source = detail('COMPLETED');
   api.getExperiment.mockResolvedValue(source);
-  let resolve!: (value: unknown) => void;
-  api.getExperimentPresentation.mockReturnValue(new Promise(done => { resolve = done; }));
   mount();
-  await waitFor(() => expect(api.getExperimentPresentation).toHaveBeenCalledTimes(1));
-  expect(editor.mounts).toBe(0);
-  await act(async () => { resolve({ snapshot: structuredClone(source.editModel.documentSnapshot), locationMap: {} }); });
-  await screen.findByRole('button', { name: '修改数据' });
+  await screen.findByRole('button', { name: /保存草稿/ });
   expect(editor.mounts).toBe(1);
+  expect(api.getExperimentPresentation).not.toHaveBeenCalled();
 });
 
 it('uses workflow responses through submit, approve and publish while projection loads independently', async () => {

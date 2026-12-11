@@ -562,7 +562,6 @@ public class ProductionUploadService {
     @Transactional
     public ProductionUploadRepository.UploadView rename(UUID id, RenameCommand command) {
         var actor = ActorContext.required();
-        requireEditable(id);
         getViewable(id);
         if (!StringUtils.hasText(command.productionName())) {
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "生产单名称不能为空");
@@ -588,8 +587,8 @@ public class ProductionUploadService {
     public void saveBatch(java.util.List<SaveDraftCommand> records) {
         var actor = ActorContext.required();
         for (var record : records) {
-            requireEditable(record.id());
             if (record.workbookSnapshot() != null) {
+                requireEditable(record.id());
                 validateWorkbookSnapshot(get(record.id()), record.workbookSnapshot());
                 repository.saveDraft(actor.organizationId(), actor.userId(), record.id(),
                                 record.workbookSnapshot(), record.lockVersion())

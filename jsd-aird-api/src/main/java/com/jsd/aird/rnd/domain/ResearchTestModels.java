@@ -12,7 +12,7 @@ public final class ResearchTestModels {
     public enum Type { REPORT, STANDARD }
     public enum Status {
         DRAFT, PENDING_REVIEW, RETURNED, APPROVED, PUBLISHED, ARCHIVED;
-        public boolean editable() { return this == DRAFT || this == RETURNED; }
+        public boolean editable() { return this == DRAFT || this == RETURNED || this == PUBLISHED; }
     }
 
     public record Summary(UUID id, Type recordType, String businessNo, String name, String category,

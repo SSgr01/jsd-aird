@@ -33,10 +33,9 @@ class ResearchTestConsistencyTest {
         assertConflict(()->repository.transition(org,id,12,Status.PUBLISHED,null,actor,"publisher"),ApiErrorCode.RESOURCE_CONFLICT);
         verify(jdbc,never()).update(anyString(),any(Object[].class));
     }
-    @Test void publicationCannotBeEditedThroughTheRenameEndpoint(){
-        when(summary.status()).thenReturn(Status.PUBLISHED);
-        assertConflict(()->repository.rename(org,id,"rename","R-1","owner",null,null,null,null,null,null,null,null,12,actor,"editor"),ApiErrorCode.RESOURCE_CONFLICT);
-        verify(jdbc,never()).update(anyString(),any(Object[].class));
+    @Test void publishedRecordsRemainEditable(){
+        assertThat(Status.PUBLISHED.editable()).isTrue();
+        assertThat(Status.ARCHIVED.editable()).isFalse();
     }
     private void assertConflict(org.assertj.core.api.ThrowableAssert.ThrowingCallable action,ApiErrorCode code){
         assertThatThrownBy(action).isInstanceOfSatisfying(ApiException.class,error->assertThat(error.errorCode()).isEqualTo(code));

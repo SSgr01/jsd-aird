@@ -43,7 +43,7 @@ const text: Record<string, string> = {
   PUBLISHED: '已发布',
   ARCHIVED: '已归档',
 };
-const editableStatuses = ['DRAFT', 'RETURNED'];
+const editableStatuses = ['DRAFT', 'RETURNED', 'PUBLISHED'];
 function resolveReturnTo(state: unknown, fallback: string) {
   if (typeof state !== 'object' || state === null || !('returnTo' in state)) return fallback;
   const value = (state as { returnTo?: unknown }).returnTo;
@@ -410,7 +410,7 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
           </Button>
           <span className="workspace-title-block">
             <Typography.Text type="secondary" className="workspace-breadcrumb">
-              研发测试中心 / {type === 'REPORT' ? '综合测试报告' : '测试标准方法'}
+              研发测试中心 / {type === 'REPORT' ? '综合测试报告' : '测试标准'}
             </Typography.Text>
             <Typography.Text strong>{detail.summary.name}</Typography.Text>
           </span>
@@ -440,7 +440,7 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
             loading={saveState === 'SAVING'}
             onClick={() => void save()}
           >
-            保存草稿
+            保存
           </Button>}
           {canSubmit && ['DRAFT', 'RETURNED'].includes(detail.summary.status) && (
             <Button

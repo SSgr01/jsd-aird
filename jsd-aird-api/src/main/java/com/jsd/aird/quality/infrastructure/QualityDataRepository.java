@@ -166,6 +166,7 @@ public class QualityDataRepository implements QualityDataStore {
         }catch(DuplicateKeyException e){throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,"编号不能为空或重复");}
     }
     public RecordView rename(UUID org,UUID user,UUID id,String displayName,String businessNo,UUID projectId,String projectName,UUID stageId,String stageName,UUID taskId,String taskName,JsonNode dataPatch,long version){
+        var before=record(org,id);
         String no=businessNo==null||businessNo.isBlank()?null:businessNo.trim();
         String patch=dataPatch!=null&&dataPatch.isObject()&&!dataPatch.isEmpty()?dataPatch.toString():null;
         try{
@@ -176,7 +177,13 @@ public class QualityDataRepository implements QualityDataStore {
                 updated=jdbc.update("UPDATE quality.data_record SET display_name=?,business_no=coalesce(?,business_no),data_jsonb=coalesce(data_jsonb,'{}'::jsonb) || ?::jsonb,project_id=?,project_name=?,stage_id=?,stage_name=?,task_id=?,task_name=?,updated_by=?,lock_version=lock_version+1,updated_at=now() WHERE organization_id=? AND id=? AND lock_version=? AND deleted=false",displayName,no,patch,projectId,projectName,stageId,stageName,taskId,taskName,user,org,id,version);
             }
             if(updated==0) throw new ApiException(ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,"品管数据已被其他用户修改");
-            return record(org,id);
+            var saved=record(org,id);
+            if("PUBLISHED".equals(before.workflowStatus())){
+                var next=jdbc.queryForObject("SELECT coalesce(max(version_no),0)+1 FROM quality.data_record_version WHERE organization_id=? AND record_id=?",Integer.class,org,id);
+                insertVersion(org,user,id,next,saved.businessNo(),saved.data(),saved.workbookSnapshot(),saved.lockVersion(),"PUBLISH");
+                return record(org,id);
+            }
+            return saved;
         }catch(DuplicateKeyException e){
             throw new ApiException(ApiErrorCode.RESOURCE_CONFLICT,"编号不能为空或重复");
         }

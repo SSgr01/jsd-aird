@@ -50,7 +50,7 @@ import {
   type ProjectStage,
   type ProjectTask,
 } from '@/services/project/project-api';
-import { downloadBlob, fetchFileBlob } from '@/services/files/file-api';
+import { downloadBlob } from '@/services/files/file-api';
 import {
   qualityApi,
   type QualityCategory,
@@ -761,14 +761,14 @@ export function QualityDataPage() {
     openRename(chosen[0]!);
   };
   const downloadRow = async (row: QualityRecord) => {
-    if (row.newRow || editing || !row.sourceFileId) return;
+    if (row.newRow || editing) return;
     setDownloadingId(row.id);
     try {
-      const blob = await fetchFileBlob(row.sourceFileId);
-      downloadBlob(blob, row.sourceFileName || row.displayName || row.businessNo || '品管原文');
-      msg.success('原文已下载');
+      const blob = await qualityApi.exportRecord(row.id);
+      downloadBlob(blob, `${row.displayName || row.businessNo || '品管数据'}.xlsx`);
+      msg.success('品管数据已下载');
     } catch (error) {
-      msg.error(error instanceof Error ? error.message : '原文下载失败');
+      msg.error(error instanceof Error ? error.message : '品管数据下载失败');
     } finally {
       setDownloadingId(undefined);
     }
@@ -901,8 +901,8 @@ export function QualityDataPage() {
           <Button type="link" onClick={() => openRecord(row.id)}>
             查看
           </Button>
-          {can('update') && row.workflowStatus !== 'PUBLISHED' && <Button type="link" disabled={editing} onClick={() => openRename(row)}>
-            重命名
+          {can('update') && <Button type="link" disabled={editing} onClick={() => openRename(row)}>
+            编辑
           </Button>}
           {can('create') && typeId === 'record' && textValue(row.data.judgement) === '不合格' && (
             <Button
@@ -920,12 +920,12 @@ export function QualityDataPage() {
           {can('download') && <Button
             type="link"
             loading={downloadingId === row.id}
-            disabled={!row.sourceFileId || row.newRow || editing || (downloadingId !== undefined && downloadingId !== row.id)}
+            disabled={row.newRow || editing || (downloadingId !== undefined && downloadingId !== row.id)}
             onClick={() => void downloadRow(row)}
           >
             下载
           </Button>}
-          {can('delete') && row.workflowStatus !== 'PUBLISHED' && <Popconfirm
+          {can('delete') && <Popconfirm
             title="确认删除该品管数据？"
             description="删除后数据将从列表中隐藏。"
             okText="删除"
@@ -933,7 +933,7 @@ export function QualityDataPage() {
             okButtonProps={{ danger: true }}
             onConfirm={() => { void deleteRecord(row); }}
           >
-            <Button type="link" danger>删除</Button>
+            <Button type="link" danger disabled={['已签发', '有效', '已关闭', '已归档'].includes(textValue(row.data.status))} title="正式质量记录需走受控作废流程">删除</Button>
           </Popconfirm>}
         </div>
       </article>
@@ -1402,13 +1402,13 @@ export function QualityDataPage() {
                         <RowActions primary={<><Button type="link" size="small" onClick={() => openRecord(r.id)}>
                             查看
                           </Button></>}>
-                          {can('update') && r.workflowStatus !== 'PUBLISHED' && <Button
+                          {can('update') && <Button
                             type="link"
                             size="small"
                             disabled={r.newRow || editing}
                             onClick={() => openRename(r)}
                           >
-                            重命名
+                            编辑
                           </Button>}
                           {can('create') && typeId === 'record' &&
                             textValue(r.data.judgement) === '不合格' &&
@@ -1433,12 +1433,12 @@ export function QualityDataPage() {
                             type="link"
                             size="small"
                             loading={downloadingId === r.id}
-                            disabled={!r.sourceFileId || r.newRow || editing || (downloadingId !== undefined && downloadingId !== r.id)}
+                            disabled={r.newRow || editing || (downloadingId !== undefined && downloadingId !== r.id)}
                             onClick={() => void downloadRow(r)}
                           >
                             下载
                           </Button>}
-                          {can('delete') && r.workflowStatus !== 'PUBLISHED' && <Popconfirm
+                          {can('delete') && <Popconfirm
                             title="确认删除该品管数据？"
                             description="删除后数据将从列表中隐藏。"
                             okText="删除"
@@ -1451,7 +1451,8 @@ export function QualityDataPage() {
                               size="small"
                               danger
                               icon={typeId === 'standard' ? undefined : <DeleteOutlined />}
-                              disabled={r.newRow || editing}
+                              disabled={r.newRow || editing || ['已签发', '有效', '已关闭', '已归档'].includes(textValue(r.data.status))}
+                              title="正式质量记录需走受控作废流程"
                             >
                               删除
                             </Button>

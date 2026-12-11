@@ -239,7 +239,7 @@ export function ExperimentWorkspacePage({
   const isDesktop = useDesktopEditing();
   // 只读状态与自动保存共用同一判定，避免两处条件漂移。
   const statusLocked =
-    !detail || ['COMPLETED', 'VOIDED', 'PENDING_REVIEW', 'APPROVED'].includes(detail.summary.status);
+    !detail || ['VOIDED', 'PENDING_REVIEW', 'APPROVED'].includes(detail.summary.status);
 
   const beginLoad = useWorkspaceLoadGeneration();
   // Status changes do not change business content. Keep the live editor mounted
@@ -309,7 +309,7 @@ export function ExperimentWorkspacePage({
         writeWorkbookInstance(initialSnapshot, verified);
         nextModel.documentSnapshot = initialSnapshot;
       }
-      const editable = !['COMPLETED', 'VOIDED', 'PENDING_REVIEW', 'APPROVED'].includes(d.summary.status);
+      const editable = !['VOIDED', 'PENDING_REVIEW', 'APPROVED'].includes(d.summary.status);
       // Mount once with the final read-only projection. Mounting the source
       // first destroys and recreates Univer when this request finishes.
       let initialPresentation: Awaited<ReturnType<typeof getExperimentPresentation>> | undefined;
@@ -978,7 +978,7 @@ export function ExperimentWorkspacePage({
         importDataReview: updated.editModel.importDataReview,
       }));
       setTemplateReview(current => current ? { ...current, confirmed: Boolean(updated.editModel.templateDataReview?.confirmed) } : current);
-      if (['COMPLETED', 'VOIDED', 'PENDING_REVIEW', 'APPROVED'].includes(updated.summary.status)) {
+      if (['VOIDED', 'PENDING_REVIEW', 'APPROVED'].includes(updated.summary.status)) {
         setView('preview');
         if (labDefinition(editModel.documentSnapshot ?? snapshot) && !presentationSnapshot) void loadPresentation(updated);
       }

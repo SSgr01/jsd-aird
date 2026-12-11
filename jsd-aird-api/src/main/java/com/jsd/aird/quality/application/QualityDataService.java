@@ -495,8 +495,7 @@ public class QualityDataService {
         return Set.of("已签发", "有效", "已关闭", "已归档").contains(status);
     }
     private void requireEditable(QualityDataStore.RecordView record) {
-        if ("PUBLISHED".equals(record.workflowStatus()) || "SUBMITTED".equals(record.workflowStatus())
-                || "APPROVED".equals(record.workflowStatus()))
+        if ("SUBMITTED".equals(record.workflowStatus()) || "APPROVED".equals(record.workflowStatus()))
             throw new ApiException(ApiErrorCode.REVIEW_STATE_CONFLICT, "当前品管数据已锁定，请创建修订后修改");
     }
     public record RecordInput(UUID id,String businessNo,JsonNode data,JsonNode workbookSnapshot,

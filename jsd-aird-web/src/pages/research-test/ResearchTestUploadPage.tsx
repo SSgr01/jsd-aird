@@ -332,7 +332,7 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
         breadcrumbs={[{ title: '研发测试中心' }, { title: standard ? '测试标准上传' : '报告上传' }]}
         title={standard ? '测试标准上传' : '报告上传'}
         description={`${standard ? '测试方法' : 'Excel 报告'}按原文档格式打开；图片自动调用 OCR 转为可维护的 Excel 草稿，原始文件和项目关联信息会完整保留。`}
-        headerActions={<Button type="primary" onClick={() => navigate(`/research-test/${standard ? 'standards' : 'reports'}`)}>{standard ? '测试标准方法列表' : '报告列表'}</Button>}
+        headerActions={<Button type="primary" onClick={() => navigate(`/research-test/${standard ? 'standards' : 'reports'}`)}>{standard ? '测试标准查看列表' : '报告列表'}</Button>}
         leftTitle="基础分类"
         classification={
           <Form layout="vertical" component={false}>

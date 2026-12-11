@@ -40,14 +40,13 @@ class QualityConsistencyTest {
         conflict(()->service.deleteBatch(List.of(new QualityDataService.RecordVersion(id,13L),new QualityDataService.RecordVersion(other,3L))));
         verify(repository,never()).softDeleteOne(any(),any(),anyLong());
     }
-    @Test void publishedRecordRequiresRevisionBeforeEditing(){
+    @Test void publishedRecordCanUpdateMetadataAndBeDeleted(){
         when(current.workflowStatus()).thenReturn("PUBLISHED");
-        when(repository.createRevision(org,actor,id,13)).thenReturn(current);
-        assertThatThrownBy(()->service.rename(id,new QualityDataService.RenameCommand(13,"new",null,null,null,null,null,null,null,null)))
-                .isInstanceOf(ApiException.class).hasMessageContaining("创建修订");
-        verify(repository,never()).rename(any(),any(),any(),any(),any(),any(),any(),any(),any(),any(),any(),any(),anyLong());
-        service.createRevision(id,13);
-        verify(repository).createRevision(org,actor,id,13);
+        when(repository.rename(eq(org),eq(actor),eq(id),eq("new"),isNull(),isNull(),isNull(),isNull(),isNull(),isNull(),isNull(),isNull(),eq(13L))).thenReturn(current);
+        service.rename(id,new QualityDataService.RenameCommand(13,"new",null,null,null,null,null,null,null,null));
+        verify(repository).rename(eq(org),eq(actor),eq(id),eq("new"),isNull(),isNull(),isNull(),isNull(),isNull(),isNull(),isNull(),isNull(),eq(13L));
+        service.deleteRecord(id,13);
+        verify(repository).softDeleteOne(org,id,13);
     }
     @Test void draftCannotCreateRevision(){
         when(current.workflowStatus()).thenReturn("NOT_SUBMITTED");

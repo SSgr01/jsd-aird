@@ -39,14 +39,14 @@ class ExperimentStatusTest {
     }
 
     @Test
-    void locksSubmittedAndTerminalVersionsAgainstInPlaceEditing() {
+    void locksReviewAndVoidedVersionsAgainstInPlaceEditing() {
         assertThat(ExperimentStatus.DRAFT.isEditable()).isTrue();
         assertThat(ExperimentStatus.PENDING.isEditable()).isTrue();
         assertThat(ExperimentStatus.IN_PROGRESS.isEditable()).isTrue();
         assertThat(ExperimentStatus.RETURNED.isEditable()).isTrue();
         assertThat(ExperimentStatus.PENDING_REVIEW.isEditable()).isFalse();
         assertThat(ExperimentStatus.APPROVED.isEditable()).isFalse();
-        assertThat(ExperimentStatus.COMPLETED.isEditable()).isFalse();
+        assertThat(ExperimentStatus.COMPLETED.isEditable()).isTrue();
         assertThat(ExperimentStatus.VOIDED.isEditable()).isFalse();
     }
 }

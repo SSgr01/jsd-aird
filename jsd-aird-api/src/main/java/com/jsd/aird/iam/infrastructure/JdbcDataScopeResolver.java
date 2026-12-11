@@ -158,6 +158,21 @@ public class JdbcDataScopeResolver implements DataScopeResolver {
                     : ResolvedDataScope.deny(scope, "TARGET_NOT_SELECTED");
         }
         var resourceType = check.resourceType() == null ? "" : check.resourceType().toUpperCase(Locale.ROOT);
+        if ("PROJECT".equals(resourceType)
+                && Set.of("project.list.view", "project.view").contains(check.permissionCode())
+                && Set.of("SELF", "CREATOR", "OWNER", "MANAGER", "PARTICIPANT", "PROJECT_GROUP", "DEPARTMENT")
+                    .contains(scope)) {
+            var related = exists("""
+                    SELECT EXISTS (SELECT 1 FROM mdm.project p
+                      WHERE p.organization_id = ? AND p.id = ? AND p.deleted = false
+                        AND (p.created_by::text = CAST(? AS text) OR p.owner_user_id = ? OR EXISTS (
+                          SELECT 1 FROM iam.project_member pm
+                          WHERE pm.organization_id = p.organization_id AND pm.project_id = p.id
+                            AND pm.user_id = ?)))
+                    """, new Object[]{check.organizationId(), check.resourceId(), check.userId(),
+                    check.userId(), check.userId()}, scope, "NOT_PROJECT_PARTICIPANT");
+            if (related.allowed() || !"DEPARTMENT".equals(scope)) return related;
+        }
         return switch (scope) {
             case "DEPARTMENT" -> department(resourceType, check);
             case "SELF", "CREATOR" -> self(resourceType, check);

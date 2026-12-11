@@ -6,6 +6,7 @@ import { useListPageBounds } from '@/services/query/use-list-page-bounds';
 import { useBusinessQuery } from '@/services/query/use-business-query';
 import { useListKeyword, useListUrl } from '@/services/query/use-list-url';
 import { useProjectOwnerOptions } from './useProjectOwnerOptions';
+import { ProjectTeamMemberSelect } from './ProjectTeamMemberSelect';
 import {
   AppstoreOutlined,
   DeleteOutlined,
@@ -811,16 +812,7 @@ export function ProjectListPage() {
                 <InputNumber min={0} precision={0} style={{ width: '100%' }} placeholder="请输入团队人数" />
               </Form.Item>
               <Form.Item name="teamMembers" label="团队成员">
-                <Select
-                  mode="tags"
-                  placeholder="输入姓名后按回车"
-                  tokenSeparators={[',', '，', '\n']}
-                  style={{ width: '100%' }}
-                  allowClear
-                  // 与项目详情页一致：关闭候选下拉，避免已存在的同名成员被当成“已选中项”，
-                  // 回车时触发 rc-select 的“再选一次=取消选中”而把成员删掉。
-                  open={false}
-                />
+                <ProjectTeamMemberSelect users={ownerCandidates.users} loading={ownerCandidates.loading} error={ownerCandidates.error} />
               </Form.Item>
             </div>
             <div className="pm-form-desc">

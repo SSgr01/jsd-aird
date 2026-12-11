@@ -18,12 +18,12 @@ public interface ProjectMapper {
         "p.created_at createdAt, p.updated_at updatedAt, p.owner_user_id ownerUserId, " +
         "p.customer_requirements customerRequirements FROM mdm.project p ";
 
+    String RELATED_TO_USER = "(p.created_by::text = CAST(#{scopeUserId} AS text) OR p.owner_user_id = #{scopeUserId} OR EXISTS (SELECT 1 FROM iam.project_member pm WHERE pm.organization_id=p.organization_id AND pm.project_id=p.id AND pm.user_id=#{scopeUserId}))";
+
     String SCOPE_FILTER = "<choose>" +
         "<when test='scopeType == &quot;ALL&quot; or scopeType == &quot;ORG&quot;'></when>" +
-        "<when test='scopeType == &quot;SELF&quot; or scopeType == &quot;CREATOR&quot;'> AND p.created_by::text = CAST(#{scopeUserId} AS text)</when>" +
-        "<when test='scopeType == &quot;DEPARTMENT&quot;'> AND p.department_id IN (WITH RECURSIVE descendants AS (SELECT department_id AS id FROM iam.app_user WHERE id=#{scopeUserId} AND organization_id=p.organization_id UNION ALL SELECT child.id FROM iam.department child JOIN descendants parent ON child.parent_id=parent.id WHERE child.organization_id=p.organization_id) SELECT id FROM descendants)</when>" +
-        "<when test='scopeType == &quot;OWNER&quot; or scopeType == &quot;MANAGER&quot;'> AND EXISTS (SELECT 1 FROM iam.resource_owner_identity roi WHERE roi.organization_id=p.organization_id AND roi.resource_type='PROJECT' AND roi.resource_id=p.id AND roi.user_id=#{scopeUserId} AND roi.relation_type=#{scopeType})</when>" +
-        "<when test='scopeType == &quot;PARTICIPANT&quot; or scopeType == &quot;PROJECT_GROUP&quot;'> AND EXISTS (SELECT 1 FROM iam.project_member pm WHERE pm.organization_id=p.organization_id AND pm.project_id=p.id AND pm.user_id=#{scopeUserId})</when>" +
+        "<when test='scopeType == &quot;SELF&quot; or scopeType == &quot;CREATOR&quot; or scopeType == &quot;OWNER&quot; or scopeType == &quot;MANAGER&quot; or scopeType == &quot;PARTICIPANT&quot; or scopeType == &quot;PROJECT_GROUP&quot;'> AND " + RELATED_TO_USER + "</when>" +
+        "<when test='scopeType == &quot;DEPARTMENT&quot;'> AND (p.department_id IN (WITH RECURSIVE descendants AS (SELECT department_id AS id FROM iam.app_user WHERE id=#{scopeUserId} AND organization_id=p.organization_id UNION ALL SELECT child.id FROM iam.department child JOIN descendants parent ON child.parent_id=parent.id WHERE child.organization_id=p.organization_id) SELECT id FROM descendants) OR " + RELATED_TO_USER + ")</when>" +
         "<when test='(scopeType == &quot;SELECTED&quot; or scopeType == &quot;PROJECT&quot;) and scopeTargetIds != null and scopeTargetIds.size() > 0'> AND (p.created_by::text = CAST(#{scopeUserId} AS text) OR p.id IN <foreach collection='scopeTargetIds' item='scopeId' open='(' separator=',' close=')'>#{scopeId,jdbcType=OTHER}</foreach>)</when>" +
         "<otherwise> AND 1=0</otherwise></choose>";
 
@@ -31,7 +31,7 @@ public interface ProjectMapper {
     // 两个边界都必须落在 start_date 上。此前下界误用 end_date 匹配，未填写结束日期（end_date 为 null）
     // 的项目会被整体过滤掉，表现为按日期查询时列表为空。
     String FILTERS = "<if test='organizationId != null'> AND p.organization_id = #{organizationId}</if>" +
-        "<choose><when test='mine'> AND p.owner_user_id = #{scopeUserId}</when><otherwise>" + SCOPE_FILTER + "</otherwise></choose>" +
+        "<choose><when test='mine'> AND " + RELATED_TO_USER + "</when><otherwise>" + SCOPE_FILTER + "</otherwise></choose>" +
         "<if test='keyword != null'> AND (p.name ILIKE concat('%',#{keyword},'%') " +
         "OR p.project_code ILIKE concat('%',#{keyword},'%') OR p.partner_name ILIKE concat('%',#{keyword},'%') " +
         "OR p.owner ILIKE concat('%',#{keyword},'%'))</if>" +

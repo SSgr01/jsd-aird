@@ -1,3 +1,5 @@
+import { isInternalSessionId } from './session-policy.mjs';
+
 const archivePrefix = '/api/michengai/dsh-archive-manager/';
 const rewindPaths = new Set(['/api/dsh-rewind/preview','/api/dsh-rewind/candidates']);
 const refuse = () => { throw Object.assign(new Error('PLUGIN_REQUEST_DENIED'), {status:403}); };
@@ -10,6 +12,7 @@ export function checkPluginRequest(path, method, body) {
   if (rewindPaths.has(path)) {
     if (method !== 'POST' || !body || typeof body.sessionId !== 'string'
       || !/^[A-Za-z0-9_-]{1,200}$/.test(body.sessionId)
+      || isInternalSessionId(body.sessionId)
       || Object.keys(body).some(key => !['sessionId','seq'].includes(key))
       || path.endsWith('/preview') && (!Number.isSafeInteger(body.seq) || body.seq < 0)) refuse();
     return body.sessionId;

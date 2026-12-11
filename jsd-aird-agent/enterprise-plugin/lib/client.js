@@ -2580,26 +2580,29 @@ function createMultiFileTranslation(React, Select) {
     const {IconDownloadOutlineRegular, Tooltip} = require('@deepseek-ai/dsh-client-ui-primitives');
     const {tab} = useTabInfo(), root = useRef(null);
     const url = originalUrl(decode(tab.navigation.address.split('/').at(-1)));
-    const address = url?.href, page = Number(new URLSearchParams(url?.hash.slice(1)).get('page')) || 1;
-    const [content, setContent] = useState(null), [error, setError] = useState('');
-    const [fileTranslation, setFileTranslation] = useState(null);
+    const address = url?.href;
     const target = new URLSearchParams(url?.hash.slice(1));
+    const requestedPage = Number(target.get('page'));
+    const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    const [content, setContent] = useState(null), [error, setError] = useState('');
+    const [pdfInfo, setPdfInfo] = useState(null);
+    const [fileTranslation, setFileTranslation] = useState(null);
     const initialLanguages = {sourceLanguage:target.get('sourceLanguage'),targetLanguage:target.get('targetLanguage')};
     const opensTranslation = knowledgePdfPath(url?.pathname) && target.get('translation') === '1' &&
       Object.hasOwn(pdfLanguages,initialLanguages.sourceLanguage) && Object.hasOwn(pdfLanguages,initialLanguages.targetLanguage) &&
       initialLanguages.sourceLanguage !== initialLanguages.targetLanguage;
     const [location, setLocation] = useState(null);
-    const [translationView, setTranslationView] = useState(()=>opensTranslation ? {
-      endpoint:translationEndpoint(url.pathname.replace(/\/content$/, '/pdf-translation/')+page,initialLanguages),
-      mode:'translated',
-    } : null);
+    const initialEndpoint = opensTranslation
+      ? translationEndpoint(url.pathname.replace(/\/content$/, '/pdf-translation/')+page, initialLanguages) : null;
+    const [translationView, setTranslationView] = useState(()=>initialEndpoint ? {endpoint:initialEndpoint, mode:'translated'} : null);
     const [selectedLanguages, setSelectedLanguages] = useState(()=>opensTranslation ? {address,languages:initialLanguages} : null);
     const [openRange, setOpenRange] = useState(false);
     const originalPane = useRef(null), translatedPane = useRef(null);
     const readingPosition = useRef(null), syncedScroll = useRef(new WeakMap());
     const [translated, setTranslated] = useState({});
     const [translationLoad, setTranslationLoad] = useState(0);
-    const currentPage = location?.address === address ? location.page : page;
+    const pageCount = pdfInfo?.content === content ? pdfInfo?.pageCount : null;
+    const currentPage = location?.address === address ? location.page : Math.min(page, pageCount ?? page);
     const knowledgePdf = knowledgePdfPath(url?.pathname);
     const linkedFileTranslation = fileTranslation?.address === address ? fileTranslation.href : null;
     const readingAddress = knowledgePdf ? (() => {
@@ -2687,18 +2690,28 @@ function createMultiFileTranslation(React, Select) {
       return () => {controller.abort(); if (imageUrl) URL.revokeObjectURL(imageUrl);};
     }, [readingAddress]);
     useEffect(() => {
-      if (!content || !root.current || !tab.visible) return;
+      setLocation(null);
+      setTranslationView(initialEndpoint ? {endpoint:initialEndpoint, mode:'translated'} : null);
+      readingPosition.current = null;
+    }, [address, initialEndpoint, tab.navigation.revision]);
+    useEffect(() => {
+      if (content?.kind !== 'bytes' || !root.current || !tab.visible) return;
       const node = root.current;
       const locate = () => {
-        const target = originalPane.current?.querySelector('[data-pdf-page="'+page+'"]');
-        if (!target) return;
+        const pages = originalPane.current?.querySelectorAll('[data-pdf-page]');
+        if (!pages?.length) return;
+        const pageCount = pages.length;
+        setPdfInfo(previous => previous?.content === content && previous.pageCount === pageCount
+          ? previous : {content, pageCount});
+        const target = pages[Math.min(page, pageCount) - 1];
+        if (!target || originalPane.current.hidden) return;
         target.scrollIntoView({block:'start'});
         if (target.querySelector('canvas')?.closest('[hidden]') === null) observer.disconnect();
       };
       const observer = new MutationObserver(locate);
       observer.observe(node,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
       locate(); return () => observer.disconnect();
-    }, [content, page, tab.visible]);
+    }, [content, page, tab.visible, tab.navigation.revision]);
     const scrollport = pane => pane.current?.querySelector('[data-document-zoom-scrollport]');
     function pageOffset(port, pageNumber) {
       const target = port.querySelector('[data-pdf-page="'+pageNumber+'"]');
@@ -2822,7 +2835,8 @@ function createMultiFileTranslation(React, Select) {
       content?.kind === 'image' ? '下载此页图片' : '下载原文件';
     return h('section',{ref:root,className:'jsd-original'},
       h('div',{className:'jsd-original-toolbar'},h('span',null,
-        linkedFileTranslation ? '原文' : (content?.kind === 'image' ? '原文 · 第 ' : 'PDF 第 ')+currentPage+' 页'),
+        linkedFileTranslation ? '原文' : content?.kind === 'image' ? '原文 · 第 '+currentPage+' 页' :
+          'PDF 第 '+currentPage+' 页'+(pageCount ? ' / 共 '+pageCount+' 页' : '')),
         endpoint && translationState === 'TRANSLATED' && h('div',{className:'jsd-translation-modes',role:'group','aria-label':'阅读模式'},
             h('button',{key:'original',type:'button',className:'jsd-pdf-mode-button',
               title:'原文 · '+sourceLanguage.name,'aria-label':'原文 · '+sourceLanguage.name,

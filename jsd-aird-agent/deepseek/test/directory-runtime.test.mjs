@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, mkdir, rm, symlink, writeFile, realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createRequire} from 'node:module';
@@ -15,22 +15,30 @@ import {composeEntries} from '../../../vendor/deepseek-harness/packages/boot/app
 import * as Instructions from '../../enterprise-plugin/src/instruction-runtime.mjs';
 import {installTaskDirectories,ensureTaskDirectory} from '../../enterprise-plugin/src/task-directories.mjs';
 import EnterpriseWorkingDirectory from '../../enterprise-plugin/src/working-directory.mjs';
+import {browserPath} from '../src/path-view.mjs';
+import {executionDirectory} from '../src/paths.mjs';
 
 const require=createRequire(new URL('../../../vendor/deepseek-harness/packages/session/working-directory/package.json',import.meta.url));
 const {Context}=await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')).href);
 
 test('the mounted enterprise directory service unifies native context, tools, restored state and sandbox transfers', async t=>{
-  const root=await mkdtemp(join(tmpdir(),'aird-directory-runtime-'));
+  const storage=await mkdtemp(join(tmpdir(),'aird-directory-runtime-'));
+  const physical=join(storage,'runtime');
+  const oldRelease=join(storage,'old-release'), currentRelease=join(storage,'current-release');
+  await mkdir(join(physical,'owner','default','乳液 工艺'),{recursive:true});
+  for (const alias of [oldRelease,currentRelease]) {
+    await symlink(physical,alias,process.platform==='win32'?'junction':'dir');
+  }
+  const root=join(currentRelease,'owner');
   const previous=process.env.JSD_DSH_EXECUTION_ROOT;
   process.env.JSD_DSH_EXECUTION_ROOT=root;
-  await mkdir(join(root,'default','乳液 工艺'),{recursive:true});
   await writeFile(join(root,'.dsh-workspace-root'),'');
   await writeFile(join(root,'default','AGENTS.md'),'保留所有原始记录。');
   const ctx=new Context();
   t.after(async()=>{
     await ctx.fiber.dispose();
     if(previous===undefined)delete process.env.JSD_DSH_EXECUTION_ROOT;else process.env.JSD_DSH_EXECUTION_ROOT=previous;
-    await rm(root,{recursive:true,force:true});
+    await rm(storage,{recursive:true,force:true});
   });
   await mountAgentLoopTestDependencies(ctx,{systemPrompt:{includeRuntimeContext:false}});
   await ctx.plugin(EnterpriseFileSystem);
@@ -92,9 +100,18 @@ test('the mounted enterprise directory service unifies native context, tools, re
   assert.deepEqual(transferred.files.map(file=>file.path),['default/乳液 工艺/AGENTS.md','default/乳液 工艺/source.txt']);
   // A restored legacy projection may contain a host path; public directory
   // behavior still uses the execution-world path without rewriting history.
-  agent.session.append('working-directory/change',{cwd:join(root,'default')});
+  const historicalPath=join(oldRelease,'owner','default');
+  agent.session.append('working-directory/change',{cwd:historicalPath});
+  assert.equal(browserPath(root,historicalPath),'/workspaces/default');
+  assert.equal(await executionDirectory(root,historicalPath),await realpath(join(physical,'owner','default')));
   assert.deepEqual((await execute({})).value,{cwd:'/workspaces/default'});
   assert.equal(ctx.workingDirectory.get(agent.session),'/workspaces/default');
+  const foreign=join(physical,'foreign');
+  await mkdir(foreign);
+  await symlink(foreign,join(root,'default','linked'),process.platform==='win32'?'junction':'dir');
+  await assert.rejects(executionDirectory(root,join(historicalPath,'linked')),/EXECUTION_DIRECTORY_DENIED/);
+  await assert.rejects(ctx.fs.resolve(join(historicalPath,'linked')),error=>error.code==='FS_SANDBOX_DENIED');
+  await assert.rejects(ctx.fs.resolve(join(oldRelease,'foreign')),error=>error.code==='FS_SANDBOX_DENIED');
   const sibling=await harness.create('directory-sibling',{}, {cwd:join(root,'default')});
   assert.equal(ctx.workingDirectory.get(sibling.session),'/workspaces/default');
 });

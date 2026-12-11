@@ -11,6 +11,9 @@ import com.jsd.aird.iam.api.RecordDataScope;
 
 public interface KnowledgeRepository {
     record ResearchDocument(UUID id, UUID publicationId, UUID versionId, String title) { }
+    default List<ResearchDocument> researchTitleMatches(UUID organizationId, List<String> titles) {
+        return List.of();
+    }
     default List<ResearchDocument> researchDocuments(UUID organizationId, int offset, int limit) {
         throw new UnsupportedOperationException("Authorized research discovery requires published AI document enumeration");
     }
@@ -107,6 +110,10 @@ public interface KnowledgeRepository {
     void cancelPendingVectorJobs(UUID organizationId, UUID documentId);
 
     List<SearchRow> fullTextSearch(UUID organizationId, String query, boolean aiOnly, int limit);
+    default List<SearchRow> searchPublishedTitles(UUID organizationId, List<String> queries,
+                                                  Set<UUID> allowedDocumentIds, int limit) {
+        return searchPublishedMetadata(organizationId, queries, true, List.of(), allowedDocumentIds, limit);
+    }
     default List<SearchRow> searchPublishedMetadata(UUID organizationId, List<String> queries, boolean aiOnly,
                                                     List<UUID> categoryIds, Set<UUID> allowedDocumentIds,
                                                     int limit) {

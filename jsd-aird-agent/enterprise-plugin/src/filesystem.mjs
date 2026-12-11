@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { FileSystem, FsError } from '../../../vendor/deepseek-harness/packages/fs/fs/lib/index.js';
 import { LocalFileSystem } from '../../../vendor/deepseek-harness/packages/fs/fs-local/lib/index.js';
+import { workspaceRelative } from '../../deepseek/src/path-view.mjs';
 
 export const worldRoot = '/workspaces';
 export const sha256 = value => createHash('sha256').update(value).digest('hex');
@@ -47,8 +48,8 @@ export default class EnterpriseFileSystem extends FileSystem {
     let target = resolve(cwd,path);
     // Windows may return a canonical long name for a configured 8.3 path.
     // Normalize that alias before applying the same owner boundary.
-    const alias = relative(this.configuredRoot,target);
-    if (alias !== '..' && !alias.startsWith('..'+sep) && !isAbsolute(alias)) target = resolve(this.root,alias);
+    const alias = workspaceRelative(this.configuredRoot, this.root, target);
+    if (alias !== undefined) target = resolve(this.root, alias);
     const base = this.resourceRoot && this.isResource(target) ? this.resourceRoot : this.root;
     const part = relative(base,target);
     if (part === '..' || part.startsWith('..'+sep) || isAbsolute(part) || part.split(sep).some(p=>/[:\x00-\x1f]/.test(p)||/[. ]$/.test(p))) throw denied();

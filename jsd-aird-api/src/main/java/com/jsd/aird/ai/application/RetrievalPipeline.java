@@ -379,7 +379,10 @@ public class RetrievalPipeline {
             }
             trace.put("candidate_count",handles.size());
             if(!privateMode&&"AUTOMATIC".equals(scope.path("scope_mode").asText()))
-                knowledgeSources.validateWindow(args.path("cursor").asText(null),snapshot.path("trace").path("window_revision").asText());
+                knowledgeSources.validateWindow(args.path("cursor").asText(null),
+                    snapshot.path("trace").path("window_revision").asText(),
+                    snapshot.path("trace").path("title_lookup").asBoolean()
+                        ? snapshot.path("trace").path("effective_query").asText(null) : null);
         } else {
             String query=original;
             if(policy.research.rewrite()&&"auto".equals(mode)) {
@@ -416,7 +419,8 @@ public class RetrievalPipeline {
             trace.put("recall_fusion_ms",rag.elapsedMs(recallStarted));
             var rankStarted=System.nanoTime();
             var ranking=rank(query,ordered,c->com.jsd.aird.ai.api.EvidenceProtocol.evidenceId(mapper.valueToTree(c.source())),
-                com.jsd.aird.kb.api.ResearchKnowledgeFacade.Candidate::text,c->c.score(),policy.research.rerank()&&!literalOnly&&"auto".equals(mode));
+                com.jsd.aird.kb.api.ResearchKnowledgeFacade.Candidate::text,c->c.score(),policy.research.rerank()&&!literalOnly&&"auto".equals(mode)
+                    && !Boolean.TRUE.equals(trace.get("title_match")));
             ordered=ranking.hits();trace.put("reranker",ranking.outcome().status());trace.put("rerank_calls",ranking.outcome().inputCount()>0?1:0);
             trace.put("rerank_ms",rag.elapsedMs(rankStarted));trace.put("rerank_window",Math.min(policy.rerankTop,ordered.size()));
             trace.put("candidate_count",ordered.size());

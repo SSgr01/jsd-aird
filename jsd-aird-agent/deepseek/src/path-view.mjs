@@ -1,5 +1,5 @@
-import {relative, resolve, isAbsolute, sep, basename} from 'node:path';
-import {realpathSync} from 'node:fs';
+import {relative, resolve, isAbsolute, sep, basename, dirname} from 'node:path';
+import {lstatSync, realpathSync} from 'node:fs';
 import {isAssistantSessionId} from './session-policy.mjs';
 
 // The same directory namespace used by the native tools in the Linux sandbox.
@@ -15,6 +15,20 @@ function realPath(path) {
   try { return realpathSync.native(path); } catch { return undefined; }
 }
 
+export function workspaceRelative(configured, canonical, target) {
+  const direct = relativeInside(configured, target) ?? relativeInside(canonical, target);
+  if (direct !== undefined) return direct;
+  // Only recognize aliases above the owner directory. Callers still check
+  // each component inside the owner directory before accessing the filesystem.
+  const ownerName = basename(canonical);
+  for (let candidate = target; candidate !== dirname(candidate); candidate = dirname(candidate)) {
+    if (basename(candidate) !== ownerName || realPath(candidate) !== canonical) continue;
+    try {
+      if (lstatSync(candidate).isDirectory()) return relative(candidate, target);
+    } catch { return undefined; }
+  }
+}
+
 function pathMapper(root) {
   const base = resolve(root);
   const mapped = new Map();
@@ -23,15 +37,8 @@ function pathMapper(root) {
     if (typeof value !== 'string' || !isAbsolute(value)) return value;
     if (mapped.has(value)) return mapped.get(value);
     const target = resolve(value);
-    let part = relativeInside(base, target);
-    if (part === undefined) {
-      canonical ??= realPath(base) ?? base;
-      part = relativeInside(canonical, target);
-      if (part === undefined) {
-        const actual = realPath(target);
-        if (actual !== undefined) part = relativeInside(canonical, actual);
-      }
-    }
+    canonical ??= realPath(base) ?? base;
+    const part = workspaceRelative(base, canonical, target);
     const result = part === undefined ? value : workspacePath + (part ? '/'+part.split(sep).join('/') : '');
     mapped.set(value, result);
     return result;

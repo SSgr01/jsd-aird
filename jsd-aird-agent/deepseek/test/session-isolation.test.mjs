@@ -30,6 +30,7 @@ test('enterprise gates read each logged native preset, never a Host mode, header
     webServer:{register:route=>{routes.set(route.path,route.handler);return ()=>{};}},
     connection:{requestRejection:()=>undefined},logger:{warn:()=>{}},
     effect:fn=>fn(),on:(name,fn)=>events.set(name,fn),
+    inject:()=>{}, // This fixture does not mount the optional Office renderer.
   };
   await apply(ctx);
   assert.equal(workspaceCreations.length,1);

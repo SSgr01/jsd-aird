@@ -720,6 +720,19 @@ public class KnowledgeService implements KnowledgeSearchFacade {
             fallbacks.stream().distinct().toList(),traces,variants.size(),timings),factCandidates);
     }
 
+    @Override
+    public KnowledgeSearchFacade.RecallResult recallTitle(KnowledgeSearchFacade.SearchRequest request) {
+        long started = System.nanoTime();
+        var rows = repository.searchPublishedTitles(request.organizationId(), discoveryQueries(request.query()),
+            request.allowedDocumentIds(), request.options().metadataLimit());
+        var channels = new ArrayList<KnowledgeSearchFacade.RecallChannel>();
+        if (!rows.isEmpty()) phaseChannel(request.organizationId(), "TITLE", request.query(), 1, rows, channels);
+        return new KnowledgeSearchFacade.RecallResult(channels,
+            new KnowledgeSearchFacade.RetrievalTrace("TITLE_MATCH", 0, 0, rows.size(), 0, List.of(),
+                List.of(queryTrace(request.query(), "TITLE", "SUCCEEDED", rows, started, "")),
+                1, Map.of("titleSeedMs", elapsedMs(started))), List.of());
+    }
+
     private boolean hasBudget() { return !Thread.currentThread().isInterrupted() && OperationBudget.remainingMillis() > 0; }
 
     private List<String> metadataQueries(KnowledgeSearchFacade.SearchRequest request) {

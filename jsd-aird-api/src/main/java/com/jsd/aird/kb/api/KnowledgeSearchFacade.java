@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 
 public interface KnowledgeSearchFacade {
+    default RecallResult recallTitle(SearchRequest request) { return recall(request); }
 
     List<SearchHit> search(UUID organizationId, String query, boolean aiOnly, int limit);
 

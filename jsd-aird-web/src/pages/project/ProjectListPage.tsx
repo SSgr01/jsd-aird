@@ -812,7 +812,7 @@ export function ProjectListPage() {
                 <InputNumber min={0} precision={0} style={{ width: '100%' }} placeholder="请输入团队人数" />
               </Form.Item>
               <Form.Item name="teamMembers" label="团队成员">
-                <ProjectTeamMemberSelect users={ownerCandidates.users} loading={ownerCandidates.loading} error={ownerCandidates.error} />
+                <ProjectTeamMemberSelect />
               </Form.Item>
             </div>
             <div className="pm-form-desc">

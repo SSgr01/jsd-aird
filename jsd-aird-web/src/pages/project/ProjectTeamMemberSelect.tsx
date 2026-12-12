@@ -1,16 +1,29 @@
 import { Select } from 'antd';
-import { useMemo } from 'react';
-import type { ProjectOwnerOption } from '@/services/iam/iam-api';
+import { useEffect, useMemo, useState } from 'react';
+import { iamApi, type ProjectOwnerOption } from '@/services/iam/iam-api';
 
 interface Props {
   value?: string[];
   onChange?: (value: string[]) => void;
-  users: ProjectOwnerOption[];
-  loading: boolean;
-  error: boolean;
 }
 
-export function ProjectTeamMemberSelect({ value = [], onChange, users, loading, error }: Props) {
+export function ProjectTeamMemberSelect({ value = [], onChange }: Props) {
+  const [users, setUsers] = useState<ProjectOwnerOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void iamApi.projectMemberOptions().then((items) => {
+      if (active) setUsers(items);
+    }).catch(() => {
+      if (active) setError(true);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
+
   const options = useMemo(() => {
     const names = new Set<string>();
     const available = users.filter((user) => {

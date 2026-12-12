@@ -22,4 +22,9 @@ public class ProjectOwnerOptionsController {
     public ApiResponse<List<ProjectOwnerOptionsService.OwnerOption>> list() {
         return ResponseFactory.success(service.list(ActorContext.required()), RequestIdHolder.currentOrUnknown());
     }
+
+    @GetMapping("/api/v1/iam/project-member-options")
+    public ApiResponse<List<ProjectOwnerOptionsService.OwnerOption>> listProjectMembers() {
+        return ResponseFactory.success(service.listProjectMembers(ActorContext.required()), RequestIdHolder.currentOrUnknown());
+    }
 }

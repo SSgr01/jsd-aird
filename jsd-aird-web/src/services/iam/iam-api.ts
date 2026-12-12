@@ -74,6 +74,7 @@ export const iamApi = {
   departments: () => responseData<DepartmentNode[]>(httpClient.get('/api/v1/iam/departments')),
   departmentUsers: (id: string) => responseData<DepartmentUser[]>(httpClient.get(`/api/v1/iam/departments/${id}/users`)),
   projectOwnerOptions: () => responseData<ProjectOwnerOption[]>(httpClient.get('/api/v1/iam/project-owner-options')),
+  projectMemberOptions: () => responseData<ProjectOwnerOption[]>(httpClient.get('/api/v1/iam/project-member-options')),
   createDepartment: (payload: { name: string; parentId: string | null; sortOrder: number }) => responseData<DepartmentNode>(httpClient.post('/api/v1/iam/departments', payload)),
   updateDepartment: (id: string, payload: { name: string; parentId: string | null; sortOrder: number }) => responseData<DepartmentNode>(httpClient.patch(`/api/v1/iam/departments/${id}`, payload)),
   deleteDepartment: (id: string) => responseData<void>(httpClient.delete(`/api/v1/iam/departments/${id}`)),

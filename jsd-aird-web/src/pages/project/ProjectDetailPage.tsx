@@ -293,7 +293,7 @@ export function ProjectDetailPage() {
             />
           </Form.Item>
           <Form.Item name="teamMembers" label="团队成员" className="pm-form-span-2">
-            <ProjectTeamMemberSelect users={ownerCandidates.users} loading={ownerCandidates.loading} error={ownerCandidates.error} />
+            <ProjectTeamMemberSelect />
           </Form.Item>
           <Form.Item name="background" label="项目描述" className="pm-form-span-2">
             <Input.TextArea rows={4} placeholder="请输入项目描述" />

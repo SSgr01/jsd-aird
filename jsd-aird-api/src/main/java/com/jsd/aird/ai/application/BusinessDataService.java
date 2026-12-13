@@ -115,13 +115,19 @@ public class BusinessDataService {
             return timed(result);
         }
         if (!Set.of("business_search", "business_query").contains(action)) throw new ApiException(ApiErrorCode.BAD_REQUEST);
-        var rows = scan(type, filters(args));
+        int offset = offset(args), limit = limit(args);
+        boolean pageOnly = "business_search".equals(action) && args.path("_page_only").asBoolean()
+            && !args.has("report_project_ids");
+        var rows = scan(type, filters(args), pageOnly ? offset + limit + 1 : Integer.MAX_VALUE);
         if(args.has("report_project_ids"))rows=rows.stream().filter(row->withinReportScope(args,row)).toList();
         if ("business_query".equals(action)) return BusinessTables.query(this, json, type, args, rows);
-        int offset = offset(args), limit = limit(args); var result = json.createObjectNode();
+        var result = json.createObjectNode();
         var candidates = result.putArray("candidates");
         rows.stream().skip(offset).limit(limit).forEach(row -> candidates.add(candidate(row)));
-        result.put("total", rows.size()); if (rows.size() > offset + limit) result.put("next_offset", offset + limit);
+        if (rows.size() > offset + limit) {
+            result.put("next_offset", offset + limit);
+            if (!pageOnly) result.put("total", rows.size());
+        } else result.put("total", rows.size());
         return timed(result);
     }
     private ObjectNode scopedProjectSearch(ObjectNode args) {
@@ -208,6 +214,10 @@ public class BusinessDataService {
         var result = reader(type).read(ref); pinned(ref, result); return result;
     }
     List<BusinessRecordView> scan(String type, ObjectNode filters) {
+        return scan(type, filters, Integer.MAX_VALUE);
+    }
+
+    private List<BusinessRecordView> scan(String type, ObjectNode filters, int maxMatches) {
         var reader = reader(type); require(type, null, "SEARCH", filters);
         for (var field : reader.requiredFilters(type)) if (!filters.hasNonNull(field))
             throw invalidFilter(reader.filters(type), reader.requiredFilters(type), field, "required", "缺少必要筛选字段：" + field);
@@ -222,12 +232,27 @@ public class BusinessDataService {
         var results = new ArrayList<BusinessRecordView>(); var seen = new HashSet<String>(); int count = 0;
         for (int page = 1; ; page++) {
             var batch = reader.references(type, filters, page, 100);
+            var policy = access.get(type);
+            Set<UUID> readable = policy == null || batch.records().isEmpty() ? Set.of()
+                    : policy.readablePage(ActorContext.required(), type, batch.records());
             for (var ref : batch.references()) {
                 if (++count > SCAN_LIMIT) throw new ApiException(ApiErrorCode.BAD_REQUEST, "查询超过5000条，请缩小范围；未返回不完整统计");
                 if (!type.equals(ref.path("type").asText())) throw new IllegalStateException("Business reader returned another resource type");
-                if (!allowed(type, id(ref), "READ", ref)) continue;
-                var row = read(ref);
-                if (matches(row, filters) && seen.add(clean(row.ref()).toString())) results.add(row);
+                var recordId = id(ref);
+                var row = batch.records().get(recordId);
+                if (row != null && policy != null) {
+                    if (!readable.contains(recordId)) continue;
+                    if (!type.equals(row.ref().path("type").asText()) || !recordId.equals(id(row.ref())))
+                        throw new IllegalStateException("Business reader returned another record");
+                    pinned(ref, row);
+                } else {
+                    if (!allowed(type, recordId, "READ", ref)) continue;
+                    row = read(ref);
+                }
+                if (matches(row, filters) && seen.add(clean(row.ref()).toString())) {
+                    results.add(row);
+                    if (results.size() == maxMatches) return results;
+                }
             }
             if (!batch.more()) return results;
             if (batch.references().isEmpty()) throw new IllegalStateException("Non-progressing business page");
@@ -306,30 +331,58 @@ public class BusinessDataService {
         if ("PROJECT".equals(type)) {
             var relations = new TreeMap<>(Map.of("阶段", "STAGE", "任务", "TASK", "实验", "EXPERIMENT", "客户需求", "REQUIREMENT", "资料", "MATERIAL"));
             relations.putAll(BusinessProjectMaterials.RELATIONS);
+            relations.put("知识库", "PROJECT_REFERENCE");
+            relations.put("图谱", "PROJECT_REFERENCE");
+            var customer = links.path(0).path("query_fields").path("partnerId");
+            if (customer.isTextual() && !args.has("report_project_ids")) {
+                relations.put("客户", "CUSTOMER");
+                relations.put("客户跟进", "CUSTOMER_COMMUNICATION");
+            }
             result.set("available_relations", json.valueToTree(new TreeSet<>(relations.keySet())));
             if (!args.hasNonNull("relation")) return timed(result);
             if (!relations.containsKey(args.path("relation").asText())) throw invalidRelation(relations.keySet());
             for (var relation : relations.entrySet()) {
                 if (args.hasNonNull("relation") && !relation.getKey().equals(args.path("relation").asText())) continue;
+                if ("CUSTOMER".equals(relation.getValue())) {
+                    var target = json.createObjectNode().put("type", "CUSTOMER").put("id", customer.asText());
+                    if (offset(args) == 0 && allowed("CUSTOMER", id(target), "READ", target)) {
+                        try { links.add(linkResult(relation.getKey(), read(target))); }
+                        catch (ApiException error) { if (!hidden(error)) throw error; }
+                    }
+                    continue;
+                }
                 var filter = json.createObjectNode().put("project_id", id(ref).toString());
+                if ("CUSTOMER_COMMUNICATION".equals(relation.getValue())) {
+                    filter.remove("project_id");
+                    filter.set("customer_id", customer);
+                }
+                if ("知识库".equals(relation.getKey())) filter.put("resource_type", "KNOWLEDGE_DOCUMENT");
+                if ("图谱".equals(relation.getKey())) filter.put("resource_type", "SPECTRUM_CHART");
                 var request = json.createObjectNode().put("type", relation.getValue()).put("offset", offset(args)).put("limit", limit(args)); request.set("filters", filter);
                 if(args.has("report_project_ids"))request.set("report_project_ids",args.get("report_project_ids"));
+                boolean summaryOnly = args.path("summary_only").asBoolean() && !args.has("report_project_ids");
+                if (summaryOnly) request.put("_page_only", true);
                 boolean legacy=BusinessExistingData.TYPES.contains(relation.getValue());
                 if (legacy ? !existing.available(relation.getValue()) : !allowed(relation.getValue(),null,"SEARCH",filter)) continue;
                 var records = legacy ? existing.invoke("business_search", request) : invoke("business_search",request);
                 for (var record : records.path("candidates")) {
                     // A project diagnosis needs the experiment's shared background and plan,
                     // even when no sample rows have been entered. Directory counts are not evidence of absence.
-                    var details = "EXPERIMENT".equals(relation.getValue())
+                    var details = "EXPERIMENT".equals(relation.getValue()) && !summaryOnly
                         ? existing.invoke("business_read", json.createObjectNode().set("ref", record.path("ref"))).path("candidates")
                         : json.createArrayNode().add(record);
                     for (var detail : details) { var copy = (ObjectNode)detail.deepCopy(); copy.put("relation", relation.getKey()); links.add(copy); }
                 }
                 if (records.has("next_offset")) result.set("next_offset", records.path("next_offset"));
             }
-        } else if ("EXPERIMENT".equals(type) && source.path("batch_sources").isArray()) {
-            result.putArray("available_relations").add("来源实验").add("所属项目");
+        } else if ("EXPERIMENT".equals(type)) {
+            var available = new LinkedHashSet<String>();
+            if (source.path("batch_sources").isArray()) available.add("来源实验");
+            var project = source.path("candidates").path(0).path("ref").path("project_id");
+            if (project.isTextual()) available.add("所属项目");
+            result.set("available_relations", json.valueToTree(available));
             if(!args.hasNonNull("relation"))return timed(result);
+            if (!available.contains(args.path("relation").asText())) throw invalidRelation(available);
             if("来源实验".equals(args.path("relation").asText())) {
                 var targets=new LinkedHashMap<String,ObjectNode>();
                 for(var batch:source.path("batch_sources")) {
@@ -349,8 +402,6 @@ public class BusinessDataService {
                 if(targets.size()>offset(args)+limit(args))result.put("next_offset",offset(args)+limit(args));
                 return timed(result);
             }
-            if(!"所属项目".equals(args.path("relation").asText()))throw invalidRelation(Set.of("来源实验","所属项目"));
-            var project=source.path("candidates").path(0).path("ref").path("project_id");
             if(project.isTextual()) {
                 var target=json.createObjectNode().put("type","PROJECT").put("id",project.asText());
                 var parent=existing.invoke("business_read",json.createObjectNode().set("ref",target));

@@ -21,6 +21,11 @@ final class AgentExperimentProjection {
 
     AgentExperimentProjection(ObjectMapper json) { this.json = json; }
 
+    static int pageLimit(JsonNode query) {
+        boolean scoped = query.hasNonNull("sheet") || query.hasNonNull("cell_range") || query.hasNonNull("focus_terms");
+        return query.path("limit").asInt(scoped ? RANGE_LIMIT : 8);
+    }
+
     ObjectNode page(UUID id, ExperimentModels.Version version, JsonNode query) {
         hasSelection(query); // Validate optional selectors consistently for every section.
         String section = query.path("section").asText("overview");
@@ -55,7 +60,7 @@ final class AgentExperimentProjection {
             return full;
         }
         int maxLimit = scopedContent ? RANGE_LIMIT : 40;
-        int offset = query.path("offset").asInt(0), limit = query.path("limit").asInt(scopedContent ? RANGE_LIMIT : 8);
+        int offset = query.path("offset").asInt(0), limit = pageLimit(query);
         if (!(SECTIONS.contains(section) || "summary".equals(section) || "outline".equals(section))
                 || offset < 0 || offset > 100000 || limit < 1 || limit > maxLimit)
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "实验分页：section、offset 或 limit 无效");
@@ -194,15 +199,21 @@ final class AgentExperimentProjection {
     private List<JsonNode> rangeUnits(JsonNode document, JsonNode query, ObjectNode result) {
         var sheet = query.path("sheet").asText("");
         var range = query.path("cell_range").asText("").toUpperCase(Locale.ROOT);
-        if (sheet.isBlank() || !range.matches("[A-Z]{1,3}[1-9][0-9]{0,6}(:[A-Z]{1,3}[1-9][0-9]{0,6})?"))
-            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "请同时指定工作表 sheet 和 A1 或 A1:H20 格式的 cell_range");
+        if (sheet.isBlank() || !range.isEmpty() && !range.matches("[A-Z]{1,3}[1-9][0-9]{0,6}(:[A-Z]{1,3}[1-9][0-9]{0,6})?"))
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "请指定工作表 sheet，区域可用 A1 或 A1:H20 格式");
+        result.put("sheet", sheet);
+        if (range.isEmpty()) {
+            var cells = new ArrayList<JsonNode>();
+            for (var item : document.path("cells")) if (sheet.equals(item.path("sheet").asText())) cells.add(item);
+            return cells;
+        }
         var endpoints = range.split(":");
         var start = new CellReference(endpoints[0]);
         var end = new CellReference(endpoints[endpoints.length - 1]);
         int height = end.getRow() - start.getRow() + 1, width = end.getCol() - start.getCol() + 1;
-        if (width <= 0 || height <= 0 || (long)width * height > 600)
-            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "每次最多指定 600 个单元格，请缩小读取范围");
-        result.put("sheet", sheet).put("cell_range", range);
+        if (width <= 0 || height <= 0)
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "区域起始单元格须位于结束单元格的左上方");
+        result.put("cell_range", range);
         var cells = new ArrayList<JsonNode>();
         for (var item : document.path("cells")) if (sheet.equals(item.path("sheet").asText())) {
             var cell = new CellReference(item.path("cell").asText());

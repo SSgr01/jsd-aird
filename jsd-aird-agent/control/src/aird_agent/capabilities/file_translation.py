@@ -13,6 +13,13 @@ LANGUAGE = {"type": "string", "minLength": 2, "maxLength": 10}
 LANGUAGES = {"source_language": LANGUAGE, "target_language": LANGUAGE}
 JOB = {"file_id": UUID, **LANGUAGES, "batch_id": UUID}
 ACTIVE = {"READY", "QUEUED", "RUNNING", "RETRY_WAIT"}
+TURN_GUIDANCE = (
+    "翻译本轮附件时，直接用 translation_files 中的 file_id 调用 file_translation_submit，"
+    "无需再查附件清单。只在需要找清单之外的会话附件时调用 file_translation_list。"
+    "如果只要求翻译、预览或下载，提交后立即用实际文件名简短说明状态。"
+    "正在处理的译文可通过会话显示的文件链接查看，无需等待或轮询，也无需读取译文。"
+    "只有用户还要求总结、比较或提取内容时，才继续读取译文。"
+)
 
 
 async def attachments(context):
@@ -26,6 +33,17 @@ async def attachments(context):
 
 async def list_files(context, _args):
     return {"files": [{"file_id": item["id"], "name": item["name"]} for item in (await attachments(context)).values()]}
+
+
+def turn_translation_files(conversation, inputs):
+    registered = {
+        ("sha256:" + item["sha256"], item["name"]): item["id"]
+        for item in conversation.get("native_attachments", [])
+        if item.get("sha256") and item.get("id") and item.get("version_id")
+    }
+    return [{"file_id": registered[key], "name": key[1]}
+            for key in dict.fromkeys((item["attachment_id"], item["name"]) for item in inputs)
+            if key in registered]
 
 
 def job_args(context, files, file_id, args):

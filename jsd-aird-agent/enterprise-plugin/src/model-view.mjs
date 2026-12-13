@@ -65,7 +65,14 @@ function sourceLabel(source = {}) {
   }).filter(([,value]) => value !== undefined && value !== null));
 }
 export function modelResult(value) {
-  return compactDocumentSources(projectResult(value));
+  const projected = compactDocumentSources(projectResult(value));
+  if (projected?.type === 'INVENTORY_BALANCE' || projected?.candidates?.some?.(row => row?.ref?.type === 'INVENTORY_BALANCE')) {
+    projected.field_definitions = {...projected.field_definitions, INVENTORY_BALANCE: {
+      quantityKg: '余额记录中的“数量（kg）”是账面余额。以 quantity_semantics 标注的口径展示该值。',
+      可用数量: '此记录未提供可分配或可承诺的数量。回答时单列账面余额及单位；可用数量标为未提供，除非另有来源。',
+    }};
+  }
+  return projected;
 }
 export function renderModelResult(value, maxCharacters) {
   const text=JSON.stringify(modelResult(value));

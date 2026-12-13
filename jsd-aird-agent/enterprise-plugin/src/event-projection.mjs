@@ -1,5 +1,5 @@
 /** Native logs retain full events. Only these events have business projection semantics. */
-export const businessEvents=new Set(['assistant/message','user/message','turn/end','agent/inbox/spliced']);
+export const businessEvents=new Set(['assistant/message','user/message','turn/end','agent/inbox/spliced','plugin:jsd-aird/research-finding']);
 
 export class EventProjection {
   constructor({enqueue,send,delay=150,onCoalesce=()=>{}}) {

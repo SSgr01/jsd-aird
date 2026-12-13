@@ -43,6 +43,20 @@ async def invalidate_search(runtime, principal, run, key):
         await runtime.store.update(principal, "run", active, conn)
 
 
+def assistant_search_page(result, offset, limit):
+    """Keep ranking order and continuation while registering evidence only from this page."""
+    candidates = result.get("candidates", [])
+    if len(candidates) <= limit:
+        return result
+    candidates = candidates[:limit]
+    documents = {(item["source"]["document_id"], item["source"]["publication_id"]) for item in candidates}
+    return {**result, "candidates": candidates, "next_offset": offset + len(candidates),
+            "context_candidates": [item for item in result.get("context_candidates", [])
+                                   if (item["source"]["document_id"], item["source"]["publication_id"]) in documents],
+            "document_metadata": [item for item in result.get("document_metadata", [])
+                                  if (item["document_id"], item["publication_id"]) in documents]}
+
+
 async def cached_host(runtime, principal, run, action, args):
     current = await runtime.store.get(principal, "run", run["id"])
     policy = current.get("retrieval_policy", {})
@@ -58,6 +72,9 @@ async def cached_host(runtime, principal, run, action, args):
         list(principal.key),
         policy.get("fingerprint"),
     ]
+    assistant_search = action == "knowledge_search" and run.get("profile") == "assistant"
+    if assistant_search:
+        key_args.setdefault("limit", 4)
     signature = digest([identity, key_args])
     search = action in {"knowledge_search", "private_source_search"}
     failure_scope = None
@@ -79,7 +96,8 @@ async def cached_host(runtime, principal, run, action, args):
                 ),
                 "trace": {"fulltext_coverage": False, "candidate_count": 0, "fallbacks": [f"PRIOR_{failure}"]},
             }
-    snapshot_key = digest([identity, {k: v for k, v in key_args.items() if k != "offset"}])
+    snapshot_key = digest([identity, {k: v for k, v in key_args.items()
+                                       if k != "offset" and not (assistant_search and k == "limit")}])
     progress_key = digest(
         [
             action,
@@ -146,6 +164,8 @@ async def cached_host(runtime, principal, run, action, args):
             await runtime.store.update(principal, "run", active, conn)
         return result
     request = {key: value for key, value in args.items() if key != "refresh"}
+    if assistant_search:
+        request.pop("limit", None)
     snapshot = current.get("ranking_snapshots", {}).get(snapshot_key) if search else None
     if snapshot:
         request["ranking_snapshot"] = snapshot
@@ -156,6 +176,8 @@ async def cached_host(runtime, principal, run, action, args):
         request["rewrite_budget_reserved"] = True
     try:
         result = await runtime.host_call(principal, action, request, run["id"])
+        if assistant_search:
+            result = assistant_search_page(result, key_args["offset"], key_args["limit"])
     except HTTPException as error:
         if "RETRIEVAL_SNAPSHOT_CHANGED" in str(error.detail):
             await invalidate_search(runtime, principal, run, snapshot_key)
@@ -312,6 +334,14 @@ def search_preview(result, budget, delivered=None):
             "Once a paper is located, scope searches with documents or read its outline and relevant sections."
         ),
     }
+    assistant = (delivered or {}).get("profile") == "assistant"
+    if assistant:
+        page["instruction"] = (
+            "事实就近附含有该事实的 hits 或 parent_context 原文旁的 citation。"
+            "引用数值和实验条件时核对该段正文；只含题名、作者的命中仅支持书目信息。"
+            "若只需一条有依据的要点，原文足够即可作答。表格缺表头或片段缺条件时，"
+            "用 knowledge_search 限定该文献并检索所缺内容；需要更多命中时按 next_offset 或 next_cursor 续查。"
+        )
     parent_used = 0
     for candidate in result.get("context_candidates", []):
         context = {
@@ -321,6 +351,8 @@ def search_preview(result, budget, delivered=None):
             "text": candidate["text"],
             "quote_count": len(quotes(candidate)),
         }
+        if assistant:
+            context["citation"] = f"[E:{candidate['evidence_id']}]"
         context_size = size({"parent_context": [context]}) + 2
         if parent_used + context_size > min(6000, budget // 3):
             page.setdefault("parent_evidence_ids", []).append(candidate["evidence_id"])
@@ -368,4 +400,11 @@ def search_preview(result, budget, delivered=None):
     page["trace"] = {**page["trace"], "candidate_count": total, "preview_only": True}
     from aird_agent.evidence.presentation import model_result
 
-    return attach_metadata(compact(page), result.get("document_metadata", []), budget, projection=model_result)
+    metadata = result.get("document_metadata", [])
+    if assistant:
+        # Bibliographic abstracts usually have no citable node of their own.
+        evidence = delivered.get("evidence", {})
+        metadata = [item if item.get("evidence_id") in evidence else
+                    {k: v for k, v in item.items() if k not in {"abstract", "abstract_truncated"}}
+                    for item in metadata]
+    return attach_metadata(compact(page), metadata, budget, projection=model_result)

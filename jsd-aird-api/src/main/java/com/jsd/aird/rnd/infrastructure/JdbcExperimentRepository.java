@@ -89,6 +89,11 @@ public class JdbcExperimentRepository implements ExperimentRepository {
         return Optional.ofNullable(jdbc.queryForObject("SELECT count(*) FROM rnd.experiment e JOIN rnd.experiment_version v ON v.id=e.current_version_id"+where,Long.class,args.toArray())).orElse(0L);
     }
     @Override public Optional<Detail> detail(UUID org,UUID id){return jdbc.query(BASE+" WHERE e.organization_id=? AND e.id=? AND e.deleted=false",(rs,n)->detailRow(rs),org,id).stream().findFirst();}
+    @Override public Optional<Registration> registration(UUID org, UUID id) {
+        return jdbc.query(SUMMARY_BASE + " WHERE e.organization_id=? AND e.id=? AND e.deleted=false",
+            (rs, n) -> new Registration(summary(rs, n), rs.getObject("current_version_id", UUID.class)), org, id)
+            .stream().findFirst();
+    }
     @Override public Optional<JsonNode> initialReviewedImport(UUID org,UUID id) {
         return jdbc.query("""
                 SELECT a.after_jsonb,c.id confirmation_id,c.actor_id,c.created_at confirmation_at,j.id import_job_id
@@ -263,6 +268,21 @@ public class JdbcExperimentRepository implements ExperimentRepository {
     @Override public Optional<Version> version(UUID org,UUID id,UUID versionId){
         return jdbc.query("SELECT * FROM rnd.experiment_version WHERE organization_id=? AND experiment_id=? AND id=?",
                 this::version,org,id,versionId).stream().findFirst();
+    }
+    @Override public boolean versionExists(UUID org, UUID id, UUID versionId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM rnd.experiment_version WHERE organization_id=? AND experiment_id=? AND id=?)
+            """, Boolean.class, org, id, versionId));
+    }
+    @Override public Optional<Version> agentVersion(UUID org, UUID id, UUID versionId) {
+        // The saved template is only a fallback for legacy documents without their own snapshot.
+        return jdbc.query("""
+            SELECT id,version_no,status,template_version_id,template_snapshot_hash,edit_model_jsonb,
+                   CASE WHEN jsonb_typeof(edit_model_jsonb->'documentSnapshot') IS DISTINCT FROM 'object'
+                         AND template_snapshot_jsonb->'body' IS NOT NULL THEN template_snapshot_jsonb END AS template_snapshot_jsonb,
+                   revision_reason,submitted_at,published_at,created_at,created_by
+            FROM rnd.experiment_version WHERE organization_id=? AND experiment_id=? AND id=?
+            """, this::version, org, id, versionId).stream().findFirst();
     }
     @Override @Transactional public Detail createRevision(UUID org,UUID id,long revision,String reason,UUID actor,String name){
         var old=required(org,id); requireVersion(old,revision);if(old.summary().status()!=ExperimentStatus.COMPLETED)conflict("仅已完成实验可创建修订版本");if(!text(reason))invalid("必须填写修订原因");var vid=UUID.randomUUID();int next=old.summary().versionNo()+1;

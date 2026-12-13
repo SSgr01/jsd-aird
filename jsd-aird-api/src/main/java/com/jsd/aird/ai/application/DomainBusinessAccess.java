@@ -21,6 +21,30 @@ public class DomainBusinessAccess implements BusinessDataAccess {
     public DomainBusinessAccess(AuthorizationService authorization, JdbcTemplate jdbc) { this.authorization=authorization; this.jdbc=jdbc; }
     public Set<String> resourceTypes() { return TYPES; }
 
+    @Override
+    public Set<UUID> readablePage(Actor actor, String type, Map<UUID,com.jsd.aird.shared.business.BusinessRecordView> records) {
+        if (!"CUSTOMER_COMMUNICATION".equals(type)) return BusinessDataAccess.super.readablePage(actor, type, records);
+        if (actor == null || records.isEmpty()) return Set.of();
+        var args = new ArrayList<Object>();
+        args.add(actor.organizationId());
+        args.addAll(records.keySet());
+        var rows = jdbc.queryForList("SELECT id,partner_id,version FROM mdm.communication_record WHERE organization_id=? "
+                + "AND deleted=false AND id IN (" + String.join(",", Collections.nCopies(records.size(), "?")) + ")", args.toArray());
+        var visible = new HashSet<UUID>();
+        var customerAccess = new HashMap<UUID,Boolean>();
+        for (var item : rows) {
+            var id = (UUID)item.get("id");
+            var parent = (UUID)item.get("partner_id");
+            var record = records.get(id);
+            if (parent == null || !customerAccess.computeIfAbsent(parent, customer -> check(actor,"customer.followup.view","CUSTOMER",customer))) continue;
+            if (!parent.toString().equals(record.facts().path("partnerId").asText()) ||
+                    !item.get("version").toString().equals(record.ref().path("revision").asText()))
+                throw new com.jsd.aird.shared.error.ApiException(com.jsd.aird.shared.error.ApiErrorCode.VERSION_CONFLICT);
+            visible.add(id);
+        }
+        return visible;
+    }
+
     public boolean allowed(Actor actor, String type, UUID id, String operation, JsonNode context) {
         if (actor==null || !TYPES.contains(type) || !Set.of("SEARCH","READ","EXPORT","DOWNLOAD").contains(operation)) return false;
         boolean download="DOWNLOAD".equals(operation), export="EXPORT".equals(operation);

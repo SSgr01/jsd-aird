@@ -7,6 +7,7 @@ import com.jsd.aird.iam.api.AuthorizationService;
 import com.jsd.aird.iam.api.PermissionCheck;
 import com.jsd.aird.mdm.api.AgentProjectFacade;
 import com.jsd.aird.mdm.application.query.ProjectTaskQuery;
+import com.jsd.aird.shared.business.SearchTerms;
 import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.security.ActorContext;
@@ -15,6 +16,8 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -77,11 +80,27 @@ public class AgentProjectService implements AgentProjectFacade {
             var actor = ActorContext.required();
             // Fetch identifiers only, then authorize before pagination or loading record contents.
             // No forbidden titles, total counts or pre-authorization ranking leave this boundary.
-            var ids = jdbc.queryForList("SELECT id FROM mdm.project WHERE organization_id=? AND deleted=false "
-                + "AND (?='' OR name ILIKE ? OR project_code ILIKE ?) "
-                + (args.hasNonNull("customer_id") ? "AND partner_id=? " : "") + "ORDER BY updated_at DESC,id", UUID.class,
-                args.hasNonNull("customer_id") ? new Object[]{actor.organizationId(), query, "%" + query + "%", "%" + query + "%", UUID.fromString(args.path("customer_id").asText())}
-                    : new Object[]{actor.organizationId(), query, "%" + query + "%", "%" + query + "%"});
+            var pattern = SearchTerms.contains(query);
+            var keywords = SearchTerms.keywords(query);
+            var parameters = new MapSqlParameterSource("org", actor.organizationId()).addValue("query", query)
+                .addValue("pattern", pattern).addValue("keywords", keywords.isEmpty() ? List.of(pattern) : keywords);
+            var sql = new StringBuilder("""
+                SELECT id FROM mdm.project WHERE organization_id=:org AND deleted=false
+                  AND (:query='' OR name ILIKE :pattern OR project_code ILIKE :pattern
+                       OR name ILIKE ANY(ARRAY[:keywords])
+                       OR coalesce(background,'') ILIKE ANY(ARRAY[:keywords]))
+                """);
+            if (args.hasNonNull("customer_id")) {
+                sql.append(" AND partner_id=:customer");
+                parameters.addValue("customer", UUID.fromString(args.path("customer_id").asText()));
+            }
+            sql.append("""
+                 ORDER BY (lower(project_code)=lower(:query) OR lower(name)=lower(:query)) DESC,
+                          (name ILIKE :pattern OR project_code ILIKE :pattern) DESC,
+                          (SELECT count(*) FROM unnest(ARRAY[:keywords]) word WHERE name ILIKE word) DESC,
+                          updated_at DESC,id
+                """);
+            var ids = new NamedParameterJdbcTemplate(jdbc).queryForList(sql.toString(), parameters, UUID.class);
             var allowed = ids.stream()
                 .filter(id -> authorization.check(check(id)).allowed()).skip(offset).limit(21).toList();
             for (var id : allowed.stream().limit(20).toList()) {
@@ -232,7 +251,7 @@ public class AgentProjectService implements AgentProjectFacade {
             .put("model_text", com.jsd.aird.shared.business.BusinessViews.modelMarkdown(title, facts));
         result.set("source", source);
         var summary = result.putObject("query_fields");
-        for (String field : List.of("name", "status", "progress", "createdAt", "updatedAt", "startDate", "endDate")) {
+        for (String field : List.of("name", "status", "progress", "createdAt", "updatedAt", "startDate", "endDate", "partnerId")) {
             if (facts.has(field)) summary.set(field, facts.path(field));
         }
         return result;

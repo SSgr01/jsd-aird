@@ -24,6 +24,26 @@ class DomainBusinessAccessTest {
         doAnswer(call->{PermissionCheck c=call.getArgument(0);return new PermissionDecision(predicate.test(c),c.permissionCode(),"ALLOW","SELECTED","DOMAIN");}).when(auth).check(any());
     }
 
+    @Test void communicationPageChecksStoredOwnershipVersionAndFreshCustomerReadAccess() {
+        UUID denied = UUID.randomUUID(), deleted = UUID.randomUUID(), otherCustomer = UUID.randomUUID();
+        var records = new LinkedHashMap<UUID,com.jsd.aird.shared.business.BusinessRecordView>();
+        for (var id : List.of(record, denied, deleted)) {
+            var customer = id.equals(denied) ? otherCustomer : project;
+            var facts = JsonNodeFactory.instance.objectNode().put("partnerId", customer.toString());
+            records.put(id, com.jsd.aird.shared.business.BusinessViews.view("CUSTOMER_COMMUNICATION", id, 1, "call", facts, "", List.of()));
+        }
+        when(jdbc.queryForList(contains("organization_id=? AND deleted=false"),eq(actor.organizationId()),eq(record),eq(denied),eq(deleted)))
+                .thenReturn(List.of(Map.of("id",record,"partner_id",project,"version",1),
+                                    Map.of("id",denied,"partner_id",otherCustomer,"version",1)));
+        grants(c -> c.resourceId().equals(project) && c.permissionCode().equals("customer.followup.view"));
+        assertThat(policy.readablePage(actor, "CUSTOMER_COMMUNICATION", records)).containsExactly(record);
+        records.get(record).ref().put("revision","0");
+        assertThatThrownBy(() -> policy.readablePage(actor, "CUSTOMER_COMMUNICATION", records))
+                .isInstanceOf(com.jsd.aird.shared.error.ApiException.class);
+        grants(c -> false);
+        assertThat(policy.readablePage(actor, "CUSTOMER_COMMUNICATION", records)).isEmpty();
+    }
+
     @ParameterizedTest
     @CsvSource({"QUALITY_RECORD,quality.view.view,QUALITY","QUALITY_COA,quality.view.view,QUALITY",
         "PRODUCTION_ORDER,production.view.view,PRODUCTION","PRODUCTION_UPLOAD,production.upload.view,PRODUCTION_UPLOAD",

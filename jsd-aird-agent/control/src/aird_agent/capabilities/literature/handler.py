@@ -153,7 +153,8 @@ class LiteratureTools:
             if name == "knowledge_search":
                 result["query"] = args["query"]
                 result.setdefault("trace", {})["offset"] = args.get("offset", 0)
-            if name == "knowledge_search" and result.get("candidates"):
+            if (name == "knowledge_search" and run.get("profile") != "assistant"
+                    and not run.get("skip_neighbor_preview") and result.get("candidates")):
                 result["context"] = preview_context(
                     await context_for(self.runtime, principal, run, result["candidates"][0])
                 )

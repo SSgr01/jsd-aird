@@ -267,14 +267,18 @@ export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,Dis
       action('取消',onClose,{disabled:busy}),
       (failure || error) && h('span',{role:'alert'},failure || error));
   }
-  function CollaborationResult({block,phase,sessionId,callId,useDisclosure}) {
+  function CollaborationResult({block,phase,sessionId,callId,useDisclosure,events}) {
     const {expanded,toggle}=useDisclosure();
     const [choosing,setChoosing]=useState(false);
+    const getSnapshot=()=>events?.getSnapshot();
+    const snapshot=useSyncExternalStore(listener=>events?.subscribe(listener) || (()=>{}),getSnapshot,getSnapshot);
+    const findings=(snapshot?.entries || []).filter(row=>row.type==='event'
+      && row.event.type==='plugin:jsd-aird/research-finding' && row.event.data.callId===callId).map(row=>row.event.data);
     const rows=phase==='result' && block.meta?.collaboration && Array.isArray(block.meta.tasks)?block.meta.tasks:[];
     const status={selected:'已应用规则',completed:'已完成',incomplete:'未完成',stopped:'已停止',blocked:'前置任务未完成'};
     const mode=rows.length ? block.meta.mode : undefined;
     const title=mode==='consult'?'已加载专家规则':mode==='delegate'?'已委派专家':'智能协作';
-    return h(DisclosureRow,{className:'jsd-business-tool',contentClassName:'jsd-tool-header',
+    return h(React.Fragment,null,h(DisclosureRow,{className:'jsd-business-tool',contentClassName:'jsd-tool-header',
       contentLayoutClassName:'jsd-tool-header-content',title,open:expanded,onToggle:toggle,
       expandable:phase==='result',expandOnRowClick:true,running:phase!=='result',
       collapsedContent:h('span',{className:'jsd-tool-summary'},rows.length?' · '+rows.map(row=>row.name).join('、'):
@@ -283,7 +287,11 @@ export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,Dis
         h('strong',null,row.name+' · '+(status[row.status] || '未完成')),
         h('p',null,row.task))),
         choosing?h(RetryWithExpert,{sessionId,callId,onClose:()=>setChoosing(false)}):
-          action('改用专家并重试',()=>setChoosing(true),{disabled:!sessionId})));
+          action('改用专家并重试',()=>setChoosing(true),{disabled:!sessionId}))),
+      findings.map(item=>h('blockquote',{key:item.evidence_id+item.quote},
+        h('strong',null,item.expert+' · 原文摘录'),
+        h('p',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},item.quote),
+        /^(?:https?:\/\/|\/(?!\/))/.test(item.url) ? h('a',{href:item.url,target:'_blank',rel:'noreferrer'},item.title) : item.title)));
   }
   scope.slots.inject('main',()=>scope.slots.register({name:'main',key:PANEL},ExpertCenter));
   scope.slots.inject('sidebar.panellist',()=>scope.slots.register({name:'sidebar.panellist',id:PANEL,order:-20,label:()=> '专家中心'},ExpertIcon));
@@ -291,9 +299,10 @@ export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,Dis
   scope.slots.inject('conversation.input.left',()=>scope.slots.register({name:'conversation.input.left',id:'enterprise-expert-selector',order:-20,
     inject:sessionId=>({sessionId,events:scope.sessions.binding?.(sessionId)?.eventSource}),
   },Selector));
-  if (DisclosureRow) scope.slots.inject('tool.call.toolview',()=>scope.slots.register({
-    name:'tool.call.toolview',key:'collaborate_experts',inject:sessionId=>({sessionId}),
-  },CollaborationResult));
+  if (DisclosureRow) for (const key of ['collaborate_experts','delegate_research'])
+    scope.slots.inject('tool.call.toolview',()=>scope.slots.register({
+      name:'tool.call.toolview',key,inject:sessionId=>({sessionId,events:scope.sessions.binding?.(sessionId)?.eventSource}),
+    },CollaborationResult));
   return {useExpert,startTask:id=>tasks.startWorkbenchTask(id,summon),fillTask:(sessionId,prompt)=>{
     const binding=scope.sessions.binding(sessionId);
     if(!binding || scope.conversation.input.requestDraftInitialization(binding,{prompt,whenDraftExists:'append'})!=='applied')return false;

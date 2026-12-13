@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { presentation, modelResult, renderModelResult, recordExportResult } from '../../enterprise-plugin/src/model-view.mjs';
 
+test('balance definitions accompany inventory evidence without adding a numeric available quantity', () => {
+  const row = {ref:{type:'INVENTORY_BALANCE',id:'product'},text:'- quantityKg: 0',evidence_id:'e1'};
+  const view = modelResult({candidates:[row]});
+  assert.equal(view.candidates[0].text,row.text);
+  assert.match(view.field_definitions.INVENTORY_BALANCE.quantityKg,/账面余额/);
+  assert.match(view.field_definitions.INVENTORY_BALANCE.可用数量,/未提供/);
+  assert.equal(modelResult({type:'PRODUCTION_ORDER',rows:[]}).field_definitions,undefined);
+});
+
 test('a successful record export sends handles instead of copying source bodies into the next model request',()=>{
   const value = {
     workbook:{path:'报告.xlsx',sha256:'fixed',notice:'已校验'},

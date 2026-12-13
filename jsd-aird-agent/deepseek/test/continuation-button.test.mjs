@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import * as sourceLinks from '../../enterprise-plugin/src/source-links.mjs';
 
-const client=readFileSync(new URL('../../enterprise-plugin/src/client.js',import.meta.url),'utf8').replace('/* @onboarding-ui */ null','({registerEnterpriseOnboarding(){}})');
+const client=readFileSync(new URL('../../enterprise-plugin/src/client.js',import.meta.url),'utf8')
+  .replace('/* @onboarding-ui */ null','({registerEnterpriseOnboarding(){}})')
+  .replace('/* @source-links */ null','testSourceLinks');
 
 function fixture(reason={kind:'aborted',reason:{kind:'user'}}) {
   const states=[], calls=[], notices=[], businessCalls=[];
@@ -19,7 +22,7 @@ function fixture(reason={kind:'aborted',reason:{kind:'user'}}) {
     businessCalls.push({url,body:JSON.parse(options.body)});
     return {ok:true,json:async()=>({status:'QUEUED'})};
   };
-  runInNewContext(client,{fetch,window:{__ModuleLoader__:{load:definition=>{
+  runInNewContext(client,{fetch,testSourceLinks:sourceLinks,window:{__ModuleLoader__:{load:definition=>{
     plugin=definition.factory(name=>name==='react'?React:{});
   }}}});
   const session={openState:'open',running:false,removed:false,blank:false,subagent:null,pendingSubmissions:[]};

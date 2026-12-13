@@ -129,6 +129,8 @@ public class BusinessExistingData {
         for (var field : requiredFilters(type)) if (!filters.hasNonNull(field)) throw BusinessDataService.invalidFilter(
             filters(type), requiredFilters(type), field, "required", "缺少必要筛选字段：" + field);
         int offset = BusinessDataService.offset(args), limit = BusinessDataService.limit(args);
+        if ("EXPERIMENT".equals(type) && (!filters.path("query").asText("").isBlank() || args.has("content_terms")))
+            return execute(action, args.deepCopy().put("limit", limit));
         if (Set.of("STAGE", "TASK", "REQUIREMENT", "MATERIAL").contains(type)
                 && !filters.path("query").asText("").isBlank()) return filteredProjectRecords(args, filters, offset, limit);
         if ("STRUCTURED_DATA".equals(type)) {
@@ -221,7 +223,7 @@ public class BusinessExistingData {
                 if (!ref.path("version_hash").equals(item.path("source").path("anchor").path("version_hash")))
                     throw new ApiException(ApiErrorCode.VERSION_CONFLICT, "实验草稿正文已改变，请重新读取活动索引");
             decorate(result, type);
-            if (originalFiles != null) for (var item : result.path("candidates")) {
+            if (originalFiles != null && !args.path("_page_only").asBoolean()) for (var item : result.path("candidates")) {
                 var files = json.valueToTree(originalFiles.list((ObjectNode)item.path("ref")));
                 ((ObjectNode)item).set("files", files);
                 if (!search) result.set("files", files);

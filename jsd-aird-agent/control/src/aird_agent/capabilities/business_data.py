@@ -35,8 +35,8 @@ PAGE = {"offset": {"type": "integer", "minimum": 0, "maximum": 100000},
 FILTERS = {"type": "object", "additionalProperties": True}
 READ_PARAMETERS = {
     "ref": REFERENCE, "section": STRING, "sample_key": STRING,
-    "sheet": {"type": "string", "description": "已知单元格坐标时使用；必须同时提供 cell_range。只知道关键词时使用 focus_terms。"},
-    "cell_range": {"type": "string", "description": "已知坐标的局部范围，例如 A8:J15；行数乘列数最多 600。"},
+    "sheet": {"type": "string", "description": "按名称分页读取工作表，可选 cell_range 缩小范围。只知道关键词时使用 focus_terms。"},
+    "cell_range": {"type": "string", "description": "已知坐标的局部范围，例如 A8:J15，须同时提供 sheet。按 next_offset 读取后续单元格。"},
     "focus_terms": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 160},
                     "description": "在已选实验版本内读取包含指定样品、批号、物料或数值的局部正文。"},
     "page": {"type": "integer", "minimum": 1, "description": "图谱原始页码，配合section=page和include_file=true读取原图。"},
@@ -59,7 +59,7 @@ INSTRUCTIONS = """用户提到实验优化里上传的配方表、已有优化�
 业务读取按查找→完整读取→真实关联展开。business_search不传type只返回可用类型及筛选字段，不执行名称查询；按required_filters补齐筛选。目录不含正文，不能把取得目录说成查到了记录。产品型号不一定是原料编号：先并行查EXPERIMENT、RESEARCH_TEST与QUALITY_STANDARD，必要时查STRUCTURED_DATA及库存；RAW_MATERIAL零命中不能据此断言系统没有产品或实验资料。MATERIAL是项目资料，须先取得项目ID并传filters.project_id，不是按型号搜索的物料库。已标明不可用的模块不逐项重试，不绕过权限读取。
 查找命中不超过4条时会直接补齐授权正文；candidates中已有reading的正文直接使用。多条明确记录使用business_read_many批量传搜索返回的ref，不再用名称反复搜索。每项错误独立返回，失败不表示没有记录。读取相同固定版本或相同文献分页时复用本轮结果；需要最新状态时用refresh=true。
 参数错误按repair或公开schema修正一次；相同参数的明确拒绝不能原样重试。工具不存在时立即用tool_search按准确工具名重新发现一次，仍不可用就说明具体阻断，不改用反复搜索代替正文读取。权限拒绝、版本冲突、未知执行回执分别处理；用户确认不能替代系统回执。生成文件后直接present交付，成功登记前不能声称已有下载入口。
-query按连续文本匹配，使用一个明确编号或关键词，不把客户、型号和资料名称拼成一串。filters.business_no是单据编号的精确匹配，不是产品型号：查FR-318等产品型号用query，取得JC/COA/STD等完整业务编号后再精确匹配。按型号对相关类型查询均无资料时说明查过的范围与缺口，不继续拼接同义词、空格或更长词组尝试碰撞。搜索或关联返回files目录后，可沿ref用business_read获取指定file_id的原件；未请求原件时不能据此声称没有原件。
+系统资料问答用lookup_evidence。用户请你自行找一条业务样本且未指定名称时，传types和sample_scope=true；用户指定对象或主题时，加能区分它的短关键词query；涉及知识库时同时传knowledge_query。输出已有依据的答复后，仅为影响主要结论的缺口扩查。搜索附带的match_read对应固定版本原表局部正文。优先回答已有依据的事实并就地引用；若缺少必要条件，直接补读对应坐标、项目关联或文献原文。仅需目录时用read_records=false。目录命中、样品计数、背景和方案不能证明已完成测定、发生复现或没有读数。明确标记为合成、模拟或演示的材料只作为该类材料说明，不能用于证明真实客户的反馈或实测结论。项目和实验支持空格分隔关键词，其他类型使用连续文本。filters.business_no是单据编号的精确匹配，产品型号用query。搜索或关联返回files目录后可指定file_id读取原件。 数量按记录的quantity_semantics命名。只提供余额的记录可以回答账面余额；可承诺量另列为未知，流水算术只核对余额。
 业务任务先并行查直接相关类型；取得明确关联后沿ID或business_links读取，不再拼接多个名称反复搜索。生产单既有PRODUCTION_ORDER在线单据，也有PRODUCTION_UPLOAD上传单据，两类应一并查询。质量判定以已保存规格、结果和审核状态为依据；未取得的放行、签字、补测与物流时长保持未知，不编排半天、一天等承诺。
 当前请求的referenced_records已有EXPERIMENT时，直接用其中的ref读取所选版本，跳过查找这些记录。针对局部问题先用section=content和focus_terms定位，已知坐标时直接用sheet和cell_range，结构化值用对应分区及field_codes或sample_key。纲要可用section=outline分页。只有任务需要完整覆盖时才读整份记录或继续全部分页；要求补找其他记录时可用business_search。
 沿搜索返回的ref读取具体修订；有next_offset时按任务所需继续分页。关联只采用business_links返回的已确认关系，同名及相似批号只能作线索。
@@ -231,8 +231,114 @@ async def read_many(context, requests, *, bounded=True):
                 "reading_notice": "本批只包含已完整送达的正文，剩余请求未计入读取；继续remaining_requests，后台可直接business_read_many({})。"} if deferred else {})}
 
 
+async def matched_experiment_page(context, args, result):
+    """Attach one bounded, pinned worksheet page to an interactive discovery result."""
+    if context.run.get("profile") != "agent" or context.run.get("automation") or args.get("read_records") is False:
+        return result
+    for candidate in result.get("candidates", []):
+        ref = candidate.get("ref", {})
+        if ref.get("type") != "EXPERIMENT" or not ref.get("version_id"):
+            continue
+        positions = candidate.get("document_match", {}).get("positions", [])
+        for position in positions:
+            sheet, row = position.get("sheet"), position.get("row")
+            if not sheet or type(row) is not int or not 1 <= row <= 1048576:
+                continue
+            request = {"ref": ref, "section": "content", "sheet": sheet, "limit": 40,
+                       "cell_range": f"A{max(1, row-2)}:XFD{min(1048576, row+16)}"}
+            if args.get("refresh"):
+                request["refresh"] = True
+            try:
+                page = await read_record(context, request)
+            except HTTPException as error:
+                return {**result, "records_complete": False, "match_read": {
+                    "request": request, "delivered": False, "error": str(error.detail), "status": error.status_code}}
+            receipt = {"request": request, "reading": page.get("reading", {})}
+            if page.get("error") or not page.get("candidates") or reading_size(page) > 10000:
+                return {**result, "records_complete": False, "match_read": {**receipt, "delivered": False,
+                        "notice": "正文未送达；按此固定版本缩小范围后读取。"}}
+            return {**result, "records_complete": False, "candidates": [*result["candidates"], *page["candidates"]],
+                    "match_read": {**receipt, "delivered": True},
+                    "next_action": "请先在回答正文写出这页能确认的一条具体事实和来源，然后再决定是否补查。下一页沿match_read.reading.next_offset读取；已送达的坐标无需从头重读。"}
+    return result
+
+
+async def lookup_evidence(context, args):
+    """One discovery round for a question spanning authorized sources."""
+    from aird_agent.evidence.navigation import search_preview
+
+    business_args = {"types": args["types"], "limit": 2, "read_records": False}
+    if args.get("sample_scope"):
+        business_args.update(sample_scope=True, limit=1)
+    if args.get("query"):
+        business_args["query"] = args["query"]
+
+    async def business_page():
+        result = await handler("business_search")(context, business_args)
+        return await matched_experiment_page(context, {}, result)
+
+    async def publication_page():
+        if not args.get("knowledge_query"):
+            return {}
+        if "knowledge_search" not in {spec["name"] for spec in context.runtime.tools_for(context.run)}:
+            return {"knowledge_status": "当前能力范围不含知识库检索。"}
+        query = {"query": args["knowledge_query"]}
+        try:
+            raw = await context.runtime.dispatch(context.principal, {**context.run, "skip_neighbor_preview": True},
+                                                 context.scope, "knowledge_search", query, context.call_id)
+        except HTTPException as error:
+            return {"knowledge_status": {"error": str(error.detail), "status": error.status_code}}
+        if raw.get("error"):
+            return {"knowledge_status": raw["error"]}
+        preview = search_preview(raw, 4800, delivered=context.run)
+        return {"knowledge": preview}
+
+    records, publications = await asyncio.gather(business_page(), publication_page())
+    return {**records, **publications,
+            "reading_notice": "每类仅返回排名靠前的候选；原表和文献摘录各有自己的来源。项目背景、计划和合成材料须明确标明。"
+            "先向用户给出已核实的事实与引文，并区分尚未确认的因果关系。需要更多证据时只补查具体缺口。",
+            }
+
+
 def handler(name):
     async def invoke(context, args):
+        if name == "lookup_evidence":
+            return await lookup_evidence(context, args)
+        if name == "business_search" and "sample_scope" in args and not args.get("types"):
+            request = args.copy()
+            sample = request.pop("sample_scope")
+            try:
+                return await invoke(context, request)
+            except HTTPException as error:
+                repair = getattr(error, "tool_error", {}).get("repair", {})
+                interactive = context.run.get("profile") == "assistant" or (
+                    context.run.get("profile") == "agent" and not context.run.get("context_refs")
+                    and not context.run.get("automation") and not request.get("report_project_ids"))
+                if not (sample and interactive and request.get("type")
+                        and not request.get("filters") and not request.get("offset")
+                        and error.status_code in (400, 422) and repair.get("rule") == "required"
+                        and repair.get("required_filters") == ["project_id"]):
+                    raise
+            # Parent discovery and each scoped read use the same authorized host.
+            projects = await invoke(context, {"type":"PROJECT", "limit":3, "read_records":False})
+            sampled = []
+            for project in projects.get("candidates", []):
+                ref = project.get("ref", {})
+                if ref.get("type") != "PROJECT" or not ref.get("id"):
+                    continue
+                sampled.append(ref["id"])
+                page = await invoke(context, {**request, "filters":{"project_id":ref["id"]}})
+                if page.get("candidates"):
+                    return {**page, "sampled_projects":sampled}
+            result = {"candidates":[], "sampled_projects":sampled,
+                      "reading_notice":"仅在列出的可读项目中取样，未命中不能推断其他项目没有记录。"}
+            if sampled and request.get("query"):
+                result["unfiltered_sample_request"] = {
+                    "type": request["type"], "filters":{"project_id":sampled[0]}, "limit":1, "read_records":False}
+                result["reading_notice"] += (
+                    "用户确实给出主题时保留关键词。若用户允许任选且 query 仅重复业务类型，"
+                    "可直接用 unfiltered_sample_request 在已查到的项目下取一条记录。")
+            return result
         if name == "business_search" and args.get("types"):
             if args.get("type"):
                 raise HTTPException(422, "BUSINESS_SEARCH_TYPE_CONFLICT: type与types只传一种。")
@@ -240,6 +346,12 @@ def handler(name):
             async def search_one(kind):
                 request = {key: value for key, value in args.items() if key != "types"}
                 request.update(type=kind, read_records=False)
+                if (context.run.get("profile") == "agent" and not context.run.get("automation")
+                        and "read_records" not in args and not args.get("offset")):
+                    # A multi-type discovery page shares one budget. Continuations
+                    # retain the individual type and its actual server cursor.
+                    limit = args.get("limit", 6)
+                    request["limit"] = min(3, max(1, (limit + len(args["types"]) - 1) // len(args["types"])))
                 async with slots:
                     try:
                         return kind, request, await invoke(context, request)
@@ -249,9 +361,12 @@ def handler(name):
             searched = await asyncio.gather(*(search_one(kind) for kind in args["types"]))
             candidates, searches, remaining = [], [], []
             for kind, request, result in searched:
+                sampled = result.get("sampled_projects", [])
+                continuation = {**request, "filters":{"project_id":sampled[-1]}} if sampled else request
                 searches.append({"type": kind, "returned": len(result.get("candidates", [])),
-                    **{key: result[key] for key in ("total", "error", "error_code", "status", "repair", "resolution") if key in result},
-                    **({"next_request": {**request, "offset": result["next_offset"]}} if result.get("next_offset") is not None else {})})
+                    **{key: result[key] for key in ("total", "error", "error_code", "status", "repair", "resolution",
+                       "sampled_projects", "unfiltered_sample_request", "reading_notice") if key in result},
+                    **({"next_request": {**continuation, "offset": result["next_offset"]}} if result.get("next_offset") is not None else {})})
                 for candidate in result.get("candidates", []):
                     if reading_size({"candidates": [*candidates, candidate]}) <= 30000:
                         candidates.append(candidate)
@@ -259,18 +374,24 @@ def handler(name):
                         remaining.append(candidate["ref"])
             result = {"candidates": candidates, "searches": searches, "query_executed": True,
                 "searched_types": list(args["types"]), "lookup_complete": all(not result.get("error") for _, _, result in searched),
-                "records_complete": not remaining and all(not value.get("error") and value.get("next_offset") is None for _, _, value in searched),
+                "records_complete": not remaining and all(not value.get("error") and "sampled_projects" not in value
+                    and value.get("next_offset") is None for _, _, value in searched),
                 "reading_notice": "联查结果逐类保留实际查询范围、命中和错误。空命中只代表这些范围没有匹配；受限和待分页不代表没有记录。不再换长词组重复查同一型号；未取得的企业信息列为资料缺口，先给有边界的分析。",
                 **({"remaining_refs": remaining} if remaining else {})}
             refs = [candidate["ref"] for candidate in candidates if candidate.get("ref")]
             if args.get("read_records", True) and 0 < len(refs) <= 4 and not remaining:
+                if "read_records" not in args:
+                    with_page = await matched_experiment_page(context, args, result)
+                    if with_page is not result:
+                        return with_page
                 read = await read_many(context, [{"ref": ref, **({"refresh": True} if args.get("refresh") else {})} for ref in refs])
                 delivered = {item["index"] for item in read["items"] if "error" not in item}
                 result.update(candidates=[*read["candidates"], *[item for i, item in enumerate(candidates) if i not in delivered]],
                     reads=read["items"], records_complete=result["records_complete"] and read["complete"]
                         and not any(item.get("record_requires_paging") for item in read["items"]),
                     **({"remaining_requests": read["remaining_requests"]} if read.get("remaining_requests") else {}))
-            return result
+                return result
+            return await matched_experiment_page(context, args, result)
         if name == "get_research_briefing_context":
             return await context.runtime.briefings.context(context, args)
         if name == "business_read_many":
@@ -293,7 +414,10 @@ def handler(name):
             return {**result, "business_export": {"name": "业务记录.xlsx"}}
         if name == "business_read":
             return await read_record(context, args)
-        payload = {key: value for key, value in args.items() if key not in {"refresh", "read_records"}}
+        payload = {key: value for key, value in args.items() if key not in {"refresh", "read_records", "answer_question"}}
+        if name == "business_search" and args.get("type") and args.get("read_records") is False \
+                and not context.run.get("automation"):
+            payload["_page_only"] = True
         if context.run.get("profile") == "assistant":
             payload["_assistant"] = True
         if context.run.get("automation") and name in {"business_read", "business_search", "business_links"}:
@@ -358,6 +482,8 @@ def handler(name):
                     "next_action": "这只是能力目录，尚未执行名称查询。按resource_types选择具体type；产品型号可并行查询EXPERIMENT、RESEARCH_TEST、QUALITY_STANDARD、STRUCTURED_DATA，不能只查RAW_MATERIAL后判定无资料。"}
         document_lookup = args.get("type") == "EXPERIMENT" and any(
             item.get("document_match") for item in result.get("candidates", []))
+        if name == "business_search" and document_lookup:
+            return await matched_experiment_page(context, args, result)
         if name == "business_search" and args.get("type") and not document_lookup and args.get("read_records", True):
             refs = [item["ref"] for item in result.get("candidates", []) if item.get("ref")]
             if 0 < len(refs) <= 4 and not result.get("next_offset"):
@@ -374,6 +500,13 @@ def handler(name):
 
 def business_pack():
     specs = (
+        tool("lookup_evidence", "系统问答首选。用户允许任选一条且未指定所属项目时传types及sample_scope=true，按权限返回小页及字段引文；有主题时加短关键词query。需要内部文献时同时传knowledge_query。", {
+            "sample_scope": {"type": "boolean", "description": "用户允许任选一条且未指定所属项目时设为 true，在可读项目内取样。"},
+            "query": {"type": "string", "minLength": 1, "maxLength": 256},
+            "types": {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": True,
+                      "items": {"type": "string", "enum": READ_TYPES}},
+            "knowledge_query": {"type": "string", "minLength": 1, "maxLength": 256},
+        }, ["types"]),
         tool("experiment_conversion", "实验记录标准化转换：source取得本人上传原件并准备skill工作区；stage以present登记的三个真实成果ID保存转换结果、映射计划、校验报告，送待人工核对，不确认导入、不发布；fail记录具体文件阻塞。", {
             "action": {"type": "string", "enum": ["source", "stage", "fail"]},
             "conversion_id": STRING, "result_artifact_id": STRING, "plan_artifact_id": STRING,
@@ -385,13 +518,15 @@ def business_pack():
             "project_refs": {"type": "array", "maxItems": 20, "items": {"type": "object", "properties": {
                 "type": {"const": "PROJECT"}, "id": STRING}, "required": ["type", "id"], "additionalProperties": False}}, **PAGE,
         }, ["task_type"]),
-        tool("business_search", "按权限查找业务对象。查实验原表用type=EXPERIMENT、query=完整文件名、content_terms=各正文关键词，命中返回版本和工作表行号。types可并行联查最多8类；与type二选一。不传type/types只返回能力目录。其他查找的query是单个连续文本。", {
+        tool("business_search", "按权限查找业务对象。开放问答用短关键词、type或types和较小limit。交互问答默认附首个实验命中附近的固定版本原表与坐标。仅要目录时用read_records=false。不传type/types只返回类型目录。", {
             "type": {"type": "string", "enum": READ_TYPES},
             "types": {"type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": True, "items": {"type": "string", "enum": READ_TYPES}},
             "query": STRING, "filters": FILTERS, **PAGE,
             "content_terms": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 160},
                               "description": "仅用于实验，分别传样品号、批号或物料等正文检索词。"},
-            "read_records": {"type": "boolean", "description": "实验正文命中默认只返回定位，其他少量命中默认补读正文。"},
+            "read_records": {"type": "boolean", "description": "交互搜索默认附原表命中页或少量记录正文。false仅返回候选。"},
+            "sample_scope": {"type": "boolean", "description": "用户允许任选一条且未指定所属项目时可在可读项目内取样。"},
+            "answer_question": {"type": "boolean", "description": "只读系统问答时用true，取得正文后可直接形成答复；需要制作文件、执行操作或完成研究报告时省略。"},
             "refresh": {"type": "boolean"},
         }),
         tool("business_read", "按ref读取已保存正文及登记字段。已选实验可用section=outline看工作表目录，section=content配focus_terms或sheet和cell_range读取局部。需要完整覆盖时用section=record，较大时按分区分页。files是原文件目录，include_file=true下载原件；多个文件需指定file_id。", {
@@ -407,10 +542,10 @@ def business_pack():
                 "properties": {**REFERENCE["properties"], "type": {"const": "EXPERIMENT"}},
                 "anyOf": [{"required": ["version_id"]}, {"required": ["revision"]}]}},
         }, ["refs"]),
-        tool("business_links", "沿真实业务关联读取；复制记录中的available_relations名称作为relation，不猜英文关联名。未提供名称时先省略relation取得目录，再选一类。关联目标分别授权。", {
-            "ref": REFERENCE, "relation": STRING, **PAGE,
+        tool("business_links", "沿真实业务关联读取。项目可按实验、会议纪要、图谱、知识库、客户、客户跟进、资料参考展开。使用较小limit及summary_only=true逐步取证。省略relation取得目录。关联目标分别授权。", {
+            "ref": REFERENCE, "relation": STRING, "summary_only": {"type": "boolean"}, **PAGE,
         }, ["ref"]),
-        tool("business_query", "查询已接入业务表格。字段采用返回schema的名称；统计仅支持类型明确的数值。output=file将完整授权结果交给原生文件分析。", {
+        tool("business_query", "按完整授权数据计算总数、聚合或导出。取单条样本用lookup_evidence。首次查询省略未知fields，以实际返回的schema为准。", {
             "type": {"type": "string", "enum": [name for name in READ_TYPES if name not in {
                 "REQUIREMENT", "MATERIAL", "STRUCTURED_DATA"}]},
             "filters": FILTERS, "fields": {"type": "array", "maxItems": 60, "items": STRING},
@@ -467,8 +602,8 @@ def business_pack():
         }, ["kind", "run_id"]),
     )
     return CapabilityPack(
-        "business-data", "13", INSTRUCTIONS, specs,
-        ("business_search", "business_read", "business_read_many", "business_export_records", "business_links",
+        "business-data", "15", INSTRUCTIONS, specs,
+        ("lookup_evidence", "business_search", "business_read", "business_read_many", "business_export_records", "business_links",
          "business_query", "get_compute_context", "list_optimization_tasks", "get_optimization_task"),
         {spec["name"]: handler(spec["name"]) for spec in specs},
         mutations=frozenset(COMPUTATIONS | {"experiment_conversion", RESEARCH_BASIS_BIND}),

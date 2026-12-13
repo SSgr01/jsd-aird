@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { appendPluginRecord } from '../../../vendor/deepseek-harness/packages/core/session/lib/index.js';
 import { renderModelResult } from './model-view.mjs';
 import { attachSpectrumPage, spectrumPageReadArgs } from './business-dataset.mjs';
 import { researchChildSessionPrefix } from '../../deepseek/src/session-policy.mjs';
-import { collaborationTaskCounts, collaborationTool, plannedCollaborationCall, routeCollaboration, routingInput } from './collaboration-routing.mjs';
+import { collaborationTaskCounts, collaborationTool } from './collaboration-routing.mjs';
 
 const toolName = 'delegate_research';
+const reportTool = 'report_research_finding';
+const findingEvent = 'plugin:jsd-aird/research-finding';
 const expertChecks = new Set(['record_validate', 'quantity_check', 'specification_compare']);
 const experimentTypes = new Set(['EXPERIMENT', 'RESEARCH_TEST']);
 const roles = {
@@ -25,10 +28,9 @@ const pilotGuidance = '\n同时需要实验数据核对和文献证据审阅，�
 
 export const isResearchChild = session => session?.header?.origin === 'subagent';
 
-export function installResearchDelegation(ctx, { runs, business, prepareBinding, timing }) {
+export function installResearchDelegation(ctx, { runs, business, prepareBinding, appendFinding = appendPluginRecord }) {
   const active = new Map();
   const delegated = new WeakMap();
-  const routing = new WeakMap();
   let candidates;
   let candidateRows = [];
   let refreshAt = 0;
@@ -42,11 +44,8 @@ export function installResearchDelegation(ctx, { runs, business, prepareBinding,
     }
     return candidates;
   }
-  const automatic = (session, bound) => Boolean(bound && !isResearchChild(session) && !bound.automation && !bound.expert_id && !bound.task_expert_id);
-  const routeFor = (session, bound) => {
-    const state = routing.get(session);
-    return state && state.run === bound?.id && state.epoch === bound.epoch && state.turn === bound.dsh_turn ? state : undefined;
-  };
+  const automatic = (session, bound) => Boolean(bound && !isResearchChild(session)
+    && bound.profile !== 'assistant' && !bound.automation && !bound.expert_id && !bound.task_expert_id);
   const cursorFor = (agent, bound) => ({ session_id: agent.id, run_id: bound.id, epoch: bound.epoch, turn: bound.dsh_turn });
 
   const toolList = (bound, role) => roles[role].tools.filter(name => bound.tools?.some(tool => tool.name === name));
@@ -58,8 +57,17 @@ export function installResearchDelegation(ctx, { runs, business, prepareBinding,
   }
 
   function recordedCall(session, turn, name = toolName) {
-    return session.snapshotEvents().find(event => event.type === 'tool/call'
+    const events = session.snapshotEvents();
+    const first = events.find(event => event.type === 'tool/call'
       && event.data.turn === turn && event.data.name === name);
+    if (!first || name !== collaborationTool) return first;
+    // A rejected task shape never reached the admission gate or spawned a child.
+    const rejected = events.some(event => event.type === 'tool/result' && event.data.message?.isError
+      && event.data.message.toolCallId === first.data.callId
+      && event.data.message.content.some(part => part.type === 'text' && part.text.includes('COLLABORATION_TASKS_INVALID')));
+    if (!rejected) return first;
+    return events.find(event => event.type === 'tool/call' && event.data.turn === turn
+      && event.data.name === name && event.data.callId !== first.data.callId);
   }
 
   function child(id) {
@@ -97,16 +105,27 @@ export function installResearchDelegation(ctx, { runs, business, prepareBinding,
     return true;
   }
 
-  async function runChild(parent, bound, task, cwd, signal, expert) {
+  async function runChild(parent, bound, task, cwd, signal, expert, parentCallId) {
     const childId = researchChildSessionPrefix + randomUUID();
     const role = roles[task.role];
     const cursor = cursorFor(parent, bound);
     const tools = expert ? expert.tools.filter(name => bound.tools.some(tool => tool.name === name)) : toolList(bound, task.role);
     if (!tools.length) return { role: task.role, ...(expert ? { name: expert.name } : {}), status: 'incomplete' };
+    tools.push(reportTool);
     const skills = expert?.skills || [];
     const recordTypes = expert ? new Set(expert.record_types) : experimentTypes;
     if (skills.length && bound.pack_ids?.includes('files')) tools.push('skill');
-    active.set(childId, { cursor, tools, signal, skills, recordTypes, expertId: expert?.id });
+    const located = new Map();
+    const pages = new Map();
+    const excerpts = new Map();
+    const receipts = new Map();
+    const quotable = new Map();
+    const numbering = {next:1};
+    const timedOutSources = () => signal.aborted && signal.reason?.name === 'TimeoutError' && located.size
+      ? { located_sources: [...located.values()], ...(pages.size ? {read_pages:[...pages.values()]} : {}),
+        notice: '子任务超时，专家未完成结论。read_pages 是实际读过的原文节选，主任务可直接据此独立作答、标明归属。仅为缺失的必要依据按句柄定向补读。' } : {};
+    active.set(childId, { cursor, tools, signal, skills, recordTypes, expertId: expert?.id, located, pages, excerpts,
+      receipts, quotable, numbering, parent, parentCallId, label:expert?.name || role.title });
     let activation;
     let stopping;
     const dispose = () => (stopping ??= activation.dispose());
@@ -116,25 +135,34 @@ export function installResearchDelegation(ctx, { runs, business, prepareBinding,
         parent, childId, cwd, provider: 'spawn', label: expert?.name || role.title, maxDepth: 1, delivery: 'caller', signal,
         prompt: [{ type: 'text', text: [
           expert?.instructions || role.guidance,
+          ...(task.subject ? ['共同研究对象与条件：' + task.subject] : []),
           '本次子任务\n' + task.task,
+          '取得能回答子任务的首条证据后，用 report_research_finding 回传原文和缺口。任务已满足时传 complete=true 即可结束；仍需独立核查时先回传再继续。',
           '本次可用工具为 ' + tools.join('、') + '。',
+          ...(skills.length && tools.includes('skill') ? ['本次可加载的技能：' + skills.join('、') + '。仅选本项判断需要的流程。检索目标已明确时，首轮可并行加载相关技能和查找候选。'] : []),
           ...(tools.includes('business_search') ? [
             '业务检索须指定 type 或 types，允许的类型为 ' + [...recordTypes].join('、') + '。'
+              + '以子任务指定的资料类型为先。开放问题先取一个有区分度的短词，较小 limit 查首批候选，按相关性决定是否翻页。'
               + '查指定编号或名称时，按给定类型和完整关键词检索。确认没有匹配后报告缺口，别改查无关类型或缩短编号。',
           ] : []),
-          '返回发现、实际读取的来源句柄和仍有的缺口。每项发现用 [E:…] 引用支持它的正文或原始页。目录和登记摘要只支持定位。',
+          '按子任务要求的范围交付。正文能支持所需事实时，直接返回事实、[E:…] 和剩余缺口。只有缺少必答依据才继续读取。目录和登记摘要只支持定位。保留来源中的模拟或合成标记。',
         ].join('\n') }],
       });
       signal.addEventListener('abort', onAbort, { once: true });
       if (signal.aborted) onAbort();
       const result = await activation.result;
-      const text = result.output.filter(block => block.type === 'text').map(block => block.text).join('\n').trim();
+      const reported = [...receipts.values()].map(item => item.quote + ' [E:' + item.evidence_id + ']\n' + item.gap).join('\n');
+      const text = [reported, result.output.filter(block => block.type === 'text').map(block => block.text).join('\n')].filter(Boolean).join('\n').trim();
+      const cited = [...new Set(Array.from(text.matchAll(/\[E:([^\]]+)\]/g), match => match[1]))]
+        .map(id => excerpts.get(id)).filter(Boolean).slice(0,4);
       return { role: task.role, ...(expert ? { name: expert.name } : {}),
         status: signal.aborted ? 'stopped' : result.stopReason === 'completed' && text ? 'completed' : 'incomplete',
-        ...(text && !signal.aborted ? { findings: text.slice(0, 9000) } : {}) };
+        ...(text && !signal.aborted ? { findings: text.slice(0, 9000), ...(cited.length ? {cited_sources:cited} : {}) } : {}),
+        ...(receipts.size ? {reported_findings:[...receipts.values()]} : {}), ...timedOutSources() };
     } catch (error) {
       ctx.logger.warn('Research subagent ended role=%s code=%s', task.role, error.code || error.name);
-      return { role: task.role, ...(expert ? { name: expert.name } : {}), status: signal.aborted ? 'stopped' : 'incomplete' };
+      return { role: task.role, ...(expert ? { name: expert.name } : {}), status: signal.aborted ? 'stopped' : 'incomplete',
+        ...(receipts.size ? {reported_findings:[...receipts.values()]} : {}), ...timedOutSources() };
     } finally {
       signal.removeEventListener('abort', onAbort);
       active.delete(childId);
@@ -144,15 +172,17 @@ export function installResearchDelegation(ctx, { runs, business, prepareBinding,
 
   ctx.effect(() => ctx.tools.register({
     name: collaborationTool,
-    description: 'consult 加载一位专家的规则；delegate 委派一项专业任务；parallel 并行委派两项；sequence 按依赖顺序委派两项。委派返回终态。',
+    description: '只有需要专业判断或独立复核才使用。consult 加载专家规则，delegate 委派一项，parallel 并行委派两项，sequence 按依赖委派两项。',
     parameters: {
       type: 'object', additionalProperties: false, required: ['mode', 'tasks'],
       properties: {
         mode: { type: 'string', enum: Object.keys(collaborationTaskCounts) },
+        subject: {type:'string',maxLength:600,description:'所有专家需要的共同研究对象、现象和条件。分项任务互不可见，指代的对象须写明。'},
+        answer_question: { type:'boolean', description:'本次只需回答用户问题时填 true，回执可直接用于综合作答。还要制作文件、执行操作或编写报告时省略。' },
         tasks: { type: 'array', minItems: 1, maxItems: 2, items: {
           type: 'object', additionalProperties: false, required: ['expert_id', 'task'], properties: {
             expert_id: { type: 'string', minLength: 1, maxLength: 80 },
-            task: { type: 'string', minLength: 1, maxLength: 4000 },
+            task: { type: 'string', minLength: 1, maxLength: 4000, description:'可独立执行的任务，写明具体问题、所需证据。专家只看见 subject 和自己的 task。' },
           },
         } },
       },
@@ -163,14 +193,12 @@ export function installResearchDelegation(ctx, { runs, business, prepareBinding,
       presentationMeta: (_args, value) => ({ collaboration: true, mode: value.mode,
         tasks: value.tasks.map(({ role, name, task, status }) => ({ role, name, task, status })) }),
     },
-    async execute({ mode, tasks }, { agent, signal, callId }) {
+    async execute({ mode, tasks, answer_question, subject }, { agent, signal, callId }) {
       const bound = runs.get(agent.id);
       if (!automatic(agent.session, bound)) throw new Error('COLLABORATION_NOT_AVAILABLE');
-      const state = routeFor(agent.session, bound);
-      if (state && state.call?.id !== callId) throw new Error('COLLABORATION_NOT_SCHEDULED');
       if (!Object.hasOwn(collaborationTaskCounts, mode) || !Array.isArray(tasks) || tasks.length !== collaborationTaskCounts[mode]
         || tasks.some(task => typeof task.task !== 'string' || !task.task.trim()))
-        throw new Error('COLLABORATION_TASKS_INVALID');
+        throw new Error('COLLABORATION_TASKS_INVALID: 委派尚未启动。按 mode 的数量要求传 tasks 对象数组，每项含 expert_id 和 task；可修正一次。');
       const first = recordedCall(agent.session, bound.dsh_turn, collaborationTool);
       if (delegated.get(agent.session) === bound.dsh_turn || (first && first.data.callId !== callId))
         throw new Error('COLLABORATION_ALREADY_SELECTED');
@@ -178,41 +206,51 @@ export function installResearchDelegation(ctx, { runs, business, prepareBinding,
       const cursor = cursorFor(agent, bound);
       await business('gate', { ...cursor, kind: 'tool', tool_name: collaborationTool, call_id: callId }, signal);
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
-      const profiles = await Promise.all(tasks.map(task => business('experts', {
-        ...cursor, expert_id: task.expert_id, action: mode === 'consult' ? 'collaboration-consult' : 'collaboration-profile',
-      }, deadline)));
+      const profileFor = (task, action) => business('experts', { ...cursor, expert_id: task.expert_id, action }, deadline);
       if (mode === 'consult') {
-        const [expert] = profiles;
+        const expert = await profileFor(tasks[0], 'collaboration-consult');
         return { mode, tasks: [{ role: expert.id, name: expert.name, task: tasks[0].task, status: 'selected' }],
           instructions: expert.instructions };
       }
-      const cwd = ctx.fs.hostPath(await ctx.workingDirectory.ensure(agent, deadline));
-      const execute = async (index, prior) => {
-        const profile = profiles[index], task = tasks[index].task;
+      const workspace = ctx.workingDirectory.ensure(agent, deadline).then(path => ctx.fs.hostPath(path));
+      const profiles = new Map();
+      const prepare = task => {
+        if (!profiles.has(task.expert_id)) profiles.set(task.expert_id, profileFor(task, 'collaboration-profile'));
+        return Promise.all([profiles.get(task.expert_id), workspace]);
+      };
+      const execute = async ([profile, cwd], task, prior) => {
         try {
-          const result = await runChild(agent, bound, { role: profile.id, task: prior ? task + '\n前一步已取得的结果：\n' + prior : task },
-            cwd, deadline, profile);
+          deadline.throwIfAborted();
+          const result = await runChild(agent, bound, { role: profile.id, subject, task: prior ? task + '\n前一步已取得的结果：\n' + prior : task },
+            cwd, deadline, profile, callId);
           return { ...result, task };
         } catch {
           return { role: profile.id, name: profile.name, task, status: 'incomplete' };
         }
       };
       let results;
-      if (mode === 'delegate') results = [await execute(0)];
-      else if (mode === 'parallel') results = await Promise.all([execute(0), execute(1)]);
+      if (mode === 'delegate') results = [await execute(await prepare(tasks[0]), tasks[0].task)];
+      else if (mode === 'parallel') results = await Promise.all(tasks.map(async task => {
+        try { return await execute(await prepare(task), task.task); }
+        catch (error) {
+          ctx.logger.warn('Expert preparation failed role=%s code=%s', task.expert_id, error.code || error.name);
+          return {role:task.expert_id, task:task.task, status:'incomplete'};
+        }
+      }));
       else {
-        const firstResult = await execute(0);
-        results = [firstResult, firstResult.status === 'completed' ? await execute(1, firstResult.findings)
-          : { role: profiles[1].id, name: profiles[1].name, task: tasks[1].task, status: 'blocked' }];
+        const [first, second] = await Promise.all(tasks.map(prepare));
+        const firstResult = await execute(first, tasks[0].task);
+        results = [firstResult, firstResult.status === 'completed' ? await execute(second, tasks[1].task, firstResult.findings)
+          : { role: second[0].id, name: second[0].name, task: tasks[1].task, status: 'blocked' }];
       }
       signal.throwIfAborted();
-      return { mode, tasks: results };
+      return { mode, tasks: results, ...(answer_question === true ? {answer_question:true} : {}) };
     },
   }, { when: async ({ agent, signal }) => {
     if (isResearchChild(agent.session)) return false;
     const bound = await prepareBinding(agent, signal);
     return automatic(agent.session, bound) && delegated.get(agent.session) !== bound.dsh_turn
-      && !routeFor(agent.session, bound) && !recordedCall(agent.session, bound.dsh_turn, collaborationTool)
+      && !recordedCall(agent.session, bound.dsh_turn, collaborationTool)
       && Boolean((await loadCandidates(signal)).length);
   } }));
 
@@ -249,7 +287,7 @@ export function installResearchDelegation(ctx, { runs, business, prepareBinding,
         turn: bound.dsh_turn, kind: 'tool', tool_name: toolName, call_id: callId }, signal);
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
       const cwd = ctx.fs.hostPath(await ctx.workingDirectory.ensure(agent, deadline));
-      const results = await Promise.allSettled(tasks.map(task => runChild(agent, bound, task, cwd, deadline)));
+      const results = await Promise.allSettled(tasks.map(task => runChild(agent, bound, task, cwd, deadline, undefined, callId)));
       signal.throwIfAborted();
       return { tasks: results.map((result, index) => result.status === 'fulfilled' ? result.value
         : { role: tasks[index].role, status: 'incomplete' }) };
@@ -261,57 +299,69 @@ export function installResearchDelegation(ctx, { runs, business, prepareBinding,
       && !recordedCall(agent.session, bound.dsh_turn);
   } }));
 
+  ctx.effect(() => ctx.tools.register({
+    name:reportTool,
+    output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>renderModelResult(value)},
+    description:'向主任务即时交付一条直接支持本题的来源原文。完成子任务时设置 complete，无需另写报告。',
+    parameters:{type:'object',additionalProperties:false,required:['gap','complete'],properties:{
+      passages:{type:'array',minItems:1,maxItems:6,items:{type:'string'},description:'首选：从同一来源选取回答问题的行号，如 p2.3、p2.4。表格选择表头、样品与实测值；服务端按原文交付。'},
+      evidence_id:{type:'string'},quote:{type:'string',minLength:4,maxLength:650,description:'逐字复制已读正文中相邻的原句或带坐标的单元格行，保留指标和条件。'},
+      gap:{type:'string',maxLength:500,description:'已读范围内剩余的缺口。'},complete:{type:'boolean'},
+    }},
+    async execute({evidence_id,quote,passages,gap,complete}, execution) {
+      const current = requireChild(execution.agent.id);
+      if (passages?.length) {
+        const selected = [...current.quotable.entries()].find(([,page])=>page.lines?.has(passages[0]));
+        if (!selected || !passages.every(key=>selected[1].lines.has(key)) || (evidence_id && evidence_id!==selected[0]))
+          throw new Error('请选择同一已读来源上返回的行号。');
+        evidence_id = selected[0];
+        const lines = [...selected[1].lines].filter(([key])=>passages.includes(key));
+        quote = lines.map(([key,line],index)=>{
+          if (!index) return line;
+          const consecutive = Number(key.split('.')[1]) === Number(lines[index-1][0].split('.')[1])+1;
+          return (consecutive ? '\n' : '\n…\n')+line;
+        }).join('');
+      }
+      const source = current.quotable.get(evidence_id);
+      if (!source || typeof quote !== 'string' || quote.trim().length < 4 || (!passages?.length && !source.text.includes(quote)))
+        throw new Error('请从该来源正文逐字复制原句或单元格行，并使用对应的 evidence_id。');
+      const call_id = createHash('sha256').update(JSON.stringify([execution.agent.id,execution.callId])).digest('hex');
+      await business('gate',{...current.cursor,kind:'native-tool',native_name:reportTool,call_id},
+        AbortSignal.any([current.signal,execution.signal]));
+      requireChild(execution.agent.id);
+      execution.signal.throwIfAborted();
+      const key = JSON.stringify([evidence_id,quote]);
+      if (!current.receipts.has(key)) {
+        const finding = {evidence_id,quote,gap,title:source.title,url:source.url};
+        if (current.receipts.size >= 4) throw new Error('本次已交付四条摘录，请直接综合已取得的证据。');
+        appendFinding(current.parent.session,findingEvent,{run_id:current.cursor.run_id,epoch:current.cursor.epoch,
+          turn:current.cursor.turn,callId:current.parentCallId,expert:current.label,...finding});
+        current.receipts.set(key,finding);
+      }
+      if (complete) execution.concludeTurn();
+      return {delivered:true,complete};
+    },
+  }, {when:({agent}) => isResearchChild(agent.session) && Boolean(child(agent.id)?.quotable.size)}));
+
   return {
     child, requireChild,
-    prepareRoute({agent, step, messages}, bound) {
-      if (step !== 1 || !automatic(agent.session, bound) || routeFor(agent.session, bound)
-        || !messages.some(message => message.source?.kind === 'user')) return;
-      routing.set(agent.session, { run:bound.id, epoch:bound.epoch, turn:bound.dsh_turn, messages });
-    },
-    async routeCall(agent, bound, options) {
-      const state = routeFor(agent.session, bound);
-      if (!state || !state.messages || !options.tools?.some(tool => tool.name === collaborationTool)
-        || recordedCall(agent.session, bound.dsh_turn, collaborationTool)) return;
-      const { messages } = state;
-      delete state.messages;
-      const start = performance.now();
-      const signal = AbortSignal.any([options.signal, AbortSignal.timeout(16000)]);
-      let mode = 'direct';
-      let reason;
-      try {
-        const input = routingInput(bound, messages, candidateRows);
-        const plan = await routeCollaboration(ctx, options, input, signal);
-        options.signal.throwIfAborted();
-        mode = plan.mode;
-        if (mode !== 'direct') state.call = plannedCollaborationCall(plan);
-      } catch (error) {
-        options.signal.throwIfAborted();
-        reason = signal.aborted ? 'TIMEOUT' : error instanceof SyntaxError ? 'INVALID_JSON'
-          : error.message?.startsWith('INVALID_COLLABORATION_') ? error.message : error.code || 'ROUTING_FAILED';
-        ctx.logger.warn('Expert routing fell back to direct run=%s reason=%s', bound.id, reason);
-      } finally {
-        timing?.emit('expert_routing', {run_id:bound.id, turn:bound.dsh_turn, mode, reason,
-          elapsed_ms:performance.now()-start});
-      }
-      return state.call;
-    },
     guidance(agent) {
       const bound = runs.get(agent.id);
       if (eligible(agent.session, bound)) return pilotGuidance;
       if (!automatic(agent.session, bound)) return '';
-      return '\n本轮的专家协作由系统开工前安排。有协作结果时，核对后综合回答；未完成项按实际缺口说明。引用实际读取的证据时，直接写原始句柄 [E:…]，使用正文格式。';
+      const catalog = candidateRows.map(expert => expert.id + '（' + expert.name
+        + (expert.record_types?.length ? '，' + expert.record_types.slice(0,2).join('、') : '') + '）').join('、');
+      return '\n直接使用已授权工具查找资料。独立查询在同一步并行发起，复用已返回的正文、证据和固定版本。只有证据无法回答时再扩大范围。'
+        + ' 知识库命中片段缺少条件时用 evidence_context 或 document_read 补读。'
+        + (catalog ? '\n用户要求委派或需要独立专业核验时使用 collaborate_experts，tasks 传真实数组。明确要求委派时先派发，由负责该项判断的专家加载专业技能。子任务沿用用户要求的证据范围，避免自行追加交付项。仅按工具回执报告已完成的专家结论，失败或超时后自行补查须标明。可用专家：' + catalog : '');
     },
     restrict(agent) {
       agent.ctx.tools.restrict({ allow: requireChild(agent.id).tools });
     },
-    allows({ agent, name, callId, arguments: args }) {
+    allows({ agent, name, arguments: args }) {
       if (isResearchChild(agent.session)) return allowsTool(child(agent.id), name, args);
       if (name === toolName) return eligible(agent.session, runs.get(agent.id));
-      if (name === collaborationTool) {
-        const bound = runs.get(agent.id);
-        const state = routeFor(agent.session, bound);
-        return automatic(agent.session, bound) && (!state || state.call?.id === callId);
-      }
+      if (name === collaborationTool) return automatic(agent.session, runs.get(agent.id));
     },
     async gateNative(execution) {
       const current = requireChild(execution.agent.id);
@@ -324,13 +374,93 @@ export function installResearchDelegation(ctx, { runs, business, prepareBinding,
       const current = requireChild(execution.agent.id);
       args = spectrumPageReadArgs(name, args);
       if (!allowsTool(current, name, args)) throw new Error('ENTERPRISE_TOOL_DENIED');
+      if (name === 'business_search' && args.limit === undefined) args = {...args, limit:3};
       const signal = AbortSignal.any([current.signal, execution.signal]);
       const call_id = createHash('sha256').update(JSON.stringify([execution.agent.id, execution.callId])).digest('hex');
       await business('gate', { ...current.cursor, kind: 'tool', tool_name: name, call_id }, signal);
       const response = await business('tool', { ...current.cursor, call_id, name, arguments: args,
+        ...(name === 'knowledge_search' && current.tools.includes('evidence_context') ? {skip_neighbor_preview:true} : {}),
         ...(current.expertId && expertChecks.has(name) ? { delegated_expert_id: current.expertId } : {}) }, signal);
       const result = await attachSpectrumPage(ctx, {...execution,signal}, name, args, response);
+      requireChild(execution.agent.id);
       Object.assign(current.bound.citation_links ||= {}, result.citation_links || {});
+      if (!result.error) {
+        for (const item of [...(result.candidates || []), ...(result.hits || [])]) {
+          const id = item.evidence_id;
+          if (!id || !Object.hasOwn(result.citation_links || {},id) || item.requires_read) continue;
+          const section = item.reading?.section;
+          if (!(['business_read','document_read','evidence_read','evidence_context','knowledge_search'].includes(name)
+            || (name === 'business_search' && result.match_read?.delivered && section === 'content'))
+            || ['summary','outline'].includes(section)) continue;
+          const body = item.model_text || item.source_text || item.text;
+          if (typeof body !== 'string' || !body.trim()) continue;
+          const link = result.citation_links[id];
+          const source={text:body.slice(0,32000),title:item.source?.title || item.title || link?.label || '来源原文',url:link?.url || ''};
+          if (result.candidates?.includes(item)) {
+            const previous=current.quotable.get(id);
+            const prefix=previous?.prefix && previous.text===source.text ? previous.prefix : 'p'+current.numbering.next++ +'.';
+            source.prefix=prefix;
+            source.lines=new Map();
+            let offset=0;
+            item.model_text=body.split('\n').map((line,i)=>{
+              offset+=line.length+1;
+              if (!line.trim() || line.length>650 || offset>32000) return line;
+              const key=prefix+(i+1);
+              source.lines.set(key,line);
+              return '['+key+'] '+line;
+            }).join('\n');
+          }
+          current.quotable.set(id,source);
+          if (current.quotable.size > 12) current.quotable.delete(current.quotable.keys().next().value);
+        }
+        for (const item of (result.candidates || result.hits || []).slice(0, 4)) {
+          const id = item.evidence_id;
+          if (!id || !Object.hasOwn(result.citation_links || {}, id)) continue;
+          current.located.delete(id);
+          current.located.set(id, {evidence_id:id, ...(item.ref ? {ref:item.ref} : {}),
+            ...(item.reading?.section ? {section:item.reading.section} : {})});
+          if (current.located.size > 6) current.located.delete(current.located.keys().next().value);
+          const section = item.reading?.section;
+          const text = current.quotable.get(id)?.text ?? item.model_text ?? item.text;
+          if (typeof text === 'string' && text.trim()) {
+            const title = item.source?.title || item.title;
+            current.excerpts.set(id,{evidence_id:id,...(title ? {title} : {}), ...(section ? {section} : {}),
+              excerpt:text.slice(0,600), clipped:text.length>600});
+            if (current.excerpts.size > 32) current.excerpts.delete(current.excerpts.keys().next().value);
+          }
+          if (name === 'business_read' && item.ref && !['summary','outline'].includes(section)
+            && typeof text === 'string' && text.trim()) {
+            const lines = text.split('\n');
+            const clipped = text.length > 2200;
+            // Keep whole lines so a clipped number or cell is never handed back as a reading.
+            let excerpt = '';
+            for (const line of lines) {
+              if ((excerpt + line).length + 1 > 2200) break;
+              excerpt += line + '\n';
+            }
+            if (excerpt.trim()) {
+              current.pages.delete(id);
+              current.pages.set(id,{evidence_id:id, ref:item.ref, page:args, excerpt:excerpt.trimEnd(), clipped});
+              if (current.pages.size > 3) current.pages.delete(current.pages.keys().next().value);
+            }
+          }
+        }
+      }
+      if (name === 'business_search' && Array.isArray(result.candidates)) {
+        // The full records and their links stay in the authorized business ledger.
+        // Only condense directory entries with a stable handle. Preserve returned source pages.
+        const candidates = result.candidates.map(item => {
+          if (item.reading?.section !== 'summary' || !item.ref?.id) return item;
+          const original = item.model_text ?? item.text;
+          if (typeof original !== 'string' || original.length <= 300) return item;
+          return {...item, model_text:original.slice(0,300) + '…（登记摘要节选，沿 ref 读取）'};
+        });
+        return {...result, candidates};
+      }
+      if (!result.error && name === 'business_read' && result.candidates?.some(item =>
+        (item.model_text || item.text) && Object.hasOwn(result.citation_links || {},item.evidence_id))) {
+        return {...result, delivery_hint:'核对本段与子任务。已支持所需事实即可回传结论、对应来源和缺口；仅在核心事实仍缺依据时继续查。'};
+      }
       return result;
     },
   };

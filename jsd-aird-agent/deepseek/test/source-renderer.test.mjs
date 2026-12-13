@@ -3,6 +3,23 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as sourceLinks from '../../enterprise-plugin/src/source-links.mjs';
 
+test('live translation links wait for the matching submit result in the current turn',()=>{
+ const source=readFileSync(new URL('../../enterprise-plugin/src/client.js',import.meta.url),'utf8');
+ const start=source.indexOf('  function latestTurnBoundary(window) {');
+ const end=source.indexOf('  function stoppedForBudget(boundary) {',start);
+ const select=new Function(source.slice(start,end)+';return activeTranslationReceipt;')();
+ const row=(type,data)=>({type:'event',event:{type,data}});
+ const history=[row('turn/start',{turn:1}),row('tool/call',{turn:1,name:'file_translation_submit',callId:'old'}),
+  row('tool/result',{turn:1,message:{toolCallId:'old'}}),row('turn/end',{turn:1}),row('turn/start',{turn:2}),
+  row('tool/call',{turn:2,name:'file_translation_submit',callId:'current'})];
+ assert.equal(select({entries:history}),undefined);
+ const result=row('tool/result',{turn:2,message:{toolCallId:'current'}});
+ const wrong=row('tool/result',{turn:2,message:{toolCallId:'different'}});
+ assert.equal(select({entries:[...history,wrong]}),undefined);
+ assert.equal(select({entries:[...history,result,wrong]}),result.event);
+ assert.equal(select({entries:[...history,result,row('turn/end',{turn:2})]}),undefined);
+});
+
 test('source projection keeps native reasoning and image renderers with authorized child seats',()=>{
  const source=readFileSync(new URL('../../enterprise-plugin/src/client.js',import.meta.url),'utf8');
  const start=source.indexOf('  function registerSourceMarkdown(scope) {');

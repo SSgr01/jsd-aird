@@ -379,8 +379,10 @@ def create_app(settings=None, store=None, service=None):
                 await service.memory.preferences(user, initialize=True)
             context = await service.java(user, "runtime_context", {"profile": body["profile"], "context_refs": []})
             packs = context["pack_ids"]
+            from aird_agent.capabilities.schema import model_tool_parameters
             from aird_agent.hosts.jsd.assistant_profile import assistant_tools
-            tools = service.packs.tools(packs)
+            tools = [{**tool, "parameters": model_tool_parameters(tool["parameters"])}
+                     for tool in service.packs.tools(packs)]
             return {"tools": tools, "assistant_tools": assistant_tools(tools),
                 "instructions": "你是企业研发助手。只使用当前用户授权的资料。", "max_output_tokens": settings.model_output_tokens,
                 "max_tool_characters": service.tool_character_budget, "sandbox_enabled": settings.sandbox_enabled,
@@ -450,7 +452,6 @@ def create_app(settings=None, store=None, service=None):
                 raise HTTPException(404, "Session not found")
             if conversation["profile"] != body["profile"]:
                 raise HTTPException(403, "SESSION_PROFILE_CHANGED")
-            await service.authorize_conversation(user, conversation)
             snapshots = await service.authorize_history(user, conversation)
             rid = conversation.get("active_run") or conversation.get("last_run")
             if not rid:
@@ -534,6 +535,7 @@ def create_app(settings=None, store=None, service=None):
         if action == "tool":
             run = await service.session_run(user, body)
             return await service.tool(user, run["id"], run["epoch"], body["call_id"], body["name"], body["arguments"],
+                                      skip_neighbor_preview=body.get("skip_neighbor_preview") is True,
                                       **({"delegated_expert_id": body["delegated_expert_id"]} if "delegated_expert_id" in body else {}))
         if action == "event":
             return await service.project_event(user, body)
@@ -552,7 +554,8 @@ def create_app(settings=None, store=None, service=None):
                     run.update(status="CANCELLED", error="DSH_EXECUTION_INTERRUPTED")
                 elif not (run.get("status") == "FAILED" and run.get("dsh_completed_turn") == run.get("dsh_turn")):
                     code = body.get("error_code")
-                    known = {"TOKEN_BUDGET_EXCEEDED", "BUDGET_EXCEEDED", "SIDE_EFFECT_RECONCILIATION_REQUIRED", "CITATION_REPAIR_BUDGET_EXCEEDED"}
+                    known = {"TOKEN_BUDGET_EXCEEDED", "BUDGET_EXCEEDED", "SIDE_EFFECT_RECONCILIATION_REQUIRED",
+                             "CITATION_REPAIR_BUDGET_EXCEEDED", "TOOL_ACTIVATION_FAILED"}
                     run.update(status="FAILED", error=code if code in known else "DSH_EXECUTION_INTERRUPTED")
                 run["failure_diagnostic"] = body.get("diagnostic", {})
                 from aird_agent.core.admission import RunAdmission

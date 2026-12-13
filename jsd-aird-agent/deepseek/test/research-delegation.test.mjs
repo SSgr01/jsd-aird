@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { installResearchDelegation, isResearchChild } from '../../enterprise-plugin/src/research-delegation.mjs';
-import { routingInput, validateCollaborationPlan } from '../../enterprise-plugin/src/collaboration-routing.mjs';
 import { installNativeToolGuard } from '../../enterprise-plugin/src/native-runtime.mjs';
 import { checkRpc, checkStream, checkUpload } from '../src/rpc-policy.mjs';
 import { researchChildSessionPrefix } from '../src/session-policy.mjs';
@@ -24,7 +23,7 @@ const tasks = [
   { role: 'literature', task: '独立核对已授权的文献' },
 ];
 
-function fixture(llm) {
+function fixture(llm, beforeBusiness = () => {}) {
   const events = [];
   const parent = { id: 'parent', session: { snapshotEvents: () => events } };
   const bound = {
@@ -61,6 +60,8 @@ function fixture(llm) {
   };
   const business = async (action, body) => {
     calls.push({ action, ...body });
+    const response = await beforeBusiness(action, body);
+    if (response !== undefined) return response;
     if (body.action === 'collaboration') return { experts: [{ id: 'quality-assistant', name: '检测质量助理',
       summary: '核对质量记录', tools: ['business_search', 'business_read'], record_types: ['QUALITY_RECORD'] }] };
     if (body.action?.startsWith('collaboration-')) return {
@@ -73,13 +74,47 @@ function fixture(llm) {
   };
   const install = () => installResearchDelegation(ctx, {
     runs, business, prepareBinding: agent => runs.get(agent.id),
+    appendFinding:(_session,type,data)=>events.push({type,data}),
   });
   const delegation = install();
   const execute = (signal, callId = 'delegate') => definitions.get('delegate_research').definition.execute({ tasks }, { agent: parent, signal, callId });
   return { parent, bound, runs, events, calls, activations, delegation, install, execute,
     when: signal => definitions.get('delegate_research').config.when({ agent: parent, signal }),
-    automatic: definitions.get('collaborate_experts') };
+    automatic: definitions.get('collaborate_experts'),report:definitions.get('report_research_finding').definition };
 }
+
+test('a worker publishes its own literal source before either worker finishes', async () => {
+  const ref={type:'EXPERIMENT',id:'sample'};
+  const f=fixture(undefined,(action,body) => action === 'tool' ? {
+    candidates:[{ref,evidence_id:'e1',model_text:'Baseline 25 at 20 C.\nSecond row\nThird row',reading:{section:body.arguments.section}}],
+    citation_links:{e1:{url:'/experiments/sample'}},
+  } : undefined);
+  const signal=new AbortController().signal, done=f.execute(signal);
+  await new Promise(resolve=>setImmediate(resolve));
+  const [experiment,literature]=f.activations;
+  let concluded=false;
+  const exec={agent:experiment.agent,signal,callId:'finding',concludeTurn:()=>{concluded=true;}};
+  const args={evidence_id:'e1',quote:'Baseline 25 at 20 C.',gap:'No repeat.',complete:false};
+  await f.delegation.read('business_read',{ref,section:'summary'},exec);
+  await assert.rejects(f.report.execute(args,exec));
+  await f.delegation.read('business_read',{ref},exec);
+  await assert.rejects(f.report.execute({...args,quote:'Baseline 95'},exec));
+  await assert.rejects(f.report.execute(args,{...exec,agent:literature.agent}));
+  await f.report.execute(args,exec);
+  assert.equal(concluded,false);
+  assert.equal(f.events.at(-1).data.callId,'delegate');
+  await f.report.execute({passages:['p1.1'],gap:'No repeat.',complete:true},exec);
+  assert.equal(f.events.length,1);
+  assert.equal(concluded,true);
+  await assert.rejects(f.report.execute({...args,passages:['p1.1','p9.3']},exec));
+  await f.report.execute({passages:['p1.3','p1.1'],gap:'',complete:false},exec);
+  assert.equal(f.events.at(-1).data.quote,'Baseline 25 at 20 C.\n…\nThird row');
+  for(const row of f.activations) row.result.resolve({stopReason:'completed',output:[]});
+  const result=await done;
+  assert.deepEqual(result,JSON.parse(JSON.stringify(result)));
+  assert.match(result.tasks[0].findings,/Baseline 25/);
+  assert.equal(result.tasks[0].status,'completed');
+});
 
 test('delegates two native children with distinct read scopes and keeps evidence in the parent run', async () => {
   const f = fixture();
@@ -120,6 +155,9 @@ test('delegates two native children with distinct read scopes and keeps evidence
   assert.deepEqual(f.bound.citation_links, { fact: 'authorized-source' });
   assert.deepEqual(f.calls.map(({ action, session_id, run_id }) => [action, session_id, run_id]),
     [['gate', 'parent', 'run'], ['gate', 'parent', 'run'], ['tool', 'parent', 'run']]);
+  await f.delegation.read('knowledge_search', {query:'method'},
+    {agent:literature.agent, signal, callId:'search'});
+  assert.equal(f.calls.at(-1).skip_neighbor_preview, undefined);
   experiment.result.resolve({ stopReason: 'error', output: [] });
   literature.result.resolve({ stopReason: 'completed', output: [{ type: 'text', text: '结论 [E:fact]' }] });
   const reply = await result;
@@ -148,6 +186,43 @@ test('parent cancellation disposes both activations and a stale child cannot use
   assert.equal(f.delegation.child(literature.agent.id), undefined);
 });
 
+test('literature searches defer optional context when the worker can read it on demand', async () => {
+  const f = fixture();
+  f.bound.tools.push({name:'evidence_context'});
+  const signal = new AbortController().signal;
+  const pending = f.execute(signal);
+  await new Promise(resolve => setImmediate(resolve));
+  const literature = f.activations[1].agent;
+  await f.delegation.read('knowledge_search', {query:'method'}, {agent:literature, signal, callId:'search'});
+  assert.equal(f.calls.at(-1).skip_neighbor_preview, true);
+  assert.equal(f.delegation.allows({agent:literature,name:'evidence_context',arguments:{}}),true);
+  for (const child of f.activations) child.result.resolve({stopReason:'completed',output:[{type:'text',text:'done'}]});
+  await pending;
+});
+
+test('a timed out child returns only located handles from authorized results', async t => {
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+  const ref = {type:'EXPERIMENT',id:'test',version_id:'v1'};
+  const f = fixture(undefined, action => action === 'tool' ? {
+    citation_links:{source:{url:'/source'}}, candidates:[
+      {evidence_id:'source',ref,reading:{section:'content'},text:'raw measurement'},
+      {evidence_id:'unregistered',ref},
+    ],
+  } : undefined);
+  const signal = new AbortController().signal;
+  const pending = f.execute(signal);
+  await new Promise(resolve => setImmediate(resolve));
+  await f.delegation.read('business_read', {ref}, {agent:f.activations[0].agent,signal,callId:'read'});
+  deadline.abort(new DOMException('deadline reached','TimeoutError'));
+  const {tasks} = await pending;
+  assert.deepEqual(tasks[0].located_sources,[{evidence_id:'source',ref,section:'content'}]);
+  assert.deepEqual(tasks[0].read_pages,[{evidence_id:'source',ref,page:{ref},excerpt:'raw measurement',clipped:false}]);
+  assert.equal(tasks[0].status,'stopped');
+  assert.equal(tasks[0].findings,undefined);
+  assert.equal(tasks[1].located_sources,undefined);
+});
+
 test('delegation is unavailable for unbound, background or differently scoped runs', async () => {
   const f = fixture();
   const signal = new AbortController().signal;
@@ -166,7 +241,9 @@ test('automatic mode loads one role without spawning, and a separate turn can us
   f.bound.expert_id = null;
   const signal = new AbortController().signal;
   assert.equal(await f.automatic.config.when({ agent: f.parent, signal }), true);
-  assert.match(f.delegation.guidance(f.parent), /系统开工前安排/);
+  assert.match(f.delegation.guidance(f.parent), /直接使用已授权工具/);
+  assert.match(f.delegation.guidance(f.parent), /quality-assistant/);
+  assert.equal(f.activations.length, 0);
   const consult = expert_id => f.automatic.definition.execute({
     mode: 'consult', tasks: [{ expert_id, task: '核对原始记录' }],
   }, { agent: f.parent, signal, callId: 'choose-' + expert_id });
@@ -177,98 +254,17 @@ test('automatic mode loads one role without spawning, and a separate turn can us
   assert.equal((await consult('project-assistant')).tasks[0].role, 'project-assistant');
 });
 
-test('a validated opening route schedules the native call once and malformed model output leaves the parent in control', async () => {
-  let response = JSON.stringify({ mode: 'consult',
-    tasks: [{ expert_id: 'quality-assistant', deliverable: '采用质量检验规则核对要求', depends_on: null }] });
-  let requests = 0;
-  const llm = {
-    async prepareCall(config) {
-      return { config, async *stream(options) {
-        requests++;
-        assert.equal(options.purpose, 'collaboration-routing');
-        assert.equal(options.tools, undefined);
-        const input = JSON.parse(options.messages[0].content[0].text);
-        assert.deepEqual(input.experts.map(expert => expert.id), ['quality-assistant']);
-        yield { type: 'block-end', index: 0, block: { type: 'text', text: response } };
-        yield { type: 'finish', reason: { kind: 'stop' } };
-      } };
-    },
-  };
-  const f = fixture(llm);
-  delete f.bound.expert_id;
-  const signal = new AbortController().signal;
-  const options = { provider: 'mock', model: 'mock', sessionId: f.parent.id, signal,
-    tools: [f.automatic.definition] };
-  const start = async () => {
-    assert.equal(await f.automatic.config.when({ agent: f.parent, signal }), true);
-    const messages = [createUserMessage({ source: { kind: 'user' },
-      content: [{ type: 'text', text: '核对本批质检要求' }] })];
-    f.delegation.prepareRoute({agent:f.parent, step:1, messages}, f.bound);
-    return f.delegation.routeCall(f.parent, f.bound, options);
-  };
-  const call = await start();
-  const args = JSON.parse(call.arguments);
-  assert.equal(args.mode, 'consult');
-  assert.equal(await f.delegation.routeCall(f.parent, f.bound, options), undefined);
-  await assert.rejects(f.automatic.definition.execute(args, { agent: f.parent, signal, callId: 'model-attempt' }),
-    /COLLABORATION_NOT_SCHEDULED/);
-  const result = await f.automatic.definition.execute(args, { agent: f.parent, signal, callId: call.id });
-  assert.match(result.instructions, /quality-assistant/);
-  assert.equal(f.activations.length, 0);
-  f.bound.dsh_turn++;
-  response = 'invalid';
-  assert.equal(await start(), undefined);
-  assert.equal(await f.automatic.config.when({ agent: f.parent, signal }), false);
-  assert.equal(requests, 2);
-});
-
-test('routing validates catalog capabilities, pinned sources, and explicit dependencies', () => {
-  const chart = {type:'SPECTRUM',id:'chart',revision:'fixed-chart-revision'};
-  const record = {type:'EXPERIMENT',id:'record',revision:9};
-  const input = routingInput({
-    tools: [{name:'business_read'},{name:'business_search'}],
-    context: JSON.stringify({authorized_context:{referenced_records:[{ref:chart,page:1},{ref:record}]}}),
-  }, [], [
-    {id:'visual-expert',tools:['business_read'],record_types:['SPECTRUM']},
-    {id:'record-expert',tools:['business_read','business_search'],record_types:['EXPERIMENT','STRUCTURED_DATA']},
-  ]);
-  assert.deepEqual(input.experts[1].lookups.map(({id,title}) => [id,title]),
-    [['EXPERIMENT','实验'],['STRUCTURED_DATA','结构化研发数据']]);
-  const chartTask = {expert_id:'visual-expert',deliverable:'提取图谱主峰',sources:['R1'],depends_on:null};
-  const recordTask = {expert_id:'record-expert',deliverable:'核对实验记录里的复测条件',sources:['R2'],depends_on:null};
-  const parallel = {mode:'parallel',tasks:[chartTask,recordTask]};
-  const plan = validateCollaborationPlan(parallel, input);
-  assert.equal(plan.mode, 'parallel');
-  assert.match(plan.tasks[0].task, /fixed-chart-revision/);
-  assert.match(plan.tasks[1].task, /"revision":9/);
-  assert.throws(() => validateCollaborationPlan({...parallel,tasks:[chartTask,{...recordTask,sources:['R1']}]}, input),
-    /INVALID_COLLABORATION_PLAN/);
-  assert.throws(() => validateCollaborationPlan({...parallel,tasks:[chartTask,{...recordTask,sources:['fake']}]}, input),
-    /INVALID_COLLABORATION_PLAN/);
-  assert.throws(() => validateCollaborationPlan({...parallel,tasks:[chartTask,{...recordTask,depends_on:1}]}, input),
-    /INVALID_COLLABORATION_PLAN/);
-  const lookup = { ...recordTask, sources: [], lookup: {id:'EXPERIMENT',query:'按委托编号核对实际条件'} };
-  assert.match(validateCollaborationPlan({...parallel,tasks:[chartTask,lookup]}, input).tasks[1].task,
-    /"tool":"business_search","record_type":"EXPERIMENT"/);
-  assert.throws(() => validateCollaborationPlan({...parallel,tasks:[chartTask,
-    {...lookup,lookup:{...lookup.lookup,id:'SPECTRUM'}}]}, input), /INVALID_COLLABORATION_PLAN_LOOKUP_SCOPE/);
-  assert.equal(validateCollaborationPlan({mode:'sequence',tasks:[chartTask,{...recordTask,depends_on:1}]}, input).mode, 'sequence');
-  assert.deepEqual(validateCollaborationPlan({mode:'delegate',tasks:[chartTask]}, input).tasks, [plan.tasks[0]]);
-  assert.throws(() => validateCollaborationPlan({mode:'delegate',tasks:[chartTask,recordTask]}, input),
-    /INVALID_COLLABORATION_PLAN_SHAPE/);
-  assert.deepEqual(validateCollaborationPlan({mode:'direct',tasks:[]}, input), {mode:'direct',tasks:[]});
-});
-
 test('single expert delegation spawns exactly one scoped worker and returns its evidence to the parent', async () => {
   const f = fixture();
   delete f.bound.expert_id;
   const signal = new AbortController().signal;
   const tasks = [{expert_id:'spectrum-assistant',task:'独立核验固定版本原图'}];
   const context = {agent:f.parent,signal,callId:'single'};
-  const result = f.automatic.definition.execute({mode:'delegate',tasks}, context);
+  const result = f.automatic.definition.execute({mode:'delegate',subject:'同一批次的对照图谱',tasks}, context);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.activations.length, 1);
   const [child] = f.activations;
+  assert.match(child.spec.prompt[0].text, /共同研究对象与条件：同一批次的对照图谱/);
   assert.match(child.spec.prompt[0].text, /已验证的角色规则 spectrum-assistant/);
   assert.equal(f.delegation.allows({agent:child.agent,name:'business_read',
     arguments:{ref:{type:'EXPERIMENT'}}}), false);
@@ -308,6 +304,39 @@ test('sequential collaboration waits for the first worker and passes its finding
   assert.match(second.spec.prompt[0].text, /已核对 \[E:fact\]/);
   second.result.resolve({ stopReason: 'completed', output: [{ type: 'text', text: '图谱结果' }] });
   assert.deepEqual((await result).tasks.map(item => item.status), ['completed', 'completed']);
+});
+
+test('a slow or unavailable parallel profile leaves the independent expert free to finish', async () => {
+  const delayed = Promise.withResolvers();
+  const f = fixture(undefined, (_action, body) => {
+    if (body.action === 'collaboration-profile' && body.expert_id === 'quality-assistant') return delayed.promise;
+  });
+  f.bound.expert_id = null;
+  const tasks = [{expert_id:'quality-assistant',task:'check quality'}, {expert_id:'spectrum-assistant',task:'read chart'}];
+  const pending = f.automatic.definition.execute({mode:'parallel',tasks},
+    {agent:f.parent,signal:new AbortController().signal,callId:'parallel'});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(f.activations.map(child => child.spec.label), ['spectrum-assistant']);
+  f.activations[0].result.resolve({stopReason:'completed',output:[{type:'text',text:'Result [E:chart]'}]});
+  delayed.reject(new Error('unavailable'));
+  const result = await pending;
+  assert.deepEqual(result.tasks.map(task => task.status), ['incomplete','completed']);
+  assert.equal(result.tasks[1].findings,'Result [E:chart]');
+  assert.equal(f.activations.length,1);
+});
+
+test('a rejected task shape permits one correction across session restore', async () => {
+  const f = fixture();
+  f.bound.expert_id = null;
+  const context = {agent:f.parent,signal:new AbortController().signal};
+  const event = callId => ({type:'tool/call',data:{turn:7,callId,name:'collaborate_experts'}});
+  const reject = toolCallId => ({type:'tool/result',data:{message:{toolCallId,isError:true,
+    content:[{type:'text',text:'Error: COLLABORATION_TASKS_INVALID'}]}}});
+  f.events.push(event('bad'), reject('bad'));
+  assert.equal(await f.automatic.config.when(context),true);
+  f.events.push(event('retry'), reject('retry'));
+  assert.equal(await f.automatic.config.when(context),false);
+  assert.equal(f.activations.length,0);
 });
 
 test('browser calls cannot address internal research children by their native session id', async () => {

@@ -26,6 +26,9 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
     private static final String DOCUMENT_ORDER = "ORDER BY d.updated_at DESC, d.id";
     private static final int SCOPED_VECTOR_EXACT_CHUNKS = 1024;
     private static final int BM25_TERM_POSTING_PROBE_LIMIT = 16384;
+    private static final int CHUNK_WRITE_BATCH_ROWS = 128;
+    private static final long CHUNK_WRITE_BATCH_TEXT_BYTES = 1024 * 1024;
+    private static final int TERM_WRITE_BATCH_ROWS = 512;
 
     private final JdbcTemplate jdbc;
     @org.springframework.beans.factory.annotation.Value("${app.ai.embedding.ef-search:100}")
@@ -540,24 +543,30 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
         for (var chunk : chunks) ids.put(chunk.chunkKey(), UUID.randomUUID());
         var termWrites = new java.util.ArrayList<Object[]>();
         var chunkWrites = new java.util.ArrayList<Object[]>();
+        long batchTextBytes = 0;
         for (var chunk : chunks) {
             var chunkId = ids.get(chunk.chunkKey());
             var effectiveParentId = chunk.parentKey() == null ? null : ids.get(chunk.parentKey());
             if (chunk.parentKey() != null && effectiveParentId == null) {
                 throw new IllegalArgumentException("Chunk 父块键不存在：" + chunk.parentKey());
             }
-            chunkWrites.add(new Object[]{chunkId, documentId, versionId, parseRunId, reviewRevisionId,
+            var row = new Object[]{chunkId, documentId, versionId, parseRunId, reviewRevisionId,
                     chunk.chunkNo(), chunk.pageNo(), chunk.section(),
                     chunk.content(), null, effectiveParentId, chunk.tokenLength(), chunk.analyzerVersion(),
                     null, chunk.sheetName(), chunk.cellRange(), chunk.paragraphId(),
                     chunk.bbox() == null || chunk.bbox().isEmpty() ? null : chunk.bbox().toString(),
                     chunk.startTimeMs(), chunk.endTimeMs(), chunk.chunkRole(), jsonStrings(chunk.headingPath()),
                     jsonUuids(chunk.reviewNodeIds()), jsonUuids(chunk.sourceNodeKeys()), chunk.sourceAnchorJson(),
-                    chunk.sourceAnchorsJson(), chunk.relationsJson(), chunk.modelTokenLength()});
-            if (chunkWrites.size() >= 128) {
+                    chunk.sourceAnchorsJson(), chunk.relationsJson(), chunk.modelTokenLength()};
+            long rowTextBytes = estimatedUtf8TextBytes(row);
+            if (!chunkWrites.isEmpty() && (chunkWrites.size() == CHUNK_WRITE_BATCH_ROWS
+                    || batchTextBytes + rowTextBytes > CHUNK_WRITE_BATCH_TEXT_BYTES)) {
                 insertChunkBatch(chunkWrites);
                 chunkWrites.clear();
+                batchTextBytes = 0;
             }
+            chunkWrites.add(row);
+            batchTextBytes += rowTextBytes;
         }
         insertChunkBatch(chunkWrites);
         UUID embeddingOrganization = chunks.stream().anyMatch(c -> "CHILD".equals(c.chunkRole()) && c.vector() != null)
@@ -568,16 +577,30 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
             if(chunk.vector()!=null) {
                 jdbc.update("INSERT INTO kb.document_chunk_embedding(organization_id,chunk_id,embedding_model,embedding_dimension,embedding) VALUES (?,?,?,vector_dims(?::halfvec),?::halfvec)",embeddingOrganization,chunkId,chunk.embeddingModel(),chunk.vector(),chunk.vector());
             }
+            var frequencies = new java.util.LinkedHashMap<String, Integer>();
             for (var term : chunk.terms() == null ? List.<TermFrequency>of() : chunk.terms()) {
-                if (!com.jsd.aird.kb.domain.LexicalAnalyzer.indexableTerm(term.term())) continue;
-                termWrites.add(new Object[]{chunkId, term.term(), term.frequency()});
-                if (termWrites.size() >= 512) {
+                if (com.jsd.aird.kb.domain.LexicalAnalyzer.indexableTerm(term.term())) {
+                    frequencies.put(term.term(), term.frequency());
+                }
+            }
+            for (var term : frequencies.entrySet()) {
+                termWrites.add(new Object[]{chunkId, term.getKey(), term.getValue()});
+                if (termWrites.size() >= TERM_WRITE_BATCH_ROWS) {
                     insertTermBatch(termWrites);
                     termWrites.clear();
                 }
             }
         }
         insertTermBatch(termWrites);
+    }
+
+    private static long estimatedUtf8TextBytes(Object[] row) {
+        // Three bytes per UTF-16 code unit also bounds supplementary characters.
+        long bytes = 0;
+        for (Object value : row) {
+            if (value instanceof String text) bytes += 3L * text.length();
+        }
+        return bytes;
     }
 
     private void insertChunkBatch(List<Object[]> rows) {
@@ -598,15 +621,20 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
 
     private void insertTermBatch(List<Object[]> terms) {
         if (terms.isEmpty()) return;
-        // One statement per bounded batch, rather than one network round trip per term.
-        var unique = new java.util.LinkedHashMap<java.util.List<Object>, Object[]>();
-        for (var term : terms) unique.put(java.util.List.of(term[0], term[1]), term);
-        var args = new java.util.ArrayList<Object>();
-        for (var term : unique.values()) java.util.Collections.addAll(args, term);
-        String values = String.join(",", java.util.Collections.nCopies(unique.size(), "(?, ?, ?)"));
-        jdbc.update("INSERT INTO kb.chunk_term (chunk_id, term, term_frequency) VALUES " + values
-                + " ON CONFLICT (chunk_id, term) DO UPDATE SET term_frequency = EXCLUDED.term_frequency",
-                args.toArray());
+        var chunkIds = new UUID[terms.size()];
+        var names = new String[terms.size()];
+        var frequencies = new Integer[terms.size()];
+        for (int index = 0; index < terms.size(); index++) {
+            var term = terms.get(index);
+            chunkIds[index] = (UUID) term[0];
+            names[index] = (String) term[1];
+            frequencies[index] = (Integer) term[2];
+        }
+        jdbc.update("""
+                INSERT INTO kb.chunk_term (chunk_id, term, term_frequency)
+                SELECT chunk_id, term, term_frequency
+                FROM unnest(?::uuid[], ?::text[], ?::int[]) AS posting(chunk_id, term, term_frequency)
+                """, chunkIds, names, frequencies);
     }
 
     @Override

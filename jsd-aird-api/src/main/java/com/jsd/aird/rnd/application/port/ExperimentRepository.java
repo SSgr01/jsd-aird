@@ -80,6 +80,8 @@ public interface ExperimentRepository extends com.jsd.aird.tpl.api.ExperimentTem
     long count(UUID organizationId, Search search);
     java.util.List<String> searchOwnerNames(UUID organizationId, String keyword, DataScopeFilter scope);
     Optional<Detail> detail(UUID organizationId, UUID id);
+    record Registration(Summary summary, UUID currentVersionId) {}
+    Optional<Registration> registration(UUID organizationId, UUID id);
     /** Loads an active experiment while serializing against a concurrent delete/edit. */
     Optional<Detail> detailForUpdate(UUID organizationId, UUID id);
     List<SourceReference> sourceReferences(UUID organizationId, UUID experimentId);
@@ -95,6 +97,8 @@ public interface ExperimentRepository extends com.jsd.aird.tpl.api.ExperimentTem
     List<Version> versions(UUID organizationId, UUID id);
     /** Explicit, owner-scoped version read, including the current editable draft. */
     Optional<Version> version(UUID organizationId, UUID id, UUID versionId);
+    boolean versionExists(UUID organizationId, UUID id, UUID versionId);
+    Optional<Version> agentVersion(UUID organizationId, UUID id, UUID versionId);
     Detail createRevision(UUID organizationId, UUID id, long revision, String reason, UUID actorId, String actorName);
     Detail rollback(UUID organizationId, UUID id, long revision, int targetVersion, String reason, UUID actorId, String actorName);
     JsonNode compare(UUID organizationId, UUID id, int from, int to);

@@ -3,6 +3,23 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {registerExpertsUI} from '../../enterprise-plugin/src/experts-client.mjs';
 
+test('a running collapsed collaboration displays only its own sourced findings',()=>{
+  const require=createRequire(new URL('../../../jsd-aird-web/package.json',import.meta.url));
+  const React=require('react'),h=React.createElement,slots=[];
+  const snapshot={entries:['call','another'].map(callId=>({type:'event',event:{
+    type:'plugin:jsd-aird/research-finding',data:{callId,expert:'项目专家',evidence_id:'e1',quote:'原文 '+callId,title:'项目原文',url:'/projects/1'},
+  }}))};
+  const scope={slots:{inject:(_name,fn)=>fn(),register:(options,component)=>slots.push({options,component})},
+    sessions:{binding:()=>({eventSource:{getSnapshot:()=>snapshot,subscribe:()=>()=>{}}})}};
+  registerExpertsUI(scope,{React,DisclosureRow:()=>null});
+  const {component,options}=slots.find(row=>row.options.key==='collaborate_experts');
+  const markup=require('react-dom/server').renderToStaticMarkup(h(component,{...options.inject('parent'),
+    callId:'call',block:{},phase:'running',useDisclosure:()=>({expanded:false,toggle:()=>{}})}));
+  assert.match(markup,/原文 call/);
+  assert.match(markup,/href="\/projects\/1"/);
+  assert.doesNotMatch(markup,/原文 another/);
+});
+
 test('composer and current list row clear the expert independently without nested buttons or auto sending',async()=>{
   const require=createRequire(new URL('../../../jsd-aird-web/package.json',import.meta.url));
   const {JSDOM}=require('jsdom'),dom=new JSDOM('<html><body></body></html>');

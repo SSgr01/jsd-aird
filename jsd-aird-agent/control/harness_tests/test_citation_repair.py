@@ -155,8 +155,8 @@ async def test_repair_model_admission_is_durable_and_repeated_start_does_not_res
     async def active(user, rid, epoch, conn):
         return await store.get(user, "run", rid, conn)
 
-    service = SimpleNamespace(store=store, settings=settings, bindings=bindings(settings),
-        authorized_topic=AsyncMock(), session_run=current, active=active)
+    service = BusinessService(settings, store, registry=None, host=None, bindings=bindings(settings), http=AsyncMock())
+    service.authorized_topic, service.session_run, service.active = AsyncMock(), current, active
     body = {"run_id": run["id"], "session_id": "native", "turn": 1}
     first = await BusinessService.begin_output_repair(service, principal, body)
     assert first["repair"]["diagnostics"]["issues"][0]["line"] == 1
@@ -208,8 +208,8 @@ async def test_two_repairs_keep_the_run_active_and_only_commit_the_checked_final
     async def active(user, rid, epoch, conn):
         return await store.get(user, "run", rid, conn)
 
-    service = SimpleNamespace(store=store, settings=settings, bindings=bindings(settings),
-        authorized_topic=AsyncMock(), session_run=current, active=active)
+    service = BusinessService(settings, store, registry=None, host=None, bindings=bindings(settings), http=AsyncMock())
+    service.authorized_topic, service.session_run, service.active = AsyncMock(), current, active
     body = {"run_id": run["id"], "session_id": "native", "turn": 1, "epoch": 1}
     for attempt in range(2):
         checked = await BusinessService.complete_dsh(service, principal, {**body, "check_only": True})

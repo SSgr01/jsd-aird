@@ -13,10 +13,18 @@ describe('unified laboratory workbook', () => {
     expect(source.f).toContain('H52:H59');
   });
   it('keeps masses in grams and suppresses an incomplete total', () => {
-    expect(labMassFormula(8, 51, 60)).toContain('AND($B$52<>"",I52="")');
+    expect(labMassFormula(8, 51, 60)).toContain('IF($B$52="",IF(TRIM(I52)="",0,NA())');
     expect(labMassFormula(8, 51, 60)).toContain('LOWER(TRIM(I61))');
     expect(labMassFormula(8, 51, 60)).not.toContain('SUMPRODUCT');
     expect(labAddress(0, 26)).toBe('AA1');
+  });
+  it('excludes the synthesis material header and keeps column C after range changes', () => {
+    const old = '=IF(COUNTA(D10:D23)=0,"",SUMPRODUCT(($C$10:$C$23<>"")*IFERROR(--SUBSTITUTE(LOWER(TRIM(D10:D23)),"g",""),-1)))';
+    const sheet = { cellData: { 9: { 2: { v: '\u7269\u6599\u540d\u79f0' } } } };
+    const formula = compatibleLabTotalFormula(old, 3, sheet);
+    expect(formula).toBe(labMassFormula(3, 10, 22, 2));
+    const inserted = formula.replace('COUNTA(D11:D23)', 'COUNTA(D11:D24)');
+    expect(compatibleLabTotalFormula(inserted, 3)).toBe(labMassFormula(3, 10, 23, 2));
   });
   it('upgrades legacy totals while preserving user formulas, manual values and the source snapshot', () => {
     const old = '=IF(COUNTA(C52:C59)=0,"",SUMPRODUCT(IFERROR(--SUBSTITUTE(LOWER(TRIM(C52:C59)),"g",""),-1)))';

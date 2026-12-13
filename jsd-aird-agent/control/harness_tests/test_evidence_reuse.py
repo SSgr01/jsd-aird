@@ -11,6 +11,23 @@ from aird_agent.evidence.registry import register_candidates
 from aird_agent.hosts.jsd.task_state import bound_document_page
 
 
+def test_business_preview_reuses_delivered_body_only():
+    item = {"evidence_id": "e1", "source": {"kind": "BUSINESS_RECORD"},
+            "text": "registered body", "model_text": "display body",
+            "ref": {"type": "EXPERIMENT", "id": "experiment", "version_id": "version"}}
+    run = {}
+    result = {"candidates": [item], "next_offset": 1}
+    first, changed = delivery_result(run, "business_search", {"read_records": False}, result)
+    assert first == result and changed
+    again, changed = delivery_result(run, "business_links", {"summary_only": True}, result)
+    assert not changed and again["next_offset"] == 1
+    assert again["candidates"][0]["ref"] == item["ref"]
+    assert again["candidates"][0]["already_retrieved"]
+    assert "text" not in again["candidates"][0] and "model_text" not in again["candidates"][0]
+    assert delivery_result(run, "business_read", {}, result)[0] == result
+    assert delivery_result(run, "business_search", {"read_records": False, "refresh": True}, result)[0] == result
+
+
 def state(*items):
     evidence = register_candidates({}, list(items))
     return {"evidence": evidence}, list(evidence.values())

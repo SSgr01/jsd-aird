@@ -5,7 +5,7 @@ from psycopg.types.json import Jsonb
 
 from aird_agent.core.stage_timing import measure
 
-BUSINESS_EVENTS = frozenset({"assistant/message", "user/message", "turn/end", "agent/inbox/spliced"})
+BUSINESS_EVENTS = frozenset({"assistant/message", "user/message", "turn/end", "agent/inbox/spliced", "plugin:jsd-aird/research-finding"})
 
 
 async def stream_binding(store, principal, body):

@@ -1295,11 +1295,26 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     }
 
     public void failIndex(UUID organizationId, UUID documentId, UUID versionId, UUID reviewRevisionId, Exception exception) {
-        var error = safeError(exception);
+        var error = indexFailureReason(exception);
         governance.failRevision(organizationId, reviewRevisionId, error);
         for (var step : List.of("CHUNK", "BM25_INDEX", "VECTOR_INDEX:"+embeddingModel+":"+embeddingDimension)) {
             repository.finishProcessingStep(organizationId, versionId, reviewRevisionId, step, "FAILED", null, error);
         }
+    }
+
+    private String indexFailureReason(Exception exception) {
+        var original = exception instanceof org.springframework.transaction.TransactionSystemException transaction
+                ? transaction.getOriginalException() : exception;
+        for (Throwable cause = original; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sql && sql.getSQLState() != null) {
+                return switch (sql.getSQLState()) {
+                    case "57014" -> "发布索引写入被 PostgreSQL 取消（SQLSTATE 57014），请检查语句超时和 Worker 取消记录。";
+                    case "55P03" -> "发布索引未能取得数据库锁（SQLSTATE 55P03）。";
+                    default -> "发布索引写入数据库失败（SQLSTATE " + sql.getSQLState() + "），详细原因见 Worker 日志。";
+                };
+            }
+        }
+        return safeError(exception);
     }
 
     public void failVector(UUID organizationId, UUID documentId, UUID publicationId, UUID reviewRevisionId,

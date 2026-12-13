@@ -1,8 +1,11 @@
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
+
+from aird_agent.hosts.jsd.host import HostToolError
 
 from aird_agent.capabilities.business_data import business_pack
 from aird_agent.core.capabilities import ExecutionContext
@@ -10,6 +13,146 @@ from aird_agent.core.contracts import digest
 from aird_agent.evidence.links import citation_links
 from aird_agent.evidence.presentation import model_result
 from aird_agent.evidence.registry import canonical_candidate
+
+
+async def test_explicit_sample_follows_required_scope_using_authorized_project_refs():
+    required = HostToolError(400, "INVALID_TOOL_ARGUMENTS", "required", repair={
+        "rule": "required", "required_filters": ["project_id"]})
+    projects = {"candidates":[{"ref":{"type":"PROJECT","id":value}} for value in ("p1", "p2")]}
+    record = {"ref":{"type":"MEETING_MINUTES","id":"m","project_id":"p2"}}
+    host = AsyncMock(side_effect=[required, projects, {"candidates":[]}, {"candidates":[record]}])
+    context = ExecutionContext(None, {"id":"run","profile":"assistant"}, {}, host)
+    args = {"type":"MEETING_MINUTES", "query":"handover", "limit":1, "read_records":False, "sample_scope":True}
+    result = await business_pack().handlers["business_search"](context, args)
+    assert result["candidates"] == [record] and result["sampled_projects"] == ["p1", "p2"]
+    requests = [call.args[2] for call in host.await_args_list]
+    assert all(request["_assistant"] and "sample_scope" not in request for request in requests)
+    assert requests[1]["type"] == "PROJECT"
+    assert [(request["filters"]["project_id"], request["query"]) for request in requests[2:]] == [
+        ("p1", "handover"), ("p2", "handover")]
+
+
+@pytest.mark.parametrize("status, filters", [(403, {}), (400, {"project_id":"explicit"})])
+async def test_sample_never_replaces_explicit_scope_or_permission_failure(status, filters):
+    error = HostToolError(status, "INVALID_TOOL_ARGUMENTS", "unavailable", repair={
+        "rule": "required", "required_filters": ["project_id"]})
+    host = AsyncMock(side_effect=error)
+    context = ExecutionContext(None, {"id":"run","profile":"assistant"}, {}, host)
+    with pytest.raises(HostToolError):
+        await business_pack().handlers["business_search"](context, {
+            "type":"MEETING_MINUTES", "filters":filters, "sample_scope":True})
+    host.assert_awaited_once()
+
+
+async def test_workbench_lookup_keeps_sample_scope_and_uses_it_on_the_next_page():
+    required = HostToolError(400, "INVALID_TOOL_ARGUMENTS", "required", repair={
+        "rule":"required", "required_filters":["project_id"]})
+    host = AsyncMock(side_effect=[required, {"candidates":[{"ref":{"type":"PROJECT","id":"p"}}]},
+                                 {"candidates":[{"ref":{"type":"MEETING_MINUTES","id":"m"}}], "next_offset":1}])
+    context = ExecutionContext(None, {"id":"run","profile":"agent"}, {}, host)
+    result = await business_pack().handlers["lookup_evidence"](context, {"types":["MEETING_MINUTES"],"sample_scope":True})
+    search, = result["searches"]
+    assert search["sampled_projects"] == ["p"] and not result["records_complete"]
+    assert search["next_request"]["filters"] == {"project_id":"p"} and search["next_request"]["offset"] == 1
+    assert host.await_args.args[2]["limit"] == 1
+
+
+@pytest.mark.parametrize("scope", [{"automation":{"id":"scheduled"}}, {"context_refs":[{"resource_id":"selected"}]}])
+async def test_workbench_sample_does_not_pick_a_different_project_for_scoped_runs(scope):
+    required = HostToolError(400, "INVALID_TOOL_ARGUMENTS", "required", repair={
+        "rule":"required", "required_filters":["project_id"]})
+    host = AsyncMock(side_effect=required)
+    context = ExecutionContext(None, {"profile":"agent","id":"r", **scope}, {}, host)
+    with pytest.raises(HTTPException):
+        await business_pack().handlers["business_search"](context, {"type":"MEETING_MINUTES","sample_scope":True})
+    assert host.await_count <= 1
+
+
+async def test_sample_miss_preserves_topic_and_only_suggests_a_scoped_continuation():
+    required = HostToolError(400, "INVALID_TOOL_ARGUMENTS", "required", repair={
+        "rule":"required", "required_filters":["project_id"]})
+    projects = {"candidates":[{"ref":{"type":"PROJECT","id":"p1"}}]}
+    host = AsyncMock(side_effect=[required, projects, {"candidates":[]}])
+    context = ExecutionContext(None, {"id":"run","profile":"assistant"}, {}, host)
+    result = await business_pack().handlers["business_search"](context, {
+        "type":"PROJECT_DOCUMENT", "query":"scheduling", "sample_scope":True})
+    assert result["candidates"] == []
+    assert host.await_count == 3 and host.await_args.args[2]["query"] == "scheduling"
+    assert result["unfiltered_sample_request"] == {
+        "type":"PROJECT_DOCUMENT", "filters":{"project_id":"p1"}, "limit":1, "read_records":False}
+
+
+async def test_open_search_attaches_one_pinned_page_and_respects_catalog_only():
+    ref = {"type": "EXPERIMENT", "id": "ranked", "version_id": "v3"}
+    hit = {"ref": ref, "document_match": {"positions": [{"sheet": "Measurements", "row": 124}]}}
+    observed = []
+
+    async def host(principal, action, args, run_id):
+        if action == "business_search":
+            return {"candidates": [hit] if args["type"] == "EXPERIMENT" else []}
+        observed.append(args)
+        return {"candidates": [{"ref": ref, "text": "B124 72"}], "reading": {"next_offset": 40}}
+
+    context = ExecutionContext(SimpleNamespace(), {"id": "run", "profile": "agent"}, {}, host)
+    search = business_pack().handlers["business_search"]
+    query = {"types": ["EXPERIMENT", "PROJECT"], "query": "sample"}
+    result = await search(context, query)
+    assert len(observed) == 1
+    assert observed[0] == {"ref": ref, "section": "content", "sheet": "Measurements",
+                           "limit": 40, "cell_range": "A122:XFD140"}
+    assert result["candidates"][-1]["text"] == "B124 72"
+    assert result["records_complete"] is False
+    assert result["match_read"]["reading"]["next_offset"] == 40
+    catalog = await search(context, {**query, "read_records": False})
+    assert catalog["candidates"] == [hit] and len(observed) == 1
+
+
+async def test_discovery_continuations_use_the_per_type_page_returned():
+    requests = []
+
+    async def host(principal, action, args, run_id):
+        requests.append(args)
+        return {"candidates": [], "next_offset": args["limit"]}
+
+    context = ExecutionContext(SimpleNamespace(), {"id": "run", "profile": "agent"}, {}, host)
+    search = business_pack().handlers["business_search"]
+    result = await search(context, {"types": ["PROJECT", "EXPERIMENT"], "query": "batch", "limit": 10})
+    assert [args["limit"] for args in requests] == [3, 3]
+    for entry in result["searches"]:
+        request = entry["next_request"]
+        assert request["type"] == entry["type"] and request["offset"] == 3
+        await search(context, request)
+        assert requests[-1]["offset"] == 3 and requests[-1]["query"] == "batch"
+
+
+async def test_sample_lookup_uses_bounded_authorized_search_without_inventing_keywords():
+    from unittest.mock import AsyncMock
+
+    host = AsyncMock(return_value={"candidates": [], "next_offset": 2})
+    context = ExecutionContext(SimpleNamespace(), {"id": "run", "profile": "agent"}, {}, host)
+    lookup = business_pack().handlers["lookup_evidence"]
+    result = await lookup(context, {"types": ["INVENTORY_BALANCE"]})
+    payload = host.await_args.args[2]
+    assert payload == {"type": "INVENTORY_BALANCE", "limit": 2, "_page_only": True}
+    assert result["searches"][0]["next_request"]["offset"] == 2
+
+
+async def test_cross_source_lookup_preserves_business_result_when_literature_is_unavailable():
+    from unittest.mock import AsyncMock
+
+    runtime = SimpleNamespace(tools_for=lambda run: [], dispatch=AsyncMock())
+    hit = {"ref": {"type": "PROJECT", "id": "found"}, "text": "project description"}
+    host = AsyncMock(return_value={"candidates": [hit]})
+    context = ExecutionContext(SimpleNamespace(), {"id": "run", "profile": "agent"}, {}, host, runtime=runtime)
+    lookup = business_pack().handlers["lookup_evidence"]
+    query = {"query": "material", "types": ["PROJECT"], "knowledge_query": "polymer surface"}
+    denied = await lookup(context, query)
+    assert denied["candidates"] == [hit] and "knowledge_status" in denied
+    runtime.dispatch.assert_not_awaited()
+    runtime.tools_for = lambda run: [{"name": "knowledge_search"}]
+    runtime.dispatch.side_effect = HTTPException(403, "revoked")
+    revoked = await lookup(context, query)
+    assert revoked["candidates"] == [hit] and revoked["knowledge_status"]["status"] == 403
 
 
 async def test_background_material_reads_receive_only_server_frozen_project_scope():
@@ -156,7 +299,7 @@ def test_discovered_business_material_keeps_files_and_page_coordinates_for_model
 def test_mutating_business_tools_are_discoverable_and_not_initially_activated():
     pack = business_pack()
     assert set(pack.initial_tools) == {
-        "business_search", "business_read", "business_read_many", "business_export_records", "business_links",
+        "lookup_evidence", "business_search", "business_read", "business_read_many", "business_export_records", "business_links",
         "business_query", "get_compute_context", "list_optimization_tasks", "get_optimization_task",
     }
     assert pack.mutations == {"run_prediction", "run_formula_design", "run_experiment_optimization",

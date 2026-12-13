@@ -68,6 +68,30 @@ async def test_lost_admission_reply_and_cancel_reuse_the_durable_input_identity(
     assert retried['admission']=='RELEASED'
 
 
+async def test_first_binding_presents_current_translation_files_without_listing(setup, principal, store):
+    service, host, run, _ = setup
+    await bind(store, principal, run)
+    host.scope['pack_ids'].append('file-translation')
+    file = {'id': str(uuid4()), 'version_id': str(uuid4()), 'sha256': 'a' * 64, 'name': 'guide.pptx'}
+    async with store.transaction(principal, run['id']) as conn:
+        current = await store.get(principal, 'run', run['id'], conn)
+        current.update(dsh_turn=None, pack_ids=host.scope['pack_ids'],
+                       pack_versions=service.packs.pin(host.scope['pack_ids']))
+        await store.update(principal, 'run', current, conn)
+        conversation = await store.get(principal, 'conversation', run['conversation_id'], conn)
+        conversation['native_attachments'] = [{**file, 'id': str(uuid4()), 'sha256': 'b' * 64}, file]
+        await store.update(principal, 'conversation', conversation, conn)
+
+    binding = await service.register_step(principal, {
+        'session_id': run['dsh_session_id'], 'turn': 1, 'profile': 'agent', 'binding_protocol': 2,
+        'request': '请把附件翻成中文', 'attachments': [{'attachment_id': 'sha256:' + file['sha256'], 'name': file['name']}],
+    })
+    context = json.loads(binding['context'])
+    assert context['translation_files'] == [{'file_id': file['id'], 'name': file['name']}]
+    assert 'file_translation_submit' in context['translation_workflow']
+    assert 'file_translation_submit' in binding['active_tools']
+
+
 async def test_binding_delta_omits_ledger_and_repeated_links_but_keeps_authorization(setup, principal, store):
     service, host, run, _ = setup
     await read_source(service, host, principal, run)

@@ -33,6 +33,10 @@ from aird_agent.hosts.jsd.task_state import (
 from aird_agent.sandbox.client import Sandbox
 
 
+def _foreground_assistant(principal, record):
+    return record.get("profile") == "assistant" and not principal.automation_grant_id and not principal.scope
+
+
 class JsdBindings(RuntimeBindings):
     activities = ACTIVITIES
     activity_event = "research.activity"
@@ -75,6 +79,9 @@ class JsdBindings(RuntimeBindings):
                 await self.sandbox.cancel(digest([run["id"], call["execution_epoch"], call["call_id"]])[:32])
 
     async def authorized_topic(self, principal, run, *, execution=True, history_checked=False):
+        # A foreground runtime_context request checks the live ticket and ai.use.
+        # Source/document requests add record-specific checks only for nonempty lists.
+        checked_by_context = bool(run.get("pack_versions")) and _foreground_assistant(principal, run)
         if run.get("expert") and execution:
             from aird_agent.hosts.jsd.experts import resolve
             await resolve(self.runtime, principal, run["expert"])
@@ -91,11 +98,12 @@ class JsdBindings(RuntimeBindings):
                 raise HTTPException(403, "CAPABILITY_ACCESS_REVOKED")
             from aird_agent.hosts.jsd.business_context import refresh_draft_context
             await refresh_draft_context(self, principal, run)
-            if execution:
-                await self.java(principal, "authorize_sources", await self.source_authorization(principal, run), run.get("id"))
-            elif not history_checked:
-                from aird_agent.hosts.jsd.business_context import authorize_history_snapshot
-                await authorize_history_snapshot(self, principal, run)
+            if run.get("source_refs") or not checked_by_context:
+                if execution:
+                    await self.java(principal, "authorize_sources", await self.source_authorization(principal, run), run.get("id"))
+                elif not history_checked:
+                    from aird_agent.hosts.jsd.business_context import authorize_history_snapshot
+                    await authorize_history_snapshot(self, principal, run)
         else:
             topic = await self.java(principal, "topic", {"id": run["topic_id"]}, run["id"])
         documents = {(item["document_id"], item["publication_id"]): item
@@ -103,7 +111,8 @@ class JsdBindings(RuntimeBindings):
         for item in run.get("document_metadata", []):
             documents[(item["document_id"], item["publication_id"])] = {
                 "document_id": item["document_id"], "publication_id": item["publication_id"]}
-        await self.java(principal, "authorize", {"documents": list(documents.values())}, run["id"])
+        if documents or not checked_by_context:
+            await self.java(principal, "authorize", {"documents": list(documents.values())}, run["id"])
         if execution and run["scope_hash"] != scope_digest(topic):
             raise HTTPException(409, "SOURCE_SCOPE_CHANGED: start a new run with authorized context")
         policy = topic.get("retrieval_policy", {})
@@ -194,6 +203,13 @@ class JsdBindings(RuntimeBindings):
 
     def bounded_result(self, principal, run, result, call_id):
         from aird_agent.evidence.presentation import model_result
+        if run.get("profile") == "assistant" and any(c.get("relation") for c in result.get("candidates", [])):
+            result = {**result, "relation_sources": [
+                {"role": c.get("relation") or "原记录", "title": (c.get("source") or {}).get("title"),
+                 "citation": f"[E:{c['evidence_id']}]"}
+                for c in result["candidates"] if c.get("evidence_id")
+            ], "relation_note": "引用每个实际用到的来源：原记录的事项和关联对象的名称分别引用各自记录。"
+                                "仅列用户询问的字段；日期按原文的日期字段读取。"}
         if "report_hash" in result and "quality_check_version" in result and "units" in result:
             # The full independent review remains in the run. The author needs
             # the failed assertions, not dozens of already supported verdicts.
@@ -402,10 +418,13 @@ class JsdBindings(RuntimeBindings):
 
     async def authorize_history(self, principal, conversation):
         await self.authorize_conversation(principal, conversation)
+        checked_by_context = _foreground_assistant(principal, conversation)
         snapshots, authorized = {}, set()
         for rid in {item["run_id"] for item in conversation.get("messages", []) if item.get("run_id")}:
             previous = await self.store.get(principal, "run", rid)
-            await self.java(principal, "authorize", {"documents": previous.get("source_documents", [])}, rid)
+            documents = previous.get("source_documents", [])
+            if documents or not checked_by_context:
+                await self.java(principal, "authorize", {"documents": documents}, rid)
             if previous.get("source_refs"):
                 from aird_agent.hosts.jsd.business_context import authorize_history_snapshot
                 previous = await authorize_history_snapshot(self, principal, previous, authorized=authorized)
@@ -682,6 +701,10 @@ class JsdBindings(RuntimeBindings):
         from aird_agent.evidence.citation_repair import diagnostics
 
         checked, valid, reason = self._check_output(run, text)
+        if not valid and run.get("profile") == "assistant":
+            from aird_agent.hosts.jsd import assistant_measurements
+            if reason == assistant_measurements.FAILURE:
+                return assistant_measurements.measurement_diagnostics(run, checked)
         return {} if valid else diagnostics(run, checked, reason)
 
     def prepare_output_repair(self, run):
@@ -710,11 +733,16 @@ class JsdBindings(RuntimeBindings):
                 return "本次知识库检索没有找到可以支持回答的资料。你可以提供更准确的文档名称或编号，我再帮你查。", True, None
         text = canonical_links(text, citation_links(run.get("evidence", {}), self.settings.public_url if hasattr(self, "settings") else "http://localhost:5173"))
         text = normalize_citations(text, run["evidence"])
-        if run.get("profile") == "assistant":
-            from aird_agent.hosts.jsd.assistant_profile import bind_scalar_count
-            text = bind_scalar_count(text, run["evidence"])
         try:
+            if run.get("profile") == "assistant":
+                from aird_agent.hosts.jsd.assistant_profile import bind_scalar_count, normalize_assistant_brackets
+                text = normalize_assistant_brackets(text, run["evidence"])
+                text = bind_scalar_count(text, run["evidence"])
             cited = validate_generated(text, run["evidence"])
+            if run.get("profile") == "assistant":
+                from aird_agent.hosts.jsd import assistant_measurements
+                if assistant_measurements.measurement_issues(text, run["evidence"]):
+                    raise HTTPException(422, assistant_measurements.FAILURE)
             # Replies belong to this mapped native turn. A closing sentence may
             # use the cited answer from that turn without replaying old checkpoints.
             replies = run.get("assistant_messages", [])

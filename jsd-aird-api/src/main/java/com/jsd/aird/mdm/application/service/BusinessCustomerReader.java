@@ -42,7 +42,12 @@ public class BusinessCustomerReader implements BusinessReadPort {
             }
             case "CUSTOMER_COMMUNICATION" -> {
                 var result = communications.findCommunications(optionalId(filter, "customer_id"), filter.path("status").asText(null), page, size);
-                result.items().forEach(row -> refs.add(ref(type, row.id()))); more = page < result.totalPages();
+                var records = new HashMap<UUID,BusinessRecordView>();
+                for (var row : result.items()) {
+                    refs.add(ref(type, row.id()));
+                    records.put(row.id(), communicationView(row));
+                }
+                return new Page(refs, page < result.totalPages(), records);
             }
             case "CUSTOMER_REQUIREMENT" -> {
                 var result = requirements.findRequirements(optionalId(filter, "customer_id"), optionalId(filter, "project_id"), filter.path("status").asText(null), page, size);
@@ -76,8 +81,7 @@ public class BusinessCustomerReader implements BusinessReadPort {
             }
             case "CUSTOMER_COMMUNICATION" -> {
                 var row = communications.findCommunication(id).orElseThrow(BusinessViews::missing);
-                links.add(link("所属客户", "CUSTOMER", row.partnerId()));
-                result = view(type, id, row.version(), row.name(), facts(json, row, "partnerId", "recordCode", "name", "communicatedAt", "internalParticipants", "communicationMethod", "content", "status", "customFields"), "/partners/" + row.partnerId(), links);
+                result = communicationView(row);
             }
             case "CUSTOMER_REQUIREMENT" -> {
                 var row = requirements.findRequirement(id).orElseThrow(BusinessViews::missing);
@@ -91,5 +95,12 @@ public class BusinessCustomerReader implements BusinessReadPort {
             default -> throw missing();
         }
         pinned(request, result); return result;
+    }
+
+    private BusinessRecordView communicationView(com.jsd.aird.mdm.domain.model.CommunicationRecord row) {
+        var fields = facts(json, row, "partnerId", "recordCode", "name", "communicatedAt", "internalParticipants",
+                "communicationMethod", "content", "status", "customFields");
+        return view("CUSTOMER_COMMUNICATION", row.id(), row.version(), row.name(), fields, "/partners/" + row.partnerId(),
+                List.of(link("所属客户", "CUSTOMER", row.partnerId())));
     }
 }

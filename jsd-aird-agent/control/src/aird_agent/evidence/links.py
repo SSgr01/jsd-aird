@@ -2,6 +2,25 @@
 import re
 
 
+def tool_citation_links(result, evidence, origin):
+    """Send links for handles in this tool result. Bindings restore session-wide links."""
+    selected = {}
+
+    def visit(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key != "citation_links":
+                    visit(item)
+        elif isinstance(value, list):
+            for item in value:
+                visit(item)
+        elif isinstance(value, str) and len(value) == 25 and value.startswith("e") and value in evidence:
+            selected[value] = evidence[value]
+
+    visit(result)
+    return citation_links(selected, origin, quote_aliases=True)
+
+
 def citation_links(evidence, origin, *, quote_aliases=False):
     result = {}
     for eid, candidate in evidence.items():

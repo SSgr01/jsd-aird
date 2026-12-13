@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import * as sourceLinks from '../../enterprise-plugin/src/source-links.mjs';
 
-const client=readFileSync(new URL('../../enterprise-plugin/src/client.js',import.meta.url),'utf8').replace('/* @onboarding-ui */ null','({registerEnterpriseOnboarding(){}})');
+const client=readFileSync(new URL('../../enterprise-plugin/src/client.js',import.meta.url),'utf8')
+  .replace('/* @onboarding-ui */ null','({registerEnterpriseOnboarding(){}})')
+  .replace('/* @source-links */ null','testSourceLinks');
 
 function fixture(fetch) {
   let plugin,provider,component,registration;
   const React={createElement:(type,props,...children)=>({type,props,children}),createContext:()=>({})};
-  runInNewContext(client,{URL,fetch,setTimeout,clearTimeout,window:{__ModuleLoader__:{load:definition=>{
+  runInNewContext(client,{URL,fetch,setTimeout,clearTimeout,testSourceLinks:sourceLinks,window:{__ModuleLoader__:{load:definition=>{
     plugin=definition.factory(name=>name==='react'?React:{});
   }}}});
   const scope={effect:fn=>fn(),resources:{register:value=>{provider=value;return ()=>{};}},

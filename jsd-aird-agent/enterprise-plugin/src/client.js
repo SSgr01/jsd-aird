@@ -1020,21 +1020,25 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
           void openTranslationResult(scope,query);
         }},name))));
     }
-    function TranslationLinks({turn,sessionId}) {
-      const [links,setLinks] = useState([]);
-      const number = turn.turn;
+    function useTranslationLinks(sessionId, number, receiptSeq) {
+      const [result,setResult] = useState(null);
       React.useEffect(()=>{
+        if (number == null) return;
         const controller = new AbortController();
         api('run-translations',{session_id:sessionId,turn:number},controller.signal).then(value=>{
           if (controller.signal.aborted) return;
-          setLinks(value.files.flatMap(file=>{
+          const links = value.files.flatMap(file=>{
             const query = translationReaderQuery(file.url);
             return query ? [[query,file.name]] : [];
-          }));
+          });
+          setResult({sessionId,number,links});
         }).catch(()=>{});
         return ()=>controller.abort();
-      },[sessionId,number]);
-      return renderTranslationLinks(links);
+      },[sessionId,number,receiptSeq]);
+      return result?.sessionId === sessionId && result.number === number ? result.links : [];
+    }
+    function TranslationLinks({turn,sessionId}) {
+      return renderTranslationLinks(useTranslationLinks(sessionId,turn.turn));
     }
     scope.slots.inject('conversation.chat.turnTail',()=>scope.slots.register({
       name:'conversation.chat.turnTail',id:'enterprise-translation-links',
@@ -1111,14 +1115,16 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
         if (!envelope?.attachments && parseCitationTranslation(line)) return {claim:claim(sessionId,line)};
       },
     }));
-    function TranslationTasks({sessionId}) {
+    function TranslationTasks({sessionId,useEvents}) {
       const tasks = React.useSyncExternalStore(callback=>{
         window.addEventListener(eventName,callback);
         return ()=>window.removeEventListener(eventName,callback);
       },()=>tasksFor(sessionId));
+      const receipt = useEvents(activeTranslationReceipt);
+      const liveLinks = useTranslationLinks(sessionId,receipt?.data.turn,receipt?.seq);
       const dock = useRef(null);
       const [transcript,setTranscript] = useState(null);
-      const hasTasks = tasks.length > 0;
+      const hasTasks = tasks.length > 0 || liveLinks.length > 0;
       React.useLayoutEffect(()=>{
         if (!hasTasks) return;
         const composer = dock.current?.closest('[data-conversation-region="composer"]');
@@ -1133,16 +1139,17 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
           setTranscript(null);
         };
       },[sessionId,hasTasks]);
-      if (!tasks.length) return null;
+      if (!hasTasks) return null;
       const receipts = tasks.map(task=>h(translationUI.MultiFileTranslation,
         {key:task.id,sources:task.sources,retainedSession:task.state,...task.settings,
           autoSubmit:task.autoSubmit,renderConversationResults:renderTranslationLinks}));
       return h('span',{ref:dock,className:'jsd-translation-dock-marker'},
-        transcript?.isConnected ? require('react-dom').createPortal(receipts,transcript) : null);
+        transcript?.isConnected ? require('react-dom').createPortal(
+          h(React.Fragment,null,...receipts,renderTranslationLinks(liveLinks)),transcript) : null);
     }
     scope.slots.inject('conversation.input.dock',()=>scope.slots.register({
       name:'conversation.input.dock',id:'enterprise-pdf-translation',
-      inject:sessionId=>({sessionId}),
+      inject:sessionId=>({sessionId,hooks:{events:scope.sessions.binding(sessionId).eventSource}}),
     },TranslationTasks));
   }
   function registerInputs(scope) {
@@ -1266,6 +1273,19 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
   function latestTurnBoundary(window) {
     return window.entries.findLast(row=>row.type==='event' &&
       (row.event.type==='turn/start' || row.event.type==='turn/end'))?.event;
+  }
+  function activeTranslationReceipt(window) {
+    const boundary = latestTurnBoundary(window);
+    if (boundary?.type !== 'turn/start') return;
+    const calls = new Set();
+    let receipt;
+    for (const row of window.entries) {
+      const event = row.type === 'event' ? row.event : null;
+      if (event?.data.turn !== boundary.data.turn) continue;
+      if (event.type === 'tool/call' && event.data.name === 'file_translation_submit') calls.add(event.data.callId);
+      if (event.type === 'tool/result' && !event.data.error && calls.has(event.data.message?.toolCallId)) receipt = event;
+    }
+    return receipt;
   }
   function stoppedForBudget(boundary) {
     const reason=boundary?.type==='turn/end' ? boundary.data.reason : null;
@@ -1446,7 +1466,7 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       if(id && /^[a-f0-9-]{36}$/.test(id)) scope.uiWorkspace.openSession('session-conversion-'+id);
     });
     ctx.slots.inject('sidebar.footer.action',()=>ctx.slots.register({name:'sidebar.footer.action',id:'enterprise-navigation'},Navigation));
-    ctx.inject(['inputTriggers','uiConversation','sidebarRight','sidebarRightTabs'],registerInputs);
+    ctx.inject(['inputTriggers','uiConversation','sidebarRight','sidebarRightTabs','sessions'],registerInputs);
     ctx.inject(['sidebarRight','sidebarRightTabs'],registerOriginals);
     ctx.inject(['resources'],registerAdmissionLabel);
     ctx.inject(['conversation','sessions'],registerContinuation);

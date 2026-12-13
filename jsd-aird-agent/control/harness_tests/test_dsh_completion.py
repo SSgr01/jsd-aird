@@ -181,7 +181,7 @@ async def test_native_failure_preserves_business_validation_diagnosis(settings, 
     assert updated['error'] == error
 
 
-@pytest.mark.parametrize('error_code', ['TOKEN_BUDGET_EXCEEDED', 'CITATION_REPAIR_BUDGET_EXCEEDED'])
+@pytest.mark.parametrize('error_code', ['TOKEN_BUDGET_EXCEEDED', 'CITATION_REPAIR_BUDGET_EXCEEDED', 'TOOL_ACTIVATION_FAILED'])
 async def test_native_budget_failure_does_not_become_an_unknown_interruption(settings, store, principal, error_code):
     async with store.transaction(principal, 'native-budget-failure') as conn:
         run = await store.create(principal, 'run', {'status': 'RUNNING', 'dsh_session_id': 'native', 'dsh_turn': 1}, conn)

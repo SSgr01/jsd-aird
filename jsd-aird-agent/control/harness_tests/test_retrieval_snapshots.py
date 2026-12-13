@@ -48,6 +48,38 @@ def runtime_for(run):
     )
 
 
+async def test_assistant_pages_keep_rank_and_matching_parents_across_page_sizes(principal):
+    run = {"id": str(uuid4()), "epoch": 1, "scope_hash": "scope", "profile": "assistant", "evidence": {}}
+    runtime = runtime_for(run)
+    matches = [candidate(f"evidence {n}") for n in range(9)]
+    parents = []
+    metadata = []
+    for match in matches:
+        source = match["source"]
+        metadata.append({k: source[k] for k in ("document_id", "publication_id", "version_id")})
+        parent = candidate("parent paragraph", "PARENT_CONTEXT")
+        parent["source"].update(metadata[-1])
+        parents.append(parent)
+
+    async def host(_principal, _action, args, _run_id):
+        assert "limit" not in args
+        return copy.deepcopy({"candidates": matches[args.get("offset", 0):], "context_candidates": parents,
+                              "document_metadata": metadata, "trace": {}, "ranking_snapshot": {"handles": []}})
+
+    runtime.host_call = AsyncMock(side_effect=host)
+    first = await cached_host(runtime, principal, run, "knowledge_search", {"query": "evidence"})
+    assert first["next_offset"] == 4
+    assert [item["text"] for item in first["candidates"]] == [item["text"] for item in matches[:4]]
+    assert first["document_metadata"] == metadata[:4]
+    assert [item["source"] for item in first["context_candidates"]] == [item["source"] for item in parents[:4]]
+    assert len(run["evidence"]) == 8
+    next_page = await cached_host(runtime, principal, run, "knowledge_search",
+                                  {"query": "evidence", "offset": first["next_offset"], "limit": 2})
+    assert next_page["next_offset"] == 6
+    assert [item["text"] for item in next_page["candidates"]] == [item["text"] for item in matches[4:6]]
+    assert runtime.host_call.call_args.args[2]["ranking_snapshot"] == {"handles": []}
+
+
 async def test_snapshot_is_controlled_and_reuse_reauthorizes_parent_and_child(principal):
     run = {
         "id": str(uuid4()),

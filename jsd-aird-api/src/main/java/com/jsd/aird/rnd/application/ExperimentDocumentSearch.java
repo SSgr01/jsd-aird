@@ -3,6 +3,7 @@ package com.jsd.aird.rnd.application;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.jsd.aird.shared.business.SearchTerms;
 import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import java.sql.Timestamp;
@@ -47,28 +48,25 @@ class ExperimentDocumentSearch {
             terms.add(term.asText().strip());
         }
         if (!query.isEmpty()) terms.add(query);
-        return terms.stream().map(ExperimentDocumentSearch::contains).toList();
-    }
-
-    private static String contains(String term) {
-        return "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        var patterns = new LinkedHashSet<>(terms.stream().map(SearchTerms::contains).toList());
+        patterns.addAll(SearchTerms.keywords(query));
+        return List.copyOf(patterns);
     }
 
     List<Hit> find(UUID organization, UUID project, String query, List<String> terms, JsonNode filters) {
-        var titleWords = java.util.Arrays.stream(query.split("\\s+")).filter(word -> !word.isBlank())
-            .limit(12).map(ExperimentDocumentSearch::contains).toList();
+        var titleWords = SearchTerms.keywords(query);
         var nameKey = query.replaceAll("(?i)\\.(xlsx?|docx?|csv|pdf)$", "")
             .replaceAll("[\\s（）()《》的]+", "").toLowerCase(java.util.Locale.ROOT);
         var parameters = new MapSqlParameterSource("org", organization).addValue("query", query)
-            .addValue("pattern", contains(query)).addValue("terms", terms).addValue("nameKey", nameKey)
-            .addValue("titleWords", titleWords.size() > 1 ? titleWords : List.of(contains(query)))
-            .addValue("splitTitle", titleWords.size() > 1);
+            .addValue("pattern", SearchTerms.contains(query)).addValue("terms", terms).addValue("nameKey", nameKey)
+            .addValue("titleWords", titleWords.isEmpty() ? List.of(SearchTerms.contains(query)) : titleWords)
+            .addValue("splitTitle", !titleWords.isEmpty());
         var sql = new StringBuilder("""
             WITH matched AS (
                 SELECT id FROM rnd.experiment
                  WHERE organization_id=:org AND NOT deleted AND :query<>''
                    AND (title ILIKE :pattern OR experiment_no ILIKE :pattern
-                     OR (:splitTitle AND title ILIKE ALL(ARRAY[:titleWords])))
+                     OR (:splitTitle AND title ILIKE ANY(ARRAY[:titleWords])))
                 UNION
                 SELECT e.id FROM rnd.experiment_document_fragment f
                 JOIN rnd.experiment e ON e.current_version_id=f.version_id AND e.organization_id=f.organization_id
@@ -107,6 +105,7 @@ class ExperimentDocumentSearch {
              ORDER BY exact_file DESC NULLS LAST,
                 (:query<>'' AND (lower(e.title)=lower(:query) OR lower(e.experiment_no)=lower(:query))) DESC,
                 (:query<>'' AND (e.title ILIKE :pattern OR e.experiment_no ILIKE :pattern)) DESC,
+                (SELECT count(*) FROM unnest(ARRAY[:titleWords]) term WHERE :splitTitle AND e.title ILIKE term) DESC,
                 e.updated_at DESC,e.id
             """);
         return named.query(sql.toString(), parameters,

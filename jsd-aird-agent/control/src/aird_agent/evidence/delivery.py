@@ -2,6 +2,7 @@
 
 import copy
 
+from aird_agent.core.contracts import digest
 from aird_agent.evidence.quotes import quotes
 
 READ_TOOLS = frozenset({
@@ -40,6 +41,11 @@ def delivery_result(run, name, arguments, result):
     The evidence ledger and authoritative result remain untouched. Search windows
     stay atomic so a newly returned value retains its sample and test conditions.
     """
+    if not run.get("automation") and (
+        name == "business_search" and arguments.get("read_records") is False
+        or name == "business_links" and arguments.get("summary_only") is True
+    ):
+        return business_preview_delivery(run, arguments, result)
     if name not in READ_TOOLS:
         return result, False
     output = copy.deepcopy(result)
@@ -190,3 +196,26 @@ def delivery_result(run, name, arguments, result):
     if reused:
         output.setdefault("trace", {}).update(reused_evidence_count=len(reused), omitted_characters=omitted)
     return output, changed
+
+
+def business_preview_delivery(run, arguments, result):
+    delivered = dict(run.get("business_preview_delivery", {}))
+    candidates = []
+    for item in result.get("candidates", []):
+        eid = item.get("evidence_id")
+        if not eid or item.get("source", {}).get("kind") != "BUSINESS_RECORD" or "text" not in item:
+            candidates.append(item)
+            continue
+        signature = digest([item["text"], item.get("model_text")])
+        signatures = delivered.get(eid, [])
+        if signature in signatures and not arguments.get("refresh"):
+            candidates.append({key: value for key, value in item.items() if key not in {"text", "model_text"}}
+                              | {"already_retrieved": True})
+        else:
+            candidates.append(item)
+            if signature not in signatures:
+                delivered[eid] = [*signatures[-3:], signature]
+    changed = delivered != run.get("business_preview_delivery", {})
+    if changed:
+        run["business_preview_delivery"] = delivered
+    return {**result, "candidates": candidates} if "candidates" in result else result, changed

@@ -57,20 +57,16 @@ public class AgentExperimentService implements AgentExperimentFacade {
             .toList();
     }
 
-    private ExperimentModels.Detail detail(UUID id) {
+    private ExperimentRepository.Registration registration(UUID id) {
         authorization.require(check(id));
-        return repository.detail(ActorContext.required().organizationId(), id)
-            .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND));
-    }
-
-    private ExperimentModels.Version version(UUID id, UUID versionId) {
-        detail(id);
-        return authorizedVersion(id, versionId);
+        var org = ActorContext.required().organizationId();
+        return com.jsd.aird.shared.security.AuthorizationReadScope.read(List.of("agent-experiment-registration", org, id),
+            () -> repository.registration(org, id).orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND)));
     }
 
     /** The caller has already loaded and authorized this experiment in this operation. */
     private ExperimentModels.Version authorizedVersion(UUID id, UUID versionId) {
-        return repository.version(ActorContext.required().organizationId(), id, versionId)
+        return repository.agentVersion(ActorContext.required().organizationId(), id, versionId)
             .orElseThrow(() -> new ApiException(ApiErrorCode.VERSION_CONFLICT, "实验版本不属于该实验或已不可用"));
     }
 
@@ -87,9 +83,14 @@ public class AgentExperimentService implements AgentExperimentFacade {
             if (!briefing && (!query.isEmpty() || args.has("content_terms"))) {
                 return searchDocuments(args, query, org, offset, result);
             }
+            UUID project = uuid(args, "project_id");
             var sql = new StringBuilder("SELECT " + (briefing ? "id,updated_at,revision" : "id") + " FROM rnd.experiment WHERE organization_id=? AND deleted=false "
                 + "AND (?='' OR title ILIKE ? OR experiment_no ILIKE ?)");
             var parameters = new java.util.ArrayList<Object>(java.util.List.of(org, query, "%" + query + "%", "%" + query + "%"));
+            if (project != null) {
+                sql.append(" AND project_id=?");
+                parameters.add(project);
+            }
             for (var field : java.util.List.of("updated_from", "updated_before")) if (args.hasNonNull(field)) {
                 sql.append(" AND updated_at" + ("updated_from".equals(field) ? ">=?" : "<?"));
                 parameters.add(java.sql.Timestamp.from(Instant.parse(args.path(field).asText())));
@@ -107,13 +108,11 @@ public class AgentExperimentService implements AgentExperimentFacade {
                 result.put("index_revision", canonical.hash(json.valueToTree(index.stream()
                     .filter(row -> authorization.check(check((UUID)row.get("id"))).allowed()).toList())));
             } else ids = jdbc.queryForList(sql.toString(), UUID.class, parameters.toArray());
-            UUID project = uuid(args, "project_id");
             var allowed = ids.stream().filter(id -> authorization.check(check(id)).allowed())
-                .filter(id -> project == null || project.equals(detail(id).summary().projectId()))
                 .skip(offset).limit(21).toList();
             for (var id : allowed.stream().limit(20).toList()) {
-                var item = detail(id);
-                candidates.add(candidate(id, version(id, item.currentVersionId()), item.summary(),
+                var item = registration(id);
+                candidates.add(candidate(id, authorizedVersion(id, item.currentVersionId()), item.summary(),
                     json.createObjectNode().put("section", "summary")));
             }
             if (allowed.size() > 20) result.put("next_offset", offset + 20);
@@ -131,7 +130,7 @@ public class AgentExperimentService implements AgentExperimentFacade {
             result.set("categories", json.valueToTree(repository.categories(ActorContext.required().organizationId(), false)));
         } else if ("get_experiment_record".equals(action)) {
             var id = UUID.fromString(args.path("experiment_id").asText());
-            var item = detail(id);
+            var item = registration(id);
             if (args.path("include_file").asBoolean()) {
                 var actor = ActorContext.required();
                 authorization.require(new PermissionCheck(actor.organizationId(), actor.userId(), "eln.view.download", "EXPERIMENT", id, "READ"));
@@ -161,7 +160,7 @@ public class AgentExperimentService implements AgentExperimentFacade {
         if (offset == 0 && !hits.isEmpty() && hits.getFirst().exactFileName())
             hits = hits.stream().takeWhile(ExperimentDocumentSearch.Hit::exactFileName).toList();
         for (var hit : hits.stream().limit(limit).toList()) {
-            var item = detail(hit.id());
+            var item = registration(hit.id());
             var version = authorizedVersion(hit.id(), item.currentVersionId());
             var candidate = candidate(hit.id(), version, item.summary(), json.createObjectNode().put("section", "summary"));
             var matches = candidate.putObject("document_match");
@@ -203,8 +202,7 @@ public class AgentExperimentService implements AgentExperimentFacade {
         String text = projection.text(canonical.canonicalize(content));
         var page = json.createObjectNode().put("section", query.path("section").asText("overview"))
             .put("offset", query.path("offset").asInt(0))
-            .put("limit", query.path("limit").asInt(query.hasNonNull("cell_range") || query.hasNonNull("focus_terms")
-                ? AgentExperimentProjection.RANGE_LIMIT : 8));
+            .put("limit", AgentExperimentProjection.pageLimit(query));
         for (var name : List.of("sample_key", "field_codes", "sheet", "cell_range", "focus_terms"))
             if (query.hasNonNull(name)) page.set(name, query.get(name));
         var source = json.createObjectNode().put("kind", "BUSINESS_RECORD").put("resource_type", "EXPERIMENT")
@@ -233,8 +231,10 @@ public class AgentExperimentService implements AgentExperimentFacade {
     }
 
     @Override public void authorizeHistoricalVersion(UUID experimentId, UUID versionId) {
-        var experiment = detail(experimentId);
-        authorizedVersion(experimentId, versionId == null ? experiment.currentVersionId() : versionId);
+        var experiment = registration(experimentId);
+        if (!repository.versionExists(ActorContext.required().organizationId(), experimentId,
+                versionId == null ? experiment.currentVersionId() : versionId))
+            throw new ApiException(ApiErrorCode.VERSION_CONFLICT, "实验版本不属于该实验或已不可用");
     }
 
     @Override public void validateSource(JsonNode source, String excerpt) {
@@ -242,14 +242,32 @@ public class AgentExperimentService implements AgentExperimentFacade {
                 || !"EXPERIMENT".equals(source.path("resource_type").asText())) throw new ApiException(ApiErrorCode.BAD_REQUEST);
         var id = UUID.fromString(source.path("resource_id").asText());
         var vid = UUID.fromString(source.path("version_id").asText());
-        var item = detail(id);
-        var record = authorizedVersion(id, vid);
-        var authoritative = candidate(id, record, item.summary(), source.path("anchor").path("page"));
+        var item = registration(id);
+        var org = ActorContext.required().organizationId();
+        var page = source.path("anchor").path("page");
+        // Retain bounded pages during batch validation, never every parsed workbook.
+        var authoritative = com.jsd.aird.shared.security.AuthorizationReadScope.read(
+            List.of("agent-experiment-source-page", org, id, vid, page),
+            () -> candidate(id, authorizedVersion(id, vid), item.summary(), page));
         var expected = authoritative.path("source");
         // Original native evidence still checks its exact page body and excerpt.
-        if (!source.path("anchor").has("version_hash")) ((ObjectNode)expected.path("anchor")).remove("version_hash");
-        for (var key : List.of("document_id", "source_node_key", "content_sha256", "anchor"))
+        if (!source.path("anchor").has("version_hash")) {
+            expected = expected.deepCopy();
+            ((ObjectNode)expected.path("anchor")).remove("version_hash");
+        }
+        for (var key : List.of("document_id", "source_node_key", "anchor"))
             if (!expected.path(key).equals(source.path(key))) throw new ApiException(ApiErrorCode.VERSION_CONFLICT, "实验来源版本或正文已改变");
+        // Older sheet-only reads recorded limit 8 even when the default body contained 180 cells.
+        if (!expected.path("content_sha256").equals(source.path("content_sha256"))
+                && source.path("anchor").has("version_hash") && "content".equals(page.path("section").asText())
+                && page.hasNonNull("sheet") && !page.has("cell_range") && !page.has("focus_terms")
+                && page.path("limit").asInt() == 8) {
+            var historicalQuery = (ObjectNode)page.deepCopy();
+            historicalQuery.remove("limit");
+            authoritative = candidate(id, authorizedVersion(id, vid), item.summary(), historicalQuery);
+        }
+        if (!authoritative.path("source").path("content_sha256").equals(source.path("content_sha256")))
+            throw new ApiException(ApiErrorCode.VERSION_CONFLICT, "实验来源版本或正文已改变");
         if (excerpt != null && !authoritative.path("text").asText().contains(excerpt))
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "摘录与实验原记录不一致");
     }
@@ -403,7 +421,7 @@ public class AgentExperimentService implements AgentExperimentFacade {
         }
         try {
             var receipt = (ObjectNode) json.readTree(rows.getFirst());
-            detail(UUID.fromString(receipt.path("result").path("id").asText()));
+            registration(UUID.fromString(receipt.path("result").path("id").asText()));
             return receipt.put("status", "SUCCEEDED");
         } catch (java.io.IOException error) { throw new IllegalStateException(error); }
     }

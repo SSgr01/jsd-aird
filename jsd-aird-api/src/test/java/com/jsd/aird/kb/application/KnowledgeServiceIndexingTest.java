@@ -42,6 +42,29 @@ import org.springframework.beans.factory.ObjectProvider;
 
 class KnowledgeServiceIndexingTest {
 
+    @Test
+    void recordsDatabaseCancellationInsteadOfTheTruncatedInsertStatement() {
+        var repository = mock(KnowledgeRepository.class);
+        var governance = mock(KnowledgeGovernanceRepository.class);
+        var mapper = new ObjectMapper();
+        var service = new KnowledgeService(repository, governance,
+            mock(FileStorageFacade.class), mock(OpsAsyncFacade.class), mock(AuditLogFacade.class), mapper,
+            new StructuredDocumentCodec(mapper), List.of(), mock(FileSafetyScanner.class),
+            mockEmbeddingProvider(), List.of(), "embedding-model", 1024, Duration.ofMinutes(15),
+            new BlockAwareChunker(mapper), testAnalyzer());
+        var org = UUID.randomUUID();
+        var revision = UUID.randomUUID();
+        var failure = new org.springframework.dao.QueryTimeoutException(
+            "INSERT INTO kb.chunk_term " + "(?, ?, ?),".repeat(512),
+            new java.sql.SQLException("statement timeout", "57014"));
+        var rollback = new org.springframework.transaction.TransactionSystemException("rollback failed");
+        rollback.initApplicationException(failure);
+        service.failIndex(org, UUID.randomUUID(), UUID.randomUUID(), revision, rollback);
+
+        var reason = ArgumentCaptor.forClass(String.class);
+        verify(governance).failRevision(eq(org), eq(revision), reason.capture());
+        assertThat(reason.getValue()).contains("SQLSTATE 57014").doesNotContain("INSERT");
+    }
 
     @Test
     void processingReadsLightweightStatusWithoutLoadingDocumentContent() {

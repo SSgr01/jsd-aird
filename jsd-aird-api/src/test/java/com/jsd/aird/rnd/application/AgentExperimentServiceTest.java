@@ -22,14 +22,14 @@ import static org.mockito.ArgumentMatchers.*;
 class AgentExperimentServiceTest {
     @Test void authorizesHistoricalExperimentVersionWithoutBuildingItsOverview() {
         var org = ActorContext.required().organizationId();
-        var detail = mock(ExperimentModels.Detail.class);
+        var detail = mock(ExperimentRepository.Registration.class);
         when(detail.currentVersionId()).thenReturn(version);
-        when(repository.detail(org, experiment)).thenReturn(Optional.of(detail));
-        when(repository.version(org, experiment, version)).thenReturn(Optional.of(mock(ExperimentModels.Version.class)));
+        when(repository.registration(org, experiment)).thenReturn(Optional.of(detail));
+        when(repository.versionExists(org, experiment, version)).thenReturn(true);
 
         service.authorizeHistoricalVersion(experiment, version);
         service.authorizeHistoricalVersion(experiment, null);
-        verify(repository, times(2)).version(org, experiment, version);
+        verify(repository, times(2)).versionExists(org, experiment, version);
         verify(detail, never()).summary();
 
         assertThatThrownBy(() -> service.authorizeHistoricalVersion(experiment, UUID.randomUUID()))
@@ -44,23 +44,23 @@ class AgentExperimentServiceTest {
     @Test void sourceChecksLoadAuthorizedExperimentOnceAndStillObserveEditsAndRevocation() {
         var org = ActorContext.required().organizationId();
         var model = json.createObjectNode().put("plan", "60℃保持2小时");
-        var detail = mock(ExperimentModels.Detail.class);
+        var detail = mock(ExperimentRepository.Registration.class);
         var summary = mock(ExperimentModels.Summary.class);
         when(detail.summary()).thenReturn(summary); when(summary.title()).thenReturn("固化条件记录");
         when(summary.experimentNo()).thenReturn("MG215-2611-F8-A");
         when(detail.currentVersionId()).thenReturn(version);
-        when(repository.detail(org,experiment)).thenReturn(Optional.of(detail));
-        when(repository.version(org,experiment,version)).thenReturn(Optional.of(version(model)));
+        when(repository.registration(org,experiment)).thenReturn(Optional.of(detail));
+        when(repository.agentVersion(org,experiment,version)).thenReturn(Optional.of(version(model)));
         var result=service.read("get_experiment_record",json.createObjectNode()
             .put("experiment_id",experiment.toString()).put("version_id",version.toString()).put("section","record"));
-        verify(repository,times(1)).detail(org,experiment);
+        verify(repository,times(1)).registration(org,experiment);
         var source=result.path("candidates").path(0).path("source");
         clearInvocations(repository,authorization);
         service.validateSource(source,null);
-        verify(repository,times(1)).detail(org,experiment);
-        verify(repository,times(1)).version(org,experiment,version);
+        verify(repository,times(1)).registration(org,experiment);
+        verify(repository,times(1)).agentVersion(org,experiment,version);
         verify(authorization,times(1)).require(any());
-        when(repository.version(org,experiment,version)).thenReturn(Optional.of(version(model.deepCopy().put("plan","80℃保持1小时"))));
+        when(repository.agentVersion(org,experiment,version)).thenReturn(Optional.of(version(model.deepCopy().put("plan","80℃保持1小时"))));
         assertThatThrownBy(()->service.validateSource(source,null)).isInstanceOf(ApiException.class)
             .hasMessageContaining("已改变");
         clearInvocations(repository,authorization);
@@ -154,14 +154,14 @@ class AgentExperimentServiceTest {
         assertThat(projection.modelText(projection.page(experiment, version(model), json.createObjectNode().put("section", "record"))))
             .contains("仅保存在工作簿中的照射距离12mm", "000123", "=A3+1").doesNotContain("内部信息");
 
-        var detail = mock(ExperimentModels.Detail.class);
+        var detail = mock(ExperimentRepository.Registration.class);
         var summary = mock(ExperimentModels.Summary.class);
         when(detail.summary()).thenReturn(summary); when(summary.title()).thenReturn("实验记录");
         when(summary.experimentNo()).thenReturn("MG215-2611-F8-A");
         when(summary.experimentDate()).thenReturn(java.time.LocalDate.of(2026, 11, 18));
         when(detail.currentVersionId()).thenReturn(version);
-        when(repository.detail(ActorContext.required().organizationId(), experiment)).thenReturn(Optional.of(detail));
-        when(repository.version(ActorContext.required().organizationId(), experiment, version)).thenReturn(Optional.of(version(model)));
+        when(repository.registration(ActorContext.required().organizationId(), experiment)).thenReturn(Optional.of(detail));
+        when(repository.agentVersion(ActorContext.required().organizationId(), experiment, version)).thenReturn(Optional.of(version(model)));
         var args = json.createObjectNode().put("experiment_id", experiment.toString()).put("version_id", version.toString())
             .put("section", "content").put("offset", 2).put("limit", 2);
         var result = service.read("get_experiment_record", args);
@@ -176,6 +176,32 @@ class AgentExperimentServiceTest {
         ((ObjectNode)model.path("documentSnapshot").path("sheets").path("notes").path("cellData").path("0").path("0"))
             .put("v", "本次保存后修改");
         assertThatThrownBy(() -> service.validateSource(source, null)).isInstanceOf(ApiException.class);
+    }
+
+    @Test void sheetDefaultAndLegacyAnchorRoundTrip() {
+        var model = json.createObjectNode();
+        var sheet = model.putObject("documentSnapshot").putObject("sheets").putObject("main").put("name", "Sheet1");
+        var cells = sheet.putObject("cellData");
+        for (int row = 0; row < 12; row++) cells.putObject(Integer.toString(row)).putObject("0").put("v", "value-" + row);
+        var detail = mock(ExperimentRepository.Registration.class);
+        when(detail.summary()).thenReturn(mock(ExperimentModels.Summary.class));
+        when(detail.currentVersionId()).thenReturn(version);
+        when(repository.registration(ActorContext.required().organizationId(), experiment)).thenReturn(Optional.of(detail));
+        when(repository.agentVersion(ActorContext.required().organizationId(), experiment, version)).thenReturn(Optional.of(version(model)));
+        var query = json.createObjectNode().put("experiment_id", experiment.toString()).put("section", "content").put("sheet", "Sheet1");
+        var result = service.read("get_experiment_record", query);
+        assertThat(result.path("reading").path("returned").asInt()).isEqualTo(12);
+        var source = result.path("candidates").path(0).path("source");
+        assertThat(source.at("/anchor/page/limit").asInt()).isEqualTo(AgentExperimentProjection.RANGE_LIMIT);
+        service.validateSource(source, "value-11");
+
+        var legacy = (ObjectNode)service.read("get_experiment_record", query.put("limit", 8)).at("/candidates/0/source");
+        assertThatThrownBy(() -> service.validateSource(legacy, "value-11")).isInstanceOf(ApiException.class);
+        legacy.set("content_sha256", source.get("content_sha256"));
+        service.validateSource(legacy, "value-11");
+        assertThatThrownBy(() -> service.validateSource(legacy, "absent")).isInstanceOf(ApiException.class);
+        legacy.put("content_sha256", "f".repeat(64));
+        assertThatThrownBy(() -> service.validateSource(legacy, null)).isInstanceOf(ApiException.class);
     }
 
     @Test void readsOnlyRequestedWorkbookCellsAndPreservesDisplayUnits() throws Exception {
@@ -193,8 +219,18 @@ class AgentExperimentServiceTest {
         assertThat(found.path("complete").asBoolean()).isTrue();
         assertThat(projection.modelText(found)).contains("原表!C8:G10", "G8", "SJ-244检", "G10", "0.743", "0.0%")
             .doesNotContain("其他组", "其他表");
-        assertThatThrownBy(() -> projection.page(experiment, version(model), request.put("cell_range", "A1:J100")))
-            .isInstanceOf(ApiException.class);
+        request.put("cell_range", "A1:J100").put("limit", 2);
+        var first = projection.page(experiment, version(model), request);
+        assertThat(first.path("total").asInt()).isEqualTo(4);
+        assertThat(first.path("returned").asInt()).isEqualTo(2);
+        assertThat(first.path("next_offset").asInt()).isEqualTo(2);
+        var second = projection.page(experiment, version(model), request.put("offset", 2));
+        assertThat(projection.modelText(second)).contains("其他组", "0.743").doesNotContain("其他表", "SJ-244检");
+        request.remove(List.of("offset", "limit", "cell_range"));
+        var sheet = projection.page(experiment, version(model), request);
+        assertThat(sheet.path("complete").asBoolean()).isTrue();
+        assertThat(sheet.path("total").asInt()).isEqualTo(4);
+        assertThat(projection.modelText(sheet)).doesNotContain("其他表");
     }
 
     @Test void focusedWorkbookReadKeepsSameColumnValuesAndSkipsOtherSheets() throws Exception {
@@ -243,12 +279,12 @@ class AgentExperimentServiceTest {
     }
 
     @Test void originalDownloadRequiresExperimentDownloadPermissionInAdditionToRead() {
-        var detail = mock(ExperimentModels.Detail.class);
+        var detail = mock(ExperimentRepository.Registration.class);
         var summary = mock(ExperimentModels.Summary.class);
         when(detail.summary()).thenReturn(summary); when(summary.title()).thenReturn("实验记录");
         when(detail.currentVersionId()).thenReturn(version);
-        when(repository.detail(ActorContext.required().organizationId(), experiment)).thenReturn(Optional.of(detail));
-        when(repository.version(ActorContext.required().organizationId(), experiment, version)).thenReturn(Optional.of(version(json.createObjectNode())));
+        when(repository.registration(ActorContext.required().organizationId(), experiment)).thenReturn(Optional.of(detail));
+        when(repository.agentVersion(ActorContext.required().organizationId(), experiment, version)).thenReturn(Optional.of(version(json.createObjectNode())));
         doThrow(new ApiException(com.jsd.aird.shared.error.ApiErrorCode.PERMISSION_DENIED))
             .when(authorization).require(argThat(check -> "eln.view.download".equals(check.permissionCode())));
         var request = json.createObjectNode().put("experiment_id", experiment.toString());
@@ -295,7 +331,7 @@ class AgentExperimentServiceTest {
     }
 
     @Test void readsCurrentDraftByItsExactOwnedVersionWithoutUsingPublishedHistory() {
-        var detail = mock(ExperimentModels.Detail.class);
+        var detail = mock(ExperimentRepository.Registration.class);
         var summary = mock(ExperimentModels.Summary.class);
         when(detail.summary()).thenReturn(summary);
         when(summary.title()).thenReturn("Synthetic draft");
@@ -303,8 +339,8 @@ class AgentExperimentServiceTest {
         when(summary.projectId()).thenReturn(project);
         when(summary.projectName()).thenReturn("UV 胶固化窗口优化");
         when(detail.currentVersionId()).thenReturn(version);
-        when(repository.detail(ActorContext.required().organizationId(), experiment)).thenReturn(Optional.of(detail));
-        when(repository.version(ActorContext.required().organizationId(), experiment, version))
+        when(repository.registration(ActorContext.required().organizationId(), experiment)).thenReturn(Optional.of(detail));
+        when(repository.agentVersion(ActorContext.required().organizationId(), experiment, version))
             .thenReturn(Optional.of(version(json.createObjectNode().put("plan", "No measured results"))));
         var args = json.createObjectNode().put("experiment_id", experiment.toString()).put("version_id", version.toString());
         var result = service.read("get_experiment_record", args);

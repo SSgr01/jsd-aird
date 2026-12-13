@@ -46,12 +46,43 @@ def test_ranked_search_returns_bounded_exact_quotes_and_real_continuation():
         assert text[quote["start"] : quote["end"]] == quote["text"]
 
 
+def test_assistant_parent_body_carries_its_own_citation_beside_same_document_title():
+    from test_retrieval_snapshots import candidate
+
+    title = {**candidate("Polymer stability"), "evidence_id": "e" + "1" * 24}
+    parent = {**candidate("Sample B recovered 82% after 3 hours."), "evidence_id": "e" + "2" * 24}
+    for field in ("title", "document_id", "publication_id", "version_id"):
+        parent["source"][field] = title["source"][field]
+    metadata = {key: title["source"][key] for key in ("title", "document_id", "publication_id", "version_id")}
+    metadata["abstract"] = "An unregistered abstract reporting 95%."
+    result = {"query": "Polymer stability", "candidates": [title], "context_candidates": [parent],
+              "document_metadata": [metadata]}
+    projected = model_result(search_preview(result, 9000, {"profile": "assistant"}))
+    hit, paragraph = projected["hits"][0], projected["parent_context"][0]
+    assert hit["text"] == title["text"] and hit["citation"] == f"[E:{title['evidence_id']}]"
+    assert paragraph["text"] == parent["text"] and paragraph["citation"] == f"[E:{parent['evidence_id']}]"
+    assert projected["document_sources"][0]["title"] == metadata["title"]
+    assert "abstract" not in projected["document_sources"][0]
+    assert search_preview(result, 9000)["document_metadata"][0]["abstract"] == metadata["abstract"]
+    assert "citation" not in search_preview(result, 9000)["parent_context"][0]
+
+
 def test_complete_source_answer_requires_a_real_citation():
     binding = JsdBindings()
     run = {"research_requirements": {"require_report": True}, "evidence": {"e1": {}}}
     assert binding.validate_output(run, "An uncited result")[1] is False
     assert binding.validate_output(run, "Result [E:e1]")[1] is True
     assert binding.validate_output(run, "Result [E:forged]")[1] is False
+
+
+@pytest.mark.parametrize(("left", "right"), [("【", "】"), ("［", "］")])
+def test_assistant_normalizes_only_paired_known_bracket_citations(left, right):
+    binding = JsdBindings()
+    known, missing = "e" + "1" * 24, "e" + "2" * 24
+    run = {"profile": "assistant", "evidence": {known: {}}}
+    assert binding.validate_output(run, f"结果{left}E:{known}{right}") == (f"结果[E:{known}]", True)
+    for suffix in (f"{left}E:{missing}{right}", f"{left}E:{known}]", f"{left}E：{missing}"):
+        assert not binding.validate_output(run, f"结果[E:{known}]{suffix}")[1]
 
 
 def test_search_keeps_sample_and_method_next_to_the_matching_value():

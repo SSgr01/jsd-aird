@@ -5,8 +5,19 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 
+from aird_agent.capabilities.file_translation import turn_translation_files
 from aird_agent.capabilities.registry import default_registry
 from aird_agent.core.capabilities import ExecutionContext
+
+
+def test_turn_translation_files_match_only_registered_inputs():
+    current = {"id": str(uuid4()), "version_id": str(uuid4()), "sha256": "a" * 64, "name": "guide.docx"}
+    previous = {**current, "id": str(uuid4()), "sha256": "b" * 64}
+    unregistered = {"sha256": "c" * 64, "name": "error.pdf"}
+    inputs = [{"attachment_id": "sha256:" + item["sha256"], "name": item["name"]}
+              for item in (current, current, unregistered)]
+    files = turn_translation_files({"native_attachments": [previous, unregistered, current]}, inputs)
+    assert files == [{"file_id": current["id"], "name": "guide.docx"}]
 
 
 @pytest.mark.asyncio

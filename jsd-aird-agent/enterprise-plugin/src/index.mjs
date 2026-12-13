@@ -24,6 +24,8 @@ import { nativeArgumentsStream } from './native-arguments.mjs';
 import { StageTiming } from './stage-timing.mjs';
 import { readExecutionPolicy } from './read-policy.mjs';
 import { prepareCompactionRequest } from './compaction-request.mjs';
+import { prepareLookupAnswer, lookupAnswerStream } from './lookup-answer.mjs';
+import { recoverDeepSeekThinking } from './deepseek-thinking-recovery.mjs';
 import { compactFileReads } from './file-context.mjs';
 import { attachSpectrumPage, materializeBusinessDataset, spectrumPageReadArgs } from './business-dataset.mjs';
 import { prepareConversionResources } from './conversion-resources.mjs';
@@ -35,8 +37,7 @@ import { ensureDefaultWorkspace, reconcileDefaultWorkspace } from './default-wor
 import { installAdmission, inputSignature, previewTurnInput } from './admission.mjs';
 import { serveTranslationPreview } from './translation-preview.mjs';
 import { installResearchDelegation, isResearchChild } from './research-delegation.mjs';
-import { routingPurpose } from './collaboration-routing.mjs';
-import { assistantRoutingPurpose, routeAssistant } from './assistant-routing.mjs';
+import { assistantRoutingPurpose, routeAssistant, takeAssistantLookup } from './assistant-routing.mjs';
 import { createUserMessage, createAssistantMessage, BlockAssembler } from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 
 export const name = 'jsd-enterprise';
@@ -281,7 +282,7 @@ export async function apply(ctx) {
       return briefings.owns(sessionId) ? asBackground(operation) : operation();
     }});
   const catalog = await readCatalog();
-  const delegation = installResearchDelegation(ctx, {runs, business, prepareBinding, timing});
+  const delegation = installResearchDelegation(ctx, {runs, business, prepareBinding});
   const native = installNativeRuntime(ctx,{business,runs,profileOf,delegation,searchAvailable:catalog.web_search_available === true});
   function registerBusinessTool(scope, spec) {
     scope.effect(() => scope.tools.register({
@@ -309,12 +310,18 @@ export async function apply(ctx) {
         }
         const bound = runs.get(execution.agent?.id);
         if (!bound || !bound.tools.some(tool => tool.name === spec.name)) throw new Error('CAPABILITY_NOT_AUTHORIZED');
+        if (spec.name === 'business_search' && bound.profile === 'agent' && !bound.automation
+            && (args.type || args.types) && args.limit === undefined) {
+          args = { ...args, limit: 6 };
+        }
         await business('gate', { run_id: bound.id, epoch:bound.epoch, session_id: execution.agent.id, turn: bound.dsh_turn,
           kind: 'tool', tool_name: spec.name, call_id: execution.callId }, execution.signal);
         if(spec.name==='folder_conversion' && args.action==='export')return folders.export(execution,args,bound);
         if(spec.name==='artifact_save')return native.register(execution,args.path,0,args.source_quotes||[]);
         let result = await business('tool', { run_id: bound.id, epoch:bound.epoch, session_id: execution.agent.id,
-          turn: bound.dsh_turn, call_id: execution.callId, name: spec.name, arguments: args }, execution.signal);
+          turn: bound.dsh_turn, call_id: execution.callId, name: spec.name, arguments: args,
+          ...(spec.name === 'knowledge_search' && bound.profile === 'agent' && !bound.automation
+            ? {skip_neighbor_preview:true} : {}) }, execution.signal);
         // The business ledger already records the refusal. Keep native error
         // presentation useful without exposing the host's internal diagnosis.
         if (result.error && result.access_denied) throw new Error(modelResult(result).error);
@@ -355,6 +362,14 @@ export async function apply(ctx) {
     } }));
   ctx.effect(() => ctx.systemPrompt.section({ name: 'enterprise-research-delegation', order: 1,
     interpolate: false, text: ({ agent }) => agent && !isAssistantSessionId(agent.id) ? delegation.guidance(agent) : '' }));
+  ctx.effect(() => ctx.systemPrompt.section({ name: 'enterprise-lookup', order: 1, interpolate: false,
+    text: ({ agent }) => {
+      const bound = runs.get(agent?.id);
+      if (bound?.profile !== 'agent' || bound.automation || bound.research_requirements?.require_report
+          || !bound.tools?.some(tool => tool.name === 'lookup_evidence')) return '';
+      return '当用户要你自行从系统里查资料并直接回答时，第一步用 lookup_evidence，把相关业务类型和可选知识库查询放在同一次调用中。'
+        + '按主题检索时加短词；用户让你任选一条、未指定所属项目时，传 types 和 sample_scope=true，不限主题时省略 query。按返回的业务字段和原始口径回答。缺少必要字段再定向补查。已有记录定位或用户指定了委派、操作、文件、研究报告时，按原任务选择工具。';
+    } }));
   ctx.effect(() => ctx.systemPrompt.context({ name: 'enterprise-business', order: 0, required: true,
     interpolate: false, text: ({ agent }) => runs.get(agent?.id)?.context || '' }));
   ctx.effect(() => ctx.systemPrompt.context({ name: 'enterprise-conversion', order: 1, required: true,
@@ -445,10 +460,14 @@ export async function apply(ctx) {
     for (const event of waiting)projection.push(agent.id,event);
     await drainProjection(agent.id);
     if (profile === 'assistant' && !bound.assistant_route) {
-      const decision = await routeAssistant(ctx, agent, text, signal);
+      const search = bound.active_tools?.includes('business_search')
+        && bound.tools.find(tool => tool.name === 'business_search');
+      const knowledge = bound.active_tools?.includes('knowledge_search') && bound.tools.some(tool => tool.name === 'knowledge_search');
+      const {route, message, lookup} = await routeAssistant(ctx, agent, text, signal, search?.parameters?.properties?.type?.enum, knowledge);
       const receipt = await business('assistant-route', { run_id: bound.id, session_id: agent.id,
-        turn: bound.dsh_turn, epoch: bound.epoch, decision }, signal);
+        turn: bound.dsh_turn, epoch: bound.epoch, decision:{route, message} }, signal);
       bound.assistant_route = receipt.decision;
+      if (lookup && receipt.decision.route === 'answer') bound.pendingAssistantLookup = lookup;
     }
     cancelled.delete(agent.id);
     return bound;
@@ -497,9 +516,6 @@ export async function apply(ctx) {
       if (!bound || bound.dsh_turn !== payload.turn) throw new Error('TURN_BINDING_CONFLICT');
       await business('gate', { run_id: bound.id, epoch:bound.epoch, session_id: payload.agent.id, turn: payload.turn, kind: 'step' }, payload.signal);
       const decision = await next();
-      if (decision.kind === 'enter' && profileOf(payload.agent) === 'agent'
-        && !isFolderSession(payload.agent.id) && !conversionId(payload.agent.id))
-        delegation.prepareRoute(payload, bound);
       return isAssistantSessionId(payload.agent.id) || isFolderSession(payload.agent.id)
         ? decision : await memory.prepare(payload,decision,bound);
     } finally { preparedBindings.delete(payload.agent.id); }
@@ -507,7 +523,13 @@ export async function apply(ctx) {
   // Workbench conversations share enterprise admission and metering. Spectrum
   // jobs use Java's separate authorization, queue and result/usage persistence.
   // Title requests can precede the first Run and use their own session-bound budget.
+  const admittedRequests = new WeakSet();
   ctx.on('llm/stream', async function* (options, next) {
+    if (admittedRequests.has(options)) {
+      // This dispatch shares the original request's admission and metering.
+      yield* next();
+      return;
+    }
     // An auxiliary checkpoint must summarize, never resume tool execution.
     // Some compatible routes otherwise return a tool call with no summary,
     // repeatedly charging the same history while leaving it uncompressed.
@@ -523,6 +545,8 @@ export async function apply(ctx) {
     const assistant = bound?.profile === 'assistant';
     if (title) await sessionProfile(options.sessionId, options.signal);
     const conversation = !options.purpose || options.purpose === 'conversation';
+    const lookupAnswer = conversation && bound?.profile === 'agent' && !child && !bound.automation
+      && !bound.research_requirements?.require_report && prepareLookupAnswer(options, bound.citation_links);
     if (assistant && conversation) {
       if (!bound.assistant_route) throw new Error('ASSISTANT_ROUTE_REQUIRED');
       if (bound.assistant_route.route !== 'answer') {
@@ -531,14 +555,13 @@ export async function apply(ctx) {
         yield {type:'finish',reason:{kind:'stop'}};
         return;
       }
-    }
-    if (agent && !child && !assistant && conversation) {
-      const planned = await delegation.routeCall(agent, bound, options);
-      if (planned) {
-        // Enter the native tool loop so permissions, receipts, and UI state
-        // use exactly the same path as other DSH tool executions.
+      const lookup = takeAssistantLookup(bound, options);
+      if (lookup) {
+        options.signal?.throwIfAborted();
+        const name = lookup.name, args = JSON.stringify(lookup.args);
         yield {type:'block-start',index:0,blockType:'tool-call'};
-        yield {type:'block-end',index:0,block:planned};
+        yield {type:'tool-call-delta',index:0,id:callId,name,argumentsDelta:args};
+        yield {type:'block-end',index:0,block:{type:'tool-call',id:callId,name,arguments:args}};
         yield {type:'finish',reason:{kind:'tool-calls'}};
         return;
       }
@@ -548,7 +571,8 @@ export async function apply(ctx) {
       purpose: child ? 'subagent' : options.purpose || 'conversation', provider: options.provider, model: options.model };
     const signal = child ? AbortSignal.any([options.signal, child.signal].filter(Boolean)) : options.signal;
     await business(title ? 'auxiliary-admit' : 'gate', request, signal);
-    if(!child && !title && !isAssistantSessionId(options.sessionId) && !isFolderSession(options.sessionId)) await memory.guardRequest(options);
+    const guardMemory = !child && !title && !isAssistantSessionId(options.sessionId) && !isFolderSession(options.sessionId);
+    if (guardMemory) await memory.guardRequest(options);
     const assembler = new BlockAssembler();
     let contextTokens;
     if(timing.enabled) {
@@ -561,9 +585,23 @@ export async function apply(ctx) {
     let firstChunkMs;
     let completed = false;
     try {
-      const downstream=agent ? ctx.fs.scopedAttachments(ctx.workingDirectory.get(agent.session),next()) : next();
-      const stream = assistant || child || ['report-review', 'evidence-score', 'compaction', routingPurpose, assistantRoutingPurpose].includes(options.purpose) || title
-        ? downstream : nativeArgumentsStream(citationStream(researchWordingStream(downstream), bound.citation_links || {}));
+      const scopeAttachments = stream => agent ? ctx.fs.scopedAttachments(ctx.workingDirectory.get(agent.session), stream) : stream;
+      if (lookupAnswer) admittedRequests.add(lookupAnswer.request);
+      const modelOptions = lookupAnswer?.request || options;
+      const downstream = recoverDeepSeekThinking(modelOptions,
+        scopeAttachments(lookupAnswer ? ctx.llm.stream(modelOptions) : next()), async function* (retry) {
+        const retryRequest = { ...retry, signal };
+        signal?.throwIfAborted();
+        if (guardMemory) await memory.guardRequest(retryRequest);
+        signal?.throwIfAborted();
+        admittedRequests.add(retryRequest);
+        // Native prepared calls are single-use and fix their reasoning effort at preparation.
+        yield* scopeAttachments(ctx.llm.stream(retryRequest));
+      });
+      const answerStream = lookupAnswer ? lookupAnswerStream(downstream,bound.citation_links,randomUUID,
+        fields => timing.emit('lookup_answer_validation',{run_id:bound.id,...fields}),lookupAnswer.excerpt) : downstream;
+      const stream = assistant || child || ['report-review', 'evidence-score', 'compaction', assistantRoutingPurpose].includes(options.purpose) || title
+        ? downstream : nativeArgumentsStream(citationStream(researchWordingStream(answerStream), bound.citation_links || {}));
       for await (const chunk of stream) {
         firstChunkMs ??= performance.now()-modelStarted;
         assembler.push(chunk); yield chunk;
@@ -572,7 +610,7 @@ export async function apply(ctx) {
     } finally {
       timing.emit('model_request',{run_id:bound?.id,session_id:options.sessionId,call_id:callId,
         purpose:request.purpose,started_at_ms:modelStartedAt,elapsed_ms:performance.now()-modelStarted,
-        first_chunk_ms:firstChunkMs,context_tokens:contextTokens,usage:assembler.usage,completed});
+        first_chunk_ms:firstChunkMs,context_tokens:contextTokens,lookup_answer:Boolean(lookupAnswer),usage:assembler.usage,completed});
       // Cancellation may abort the inference signal; persist already observed
       // usage independently and let a metering outage leave the request pending.
       try { await business(title ? 'auxiliary-result' : 'model-result', {

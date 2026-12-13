@@ -126,6 +126,29 @@ class JdbcKnowledgeRepositoryTest {
     }
 
     @Test
+    void chunkBatchesSplitLargePayloadsWithoutTruncatingText() {
+        var jdbc = jdbcMock();
+        when(jdbc.queryForObject(anyString(), eq(UUID.class), any())).thenReturn(UUID.randomUUID());
+        var largeText = "\u6587".repeat(180_000);
+        var chunks = List.of(
+                chunk("parent", null, "PARENT", 0, List.of(), List.of(), List.of(), largeText),
+                chunk("child", "parent", "CHILD", 1, List.of(), List.of(), List.of(), largeText));
+        new JdbcKnowledgeRepository(jdbc).replaceChunks(UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), chunks);
+
+        var sql = ArgumentCaptor.forClass(String.class);
+        var args = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc, times(3)).update(sql.capture(), args.capture());
+        var parent = args.getAllValues().get(1);
+        var child = args.getAllValues().get(2);
+        assertThat(parent).hasSize(28);
+        assertThat(child).hasSize(28);
+        assertThat(parent[8]).isEqualTo(largeText);
+        assertThat(child[8]).isEqualTo(largeText);
+        assertThat(child[10]).isEqualTo(parent[0]);
+    }
+
+    @Test
     void largeDocumentsBatchTermsWithoutLosingRowsAtBatchBoundaries() {
         var jdbc = jdbcMock();
         when(jdbc.queryForObject(anyString(), eq(UUID.class), any())).thenReturn(UUID.randomUUID());
@@ -134,21 +157,28 @@ class JdbcKnowledgeRepositoryTest {
         org.mockito.Mockito.doAnswer(invocation -> {
             String sql = invocation.getArgument(0);
             if (sql.startsWith("INSERT INTO kb.chunk_term")) {
-                Object[] args = invocation.getArguments();
-                batchSizes.add((args.length - 1) / 3);
-                for (int i = 1; i < args.length; i += 3)
-                    saved.add(new Object[]{args[i], args[i + 1], args[i + 2]});
+                assertThat(sql).contains("unnest(?::uuid[], ?::text[], ?::int[])").doesNotContain("ON CONFLICT");
+                UUID[] ids = invocation.getArgument(1);
+                String[] names = invocation.getArgument(2);
+                Integer[] frequencies = invocation.getArgument(3);
+                assertThat(ids).hasSameSizeAs(names).hasSameSizeAs(frequencies);
+                batchSizes.add(ids.length);
+                for (int i = 0; i < ids.length; i++) {
+                    saved.add(new Object[]{ids[i], names[i], frequencies[i]});
+                }
             }
             return 1;
         }).when(jdbc).update(anyString(), any(Object[].class));
-        var terms = java.util.stream.IntStream.range(0, 1200)
-                .mapToObj(i -> new KnowledgeRepository.TermFrequency("resin" + i, i + 1)).toList();
+        var terms = new java.util.ArrayList<>(java.util.stream.IntStream.range(0, 1200)
+                .mapToObj(i -> new KnowledgeRepository.TermFrequency("resin" + i, i + 1)).toList());
+        terms.add(new KnowledgeRepository.TermFrequency("resin0", 2000));
         var child = chunk("child", null, "CHILD", 0, List.of(), List.of(), terms);
         new JdbcKnowledgeRepository(jdbc).replaceChunks(UUID.randomUUID(), UUID.randomUUID(),
                 UUID.randomUUID(), List.of(child));
         assertThat(saved).hasSize(1200);
         assertThat(saved.stream().map(row -> row[1])).doesNotHaveDuplicates();
         assertThat(saved.getFirst()[1]).isEqualTo("resin0");
+        assertThat(saved.getFirst()[2]).isEqualTo(2000);
         assertThat(saved.getLast()[2]).isEqualTo(1200);
         assertThat(batchSizes).containsExactly(512, 512, 176);
     }
@@ -185,7 +215,10 @@ class JdbcKnowledgeRepositoryTest {
         var termIndex = java.util.stream.IntStream.range(0, sql.getAllValues().size())
                 .filter(index -> sql.getAllValues().get(index).contains("INSERT INTO kb.chunk_term"))
                 .findFirst().orElseThrow();
-        assertThat(args.getAllValues().get(termIndex)).containsExactly(inserts.get(1)[0], "乙酸乙酯", 2);
+        var termArgs = args.getAllValues().get(termIndex);
+        assertThat((UUID[]) termArgs[0]).containsExactly((UUID) inserts.get(1)[0]);
+        assertThat((String[]) termArgs[1]).containsExactly("乙酸乙酯");
+        assertThat((Integer[]) termArgs[2]).containsExactly(2);
     }
 
     @Test
@@ -336,7 +369,13 @@ class JdbcKnowledgeRepositoryTest {
     private KnowledgeRepository.ChunkWrite chunk(String key, String parent, String role, int number,
                                                    List<UUID> reviewIds, List<UUID> sourceIds,
                                                    List<KnowledgeRepository.TermFrequency> terms) {
-        return new KnowledgeRepository.ChunkWrite(key, parent, role, number, 1, "paragraph", "内容", null,
+        return chunk(key, parent, role, number, reviewIds, sourceIds, terms, "内容");
+    }
+
+    private KnowledgeRepository.ChunkWrite chunk(String key, String parent, String role, int number,
+                                                   List<UUID> reviewIds, List<UUID> sourceIds,
+                                                   List<KnowledgeRepository.TermFrequency> terms, String content) {
+        return new KnowledgeRepository.ChunkWrite(key, parent, role, number, 1, "paragraph", content, null,
                 role.equals("CHILD") ? 1 : 0, 1, "material-smartcn-v2", null, terms, List.of("参数"),
                 reviewIds, sourceIds, "{\"kind\":\"page\"}", "[{\"kind\":\"page\"}]", "[]",
                 null, null, null, List.of(), null, null);

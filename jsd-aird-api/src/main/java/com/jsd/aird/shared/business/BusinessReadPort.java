@@ -28,7 +28,8 @@ public interface BusinessReadPort {
 
     record FileContent(String name, String contentType, byte[] bytes, String sha256) { }
 
-    record Page(List<ObjectNode> references, boolean more) {
-        public Page { references = List.copyOf(references); }
+    record Page(List<ObjectNode> references, boolean more, java.util.Map<java.util.UUID,BusinessRecordView> records) {
+        public Page(List<ObjectNode> references, boolean more) { this(references, more, java.util.Map.of()); }
+        public Page { references = List.copyOf(references); records = java.util.Map.copyOf(records); }
     }
 }

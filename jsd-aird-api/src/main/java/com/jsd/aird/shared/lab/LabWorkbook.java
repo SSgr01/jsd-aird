@@ -233,7 +233,7 @@ public final class LabWorkbook {
         var print=target.withObject("/custom/print");print.put("lastRow",last).put("lastColumn",end);
         for(int c=first;c<=end;c++) {
             var result=cell(target,total[0],c);
-            if(!result.hasNonNull("f")&&value(target,total[0],c).isBlank())result.put("f",massFormula(c,formulaStart,total[0]-1));
+            if(!result.hasNonNull("f")&&value(target,total[0],c).isBlank())result.put("f",massFormula(c,formulaStart,total[0]-1,materialColumn));
         }
         LabStructureAdapter.apply(json,copy);
         return copy;
@@ -640,7 +640,7 @@ public final class LabWorkbook {
             else if(sourceColumnMap.containsKey(sc))copyValue(original,sr,sc,target,at[0],sourceColumnMap.get(sc),source.path("styles"));
         }
         for(var row:target.path("cellData"))for(var c:row)if(c.hasNonNull("f")&&!c.path("custom").path("lab").path("fieldCode").asText().equals("formula.total"))((ObjectNode)c).put("f",formula(c.path("f").asText(),sourceRowMap,sourceColumnMap));
-        for(int c=2;c<=end;c++)if(!LabValues.recorded(value(target,total[0],c)))cell(target,total[0],c).put("f",massFormula(c,identity[0]+1,total[0]-1));
+        for(int c=2;c<=end;c++)if(!LabValues.recorded(value(target,total[0],c)))cell(target,total[0],c).put("f",massFormula(c,identity[0]+1,total[0]-1,1));
         target.put("columnCount",Math.max(50,end+10));
         return out;
     }
@@ -666,10 +666,20 @@ public final class LabWorkbook {
         }
         sheet.set("cellData",cells);sheet.set("rowData",rowData);sheet.put("rowCount",last+count);
     }
-    public static String massFormula(int column,int first,int last) {
-        var range=address(first,column)+":"+address(last,column);var labels="$B$"+(first+1)+":$B$"+(last+1);
-        var numbers="IFERROR(--SUBSTITUTE(SUBSTITUTE(LOWER(TRIM("+range+")),\"g\",\"\"),\"/\",\"0\"),-1)";
-        return "=IF(COUNTA("+range+")=0,\"\",IF(OR(SUMPRODUCT(("+labels+"<>\"\")*("+range+"=\"\"))>0,SUMPRODUCT(("+labels+"=\"\")*("+range+"<>\"\")*("+range+"<>\"/\"))>0,SUMPRODUCT(--("+numbers+"<0))>0,SUMPRODUCT(--ISNUMBER(SEARCH(\"%\","+range+")))>0,SUMPRODUCT(("+range+"<>\"/\")*ISNUMBER(SEARCH(\"/\","+range+")))>0),\"\",SUMPRODUCT("+numbers+")))";
+    public static String massFormula(int column,int first,int last,int materialColumn) {
+        if(first>last)return "=\"\"";
+        var range=address(first,column)+":"+address(last,column);
+        var materialAddress=address(0,materialColumn);
+        var materialLetter=materialAddress.substring(0,materialAddress.length()-1);
+        var terms=new StringJoiner(",");
+        for(int row=first;row<=last;row++) {
+            var quantity=address(row,column);
+            var label="$"+materialLetter+"$"+(row+1);
+            var trimmed="TRIM("+quantity+")";
+            var grams="--IF(RIGHT(LOWER("+trimmed+"),1)=\"g\",LEFT("+trimmed+",LEN("+trimmed+")-1),"+trimmed+")";
+            terms.add("IF("+trimmed+"=\"/\",0,IF("+label+"=\"\",IF("+trimmed+"=\"\",0,NA()),IF(OR("+trimmed+"=\"\",ISNUMBER(SEARCH(\"%\","+quantity+")),ISNUMBER(SEARCH(\"/\","+quantity+"))),NA(),IF("+grams+"<0,NA(),"+grams+"))))");
+        }
+        return "=IF(COUNTA("+range+")=0,\"\",IFERROR(SUM("+terms+"),\"\"))";
     }
     private static Map<Integer,Integer> index(SortedSet<Integer> source){var result=new LinkedHashMap<Integer,Integer>();int i=0;for(int n:source)result.put(n,i++);return result;}
     private static String formula(String source,Map<Integer,Integer> rows,Map<Integer,Integer> columns) {

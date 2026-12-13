@@ -558,6 +558,45 @@ async def read_source(service, host, principal, run):
     return await invoke(service, principal, run, "document_read", {**host.document, "refresh": True})
 
 
+async def test_tool_does_not_resend_previous_source_links(setup, principal, store):
+    service, host, run, _ = setup
+    first = await read_source(service, host, principal, run)
+    first_id = first["candidates"][0]["evidence_id"]
+    host.candidate["source"].update(source_node_key="node-2", anchor={"page": 2})
+    second = await read_source(service, host, principal, run)
+    entry = second["candidates"][0]
+    second_id = entry["evidence_id"]
+    assert second_id != first_id
+    assert set(second["citation_links"]) == {second_id, *(quote["quote_id"] for quote in quotes(entry))}
+    assert second["citation_links"][second_id]["url"].endswith("#page=2")
+    current = await store.get(principal, "run", run["id"])
+    assert {first_id, second_id} <= current["evidence"].keys()
+
+
+async def test_knowledge_lookup_can_skip_neighbor_prefetch_without_changing_host_query(setup, principal):
+    service, host, run, _ = setup
+    original = host.call
+
+    async def authority(user, action, args, run_id=None):
+        if action in {"knowledge_search", "source_context"}:
+            assert "skip_neighbor_preview" not in args
+            host.calls.append((action, args, run_id))
+            trace = {"candidate_count": 1, "profile": "research"} if action == "knowledge_search" else {}
+            return {"candidates": [copy.deepcopy(host.candidate)], "trace": trace}
+        return await original(user, action, args, run_id)
+
+    host.call = authority
+    compact = await service.tool(principal, run["id"], run["epoch"], "focused-lookup", "knowledge_search",
+                                 {"query": "Material title"}, skip_neighbor_preview=True)
+    assert compact["hits"][0]["evidence_id"] in compact["citation_links"]
+    assert not compact.get("context")
+    assert not any(action == "source_context" for action, *_ in host.calls)
+    assert await invoke(service, principal, run, "knowledge_search", {"query": "Material title"}, "focused-lookup") == compact
+    default = await invoke(service, principal, run, "knowledge_search", {"query": "Nearby test conditions"})
+    assert default["context"]["nodes"]
+    assert any(action == "source_context" for action, *_ in host.calls)
+
+
 @pytest.mark.parametrize('reason,status,error', [
     ({'kind':'error','error':{'code':'TOKEN_BUDGET_EXCEEDED'}}, 'FAILED', 'TOKEN_BUDGET_EXCEEDED'),
     ({'kind':'aborted','reason':{'kind':'user'}}, 'CANCELLED', 'DSH_EXECUTION_INTERRUPTED'),

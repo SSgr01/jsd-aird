@@ -81,18 +81,21 @@ class BusinessService:
         return self.bindings.mutation_tools(run)
 
 
-    async def tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False, delegated_expert_id=None):
+    async def tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False,
+                   delegated_expert_id=None, skip_neighbor_preview=False):
         limit = self.tool_limits.setdefault(rid, asyncio.Semaphore(self.settings.parallelism))
         async with limit:
             try:
                 return await self._tool(principal, rid, epoch, call_id, name, arguments,
-                                        native=native, file_checkpoint=file_checkpoint, delegated_expert_id=delegated_expert_id)
+                                        native=native, file_checkpoint=file_checkpoint, delegated_expert_id=delegated_expert_id,
+                                        skip_neighbor_preview=skip_neighbor_preview)
             except BudgetExceeded as error:
                 await self.record_budget_failure(principal, rid, epoch, error)
                 raise
 
 
-    async def _tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False, delegated_expert_id=None):
+    async def _tool(self, principal, rid, epoch, call_id, name, arguments, *, native=False, file_checkpoint=False,
+                    delegated_expert_id=None, skip_neighbor_preview=False):
         from jsonschema import ValidationError, validate
 
         run = await self.store.get(principal, "run", rid)
@@ -253,8 +256,10 @@ class BusinessService:
                     lambda result: self.validate_reused_read(principal, run, result))
                 result = await self.remember_sources(principal, run, result)
             else:
+                execution_run = ({**run, "skip_neighbor_preview": True}
+                                 if name == "knowledge_search" and skip_neighbor_preview else run)
                 result = await self.read_cache.read(principal, run, name, arguments,
-                    lambda: self.dispatch(principal, run, topic, name, arguments, call_id),
+                    lambda: self.dispatch(principal, execution_run, topic, name, arguments, call_id),
                     lambda result: self.validate_reused_read(principal, run, result))
             registered_output = self.bindings.output_receipt(run, name, arguments, result)
             authority_result = result
@@ -295,9 +300,9 @@ class BusinessService:
                 result, delivery_changed = self.bindings.delivery_result(current, name, arguments, result)
                 if delivery_changed:
                     current = await self.store.update(principal, "run", current, conn)
-            if not native and any(key in result for key in ("candidates", "evidence_id", "quotes")):
-                from aird_agent.evidence.links import citation_links
-                links = citation_links(current.get("evidence", {}), self.settings.public_url, quote_aliases=True)
+            if not native and "error" not in result and current.get("evidence"):
+                from aird_agent.evidence.links import tool_citation_links
+                links = tool_citation_links(result, current["evidence"], self.settings.public_url)
                 if links:
                     result = {**result, "citation_links": links}
             if current.get("briefing_snapshot"):
@@ -619,7 +624,6 @@ class BusinessService:
         if conversation:
             if conversation["profile"] != body["profile"]:
                 raise HTTPException(403, "SESSION_PROFILE_CHANGED")
-            await self.authorize_conversation(principal, conversation)
             await self.authorize_history(principal, conversation)
             rid = conversation.get("active_run") or conversation.get("last_run")
             if rid:
@@ -662,6 +666,7 @@ class BusinessService:
                 for sidoc in await native_documents(self, principal, conversation, body["attachments"]):
                     if sidoc not in private_ids:
                         private_ids.append(sidoc)
+                conversation = await self.store.get(principal, "conversation", conversation["id"])
             if refs != run.get("context_refs", []) or private_ids != run.get("private_source_ids", []):
                 amended = {**run, "context_refs": refs, "private_source_ids": private_ids}
                 topic = await self.host_call(principal, "runtime_context", self.context_request(amended), run["id"])
@@ -728,6 +733,11 @@ class BusinessService:
             if not run.get("pack_versions"):
                 topic = await self.host_call(principal, "runtime_context", self.context_request(run), run["id"])
             context["authorized_context"] = await self.bindings.runtime_topic(principal, run, topic)
+            if "file-translation" in run.get("pack_ids", []) and not run.get("automation"):
+                from aird_agent.capabilities.file_translation import TURN_GUIDANCE, turn_translation_files
+                context["translation_workflow"] = TURN_GUIDANCE
+                if body.get("attachments") and conversation:
+                    context["translation_files"] = turn_translation_files(conversation, body["attachments"])
         if run.get("automation"):
             from aird_agent.hosts.jsd.briefings import coverage
             reading = coverage(run.get("briefing_snapshot", {}))
@@ -810,7 +820,13 @@ class BusinessService:
                 "skill",
                 "read", "read_image", "glob", "grep"}:
             raise HTTPException(403, "BACKGROUND_READ_ONLY")
-        await self.authorized_topic(principal, run)
+        checked_on_dispatch = body.get("kind") == "tool" and not body.get("native_name") and body.get("tool_name") in {
+            "business_search", "business_read", "business_read_many", "business_links", "business_query",
+            "knowledge_search", "document_read", "document_outline", "evidence_read", "evidence_context",
+        }
+        # These tools authorize before dispatch, including when serving a replay or cached result.
+        if not checked_on_dispatch:
+            await self.authorized_topic(principal, run)
         async with self.store.transaction(principal, run["id"]) as conn:
             run = await self.active(principal, run["id"], run["epoch"], conn)
             unknown = await (await conn.execute("SELECT 1 FROM agent_runtime.harness_calls WHERE run_id=%s AND status='UNKNOWN' LIMIT 1", (run["id"],))).fetchone()
@@ -958,6 +974,9 @@ class BusinessService:
                 else:
                     # New-turn events precede pre-step registration; replay them after the mapping exists.
                     return {"accepted": True, "pending_registration": True}
+            if (kind == "plugin:jsd-aird/research-finding" and data.get("run_id") == str(rid)
+                    and data.get("epoch") == run.get("epoch") and data.get("turn") == run.get("dsh_turn")):
+                await self.store.event(principal, rid, "research.finding", data, conn, key=f"dsh:{seq}")
             if kind == "assistant/message":
                 message = data.get("message", data)
                 # The native delivery intent is authoritative for promised paths.

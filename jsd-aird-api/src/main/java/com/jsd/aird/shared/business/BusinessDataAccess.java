@@ -9,4 +9,10 @@ import java.util.UUID;
 public interface BusinessDataAccess {
     Set<String> resourceTypes();
     boolean allowed(Actor actor, String type, UUID id, String operation, JsonNode context);
+
+    default Set<UUID> readablePage(Actor actor, String type, java.util.Map<UUID,BusinessRecordView> records) {
+        var visible = new java.util.HashSet<UUID>();
+        records.forEach((id, row) -> { if (allowed(actor, type, id, "READ", row.ref())) visible.add(id); });
+        return visible;
+    }
 }

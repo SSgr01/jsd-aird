@@ -33,7 +33,9 @@ public class BusinessProjectMaterials implements BusinessReadPort {
         this.jdbc=jdbc;this.json=json;this.projects=projects;this.meetings=meetings;this.documents=documents;this.knowledge=knowledge;
     }
     public Set<String> resourceTypes(){return TYPES;}
-    public Set<String> filters(String type){return Set.of("project_id","query");}
+    public Set<String> filters(String type){
+        return "PROJECT_REFERENCE".equals(type) ? Set.of("project_id","query","resource_type") : Set.of("project_id","query");
+    }
     public Set<String> requiredFilters(String type){return Set.of("project_id");}
     public void authorizeProject(UUID project) {
         projects.read("get_project_snapshot",json.createObjectNode().put("project_id",project.toString()));
@@ -42,7 +44,7 @@ public class BusinessProjectMaterials implements BusinessReadPort {
         return switch(type) {
             case "MEETING_MINUTES" -> "SELECT m.id,m.project_id,m.title,m.updated_at,p.organization_id FROM mdm.meeting_minutes m JOIN mdm.project p ON p.id=m.project_id";
             case "PROJECT_DOCUMENT" -> "SELECT m.id,m.project_id,m.title,m.updated_at,p.organization_id FROM mdm.project_document m JOIN mdm.project p ON p.id=m.project_id WHERE m.deleted=false";
-            case "PROJECT_REFERENCE" -> "SELECT m.id,m.project_id,m.title,m.added_at updated_at,m.organization_id FROM core.project_reference m WHERE m.status='ACTIVE'";
+            case "PROJECT_REFERENCE" -> "SELECT m.id,m.project_id,m.title,m.added_at updated_at,m.organization_id,m.resource_type FROM core.project_reference m WHERE m.status='ACTIVE'";
             case "QUALITY_UPLOAD" -> "SELECT m.id,m.project_id,m.original_name title,m.created_at updated_at,m.organization_id FROM quality.upload_file m WHERE m.deleted=false";
             case "RESEARCH_TEST_UPLOAD" -> "SELECT m.id,r.project_id,m.original_name title,m.created_at updated_at,m.organization_id FROM rnd.research_test_upload m JOIN rnd.research_test_record r ON r.id=m.record_id AND r.organization_id=m.organization_id WHERE m.deleted=false AND r.deleted=false";
             default -> throw missing();
@@ -50,8 +52,19 @@ public class BusinessProjectMaterials implements BusinessReadPort {
     }
     public Page references(String type,ObjectNode filter,int page,int size) {
         UUID project=uuid(filter,"project_id");authorizeProject(project);
-        var rows=jdbc.queryForList("SELECT r.id FROM ("+source(type)+") r JOIN mdm.project p ON p.id=r.project_id AND p.organization_id=r.organization_id WHERE p.organization_id=? AND p.deleted=false AND r.project_id=? AND r.title ILIKE ? ORDER BY r.updated_at,r.id LIMIT ? OFFSET ?",
-            ActorContext.required().organizationId(),project,"%"+filter.path("query").asText("")+"%",size+1,(long)(page-1)*size);
+        var sql = new StringBuilder("SELECT r.id FROM (" + source(type) + ") r JOIN mdm.project p"
+            + " ON p.id=r.project_id AND p.organization_id=r.organization_id"
+            + " WHERE p.organization_id=? AND p.deleted=false AND r.project_id=? AND r.title ILIKE ?");
+        var parameters = new ArrayList<Object>(List.of(ActorContext.required().organizationId(), project,
+            SearchTerms.contains(filter.path("query").asText(""))));
+        if ("PROJECT_REFERENCE".equals(type) && filter.hasNonNull("resource_type")) {
+            sql.append(" AND r.resource_type=?");
+            parameters.add(filter.path("resource_type").asText());
+        }
+        sql.append(" ORDER BY r.updated_at,r.id LIMIT ? OFFSET ?");
+        parameters.add(size + 1);
+        parameters.add((long) (page - 1) * size);
+        var rows = jdbc.queryForList(sql.toString(), parameters.toArray());
         return new Page(rows.stream().limit(size).map(row->ref(type,(UUID)row.get("id")).put("project_id",project.toString())).toList(),rows.size()>size);
     }
     public BusinessRecordView read(ObjectNode request) {
@@ -84,7 +97,7 @@ public class BusinessProjectMaterials implements BusinessReadPort {
                 else if("KNOWLEDGE_DOCUMENT".equals(resource)) {
                     var args=new ArrayList<Object>(List.of(org,target));String selected="";
                     if(body.hasNonNull("file_version_id")){selected=" AND document_version_id=?";args.add(uuid(body,"file_version_id"));}
-                    var publications=jdbc.queryForList("SELECT id FROM kb.publication WHERE organization_id=? AND document_id=? AND status='PUBLISHED'"+selected+" ORDER BY published_at DESC,id DESC LIMIT 1",args.toArray());
+                    var publications=jdbc.queryForList("SELECT id FROM kb.publication WHERE organization_id=? AND document_id=? AND status='CURRENT'"+selected+" ORDER BY published_at DESC,id DESC LIMIT 1",args.toArray());
                     if(!publications.isEmpty()) {
                         UUID publication=(UUID)publications.getFirst().get("id");knowledge.authorize(List.of(new ResearchKnowledgeFacade.DocumentRef(target,publication)));
                         body.putObject("document_ref").put("document_id",target.toString()).put("publication_id",publication.toString());

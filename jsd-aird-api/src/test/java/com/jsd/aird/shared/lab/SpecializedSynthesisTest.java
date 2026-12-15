@@ -12,6 +12,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import static org.assertj.core.api.Assertions.*;
 
 class SpecializedSynthesisTest {
+    private static final String[] INSPECTIONS={"通过","未通过","待复检","1","合格（需留样）","是","未送检","复检后通过"};
     static java.util.stream.Stream<String> codes(){return UnifiedLabTemplateCodes.SPECIALIZED.keySet().stream();}
     private final ObjectMapper json = new ObjectMapper();
     private final XlsxStructureParser parser = new XlsxStructureParser(json);
@@ -88,7 +89,11 @@ class SpecializedSynthesisTest {
             for(var f:fields)if(f.path("scope").asText().equals("SAMPLE")&&!f.path("fieldCode").asText().equals("formula.total")){
                 int r=f.path("row").asInt();
                 var row=sheet.getRow(r+(lines>13&&r>=23?3:0));
-                for(int i=0;i<count;i++)row.createCell(i+3).setCellValue((r+1)*10+i);
+                for(int i=0;i<count;i++) {
+                    var input=row.createCell(i+3);
+                    if("product.productionInspection".equals(f.path("fieldCode").asText()))input.setCellValue(INSPECTIONS[i]);
+                    else input.setCellValue((r+1)*10+i);
+                }
             }
             var buffer=new ByteArrayOutputStream();
             book.write(buffer);
@@ -105,7 +110,11 @@ class SpecializedSynthesisTest {
                     for(var item:model.path(f.path("domain").asText().equals("TEST")?"testResults":"processSteps"))
                         if(item.path("sampleKey").equals(group.path("sampleKey"))&&item.path("fieldCode").equals(f.path("fieldCode"))) {
                             found=true;
-                            assertThat(item.path("rawValue").asDouble()).as(item.toString()).isEqualTo((f.path("row").asInt()+1)*10+i);
+                            if("product.productionInspection".equals(f.path("fieldCode").asText())) {
+                                assertThat(item.path("value").isTextual()).isTrue();
+                                assertThat(item.path("value").textValue()).isEqualTo(INSPECTIONS[i]);
+                                assertThat(item.path("parseStatus").asText()).isEqualTo("TEXT");
+                            } else assertThat(item.path("rawValue").asDouble()).as(item.toString()).isEqualTo((f.path("row").asInt()+1)*10+i);
                         }
                     assertThat(found).as(f.toString()).isTrue();
                 }
@@ -114,6 +123,12 @@ class SpecializedSynthesisTest {
             var restored=LabWorkbook.prepare(json,parser.parseInstance(new ByteArrayInputStream(exporter.exportForImport(result.snapshot()).content())).snapshot(),baseline,code);
             var after=LabWorkbook.extract(json,restored,json.createObjectNode(),code);
             assertThat(after.path("sampleGroups")).isEqualTo(model.path("sampleGroups"));
+            if(code.equals(UnifiedLabTemplateCodes.SMALL_MOLECULE)) {
+                var inspections=new java.util.ArrayList<String>();
+                for(var item:after.path("testResults"))if("product.productionInspection".equals(item.path("fieldCode").asText()))
+                    inspections.add(item.path("value").textValue());
+                assertThat(inspections).containsExactly(java.util.Arrays.copyOf(INSPECTIONS,count));
+            }
         }
     }
 }

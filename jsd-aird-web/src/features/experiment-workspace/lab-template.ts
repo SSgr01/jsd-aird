@@ -8,11 +8,17 @@ export interface LabField {
   domain: string;
   semantic: string;
   resultKind: string;
+  valueType?: string;
   unit: string;
   valueSource?: string;
   local?: boolean;
   confirmed?: boolean;
   trainingEligible?: boolean;
+}
+export function labValueType(field: Pick<LabField, 'valueType' | 'resultKind'>) {
+  if (field.valueType) return field.valueType;
+  if (['HARDNESS', 'ADHESION'].includes(field.resultKind)) return 'grade';
+  return ['NUMBER', 'MIXED'].includes(field.resultKind) ? 'number' : 'string';
 }
 export interface LabDefinition {
   version: number;

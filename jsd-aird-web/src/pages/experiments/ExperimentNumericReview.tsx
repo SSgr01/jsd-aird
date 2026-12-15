@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { Button, Checkbox, Input, Modal, Space, Table, Tag, message } from 'antd';
-import { NumberOutlined } from '@ant-design/icons';
+import { Button, Input, Space, message } from 'antd';
 
 interface Reading {
   itemId: string;
@@ -22,78 +21,52 @@ interface Reading {
 }
 type Change = {itemId: string; value: string};
 type Props = {
-  model: unknown;
+  row: Reading;
+  onLocate: (sheet:string,address:string)=>void;
+  onCorrect: (sheet:string,address:string,value:string)=>Promise<void>;
   editable: boolean;
   disabled: boolean;
-  onLocate: (sheet: string, address: string) => void;
   onConfirm: (changes: Change[]) => Promise<boolean>;
 };
-const statuses: Record<string,string> = {
-  EXACT: '自动识别', RANGE: '范围', LIMIT: '限值', ESTIMATED: '估计值',
-  CONFLICT: '待修正', MULTIPLE: '多值', TEXT_ONLY: '仅文本',
-};
-export function ExperimentNumericReview({model,editable,disabled,onLocate,onConfirm}:Props) {
+export function pendingReadings(model:unknown) {
   const data = model as { formulaItems?: Reading[]; testResults?: Reading[]; processSteps?: Reading[];
     sourceGroups?: {sampleKey: string; sourceIdentity?: string; calculatedTotal?: number}[] };
-  const samples = new Map(data.sourceGroups?.map(group => [group.sampleKey,group]));
-  const numbers = new Map(data.processSteps?.filter(r => r.fieldCode === 'sample.number')
-    .map(r => [r.sampleKey,String(r.rawValue ?? '').trim()]));
-  const rows = [...(data.formulaItems??[]),...(data.processSteps??[]),...(data.testResults??[])]
-    .filter(r => r.sourceRefs?.length && r.parseStatus in statuses);
-  const [open,setOpen] = useState(false);
-  const [pendingOnly,setPendingOnly] = useState(false);
-  const [edits,setEdits] = useState<Record<string,string>>({});
-  const [selected,setSelected] = useState<React.Key[]>([]);
+  return [...(data.formulaItems??[]),...(data.processSteps??[]),...(data.testResults??[])]
+    .filter(r => r.sourceRefs?.length && (r.reviewRequired || r.parseStatus === 'CONFLICT'));
+}
+
+export function ExperimentNumericReview({row,onLocate,editable,disabled,onConfirm,onCorrect}:Props) {
+  const fix = !row.reviewRequired || row.reviewUnit == null;
+  const [value,setValue] = useState(String(fix || (row.candidates?.length ?? 0)>1 ? '' : row.candidateValue ?? ''));
   const [saving,setSaving] = useState(false);
-  const pending = rows.filter(r => r.reviewRequired).length;
-  const valueOf = (r:Reading) => edits[r.itemId] ?? String(typeof r.value === 'number'? r.value : r.candidateValue ?? '');
-  const confirm = async () => {
-    const chosen = rows.filter(r => selected.includes(r.itemId));
-    if(chosen.some(r => !valueOf(r).trim() || !Number.isFinite(Number(valueOf(r))) || (r.materialName && Number(valueOf(r))<0))){
+  const ref = row.sourceRefs[0];
+  const save = async () => {
+    const text = value.trim();
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text) || !Number.isFinite(Number(text)) ||
+        (row.materialName && Number(text)<0)) {
       void message.warning('请填写有效数值，配方用量不能为负');
       return;
     }
     setSaving(true);
-    try{
-      if(await onConfirm(chosen.map(r => ({ itemId:r.itemId,value:valueOf(r).trim() })))) {
-        setSelected([]); setEdits({});
-      }
-    } catch(error){ void message.error(error instanceof Error ? error.message : '数值确认失败'); }
-    finally { setSaving(false); }
+    try {
+      if (fix) await onCorrect(ref.sheetId,ref.cellRange,text);
+      else await onConfirm([{itemId:row.itemId,value:text}]);
+    } catch(error) {
+      void message.error(error instanceof Error ? error.message : '保存失败');
+    } finally { setSaving(false); }
   };
-  return <>
-    <Button icon={<NumberOutlined />} disabled={disabled} onClick={()=>{
-      setOpen(true);setPendingOnly(pending>0);setSelected([]);setEdits({});
-    }}>数值识别{pending>0?' ('+pending+')':''}</Button>
-    <Modal title="数值识别" width={1140} open={open} onCancel={()=>setOpen(false)}
-      footer={<Space>
-        <Button onClick={()=>setOpen(false)}>关闭</Button>
-        {editable && <Button type="primary" loading={saving} disabled={!selected.length || disabled}
-          onClick={()=>void confirm()}>确认所选 ({selected.length})</Button>}
-      </Space>}>
-      <Checkbox checked={pendingOnly} onChange={e=>{setPendingOnly(e.target.checked);setSelected([]);}}>仅待确认 ({pending})</Checkbox>
-      <Table<Reading> size="small" rowKey="itemId" scroll={{ x: 980, y: 430 }}
-        dataSource={pendingOnly? rows.filter(r=>r.reviewRequired):rows}
-        pagination={{defaultPageSize:20,showSizeChanger:true}} locale={{emptyText:'没有符合条件的记录'}}
-        rowSelection={!editable ? undefined : {selectedRowKeys:selected,onChange:keys=>setSelected(keys),
-          getCheckboxProps:r=>({disabled:r.reviewUnit===undefined || saving})}}
-        columns={[
-          {title:'单元格',width:82,render:(_,r)=><Button type="link" size="small" onClick={()=>{
-            setOpen(false);onLocate(r.sourceRefs[0].sheetId,r.sourceRefs[0].cellRange);
-          }}>{r.sourceRefs[0].cellRange}</Button>},
-          {title:'样品',width:138,render:(_,r)=>numbers.get(r.sampleKey) || samples.get(r.sampleKey)?.sourceIdentity || '未编号'},
-          {title:'物料或指标',width:136,render:(_,r)=>r.materialName || r.operation},
-          {title:'原始内容',dataIndex:'rawValue',width:176},
-          {title:'识别数值',width:130,render:(_,r)=>editable && r.reviewUnit!==undefined ?
-            <Input size="small" aria-label={r.sourceRefs[0].cellRange+'识别数值'} value={valueOf(r)} disabled={saving}
-              onChange={e=>{setEdits({...edits,[r.itemId]:e.target.value});setSelected(keys=>[...new Set([...keys,r.itemId])]);}}/> :
-            (typeof r.value==='number'?r.value:'')},
-          {title:'单位',width:68,render:(_,r)=>r.reviewUnit??r.unit},
-          {title:'说明',render:(_,r)=>r.observationNote || r.candidates?.map(c=>c.value+c.unit).join('、')},
-          {title:'样品合计 (g)',width:105,render:(_,r)=>r.materialName?samples.get(r.sampleKey)?.calculatedTotal??'待补全':''},
-          {title:'状态',width:100,render:(_,r)=><Tag color={r.reviewRequired?'orange':r.numericReview?'green':undefined}>
-            {r.reviewRequired?'待确认':r.numericReview?'人工确认':statuses[r.parseStatus]}</Tag>},
-        ]}/>
-    </Modal>
-  </>;
+  return <article className="data-field-definition-review-row" style={{gridTemplateColumns:'minmax(0,1fr) minmax(165px,45%)'}}>
+    <div className="data-field-definition-review-identity">
+      <strong><Button size="small" type="link" style={{padding:0,marginRight:6}}
+        onClick={()=>onLocate(ref.sheetId,ref.cellRange)}>{ref.cellRange}</Button>{row.rawValue}</strong>
+      <span>{fix?'单位或数值异常':row.candidateValue!=null?'候选用量':'用量有歧义'} · {row.materialName || row.operation}</span>
+    </div>
+    {editable && <Space.Compact block size="small">
+    <Input aria-label={ref.cellRange+'识别数值'} value={value} disabled={disabled || saving}
+      placeholder={fix?'输入修正值':'输入最终用量'} suffix={fix?row.unit:row.reviewUnit}
+      onChange={e=>setValue(e.target.value)}/>
+    <Button type="primary" loading={saving} disabled={disabled || !value.trim()}
+      onClick={()=>void save()}>{fix?'修正':'确认'}</Button>
+  </Space.Compact>}
+  </article>;
 }

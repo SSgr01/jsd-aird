@@ -542,6 +542,7 @@ function valueTypeLabel(value?: string) {
   const labels: Record<string, string> = {
     TEXT: '文本', STRING: '文本', NUMBER: '数值', DECIMAL: '小数', INTEGER: '整数',
     DATE: '日期', DATETIME: '日期时间', BOOLEAN: '是/否', ENUM: '选项',
+    TIME: '时间', DURATION: '时长', GRADE: '等级',
   };
   return labels[(value || 'TEXT').toUpperCase()] || '文本';
 }

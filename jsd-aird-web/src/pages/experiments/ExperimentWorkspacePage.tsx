@@ -103,7 +103,7 @@ import { templateApi, type TemplateCategory } from '@/services/templates/templat
 import { ExperimentFieldReviewPanel } from './ExperimentFieldReviewPanel';
 import './experiments.css';
 import { ExperimentTemplateDataPanel } from './ExperimentTemplateDataPanel';
-import { ExperimentNumericReview } from './ExperimentNumericReview';
+import { ExperimentNumericReview, pendingReadings } from './ExperimentNumericReview';
 import { ExperimentImportDataPanel } from './ExperimentImportDataPanel';
 import { labDefinition, labBindings } from '@/features/experiment-workspace/lab-template';
 import { InstanceFieldEditor } from '@/features/template-workspace/InstanceFieldEditor';
@@ -634,11 +634,18 @@ export function ExperimentWorkspacePage({
     const remainingIssues = issues.filter(issue => !issueRepresentedByDefinition(issue, definitionReviews));
     const editable = !statusLocked && canEdit && isDesktop && view === 'edit';
     const workbook = measureProcessing('experiment-fields', () => presentWorkbookFields(experimentTemplateWorkbook(
-      visibleSnapshot, editable, remainingIssues.map(issue => ({ ...issue, address: issue.address ?? '' })),
+      visibleSnapshot, editable, [
+        ...remainingIssues.map(issue => ({ ...issue, address: issue.address ?? '' })),
+        ...pendingReadings(editModel).map(r => ({
+          sheetId: r.sourceRefs[0].sheetId, address: r.sourceRefs[0].cellRange,
+          code: r.reviewRequired ? 'FORMULA_INCOMPLETE' : 'VALUE_CONFLICT',
+          message: r.reviewRequired ? '用量待确认' : '单位或数值异常',
+        })),
+      ],
     ), structureInstance));
     return { structureInstance, definitionReviews, remainingIssues, workbook };
   }, [fullSource, view, presentationSnapshot, snapshot, currentInstance, editModel.importProcessingMode,
-    editModel.templateInstance, statusLocked, canEdit, isDesktop]);
+    editModel, statusLocked, canEdit, isDesktop]);
   const handleRecognizedValue = (binding: TemplateBinding, value: unknown) => {
     if (value === undefined || !binding.dataPath) return;
     const dataPath = binding.dataPath;
@@ -1243,7 +1250,9 @@ export function ExperimentWorkspacePage({
     !templateReview && !currentInstance &&
     documentFormatOf(editModel, snapshot) === 'excel' &&
     Array.isArray(editModel.recognizedFields);
+  const pendingNumericRows = unifiedWorkbench ? pendingReadings(editModel) : [];
   const templateDataConfirmed = Boolean(
+    !pendingNumericRows.length &&
     (templateReview?.confirmed ?? true) &&
     saveState === 'SAVED' &&
     editModel.templateDataReview?.confirmed &&
@@ -1256,6 +1265,7 @@ export function ExperimentWorkspacePage({
   const importedFromTemplate =
     importedData && Boolean(editModel.sourceImportJobId) && Boolean(templateReview);
   const importDataConfirmed = Boolean(
+    !pendingNumericRows.length &&
     importedData &&
     saveState === 'SAVED' &&
     editModel.importDataReview?.confirmed &&
@@ -1435,23 +1445,7 @@ export function ExperimentWorkspacePage({
         </Can>
       )}
       {editable && <Button onClick={openMetadataEditor}>编辑基本信息</Button>}
-      {unifiedDefinition && view !== 'versions' && (
-        <ExperimentNumericReview
-          model={editModel}
-          editable={editable && view === 'edit'}
-          disabled={busy || saveState !== 'SAVED'}
-          onLocate={(sheet, address) => editorRef.current?.focusCell?.(sheet, address)}
-          onConfirm={async (numericReviewRequests) => {
-            const model = { ...draftModelRef.current(), numericReviewRequests };
-            const updated = await persistDraft(model, '已确认数值并重新计算配方');
-            if (updated) {
-              setEditModel(updated.editModel);
-              setSnapshot(updated.editModel.documentSnapshot);
-            }
-            return !!updated;
-          }}
-        />
-      )}
+
       <Can permission="template.create">
         <Button
           disabled={view === 'versions' || status === 'VOIDED'}
@@ -2011,13 +2005,22 @@ export function ExperimentWorkspacePage({
       if (field.sheetId && field.address)
         editorRef.current?.focusCell?.(field.sheetId, field.address);
     };
+    const rows = pendingNumericRows;
+    const notices = remainingIssues.filter(issue => !(
+      (issue.code === 'FORMULA_INCOMPLETE' || issue.code === 'VALUE_CONFLICT') &&
+      rows.some(r => r.sourceRefs[0].cellRange === issue.address && (!issue.sheetId || issue.sheetId === r.sourceRefs[0].sheetId))
+    ));
+    const correctCell = async (sheet:string, address:string, value:string) => {
+      if (!editable || !editorRef.current?.writeCell) throw new Error('当前无法修改单元格');
+      await editorRef.current.writeCell(sheet, address, value);
+      syncTemplateWorkbook();
+      markDirty();
+      if (!(await saveRef.current(true))) throw new Error('修正值尚未保存，请重试');
+    };
     const writeField = async (field: DataFieldValueView, value: string) => {
       if (!editable || !field.editable || !field.sheetId || !field.address) return;
       try {
-        await editorRef.current?.writeCell?.(field.sheetId, field.address, value);
-        syncTemplateWorkbook();
-        markDirty();
-        if (!(await saveRef.current(true))) throw new Error('修正值尚未保存，请重试');
+        await correctCell(field.sheetId,field.address,value);
       } catch (error) {
         void message.error(error instanceof Error ? error.message : '修正失败');
         throw error;
@@ -2068,7 +2071,27 @@ export function ExperimentWorkspacePage({
             editable={editable}
             confirmed={importedData ? importDataConfirmed : templateDataConfirmed}
             busy={busy}
-            confirmationBlocked={definitionReviews.length > 0 || remainingIssues.length > 0}
+            confirmationBlocked={definitionReviews.length > 0 || remainingIssues.length > 0 || rows.length > 0}
+            numericReview={rows.map(row => (
+              <ExperimentNumericReview
+                onLocate={(sheet,address) => editorRef.current?.focusCell?.(sheet,address)}
+                key={JSON.stringify([row.itemId,row.rawValue])}
+                row={row}
+                onCorrect={correctCell}
+                editable={editable && view === 'edit'}
+                disabled={busy || saveState !== 'SAVED'}
+
+                onConfirm={async (numericReviewRequests) => {
+                  const model = { ...draftModelRef.current(), numericReviewRequests };
+                  const updated = await persistDraft(model, '已确认数值并重新计算配方');
+                  if (updated) {
+                    setEditModel(updated.editModel);
+                    setSnapshot(updated.editModel.documentSnapshot);
+                  }
+                  return !!updated;
+                }}
+              />
+            ))}
             definitionReviews={definitionReviews}
             selectedCell={workbenchSelection}
             onChange={changeTemplateValue}
@@ -2078,14 +2101,14 @@ export function ExperimentWorkspacePage({
             onEditDefinition={editInstanceFieldDefinition}
             onConfirmDefinition={confirmInstanceFieldDefinition}
             onConfirm={() => void confirmTemplateData()}
-            notice={remainingIssues.length ? (
+            notice={notices.length ? (
               <Alert
                 type="warning"
                 showIcon
-                message={`${remainingIssues.length} 项数据需要处理`}
+                message={`${notices.length} 项数据需要处理`}
                 description={
                   <ul className="experiment-data-issue-list">
-                    {remainingIssues.slice(0, 5).map(issue => (
+                    {notices.slice(0, 5).map(issue => (
                       <li key={[issue.code, issue.fieldId, issue.address, issue.message].join('|')}>
                         {issue.address ? `${issue.address}：` : ''}{issue.message}
                       </li>

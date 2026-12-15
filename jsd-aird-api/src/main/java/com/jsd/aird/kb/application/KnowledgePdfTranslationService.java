@@ -70,7 +70,9 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
         this.ocr = ocr;
         this.onDemandOcr = onDemandOcr;
         if (!revision.matches("[a-zA-Z0-9-]{1,32}")) throw new IllegalArgumentException("Invalid PDF translation revision");
-        this.revision = revision;
+        this.revision = java.util.UUID.nameUUIDFromBytes(
+                (revision + "\n" + engine.cacheIdentity()).getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                .toString().replace("-", "");
     }
 
     public View status(UUID document, UUID version, int page, Languages languages) {
@@ -100,7 +102,8 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
             return jobs.findJob(source.organization(), key).map(this::view)
                     .orElseThrow(() -> new ApiException(ApiErrorCode.SERVER_BUSY));
         }
-        var payload = mapper.valueToTree(source);
+        com.fasterxml.jackson.databind.node.ObjectNode payload = mapper.valueToTree(source);
+        payload.put("translationRevision", revision);
         var job = jobs.enqueue(source.organization(), JOB, payload, key, priority, MAX_ATTEMPTS);
         return jobs.findJob(source.organization(), key).map(this::view).orElse(new View("QUEUED", job));
     }
@@ -163,6 +166,9 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
 
     @Override
     public JsonNode handle(JsonNode payload, ExecutionContext execution) {
+        if (payload.has("translationRevision") && !revision.equals(payload.path("translationRevision").asText())) {
+            throw new ApiException(ApiErrorCode.BAD_REQUEST, "PDF 翻译配置已变更，请重新提交");
+        }
         var languages = new Languages(payload.path("sourceLanguage").asText(null),
                 payload.path("targetLanguage").asText(null));
         var source = new Source(UUID.fromString(payload.path("organization").asText()),
@@ -185,8 +191,10 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
     private JsonNode translate(Source source, KnowledgeRepository.VersionRow version, ExecutionContext execution) throws Exception {
         var directory = Files.createTempDirectory("aird-pdf-translation-");
         try {
+            long readStarted = System.nanoTime();
             var original = directory.resolve("original.pdf");
             String fingerprint = copySource(source, version, original);
+            long prepareStarted = System.nanoTime();
             var input = directory.resolve("source.pdf");
             String textSource = "PDF_TEXT";
             var attempt = new MineruPdfOcrLayer.Attempt();
@@ -243,8 +251,10 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
             }
             requireTranslatable(source);
             jobs.checkExecution(execution, false);
+            long engineStarted = System.nanoTime();
             var result = engine.translateWithLayout(directory, input, source.sourceLanguage(), source.targetLanguage(),
                     scan && !attempt.reflow, layout);
+            long outputStarted = System.nanoTime();
             var output = result.pdf();
             long size = Files.size(output);
             if (size > MAX_OUTPUT_BYTES) throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE);
@@ -262,6 +272,12 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
                     .put("layoutRpcHits", result.rpcHits()).put("layoutCacheMs", layoutCacheMs)
                     .put("engineMs", result.engineMs());
             if (result.layoutMs() != null) summary.put("layoutMs", result.layoutMs());
+            if (result.modelUsage() != null) summary.set("modelUsage", result.modelUsage());
+            if (result.timing() != null) summary.set("engineTiming", result.timing());
+            summary.putObject("workerTiming")
+                    .put("sourceReadMs", java.time.Duration.ofNanos(prepareStarted - readStarted).toMillis())
+                    .put("pagePreparationMs", java.time.Duration.ofNanos(engineStarted - prepareStarted).toMillis())
+                    .put("resultValidationAndStoreMs", java.time.Duration.ofNanos(System.nanoTime() - outputStarted).toMillis());
             if (attempt.reflow) summary.put("ocrReflowReason",
                     textSource.startsWith("MINERU_ARCHIVE") ? attempt.archive : attempt.demand);
             return summary;

@@ -29,6 +29,7 @@ public final class LabValues {
     public static boolean recorded(String value) { return state(value,false).equals("RECORDED"); }
     public static ObjectNode parse(ObjectMapper json,JsonNode raw,JsonNode field,String pattern) {
         var out=scalar(json,raw,field,pattern);
+        out.put("valueType",LabFieldTypes.valueType(field));
         var kind=field.path("resultKind").asText();
         boolean material="ACTUAL_QTY".equals(field.path("semantic").asText());
         if((material || kind.equals("MIXED") || kind.equals("NUMBER"))
@@ -56,7 +57,11 @@ public final class LabValues {
             try {
                 var value=FieldValueTypes.normalize(type,text,raw!=null&&raw.isNumber(),pattern,field.path("unit").asText(""));
                 if(type.equals("boolean"))out.put("value",Boolean.parseBoolean(value));
-                else if(type.equals("duration"))out.put("value",new BigDecimal(value)).put("rawUnit",field.path("unit").asText("s")).put("unit","s");
+                else if(type.equals("duration")) {
+                    var token=SCALAR.matcher(text);
+                    var suffix=token.matches()?token.group(3).strip():"";
+                    out.put("value",new BigDecimal(value)).put("rawUnit",suffix.isEmpty()?field.path("unit").asText(""):suffix).put("unit","s");
+                }
                 else out.put("value",value);
                 return out.put("parseStatus","EXACT");
             }catch(IllegalArgumentException|java.time.DateTimeException invalid){return out.put("value",text).put("parseStatus","CONFLICT");}

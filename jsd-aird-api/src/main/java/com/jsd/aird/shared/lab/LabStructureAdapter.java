@@ -40,7 +40,7 @@ final class LabStructureAdapter {
             if(added) {
                 field=fields.addObject().put("id",code).put("bindingId",code).put("fieldCode",code).put("dataPath","/fields/"+code)
                     .put("groupId",def.path("groupId").asText()).put("name",def.path("label").asText()).put("kind","SCALAR")
-                    .put("valueType",def.path("valueType").asText(def.path("resultKind").asText().equals("NUMBER")?"number":"string")).put("unit",def.path("unit").asText())
+                    .put("valueType",LabFieldTypes.valueType(def)).put("unit",def.path("unit").asText())
                     .put("required",def.path("required").asBoolean()).put("fieldOrigin",def.path("local").asBoolean()?"INSTANCE_LOCAL":"TEMPLATE_LOCAL")
                     .put("reviewStatus",def.path("local").asBoolean()&&!def.path("confirmed").asBoolean()?"NEEDS_CONFIRMATION":"CONFIRMED");
                 field.set("experimentField",json.createObjectNode().put("domain",def.path("domain").asText("OTHER")).put("field",def.path("semantic").asText("DYNAMIC_VALUE")));

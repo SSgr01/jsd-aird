@@ -34,6 +34,7 @@ interface Props {
   onSelectField?: (field: DataFieldValueView) => void;
   onWriteValue?: (field: DataFieldValueView, value: string) => Promise<void>;
   notice?: ReactNode;
+  numericReview?: ReactNode[];
   confirmationBlocked?: boolean;
   definitionReviews?: FieldDefinitionReviewItem[];
   onEditDefinition?: (item: FieldDefinitionReviewItem) => void;
@@ -130,6 +131,7 @@ export function ExperimentTemplateDataPanel({
   onSelectField,
   onWriteValue,
   notice,
+  numericReview,
   confirmationBlocked,
   definitionReviews = [],
   onEditDefinition,
@@ -280,7 +282,7 @@ export function ExperimentTemplateDataPanel({
   };
   const content = (
     <>
-      {missingCount || notice || definitionReviews.length ? <div className="data-workbench-panel-notice">
+      {missingCount || notice || definitionReviews.length || numericReview?.length ? <div className="data-workbench-panel-notice">
         {missingCount ? (
           <Alert
             type="warning"
@@ -294,6 +296,7 @@ export function ExperimentTemplateDataPanel({
         ) : null}
         <FieldDefinitionReview
           items={definitionReviews}
+          readings={numericReview}
           busy={busy}
           onEdit={(item) => {
             setActiveTab('properties');

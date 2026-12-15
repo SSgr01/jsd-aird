@@ -11,7 +11,7 @@ import type {
   ExperimentImportConfiguration,
   ExperimentDomain,
 } from '@/features/template-workspace/types';
-import { labSheet, labFieldPosition, labAddress, labLastColumn, type LabSheet } from './lab-template';
+import { labSheet, labFieldPosition, labAddress, labLastColumn, labValueType, type LabSheet } from './lab-template';
 
 function sampleLabelAddress(sheet: LabSheet, row: number, firstSampleColumn: number, label: string) {
   const expected = label.trim();
@@ -142,7 +142,7 @@ export function labWorkbookInstance(
       kind: 'SCALAR',
       mappingKind: binding.mappingKind,
       repeatAxis: binding.repeatAxis,
-      valueType: field.resultKind === 'NUMBER' ? 'number' : 'string',
+      valueType: labValueType(field),
       unit: field.unit,
       required: false,
       reviewStatus: field.local && !field.confirmed ? 'NEEDS_CONFIRMATION' : 'CONFIRMED',

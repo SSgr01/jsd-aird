@@ -988,7 +988,7 @@ function BusinessPropertyFields({
           <Select
             value={field.valueType}
             disabled={!editable || field.kind !== 'SCALAR' || Boolean(field.projectionField)}
-            options={VALUE_TYPES}
+            options={field.valueType === 'grade' ? [{ value: 'grade', label: '等级' }] : VALUE_TYPES}
             onChange={(value) => onUpdateField(field.id, { valueType: value, ...(['date', 'datetime', 'time', 'boolean'].includes(value) ? { unit: '' } : {}) })}
           />
         </label>

@@ -1020,7 +1020,8 @@ function nameSourceLabel(source: string) {
 
 function valueTypeLabel(value: string) {
   const labels: Record<string, string> = {
-    string: '文本', STRING: '文本', number: '数字', NUMBER: '数字', integer: '整数',
+    string: '文本', STRING: '文本', number: '数值', NUMBER: '数值', integer: '整数', INTEGER: '整数',
+    time: '时间', TIME: '时间', duration: '时长', DURATION: '时长', grade: '等级', GRADE: '等级',
     date: '日期', DATE: '日期', datetime: '日期时间', DATETIME: '日期时间',
     boolean: '是/否', BOOLEAN: '是/否', array: '多条记录', ARRAY: '多条记录',
   };

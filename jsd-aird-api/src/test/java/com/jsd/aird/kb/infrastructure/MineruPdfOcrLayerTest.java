@@ -206,6 +206,51 @@ class MineruPdfOcrLayerTest {
         }
     }
 
+    @Test
+    void readsOnlyTheRequestedPageFromContentListWithoutMiddleJson() throws Exception {
+        var org = UUID.randomUUID();
+        var id = UUID.randomUUID();
+        var storage = mock(FileStorageFacade.class);
+        var zip = zip("content_list.json", """
+                [{"type":"text","page_idx":0,"text":"First page"},
+                 {"type":"text","page_idx":1,"text":"Second page"}]
+                """);
+        when(storage.open(org,id)).thenReturn(new FileStorageFacade.StoredFile(id,"result.zip",
+                "application/zip",zip.length,"",new ByteArrayInputStream(zip)));
+        var layer = new MineruPdfOcrLayer(storage,mapper,testFont().toString());
+        var cached = layer.cachedPage(org, version("{\"resultFileId\":\"" + id + "\"}"),"original-sha",2,directory);
+        try (var pdf = new PDDocument()) {
+            pdf.addPage(new PDPage());
+            var attempt = new MineruPdfOcrLayer.Attempt();
+            assertThat(layer.restore(cached,pdf,attempt)).isTrue();
+            assertThat(attempt.archive).isEqualTo("PARSED_TEXT_ONLY");
+            assertThat(new PDFTextStripper().getText(pdf)).contains("Second page").doesNotContain("First page");
+        }
+    }
+
+    @Test
+    void usesSinglePageParserOutputWhenArchiveIsAbsent() throws Exception {
+        var parser = mock(MineruDocumentParser.class);
+        when(parser.isPreciselyConfigured()).thenReturn(true);
+        var layer = new MineruPdfOcrLayer(mock(FileStorageFacade.class),mapper,testFont().toString());
+        var demand = new MineruTranslationOcr(parser,layer,null,mapper,true,"1");
+        when(parser.parse(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.eq("translation-page.pdf"),
+                org.mockito.ArgumentMatchers.any())).thenReturn(new com.jsd.aird.kb.api.DocumentParser.ParsedDocument(
+                java.util.List.of(new com.jsd.aird.kb.api.DocumentParser.TextBlock(1,"body","Text result")),
+                "mineru-test",null,java.util.Map.of()));
+        try (var pdf = new PDDocument()) {
+            pdf.addPage(new PDPage());
+            var attempt = new MineruPdfOcrLayer.Attempt();
+            assertThat(demand.prepareUpload(UUID.randomUUID(),UUID.randomUUID(),pdf,directory,attempt)).isTrue();
+            assertThat(attempt.reflow).isTrue();
+            var file = directory.resolve("output.pdf").toFile();
+            pdf.save(file);
+            try (var saved = org.apache.pdfbox.Loader.loadPDF(file)) {
+                assertThat(new PDFTextStripper().getText(saved)).contains("Text result");
+            }
+        }
+    }
+
     private Path testFont() throws Exception {
         var path = directory.resolve("LiberationSans-Regular.ttf");
         try (var resource = PDDocument.class.getResourceAsStream("/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {
@@ -223,9 +268,13 @@ class MineruPdfOcrLayerTest {
     }
 
     private static byte[] zip(String text) throws Exception {
+        return zip("layout.json",text);
+    }
+
+    private static byte[] zip(String name, String text) throws Exception {
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes)) {
-            zip.putNextEntry(new ZipEntry("layout.json"));
+            zip.putNextEntry(new ZipEntry(name));
             zip.write(text.getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
         }

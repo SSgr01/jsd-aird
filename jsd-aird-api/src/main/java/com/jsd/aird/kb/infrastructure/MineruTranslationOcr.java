@@ -118,8 +118,17 @@ public class MineruTranslationOcr {
                     OcrMode.ON, false);
             var parsed = parser.parse(stream, "translation-page.pdf", context);
             var archive = parsed.metadata().get("resultFileId");
-            return archive == null ? null : layer.archivedPage(organization,
-                    new MineruPdfOcrLayer.ArchivePage(UUID.fromString(archive.toString()), 0), directory);
+            if (archive != null) {
+                try {
+                    var page = layer.archivedPage(organization,
+                            new MineruPdfOcrLayer.ArchivePage(UUID.fromString(archive.toString()), 0), directory);
+                    if (page != null) return page;
+                } catch (IOException | MineruException | IllegalArgumentException invalid) {
+                    org.slf4j.LoggerFactory.getLogger(getClass()).warn("MinerU single-page archive unavailable: {}",
+                            invalid.getClass().getSimpleName());
+                }
+            }
+            return MineruPdfOcrLayer.parsedText(parsed.blocks(), 1);
         } catch (MineruException | IOException error) {
             throw new ApiException(ApiErrorCode.AI_PROVIDER_UNAVAILABLE, "MinerU 未能识别此页文字");
         }

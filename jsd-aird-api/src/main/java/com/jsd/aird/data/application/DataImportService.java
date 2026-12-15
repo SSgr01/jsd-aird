@@ -954,7 +954,11 @@ public class DataImportService {
                 var correction = findNormalizedValue(row.correctedValues(), bindingId, valuePath).orElse(null);
                 var effectiveInput = correction != null && correction.has("correctedValue")
                         ? correction.path("correctedValue").asText("") : raw;
-                var normalizedValue = normalize(effectiveInput, mapping, row, issues);
+                var labField=definition.schema().path("x-jsd-lab-template").path("fields").path(mapping.fieldCode());
+                var observation=labField.isObject() && !"FORMULA".equals(labField.path("domain").asText())
+                        ? parseLabInput(effectiveInput,labField,mapping,row) : null;
+                var normalizedValue = observation==null ? normalize(effectiveInput, mapping, row, issues)
+                        : observation.path("value").asText("");
                 var value = objectMapper.createObjectNode().put("rawValue", raw)
                         .put("rawUnit", mapping.sourceUnit() == null ? "" : mapping.sourceUnit())
                         .put("normalizedValue", normalizedValue)
@@ -967,6 +971,16 @@ public class DataImportService {
                         .put("valuePath", valuePath)
                         .put("dataPath", valuePath)
                         .put("trainingEligible", mapping.detail().path("trainingEligible").asBoolean(true));
+                if(observation!=null) {
+                    for(var property:List.of("parseStatus","valueStatus","valueType","rawUnit","operator","gradeOrder","observationNote","candidates","reviewRequired"))
+                        if(observation.has(property))value.set(property,observation.path(property));
+                    value.put("normalizedUnit",observation.path("unit").asText());
+                    if(!observation.path("trainingEligible").asBoolean(true)
+                            || observation.path("parseStatus").asText().matches("LIMIT|RANGE|CONFLICT|ESTIMATED|MULTIPLE|EMPTY|TEXT_ONLY"))
+                        value.put("trainingEligible",false);
+                    if("CONFLICT".equals(observation.path("parseStatus").asText()))
+                        issues.add(issue(row,mapping,"WARNING","VALUE_CONFLICT","字段类型或单位不符，请核对原文"));
+                }
                 for(var metadataKey:List.of("materialId","materialCode","compositionBasis","testMethod","testStage"))
                     if(mapping.detail().hasNonNull(metadataKey))value.set(metadataKey,mapping.detail().get(metadataKey).deepCopy());
                 var cell = row.sourceMetadata() == null ? null : row.sourceMetadata().path("cells").path(entry.getKey());
@@ -1501,6 +1515,18 @@ public class DataImportService {
 
     private String shortKey(String value) {
         return sha256(value).substring(0, 12);
+    }
+
+    private ObjectNode parseLabInput(String raw,JsonNode field,DataRepository.Mapping mapping,DataRepository.Row row) {
+        var evidence=row.sourceMetadata()==null?objectMapper.createObjectNode():row.sourceMetadata().path("cells").path(mapping.sourceColumn());
+        var number=evidence.path("rawNumericValue");
+        JsonNode input=objectMapper.getNodeFactory().textNode(raw);
+        if(number.hasNonNull("value"))number=number.path("value");
+        if(number.isValueNode() && !number.isNull() && raw.equals(row.rawValues().path(mapping.sourceColumn()).asText())) {
+            try { input=objectMapper.getNodeFactory().numberNode(new BigDecimal(number.asText())); }
+            catch(NumberFormatException ignored) { /* Retain the original cell text. */ }
+        }
+        return com.jsd.aird.shared.lab.LabValues.parse(objectMapper,input,field,evidence.path("numberFormat").asText(""));
     }
 
     private String normalize(String raw, DataRepository.Mapping mapping, DataRepository.Row row,

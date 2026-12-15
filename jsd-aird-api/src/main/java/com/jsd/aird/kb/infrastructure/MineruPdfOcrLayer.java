@@ -66,7 +66,7 @@ public class MineruPdfOcrLayer {
 
     public boolean reuse(CachedPage cached, PDDocument single) throws IOException {
         if (!configured() || cached == null) return false;
-        PageText text = readPage(cached.root(), cached.index());
+        PageText text = cached.text();
         return text != null && append(single, text);
     }
 
@@ -104,16 +104,16 @@ public class MineruPdfOcrLayer {
             attempt.archive = "ARCHIVE_UNAVAILABLE";
             return false;
         }
-        return apply(single, readPage(cached.root(), cached.index()), attempt, true);
+        return apply(single, cached.text(), attempt, true);
     }
 
     boolean apply(PDDocument single, PageText text, Attempt attempt, boolean archive) throws IOException {
         var writer = text == null ? null : new OcrPageWriter(single, fonts);
-        String reason = writer == null ? "NO_PAGE_TEXT" : writer.write(text, false);
+        String reason = writer == null ? "NO_PAGE_TEXT" : text.width() == 0 ? "PARSED_TEXT_ONLY" : writer.write(text, false);
         if (reason == null) return true;
         if (archive) attempt.archive = reason;
         else attempt.demand = reason;
-        if (!Set.of("DUPLICATE_BOX", "INVALID_TEXT_SCALE", "PAGE_GEOMETRY", "MISSING_BOX").contains(reason)) return false;
+        if (!Set.of("DUPLICATE_BOX", "INVALID_TEXT_SCALE", "PAGE_GEOMETRY", "MISSING_BOX", "PARSED_TEXT_ONLY").contains(reason)) return false;
         String failure = writer.write(text, true);
         if (failure != null) {
             if (archive) attempt.archive = failure;
@@ -126,7 +126,7 @@ public class MineruPdfOcrLayer {
 
     PageText archivedPage(UUID organizationId, ArchivePage archive, Path directory) throws Exception {
         var cached = readArchive(organizationId, archive, directory);
-        return cached == null ? null : readPage(cached.root(), cached.index());
+        return cached == null ? null : cached.text();
     }
 
     private CachedPage readArchive(UUID organizationId, ArchivePage archive, Path directory) throws Exception {
@@ -139,7 +139,19 @@ public class MineruPdfOcrLayer {
                 if (BoundedStreams.copy(file.stream(), output, MAX_ARCHIVE_BYTES, null) != file.size()) return null;
             }
             var root = adapter.ocrMiddleJson(zip);
-            return root == null ? null : new CachedPage(root, archive.pageIndex());
+            int index = archive.pageIndex();
+            var text = readPage(root, index);
+            if (text == null) {
+                // Use the ingestion adapter for content-list-only archives. Page numbers are local to the part.
+                try {
+                    var parsed = adapter.parsePrecise(zip, "translation.pdf", archive.fileId());
+                    text = parsedText(parsed.blocks(), index + 1);
+                } catch (MineruException error) {
+                    LoggerFactory.getLogger(getClass()).warn("MinerU text extraction failed for archive={} page={}",
+                            archive.fileId(), index + 1);
+                }
+            }
+            return root == null && text == null ? null : new CachedPage(root, index, text);
         } finally {
             Files.deleteIfExists(zip);
         }
@@ -313,7 +325,23 @@ public class MineruPdfOcrLayer {
     }
 
     record ArchivePage(UUID fileId, int pageIndex) { }
-    public record CachedPage(JsonNode root, int index) { }
+    static PageText parsedText(List<com.jsd.aird.kb.api.DocumentParser.TextBlock> blocks, int page) {
+        var spans = new ArrayList<TextSpan>();
+        for (var block : blocks) {
+            if (block.pageNo() == null || block.pageNo() != page || block.content() == null) continue;
+            for (var line : block.content().split("\\R")) {
+                String value = line.replaceAll("[\\p{Cc}\\p{Cf}]+", " ").strip();
+                if (!value.isEmpty()) spans.add(new TextSpan(value, 0, 0, 0, 0));
+            }
+        }
+        return spans.isEmpty() ? null : new PageText(0, 0, List.copyOf(spans));
+    }
+
+    public record CachedPage(JsonNode root, int index, PageText text) {
+        public CachedPage(JsonNode root, int index) {
+            this(root, index, readPage(root, index));
+        }
+    }
     public record PageLayout(double width, double height, List<LayoutBox> boxes) { }
     public record LayoutBox(String type, List<Double> xyxy) { }
     private record PageData(double width, double height, boolean normalized, JsonNode blocks) { }

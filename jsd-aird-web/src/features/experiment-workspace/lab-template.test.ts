@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { compatibleLabTotalFormula, compatibleLabTotals, copyLabCells, labAddress, labMassFormula } from './lab-template';
+import { compatibleLabTotalFormula, compatibleLabTotals, copyLabCells, labAddress, labMassFormula, labValueType } from './lab-template';
 
 describe('unified laboratory workbook', () => {
+  it('prefers declared business types and retains legacy numeric and grade parsers', () => {
+    for (const valueType of ['string', 'integer', 'date', 'duration', 'number', 'grade']) {
+      expect(labValueType({ valueType, resultKind: 'MIXED' })).toBe(valueType);
+    }
+    expect(labValueType({ resultKind: 'TEXT' })).toBe('string');
+    expect(labValueType({ resultKind: 'MIXED' })).toBe('number');
+    expect(labValueType({ resultKind: 'HARDNESS' })).toBe('grade');
+    expect(labValueType({ resultKind: 'ADHESION' })).toBe('grade');
+  });
   it('copies relative formula coordinates without changing absolute coordinates or quoted descriptions', () => {
     const source = {
       f: '=IF(A1="A1",SUM($B$52:$B$59,H52:H59),$C1+D$2)',

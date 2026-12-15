@@ -22,15 +22,26 @@ public final class IsolatedProcessRunner {
     }
 
     public void run(List<String> command, Path directory, long timeoutMillis, Runnable checkpoint){
-        run(command, directory, timeoutMillis, checkpoint, Map.of(), true);
+        run(command, directory, timeoutMillis, checkpoint, Map.of(), true, false).requireSuccess();
     }
 
     public void run(List<String> command, Path directory, long timeoutMillis, Map<String, String> environment) {
-        run(command, directory, timeoutMillis, () -> {}, environment, false);
+        run(command, directory, timeoutMillis, () -> {}, environment, false, false).requireSuccess();
     }
 
-    private void run(List<String> command, Path directory, long timeoutMillis,
-                     Runnable checkpoint, Map<String, String> overrides, boolean logOutput) {
+    public Result runWithDiagnostics(List<String> command, Path directory, long timeoutMillis, Map<String, String> environment) {
+        return run(command, directory, timeoutMillis, () -> {}, environment, false, true);
+    }
+
+    public record Result(int exitCode, String outputTail) {
+        public void requireSuccess() {
+            if (exitCode == 75) throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE,"文档处理内存不足，原文件及编辑内容仍保留");
+            if (exitCode != 0) throw new ApiException(ApiErrorCode.BAD_REQUEST,"文档处理失败，原文件及编辑内容仍保留");
+        }
+    }
+
+    private Result run(List<String> command, Path directory, long timeoutMillis,
+                       Runnable checkpoint, Map<String, String> overrides, boolean logOutput, boolean captureOutput) {
         var lease=slot.enter(0);Process process=null;List<ProcessHandle> children=List.of();
         var diagnostic=new OutputTail();Thread outputReader=null;
         try{
@@ -66,8 +77,8 @@ public final class IsolatedProcessRunner {
                 // A bounded tail also prevents a noisy child from retaining unbounded output.
                 log.warn("Document process exited with code {}. Diagnostic tail: {}",process.exitValue(),diagnostic.text());
             }
-            if(process.exitValue()==75)throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE,"文档处理内存不足，原文件及编辑内容仍保留");
-            if(process.exitValue()!=0)throw new ApiException(ApiErrorCode.BAD_REQUEST,"文档处理失败，原文件及编辑内容仍保留");
+            if (captureOutput) outputReader.join(1000);
+            return new Result(process.exitValue(), captureOutput ? diagnostic.text() : "");
         }catch(InterruptedException error){Thread.currentThread().interrupt();throw new ApiException(ApiErrorCode.OPERATION_TIMEOUT);}
         catch(java.io.IOException error){throw new ApiException(ApiErrorCode.SERVER_BUSY,"文档处理进程暂不可用");}
         finally{

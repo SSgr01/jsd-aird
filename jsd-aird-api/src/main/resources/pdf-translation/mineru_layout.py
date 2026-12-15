@@ -1,14 +1,18 @@
 """Local, single-input BabelDOC layout RPC for PDFMathTranslate-next 2.10.2."""
 
+import hashlib
+import hmac
 import json
 import math
 import os
 import sys
+from contextvars import ContextVar
+from functools import wraps
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.metadata import version
 from pathlib import Path
-from threading import Thread
-from time import perf_counter
+from threading import Lock, Thread
+from time import perf_counter, time_ns
 
 import msgpack
 
@@ -18,6 +22,74 @@ NAMES = ("title", "plain text", "abandon", "figure", "figure_caption", "table",
 MAX_REQUEST = 4 * 1024 * 1024
 RPC_ENV = "AIRD_PDF_LOCAL_LAYOUT_RPC"
 TIMINGS_ENV = "AIRD_PDF_LAYOUT_TIMINGS"
+PROBE_TTL_SECONDS = 300
+PROBE_CONTEXT = ContextVar("translation_probe", default=False)
+INITIAL_EPOCH_MS = time_ns() // 1_000_000
+METRICS_LOCK = Lock()
+
+
+def write_phase(row):
+    try:
+        path = Path(os.environ[TIMINGS_ENV]).with_name("engine-phases.jsonl")
+        with METRICS_LOCK, path.open("a", encoding="utf-8") as out:
+            out.write(json.dumps(row) + "\n")
+    except OSError:
+        pass
+
+
+def record_phase(name, started, **extra):
+    write_phase({"phase": name, "startMs": started, "endMs": max(started, time_ns() // 1_000_000), **extra})
+
+
+def wire_probe_cache():
+    from pdf2zh_next.translator import utils
+    from pdf2zh_next.translator.translator_impl.openai import OpenAITranslator
+
+    create_instance = utils._create_translator_instance
+    translate = OpenAITranslator.translate
+
+    @wraps(create_instance)
+    def create_with_probe_context(*args, **kwargs):
+        token = PROBE_CONTEXT.set(True)
+        try:
+            return create_instance(*args, **kwargs)
+        finally:
+            PROBE_CONTEXT.reset(token)
+
+    @wraps(translate)
+    def reuse_probe(self, text, ignore_cache=False, rate_limit_params=None):
+        if not (PROBE_CONTEXT.get() and ignore_cache and text == "Hello"):
+            return translate(self, text, ignore_cache, rate_limit_params)
+        started = time_ns() // 1_000_000
+        cache_root = os.environ.get("AIRD_PDF_PROBE_CACHE")
+        key = self.client.api_key
+        stamp = None
+        if cache_root and isinstance(key, str) and key:
+            identity = json.dumps(["2.10.2", str(self.client.base_url), self.model, self.prompt(text), self.options,
+                                   os.environ.get("AIRD_PDF_ENABLE_THINKING")], sort_keys=True)
+            digest = hmac.new(key.encode(), identity.encode(), hashlib.sha256).hexdigest()
+            stamp = Path(cache_root) / ("probe-" + digest)
+            try:
+                age = started - stamp.stat().st_mtime_ns // 1_000_000
+                if 0 <= age < PROBE_TTL_SECONDS * 1000:
+                    record_phase("providerProbe", started, cacheHit=True)
+                    return "OK"
+            except OSError:
+                pass
+        try:
+            result = translate(self, text, ignore_cache, rate_limit_params)
+            if stamp is not None and result and result.strip():
+                try:
+                    stamp.parent.mkdir(parents=True, exist_ok=True)
+                    stamp.touch()
+                except OSError:
+                    pass
+            return result
+        finally:
+            record_phase("providerProbe", started, cacheHit=False)
+
+    utils._create_translator_instance = create_with_probe_context
+    OpenAITranslator.translate = reuse_probe
 
 
 def padded_boxes(layout, geometry):
@@ -77,8 +149,88 @@ def rpc_handler(boxes):
 
 
 def wire_pdf2zh():
+    import httpx
     from babeldoc.docvision.rpc_doclayout import RpcDocLayoutModel
+    from openai.resources.chat.completions import Completions
     from pdf2zh_next import high_level
+
+    wire_probe_cache()
+
+    create_config = high_level.create_babeldoc_config
+    translate_pdf = high_level.babeldoc_translate
+
+    @wraps(create_config)
+    def timed_config(*args, **kwargs):
+        record_phase("translationProcessStartup", INITIAL_EPOCH_MS)
+        started = time_ns() // 1_000_000
+        try:
+            return create_config(*args, **kwargs)
+        finally:
+            record_phase("translatorSetup", started)
+
+    @wraps(translate_pdf)
+    async def timed_pdf(*args, **kwargs):
+        starts = {}
+        async for event in translate_pdf(*args, **kwargs):
+            stage = event.get("stage")
+            if event.get("type") == "progress_start" and stage:
+                starts[stage] = time_ns() // 1_000_000
+            elif event.get("type") == "progress_end" and stage in starts:
+                record_phase(stage, starts.pop(stage))
+            yield event
+
+    high_level.create_babeldoc_config = timed_config
+    high_level.babeldoc_translate = timed_pdf
+
+    if os.environ.get("AIRD_PDF_ENABLE_THINKING") == "false":
+        create = Completions.create
+
+        def create_without_thinking(client, *args, **kwargs):
+            kwargs["extra_body"] = {**(kwargs.get("extra_body") or {}), "enable_thinking": False}
+            return create(client, *args, **kwargs)
+
+        Completions.create = create_without_thinking
+
+    send = httpx.Client.send
+    metrics_lock = Lock()
+    metrics_path = Path(os.environ[TIMINGS_ENV]).with_name("model-requests.jsonl")
+
+    def timed_send(client, request, **kwargs):
+        if request.method != "POST" or not request.url.path.endswith("/chat/completions"):
+            return send(client, request, **kwargs)
+        started = perf_counter()
+        started_ms = time_ns() // 1_000_000
+        response = None
+        try:
+            response = send(client, request, **kwargs)
+            return response
+        finally:
+            elapsed_ms = round((perf_counter() - started) * 1000)
+            row = {"startMs": started_ms, "endMs": started_ms + elapsed_ms, "ms": elapsed_ms,
+                   "status": response.status_code if response is not None else 0,
+                   "providerProbe": PROBE_CONTEXT.get()}
+            try:
+                if response is not None and response.is_success and response.is_stream_consumed:
+                    usage = response.json().get("usage") or {}
+                    for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                        value = usage.get(key)
+                        if type(value) is int and value >= 0:
+                            row[key] = value
+                    cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+                    if type(cached) is int and cached >= 0:
+                        row["cached_tokens"] = cached
+                    reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
+                    if type(reasoning) is int and reasoning >= 0:
+                        row["reasoning_tokens"] = reasoning
+            except (ValueError, AttributeError, httpx.ResponseNotRead):
+                pass
+            try:
+                with metrics_lock, metrics_path.open("a", encoding="utf-8") as out:
+                    out.write(json.dumps(row) + "\n")
+            except OSError:
+                pass
+
+    httpx.Client.send = timed_send
 
     original_config = high_level.BabelDOCConfig
 
@@ -126,6 +278,7 @@ def main():
     os.environ[TIMINGS_ENV] = str(Path.cwd() / "layout-timings.jsonl")
     if not layout_path:
         wire_pdf2zh()
+        record_phase("launcherStartup", INITIAL_EPOCH_MS)
         return pdf2zh_next.main.cli()
 
     import pymupdf
@@ -142,6 +295,7 @@ def main():
         os.environ[RPC_ENV] = endpoint = f"http://127.0.0.1:{server.server_port}"
         sys.argv[1:1] = ["--rpc-doclayout", endpoint]
         wire_pdf2zh()
+        record_phase("launcherStartup", INITIAL_EPOCH_MS)
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         thread.start()
         try:

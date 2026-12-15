@@ -137,7 +137,7 @@ public final class UnifiedLabTemplateCatalog {
         for(var entry:iterable(fields.fields())) {
             var f=entry.getValue();var sample=f.path("scope").asText().equals("SAMPLE");int r=f.path("row").asInt(),c=f.path("column").asInt();var key=entry.getKey();
             var groupLabel=f.path("groupId").asText();
-            var valueType=f.path("valueType").asText("string");
+            var valueType=com.jsd.aird.shared.lab.LabFieldTypes.valueType(f);
             for(var region:regions)if(region.path("id").asText().equals(groupLabel)){groupLabel=region.path("label").asText();break;}
             var binding=mapping.addObject().put("bindingId",key).put("fieldCode",key).put("dataPath","/fields/"+key).put("role","FIELD").put("mappingKind",sample?"REPEAT_FIELD":"SCALAR").put("locatorType","CELL_RANGE").put("syncDirection",f.path("valueSource").asText().equals("FORMULA")?"EDITOR_TO_DATA":"TWO_WAY").put("primaryBinding",true).put("bindingStatus","VALID").put("required",f.path("required").asBoolean()).put("valueType",valueType.equals("string")?"TEXT":valueType.toUpperCase(Locale.ROOT)).put("valueSource",f.path("valueSource").asText("USER_INPUT")).put("unit",f.path("unit").asText()).put("trainingEligible",sample&&!f.path("local").asBoolean()&&f.path("trainingEligible").asBoolean(true)).put("ragEligible",true).put("labelPath",groupLabel+" > "+f.path("label").asText());
             if(sample)binding.put("parentBindingId","comparison").put("componentId","comparison").put("repeatAxis","COLUMN").put("recordWidth",1).put("recordHeight",1).put("recordStride",1);
@@ -209,23 +209,21 @@ public final class UnifiedLabTemplateCatalog {
     }
     private ObjectNode field(ObjectNode fields,ObjectNode sheet,String code,int row,int column,String label,String group,String domain,String semantic,String scope){
         var f=fields.putObject(code).put("fieldCode",code).put("label",label).put("groupId",group).put("domain",domain).put("semantic",semantic).put("scope",scope).put("row",row).put("column",column).put("required",false).put("valueSource","USER_INPUT");
-        var unit=unit(label,code);var kind=code.startsWith("adhesion.")?"ADHESION":code.startsWith("hardness.")?"HARDNESS":unit.isEmpty()?"TEXT":"MIXED";
-        if(code.matches(".*(?:refractiveIndex|ph|[.]static|[.]dynamic|deltaE|[.]b|[.]l)$"))kind="MIXED";
-        f.put("unit",unit).put("resultKind",kind).put("trainingEligible",!domain.equals("OTHER")&&!semantic.equals("SOURCE_IDENTITY"));
+        f.put("unit",unit(label,code)).put("trainingEligible",!domain.equals("OTHER")&&!semantic.equals("SOURCE_IDENTITY"));
+        com.jsd.aird.shared.lab.LabFieldTypes.configure(f);
+        if(code.endsWith("Count"))f.put("unit","次");
         if(code.endsWith(".viscosity"))f.set("allowedUnits",json.valueToTree(List.of("cP","mPa·s","KU","s")));
         if(code.endsWith(".time"))f.set("allowedUnits",json.valueToTree(List.of("s","min","h")));
-        if(code.endsWith(".particleSize"))f.set("allowedUnits",json.valueToTree(List.of("nm","μm")));
+        if(code.endsWith(".particleSize")||code.startsWith("resin.particleSize"))f.set("allowedUnits",json.valueToTree(List.of("nm","μm")));
         if(code.equals("curing.ebEnergy"))f.set("allowedUnits",json.valueToTree(List.of("keV","MeV")));
         if(code.endsWith("curvature"))f.put("parser","CURVATURE");
         LabWorkbook.cell(sheet,row,column).withObject("/custom/lab").put("role","VALUE").put("fieldCode",code);
         if(UnifiedLabTemplateCodes.specialized(sheet.path("custom").path(LabWorkbook.DEFINITION).path("templateCode").asText())) {
             if(label.isBlank()) throw new IllegalArgumentException("缺少字段 "+code);
-            if(label.contains("s/min/h")) f.put("unit","").put("resultKind","MIXED").set("allowedUnits",json.valueToTree(List.of("s","min","h")));
-            if(code.equals("product.particleSize") || code.equals("product.viscosity")) f.put("unit","").put("resultKind","MIXED");
-            if(label.endsWith("(%)")) f.put("unit","%").put("resultKind","MIXED");
-            if(label.endsWith("（PPM）")) f.put("unit","ppm").put("resultKind","MIXED");
-            if(Set.of("product.conversion","product.conductivity","product.molecularWeight","product.fineness").contains(code)||code.endsWith("Count"))
-                f.put("resultKind","MIXED");
+            if(label.contains("s/min/h")) f.put("unit","").set("allowedUnits",json.valueToTree(List.of("s","min","h")));
+            if(code.equals("product.particleSize") || code.equals("product.viscosity")) f.put("unit","");
+            if(label.endsWith("(%)")) f.put("unit","%");
+            if(label.endsWith("（PPM）")) f.put("unit","ppm");
         }
         return f;
     }

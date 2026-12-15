@@ -90,15 +90,16 @@ class KnowledgePdfTranslationServiceTest {
         assertThat(service.status(document, version, 2, Languages.DEFAULT).status()).isEqualTo("AVAILABLE");
         var ready = new OpsAsyncFacade.AsyncJobView(job, "KB_TRANSLATE_PDF_PAGE", "SUCCEEDED", 100,
                 null, 1, 1, null, null, null);
-        when(jobs.findLatestJob(organization, "kb-pdf-translation:1:" + document + ":" + version + ":2:"))
+        var prefix = "kb-pdf-translation:" + service.revision() + ":";
+        when(jobs.findLatestJob(organization, prefix + document + ":" + version + ":2:"))
                 .thenReturn(Optional.of(ready));
         assertThat(service.request(document, version, 2, Languages.DEFAULT).status()).isEqualTo("TRANSLATED");
         assertThat(service.status(document, version, 2, new Languages("ja", "zh-CN")).status()).isEqualTo("AVAILABLE");
         assertThat(service.status(document, version, 2, new Languages("en", "ja")).status()).isEqualTo("AVAILABLE");
-        verify(jobs).findLatestJob(organization, "kb-pdf-translation:1:ja:zh-CN:" + document + ":" + version + ":2:");
-        verify(jobs).findLatestJob(organization, "kb-pdf-translation:1:en:ja:" + document + ":" + version + ":2:");
+        verify(jobs).findLatestJob(organization, prefix + "ja:zh-CN:" + document + ":" + version + ":2:");
+        verify(jobs).findLatestJob(organization, prefix + "en:ja:" + document + ":" + version + ":2:");
         when(jobs.countSucceededJobs(organization, "KB_TRANSLATE_PDF_PAGE",
-                "kb-pdf-translation:1:ja:zh-CN:" + document + ":" + version + ":")).thenReturn(7);
+                prefix + "ja:zh-CN:" + document + ":" + version + ":")).thenReturn(7);
         assertThat(service.countCachedPages(new KnowledgePdfTranslationService.Source(
                 organization, user, document, version, 1, new Languages("ja", "zh-CN")))).isEqualTo(7);
         verify(jobs, org.mockito.Mockito.never()).enqueue(any(), any(), any(), any(), eq(20), eq(3));

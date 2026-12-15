@@ -164,7 +164,8 @@ public final class HistorySampleProjection {
                     column.put("code",code).put("semanticKey",code);
                     if(item.hasNonNull("measurementComponent"))column.set("measurementComponent",item.get("measurementComponent"));
                     if(!item.hasNonNull("measurementComponent") && label.contains("翘曲") && curvature(columns,values,refs,conflicts,issues,row,column,item,raw))continue;
-                    boolean categorical=label.matches(".*(?:硬度|附着力|附着性|外观|表干|素材|基材|编号|内容|方式|光源|条件).* ".strip())
+                    boolean categorical="product.productionInspection".equals(fieldCode) && "string".equals(item.path("valueType").asText())
+                            || label.matches(".*(?:硬度|附着力|附着性|外观|表干|素材|基材|编号|内容|方式|光源|条件).* ".strip())
                             && !label.contains("邵氏") && !label.contains("固含");
                     if(unit.equals("H")||unit.equals("B")) { unit="";column.put("unit","");categorical=true; }
                     BigDecimal number = convert || categorical ? null : MeasurementValueParser.number(raw.asText(),unit);

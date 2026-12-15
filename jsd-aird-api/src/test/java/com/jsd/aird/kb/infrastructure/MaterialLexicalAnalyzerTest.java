@@ -9,6 +9,24 @@ class MaterialLexicalAnalyzerTest {
     private final MaterialLexicalAnalyzer analyzer = new MaterialLexicalAnalyzer();
 
     @Test
+    void ignoresLongOcrFormulaCodeAndScriptRunsWithoutOverflowOrInventedKeywords() {
+        for (var oversized : java.util.List.of(
+                "C".repeat(20000), "CH2".repeat(10000),
+                "UV" + "-A1".repeat(10000), "C" + "_2".repeat(10000))) {
+            var text = oversized + " zirconia UV-203";
+
+            var document = analyzer.analyzeDocument(text);
+            assertThat(document.frequencies()).containsOnlyKeys("zirconia", "uv-203");
+            assertThat(document.documentLength()).isEqualTo(2);
+            assertThat(analyzer.analyzeQuery(text)).isEqualTo(document);
+            assertThat(analyzer.analyzeCompatibleQuery(text))
+                    .flatExtracting(family -> family.alternatives())
+                    .allSatisfy(term -> assertThat(
+                            com.jsd.aird.kb.domain.LexicalAnalyzer.indexableTerm(term.term())).isTrue());
+        }
+    }
+
+    @Test
     void ignoresOversizedOcrIdentifiersWithoutTruncatingThemIntoFalseKeywords() {
         var oversized = "UV-" + "Resin".repeat(50);
         var text = "正常材料 " + oversized + " zirconia UV-203";

@@ -27,7 +27,7 @@ import '@/styles/management-list.css';
 
 const statusLabels:Record<string,string>={DRAFT:'草稿',PENDING:'待开始',IN_PROGRESS:'进行中',PENDING_REVIEW:'待审核',APPROVED:'审核通过，待发布',RETURNED:'已退回',COMPLETED:'已发布',VOIDED:'已作废'};
 const sourceLabels:Record<string,string>={
- PROJECT:'项目同步',
+ PROJECT:'项目内新建',
  TEMPLATE:'模板新建',
  MANUAL:'手工新建',
  TEMPLATE_IMPORT:'按模板导入',

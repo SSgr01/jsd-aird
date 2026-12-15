@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -196,6 +198,18 @@ class ExperimentServiceTest {
         assertThat(query.page()).isEqualTo(1);
         assertThat(query.size()).isEqualTo(100);
         assertThat(page.totalPages()).isEqualTo(3);
+    }
+
+    @Test
+    void acceptsCreationEntryFiltersForSearchAndCount() {
+        when(repository.search(any(), any())).thenReturn(List.of());
+        for (var entry : List.of("TEMPLATE_IMPORT", "CONTENT_ONLY", "EXPERT_CONVERSION", "LEGACY_IMPORT",
+                "ONLINE", "FILE_IMPORT")) {
+            service.search(new ExperimentRepository.Search(
+                    null, null, entry, null, null, null, null, null, null, null, 1, 10));
+            verify(repository).search(eq(ORGANIZATION_ID), argThat(query -> entry.equals(query.sourceType())));
+            verify(repository).count(eq(ORGANIZATION_ID), argThat(query -> entry.equals(query.sourceType())));
+        }
     }
 
     @Test

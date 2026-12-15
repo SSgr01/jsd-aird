@@ -21,6 +21,37 @@ class SpecializedSynthesisTest {
     }
 
     @ParameterizedTest @MethodSource("codes")
+    void explicitUnitsAndLegacyHeadings(String code)throws Exception {
+        var baseline=new UnifiedLabTemplateCatalog(json).compile(code,parser.parseInstance(source(code))).payload().path("snapshot");
+        var legacy=parser.parseInstance(source(code)).snapshot();
+        var sheet=(com.fasterxml.jackson.databind.node.ObjectNode)legacy.path("sheets").elements().next();
+        for(var f:LabWorkbook.definition(baseline).path("fields")){
+            var title=f.path("label").asText();
+            String name=title.split("[（(]")[0];
+            String unit=switch(name){
+                case "转化率","收率","纯度","含水率" -> "%";
+                case "电导率" -> "μS/cm";
+                case "刮板细度" -> "μm";
+                case "粒径" -> "";
+                default -> null;
+            };
+            if(unit==null)continue;
+            assertThat(f.path("unit").asText()).as(title).isEqualTo(unit);
+            if(name.equals("粒径")) {
+                for(String u:java.util.List.of("nm","μm")){
+                    var p=LabValues.parse(json,json.valueToTree("15"+u+"，正常"),f,"");
+                    assertThat(p.path("unit").asText()).isEqualTo(u);
+                    assertThat(p.path("parseStatus").asText()).isEqualTo("EXACT");
+                }
+            }
+            var header=LabWorkbook.cell(sheet,f.path("row").asInt(),1);
+            header.remove("p");
+            header.put("v",name);
+        }
+        var rebound=LabWorkbook.prepare(json,legacy,baseline,code);
+        assertThat(LabWorkbook.extract(json,rebound,json.createObjectNode(),code).at("/templateInstance/issues")).isEmpty();
+    }
+    @ParameterizedTest @MethodSource("codes")
     void workflow(String code)throws Exception {
         var catalog=new UnifiedLabTemplateCatalog(json);
         var pack=catalog.compile(code,parser.parseInstance(source(code))).payload();

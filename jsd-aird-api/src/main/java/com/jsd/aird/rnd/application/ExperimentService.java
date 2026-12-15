@@ -896,7 +896,7 @@ public class ExperimentService {
         return new ExperimentRepository.Search(
                 blankToNull(query.keyword()),
                 status(query.status()),
-                sourceType(query.sourceType(), false),
+                searchSourceType(query.sourceType()),
                 query.projectId(),
                 query.stageId(),
                 query.taskId(),
@@ -918,6 +918,15 @@ public class ExperimentService {
         } catch (IllegalArgumentException exception) {
             throw validation("实验状态不合法");
         }
+    }
+
+    private String searchSourceType(String value) {
+        if (value == null || value.isBlank()) return null;
+        var filter = value.strip().toUpperCase(Locale.ROOT);
+        return switch (filter) {
+            case "TEMPLATE_IMPORT", "CONTENT_ONLY", "EXPERT_CONVERSION", "LEGACY_IMPORT", "ONLINE", "FILE_IMPORT" -> filter;
+            default -> sourceType(filter, false);
+        };
     }
 
     private String sourceType(String value, boolean defaultManual) {

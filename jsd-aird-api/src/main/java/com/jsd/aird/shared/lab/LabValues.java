@@ -112,7 +112,7 @@ public final class LabValues {
             case "cps","cp","mpa·s","mpa.s"->"cP";
             case "秒","s"->"s";case "分钟","min"->"min";case "小时","h"->"h";
             case "°c","℃"->"℃";case "ku"->"KU";case "kev"->"keV";case "mev"->"MeV";
-            case "um","μm"->"μm";case "g"->"g";default->u;
+            case "um","μm"->"μm";case "us/cm","μs/cm"->"μS/cm";case "g"->"g";default->u;
         };
     }
 }

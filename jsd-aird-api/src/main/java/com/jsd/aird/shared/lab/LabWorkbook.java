@@ -118,6 +118,27 @@ public final class LabWorkbook {
         }
         boolean specialized=UnifiedLabTemplateCodes.specialized(def.path("templateCode").asText());
         if(specialized) {
+            // Only accept the original unitless labels in their own template section.
+            for(int r=0;r<maxRow;r++) {
+                String label=normalized(value(target,r,1));
+                String replacement=switch(label) {
+                    case "粒径" -> "粒径(nm/μm)";
+                    case "刮板细度" -> "刮板细度(μm)";
+                    case "电导率" -> "电导率(μS/cm)";
+                    case "纯度","转化率","收率","含水率" -> label+"(%)";
+                    default -> "";
+                };
+                if(replacement.isEmpty())continue;
+                for(var field:fields) {
+                    if(field.path("local").asBoolean() || !field.path("groupId").asText().equals(sectionByRow.get(r)))continue;
+                    String title=field.path("label").asText();
+                    if(!replacement.equals(normalized(title)))continue;
+                    var header=cell(target,r,1);
+                    header.remove("p");
+                    header.put("v",title);
+                    break;
+                }
+            }
             // Raw uploads lack an identity. Match section-qualified labels, tolerating
             // custom rows without admitting the other published synthesis layouts.
             if(!incoming.isObject()) {

@@ -12,7 +12,7 @@ final class LabObservations {
     private static final String NUMBER = "[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?";
     private static final Pattern TOKEN = Pattern.compile(NUMBER);
     private static final Pattern GROUPED = Pattern.compile("(?i)^[+-]?[1-9]\\d{0,2}(?:,\\d{3})+(?:\\.\\d+)?(?=\\s*(?:cps?|mPa[·.]s|rpm|ppm|nm|μm)(?:$|[\\s,;(。]))");
-    private static final Pattern UNIT = Pattern.compile("(?i)^(?:m[jw]/cm2|[jw]/cm2|mN/m|g/ml|m?Pa[·.]s|°C|℃|%RH|%|°|cps?|GU|KU|rpm|ppm|mpa|nm|[μu]m|mm|cm|min|小时|分钟|秒|次|mg|kg|ml|g|s|h|V|Ω)(?![a-zA-Z/])");
+    private static final Pattern UNIT = Pattern.compile("(?i)^(?:m[jw]/cm2|[jw]/cm2|[μu]S/cm|mN/m|g/ml|m?Pa[·.]s|°C|℃|%RH|%|°|cps?|GU|KU|rpm|ppm|mpa|nm|[μu]m|mm|cm|min|小时|分钟|秒|次|mg|kg|ml|g|s|h|V|Ω)(?![a-zA-Z/])");
     private static final Pattern LIMIT = Pattern.compile("(?:>=|<=|≥|≤|>|<|不低于|不高于|大于|小于|至少|至多)$");
     private static final Pattern APPROX = Pattern.compile("约|大概|大致|估[计算]|左右|接近|近似|≈|上下|大约|~|±|不确定");
     private static final Pattern EXCLUDED = Pattern.compile("编号|批号|编码|型号|牌号|名称|备注|说明|描述|日期|等级|硬度|附着力|实验内容|样品号|配方号");

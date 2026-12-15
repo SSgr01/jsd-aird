@@ -31,16 +31,18 @@ public final class MaterialLexicalAnalyzer implements LexicalAnalyzer {
             "一种", "进行", "具有", "通过", "以及", "其中", "然后", "分别", "如下",
             "the", "a", "an", "and", "or", "of", "to", "in", "for", "with", "by", "is", "are"
     );
+    // Possessive runs avoid one recursive regex frame per OCR code or formula segment.
     private static final Pattern IDENTIFIER = Pattern.compile(
-            "(?iu)(?<![\\p{L}\\d])[\\p{L}]{1,16}(?:[-_/][\\p{L}\\d]+)+(?![\\p{L}\\d])");
+            "(?iu)(?<![\\p{L}\\d])[\\p{L}]{1,16}(?:[-_/][\\p{L}\\d]++)++(?![\\p{L}\\d])");
     private static final Pattern ALPHANUMERIC = Pattern.compile(
             "(?iu)(?<![\\p{L}\\d])[a-z][a-z0-9]*\\d[a-z0-9-]*(?![\\p{L}\\d])");
+    // Check each element's end so a valid prefix before a malformed lowercase tail still matches.
     private static final Pattern CHEMICAL_FORMULA = Pattern.compile(
-            "(?<![A-Za-z0-9])(?:[A-Z][a-z]?\\d*){2,}(?![a-z])");
-    private static final Pattern CHEMICAL_FORMULA_WHOLE = Pattern.compile("(?:[A-Z][a-z]?\\d*){2,}");
+            "(?<![A-Za-z0-9])(?:[A-Z][a-z]?\\d*(?![a-z])){2,}+");
+    private static final Pattern CHEMICAL_FORMULA_WHOLE = Pattern.compile("(?:[A-Z][a-z]?\\d*){2,}+");
     private static final Pattern ELEMENT = Pattern.compile("([A-Z][a-z]?)(\\d*)");
     private static final Pattern SCRIPTED = Pattern.compile(
-            "(?iu)(?<![\\p{L}\\d])[\\p{L}][\\p{L}\\d]*(?:[_^][+\\-]?[\\p{L}\\d]+)+(?![\\p{L}\\d])");
+            "(?iu)(?<![\\p{L}\\d])[\\p{L}][\\p{L}\\d]*(?:[_^][+\\-]?[\\p{L}\\d]++)++(?![\\p{L}\\d])");
     private static final Pattern ABBREVIATION = Pattern.compile(
             "(?<![A-Za-z0-9])[A-Z]{2,12}(?:-\\d+)?(?![A-Za-z0-9])");
 

@@ -4,6 +4,24 @@ import {prepareLookupAnswer,lookupAnswerStream} from '../../enterprise-plugin/sr
 
 const tools = [{name:'lookup_evidence'}, {name:'tool_search', parameters:{type:'object'}}];
 const links = {e1:{url:'/source'}};
+test('grounded synthesis retains active research readers and can continue external retrieval', async () => {
+  const options = request({candidates:[{ref:{type:'PROJECT',id:'p'},evidence_id:'e1',text:'## Project\n- result: recorded'}]});
+  options.messages[0].content[0].arguments = JSON.stringify({types:['PROJECT']});
+  options.tools = [...tools,...['knowledge_search','web_search','skill','report_save','bash'].map(name => ({name}))];
+  const prepared = prepareLookupAnswer(options, links);
+  assert.deepEqual(prepared.request.tools.map(tool => tool.name), ['tool_search','knowledge_search','web_search','skill']);
+  const call = {type:'tool-call',id:'external-read',name:'web_search',arguments:'{"query":"polymer wettability aging"}'};
+  async function* stream() {
+    yield {type:'block-start',index:3,blockType:'tool-call'};
+    yield {type:'block-end',index:3,block:call};
+    yield {type:'finish',reason:{kind:'tool-calls'}};
+  }
+  const output = await Array.fromAsync(lookupAnswerStream(stream(),links,()=> 'fallback'));
+  assert.deepEqual(output.find(chunk => chunk.type === 'block-end').block, call);
+  assert.deepEqual(output.at(-1), {type:'finish',reason:{kind:'tool-calls'}});
+  assert.equal(output.some(chunk => chunk.type === 'text-delta'),false);
+});
+
 test('a delegated answer requires a sourced receipt and an explicit question-only handoff', () => {
   const completed = {status:'completed', findings:'A finding [E:e1]'};
   const located = {status:'stopped',located_sources:[{evidence_id:'e1'}]};
@@ -29,7 +47,7 @@ test('a delegated preview quotes only a linked reported passage, preserving row 
   ]}]});
   options.messages[0].content[0].name = 'collaborate_experts';
   const {excerpt,request:answer} = prepareLookupAnswer(options,links);
-  assert.deepEqual(answer.tools,[]);
+  assert.deepEqual(answer.tools.map(tool => tool.name),['tool_search']);
   assert.match(excerpt,/Record.*\[E:e1\][\s\S]*> A1 control\n> A2 14/);
   assert.doesNotMatch(excerpt,/unbound|unverified/);
 });
@@ -38,7 +56,7 @@ test('sampling a business type requires linked record fields before synthesis', 
   const row = {ref:{id:'id',type:'PRODUCTION_ORDER'},evidence_id:'e1',text:'## Order\n- quantity: 3'};
   const options = request({candidates:[row]});
   options.messages[0].content[0].arguments = JSON.stringify({types:['PRODUCTION_ORDER']});
-  assert.deepEqual(prepareLookupAnswer(options,links).request.tools,[]);
+  assert.deepEqual(prepareLookupAnswer(options,links).request.tools.map(tool => tool.name),['tool_search']);
   for (const override of [{text:'## Order'},{evidence_id:'unlinked'},{reading:{section:'summary'}}]) {
     options.messages.at(-1).content[0].text = JSON.stringify({candidates:[{...row,...override}]});
     assert.equal(prepareLookupAnswer(options,links),false);
@@ -73,7 +91,7 @@ test('a sourced page enables one synthesis step and preserves an exit for missin
     {reading:{section:'content'},text:'A4: measured value',evidence_id:'e1'},
   ]});
   const {request:answer} = prepareLookupAnswer(Object.freeze(options), links);
-  assert.deepEqual(answer.tools.map(tool => tool.name), ['submit_lookup_answer']);
+  assert.deepEqual(answer.tools.map(tool => tool.name), ['tool_search','submit_lookup_answer']);
   assert.match(answer.system, /^Existing policy/);
   assert.equal(options.tools, tools);
   options.messages.push({role:'assistant',content:[{type:'tool-call',name:'tool_search',id:'next'}]},

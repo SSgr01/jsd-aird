@@ -26,12 +26,20 @@ export async function prepareConversionResources(ctx, execution, result) {
   // Sandbox snapshots transfer files, not empty directories. Keep the plan
   // directory materialized across separate mkdir/write model tool calls.
   await publish('.dsh/cache/jsd-experiment-converter/plans/.keep',Buffer.from(''));
-  for(const kind of ['test','synthesis']) await publish('标准模板/'+kind+'.xlsx',await readFile(new URL('templates/'+kind+'.xlsx',root)));
+  const pinned=task.templateCode && task.kind==='synthesis';
+  const blank=pinned ? Buffer.from(task.templateBase64??'', 'base64') : null;
+  if(pinned && (!blank.length || createHash('sha256').update(blank).digest('hex')!==task.templateSha256))
+    throw new Error('CONVERSION_TEMPLATE_MISMATCH');
+  const {templateBase64, ...publicTask}=task;
+  for(const kind of ['test','synthesis']) {
+    const bytes=kind==='synthesis' && pinned ? blank : await readFile(new URL('templates/'+kind+'.xlsx',root));
+    await publish('标准模板/'+kind+'.xlsx',bytes);
+  }
   const source=await ctx.fs.resolve(file.path,{cwd,signal:execution.signal});
   const bytes=await ctx.fs.readBytes(source,execution.signal,8*1024*1024);
   if(createHash('sha256').update(bytes).digest('hex')!==task.sourceSha256)throw new Error('CONVERSION_SOURCE_MISMATCH');
   const sourcePath=await publish('原始实验/'+(task.kind==='test'?'测试实验':'合成实验')+'/'+file.name,bytes);
-  return {...result,conversion_workspace:'.',source_path:sourcePath,
+  return {...result,task:publicTask,conversion_workspace:'.',source_path:sourcePath,
     skill_resources:'.conversion-tools/jsd-experiment-converter',
     fast_path:{command:'/usr/local/bin/python3 -X utf8 .conversion-tools/jsd-experiment-converter/scripts/workflow.py prepare --root .',
       note:'先运行此确定性检查。eligible=true 时已生成坐标计划并通过现有执行器校验，直接登记返回的结果、计划、verification 成果并 stage，不再提取或重新生成映射。eligible=false 才走语义映射流程。校验报错须记录阻塞，不绕过。'},

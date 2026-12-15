@@ -1,6 +1,7 @@
 import { Collapse, Table, Tag, Typography } from 'antd'
 import type { WorkbenchDataChecks as DataChecks } from '@/services/ai-rnd/workbench-data-checks'
 import { WorkbenchDataChecks } from './WorkbenchDataChecks'
+import { formatAnalysisNumber } from '@/utils/format-analysis-number'
 import './training-evaluation.css'
 
 const algorithms: Record<string, string> = {
@@ -21,7 +22,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 function metricValue(key: string, value: unknown, unit?: string | null) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
   if (key === 'accuracy' || key === 'macroF1') return `${(value * 100).toFixed(1)}%`
-  const text = Number(value.toFixed(4)).toString()
+  const text = formatAnalysisNumber(value)
   return (key === 'mae' || key === 'rmse') && unit ? `${text} ${unit}` : text
 }
 
@@ -47,7 +48,7 @@ export function TrainingEvaluation({ metrics, numeric, unit }: { metrics: Record
     {typeof baseline[selectionMetric] === 'number' && typeof metrics[selectionMetric] === 'number' && <p className="training-baseline">{numeric ? '仅用平均值预测' : '仅按已有类别比例预测'}的交叉验证{labels[selectionMetric]}：{metricValue(selectionMetric, baseline[selectionMetric], unit)}{Number(metrics[selectionMetric]) >= Number(baseline[selectionMetric]) ? '。当前模型没有优于此结果，建议补充相关输入字段或实验记录。' : '。'}</p>}
     {comparisons.length > 1 && <Collapse className="training-method-comparison" ghost items={[{ key: 'methods', label: `预测方法对比（${comparisons.length} 组）`, children: <Table size="small" rowKey="key" pagination={{ pageSize: 8, hideOnSinglePage: true, showSizeChanger: false }} dataSource={comparisons} scroll={{ x: 680 }} columns={[
       { title: '预测方法', width: 170, render: (_, row) => <>{algorithms[String(row.algorithm)] ?? String(row.algorithm)}{selectedId && row.candidateId === selectedId ? <Tag color="blue">已选</Tag> : null}</> },
-      { title: '参数', width: 220, render: (_, row) => Object.entries(asRecord(row.parameters)).map(([key, value]) => `${({ alpha: '正则化强度', noiseLevel: '噪声', optimizerRestarts: '参数优化重启次数', minSamplesLeaf: '叶节点最少记录', minChildSamples: '叶节点最少记录', numLeaves: '叶节点数', depth: '树深', C: 'C' } as Record<string, string>)[key] ?? key} ${String(value)}`).join(' · ') || '默认' },
+      { title: '参数', width: 220, render: (_, row) => Object.entries(asRecord(row.parameters)).map(([key, value]) => `${({ alpha: '正则化强度', noiseLevel: '噪声', optimizerRestarts: '参数优化重启次数', minSamplesLeaf: '叶节点最少记录', minChildSamples: '叶节点最少记录', numLeaves: '叶节点数', depth: '树深', C: 'C' } as Record<string, string>)[key] ?? key} ${typeof value === 'number' ? formatAnalysisNumber(value) : String(value)}`).join(' · ') || '默认' },
       ...keys.map(key => ({ title: labels[key], width: 150, render: (_: unknown, row: Record<string, unknown>) => metricValue(key, row[key], unit) })),
     ]} /> }]} />}
     <WorkbenchDataChecks checks={metrics.dataChecks as DataChecks | undefined} />

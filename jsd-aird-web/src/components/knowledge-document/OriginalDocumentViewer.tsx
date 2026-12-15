@@ -1,7 +1,8 @@
+import { openPdf, renderWord } from '../file-preview/document-cache';
 import { FileUnknownOutlined } from '@ant-design/icons';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Alert, Empty, Spin, Typography } from 'antd';
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import { useEffect, useRef, useState } from 'react';
 import type * as XLSX from 'xlsx';
 
@@ -33,7 +34,7 @@ export function PdfViewer({ source, selected, sourceNodes, onSourceSelect, follo
   const [pdf, setPdf] = useState<PDFDocumentProxy>(); const [error, setError] = useState<string>();
   const parent = useRef<HTMLDivElement>(null);
   const virtual = useVirtualizer({ count: pdf?.numPages ?? 0, getScrollElement: () => parent.current, estimateSize: () => 1080, overscan: 2 });
-  useEffect(() => { let active = true; let task: PDFDocumentLoadingTask | undefined; setPdf(undefined); setError(undefined); void (async () => { const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString(); const input = typeof source === 'string' ? { url: source, withCredentials: true } : { data: new Uint8Array(await source.arrayBuffer()) }; if (!active) return; task = pdfjs.getDocument(input); const value = await task.promise; if (active) setPdf(value); })().catch(() => { if (active) setError('PDF 预览加载失败，请刷新后重试或下载原文件查看'); }); return () => { active = false; void task?.destroy(); }; }, [source]);
+  useEffect(() => { let active = true; setPdf(undefined); setError(undefined); const task = openPdf(source); void (async () => { const value = await task.promise; if (active) setPdf(value); })().catch(() => { if (active) setError('PDF 预览加载失败，请刷新后重试或下载原文件查看'); }); return () => { active = false; void task?.destroy(); }; }, [source]);
   useEffect(() => { if (pdf && selected?.page && selected.page <= pdf.numPages) virtual.scrollToIndex(selected.page - 1, { align: 'start' }); }, [pdf, selected?.page, virtual]);
   const visiblePage = useRef(1);
   const requestedPage = useRef(followPage);
@@ -112,8 +113,7 @@ function DocxViewer({ blob, fitWidth = false, selected, sourceNodes, onSourceSel
     let active = true;
     target.replaceChildren();
     setPreviewError(false);
-    void import('docx-preview')
-      .then(({ renderAsync }) => renderAsync(blob, target, target, {
+    void renderWord(blob, target, target, {
         breakPages: true,
         ignoreWidth: fitWidth,
         ignoreHeight: fitWidth,
@@ -121,8 +121,8 @@ function DocxViewer({ blob, fitWidth = false, selected, sourceNodes, onSourceSel
         renderFooters: true,
         renderFootnotes: true,
         renderEndnotes: true,
-        useBase64URL: false,
-      }))
+        useBase64URL: true,
+      })
       .catch(() => {
         if (active) setPreviewError(true);
       });

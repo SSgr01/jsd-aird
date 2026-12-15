@@ -1,3 +1,4 @@
+import { AdditionalTargets, ObjectiveWeight, type AdditionalTarget } from './AdditionalTargets'
 import { Alert, Button, Descriptions, Input, InputNumber, Radio, Select } from 'antd'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -11,6 +12,8 @@ import { generateUUID } from '@/utils/uuid'
 import { BayesianBudgetFields } from './BayesianBudgetPanel'
 import { hasNominalRange, NominalTargetFields, type NominalTargetValues } from './NominalTargetFields'
 import { HistoricalSurrogateSettings, OptimizationMethodStep } from './OptimizationMethodStep'
+import { OptimizationRecordPicker } from './OptimizationRecordPicker'
+import { useSelectedDataset } from './useSelectedDataset'
 
 const workflow = ['任务与数据', '因素与目标', '方法设计', '实验方案', '结果分析']
 const directions: Record<OptimizationDirection, string> = { MAXIMIZE: '最大化', MINIMIZE: '最小化', MATCH: '接近目标值' }
@@ -19,9 +22,12 @@ export type BayesianSetupHandoff = {
   handoffId: string
   taskTitle?: string
   datasetIds: string[]
+  selectedRowIdsByDataset?: Record<string, string[]>
   xColumns: string[]
   yColumn: string
   direction: OptimizationDirection
+  additionalTargets?: AdditionalTarget[]
+  targetWeight?: number
   nominalTarget: NominalTargetValues
   roundPolicy: BayesianRoundPolicy
   recommendationCount?: number
@@ -32,10 +38,15 @@ export function NewOptimizationTask({ base }: { base: string }) {
   const [step, setStep] = useState(0)
   const [title, setTitle] = useState('')
   const [options, setOptions] = useState<HistoryDatasetOption[]>([])
-  const [dataset, setDataset] = useState<HistoryDataset>()
+  const [source, setSource] = useState<HistoryDataset>()
+  const [selection, setSelection] = useState<Record<string, string[]>>({})
+  const dataset = useSelectedDataset(source, selection)
+  const hasData = Boolean(dataset?.rows.length && dataset.columns.length)
   const [manual, setManual] = useState(false)
   const [manualTarget, setManualTarget] = useState('')
   const [factorCodes, setFactorCodes] = useState<string[]>([])
+  const [additionalTargets, setAdditionalTargets] = useState<AdditionalTarget[]>([])
+  const [targetWeight, setTargetWeight] = useState(1)
   const [targetCode, setTargetCode] = useState('')
   const [direction, setDirection] = useState<OptimizationDirection>('MAXIMIZE')
   const [nominal, setNominal] = useState<NominalTargetValues>({})
@@ -46,6 +57,7 @@ export function NewOptimizationTask({ base }: { base: string }) {
   const [budget, setBudget] = useState<BayesianRoundPolicy>({ groupsPerRound: 4 })
   const [recommendationCount, setRecommendationCount] = useState(4)
   const [reading, setReading] = useState(false)
+  const [previewBlocked, setPreviewBlocked] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [sourceError, setSourceError] = useState('')
@@ -79,13 +91,12 @@ export function NewOptimizationTask({ base }: { base: string }) {
   const controlCount = factors.length - noiseCount
   const innerGroups = controlCount === 1 ? levels : groupCount
   const outerGroups = noiseCount === 1 ? levels : groupCount
-  const ready = Boolean(factors.length && target && (direction !== 'MATCH' || hasNominalRange(nominal)))
-  const completeRows = manual || !dataset ? 0 : dataset.rows.filter(row => [...factorCodes, targetCode]
+  const ready = Boolean(factors.length && target && additionalTargets.every(g => g.direction !== 'MATCH' || hasNominalRange(g)) && (direction !== 'MATCH' || hasNominalRange(nominal)))
+  const completeRows = manual || !dataset ? 0 : dataset.rows.filter(row => [...factorCodes, targetCode, ...additionalTargets.map(g => g.code)]
     .every(code => row.values[code] != null && row.values[code] !== '')).length
   const invalidMethod = usesHistory ? (!dataset || manual ? '请从已有记录、上传表格或手填表格中选择历史实测数据'
     : completeRows < 4 ? '至少需要 4 条因素和目标都完整的历史记录' : '')
-    : method === 'ORTHOGONAL' && direction === 'MATCH' ? '正交实验支持最大化或最小化'
-      : method && factors.length < 2 ? '此方法至少需要 2 个因素'
+      : taguchi && factors.length < 2 ? '田口设计至少需要 2 个因素'
         : taguchi && (!noiseCount || !controlCount || Math.max(noiseCount, controlCount) > capacity) ? '请检查控制因素和噪声因素的数量'
           : method === 'ORTHOGONAL' && factors.length > capacity ? `${array} 最多支持 ${capacity} 个因素` : ''
 
@@ -94,15 +105,21 @@ export function NewOptimizationTask({ base }: { base: string }) {
     return numeric ? values.sort((left, right) => Number(left) - Number(right)) : values
   }
 
-  function chooseSource(next: HistoryDataset) {
+  function useTableFields() {
     setManual(false)
-    setDataset(next)
     setFactorCodes([])
+    setAdditionalTargets([])
     setTargetCode('')
     setRoles({})
     setArrayType(undefined)
     setError('')
     setSourceError('')
+  }
+
+  function chooseSource(next: HistoryDataset) {
+    setSource(next)
+    setSelection({ [next.id]: next.rows.map(row => row.id) })
+    useTableFields()
   }
 
   function hasTaskTitle() {
@@ -120,7 +137,8 @@ export function NewOptimizationTask({ base }: { base: string }) {
     if (method === 'BAYESIAN' || method === 'HISTORICAL_SURROGATE') {
       if (!dataset) return
       const setup: BayesianSetupHandoff = { handoffId: generateUUID(), taskTitle, datasetIds: [dataset.id],
-        xColumns: factorCodes, yColumn: targetCode, direction, nominalTarget: nominal, roundPolicy: budget,
+        selectedRowIdsByDataset: selection,
+        xColumns: factorCodes, yColumn: targetCode, direction, additionalTargets, targetWeight, nominalTarget: nominal, roundPolicy: budget,
         ...(surrogate ? { recommendationCount } : {}) }
       navigate(`${base}?${surrogate ? 'surrogate' : 'bayesian'}=new`, { replace: true, state: { setup } })
       return
@@ -138,7 +156,11 @@ export function NewOptimizationTask({ base }: { base: string }) {
           levels: Array.from({ length: levels }, (_, i) => suggested[i] ?? ''),
           ...(taguchi ? { role: factorRole(factor.code, index) } : {}) }
       }),
-      target: { name: target.name, unit: target.unit ?? '', direction, ...(direction === 'MATCH' ? nominal : {}) },
+      target: { name: target.name, unit: target.unit ?? '', direction, weight: targetWeight, ...(direction === 'MATCH' ? nominal : {}) },
+      additionalTargets: additionalTargets.flatMap(({ code, ...goal }) => {
+        const column = columns.find(item => item.code === code)
+        return column ? [{ ...goal, name: column.name, unit: column.unit ?? '' }] : []
+      }),
       ...(taguchi ? { repetitions } : {}),
       ...(dataset && !manual ? { source: { datasetId: dataset.id, sourceVersion: dataset.sourceVersion, name: dataset.name, factorCodes, targetCode } } : {}),
     }
@@ -159,7 +181,7 @@ export function NewOptimizationTask({ base }: { base: string }) {
   return <main className="optimization-tasks">
     <header className="optimization-heading"><h1>新建优化任务</h1></header>
     <WorkbenchSteps current={step} label="优化流程" onChange={next => { if (next === 0 || hasTaskTitle()) setStep(next) }} steps={workflow.map((label, key) => ({
-      key, label, disabled: saving || key > 2 || (key > 0 && !dataset && !manual) || (key === 2 && !ready),
+      key, label, disabled: reading || saving || key > 2 || (key > 0 && !manual && (!hasData || previewBlocked)) || (key === 2 && !ready),
     }))} />
     {error && <Alert type="error" showIcon message={error} />}
     <section hidden={step !== 0} className="optimization-sheet">
@@ -170,14 +192,19 @@ export function NewOptimizationTask({ base }: { base: string }) {
       <div className="optimization-section-title"><h2>选择数据</h2>
         <Button disabled={reading || saving} onClick={() => {
           if (!hasTaskTitle()) return
-          if (!manual) { setManual(true); setFactorCodes([]); setRoles({}); setArrayType(undefined) }
+          if (!manual) { setManual(true); setAdditionalTargets([]); setFactorCodes([]); setRoles({}); setArrayType(undefined) }
           setStep(1)
         }}>直接填写因素</Button>
       </div>
-      <ResearchSourceEntry area="optimization" dataset={dataset} disabled={reading || saving} onSelect={chooseSource}
+      <ResearchSourceEntry area="optimization" dataset={source} selectedCount={dataset?.rows.length} nextDisabled={!hasData}
+        disabled={reading || saving} onSelect={chooseSource} onPreviewBlockedChange={setPreviewBlocked}
+        notice={source && !dataset?.rows.length ? '请至少勾选一条实验记录' : undefined}
+        preview={source && <OptimizationRecordPicker key={source.id} dataset={source} selection={selection}
+          disabled={reading || saving} xColumns={factorCodes} yColumn={targetCode}
+          onChange={ids => { if (manual) useTableFields(); setSelection(ids) }} />}
         onNext={() => {
           if (!hasTaskTitle()) return
-          if (manual && dataset) chooseSource(dataset)
+          if (manual) useTableFields()
           setStep(1)
         }} existing={<>
           {sourceError && <Alert type="error" showIcon message={sourceError} />}
@@ -198,14 +225,14 @@ export function NewOptimizationTask({ base }: { base: string }) {
         <Select mode={manual ? 'tags' : 'multiple'} aria-label="可调整因素" value={factorCodes}
           maxCount={manual ? 8 : undefined}
           onChange={codes => setFactorCodes(manual ? [...new Set(codes.map(code => code.trim()).filter(Boolean))] : codes)}
-          options={columns.filter(column => column.code !== targetCode).map(column => ({
+          options={columns.filter(column => column.code !== targetCode && !additionalTargets.some(g => g.code === column.code)).map(column => ({
             value: column.code, label: column.unit ? `${column.name}（${column.unit}）` : column.name,
           }))} />
       </label>
       <label>优化目标
         {manual ? <Input aria-label="优化目标" maxLength={60} value={manualTarget} onChange={event => setManualTarget(event.target.value)} />
           : <Select aria-label="优化目标" value={targetCode || undefined} onChange={setTargetCode}
-          options={columns.filter(column => column.kind === 'NUMERIC' && !factorCodes.includes(column.code))
+          options={columns.filter(column => column.kind === 'NUMERIC' && !factorCodes.includes(column.code) && !additionalTargets.some(g => g.code === column.code))
             .map(column => ({ value: column.code, label: column.name }))} />}
       </label>
       <div className="optimization-input-label"><span>优化方向</span>
@@ -213,7 +240,10 @@ export function NewOptimizationTask({ base }: { base: string }) {
           options={Object.entries(directions).map(([value, label]) => ({ value, label }))} />
       </div>
       {direction === 'MATCH' && <NominalTargetFields value={nominal} unit={target?.unit} onChange={setNominal} />}
-      <SelectedDataIssues dataset={dataset} xColumns={factorCodes} yColumn={targetCode} />
+      {additionalTargets.length > 0 && <ObjectiveWeight name={target?.name ?? '主目标'} value={targetWeight} onChange={setTargetWeight} />}
+      {!manual && targetCode && <AdditionalTargets columns={columns} excluded={[...factorCodes, targetCode]}
+        value={additionalTargets} onChange={setAdditionalTargets} />}
+      {!manual && <SelectedDataIssues dataset={dataset} xColumns={[...factorCodes, ...additionalTargets.map(g => g.code)]} yColumn={targetCode} />}
       <div className="optimization-actions optimization-result-actions">
         <Button onClick={() => setStep(0)}>上一步</Button>
         <Button type="primary" disabled={!ready} onClick={() => setStep(2)}>下一步：方法设计</Button>
@@ -232,6 +262,8 @@ export function NewOptimizationTask({ base }: { base: string }) {
           const range = factor.kind === 'NUMERIC' && values.length ? `${values[0]} 至 ${values.at(-1)} ${factor.unit ?? ''}` : `${values.length} 个水平`
           return <span key={factor.code}>{factor.name}{!manual && ` · ${range}`}</span>
         })}</span> },
+        ...additionalTargets.map(g => ({ key: g.code, label: columns.find(c => c.code === g.code)?.name,
+          children: directions[g.direction] + (g.direction === 'MATCH' ? ` ${g.targetValue} ± ${g.tolerance}` : '') })),
         { key: 'target', label: '优化目标', children: `${target?.name ?? '—'} · ${directions[direction]}${direction === 'MATCH' ? ` ${nominal.targetValue} ± ${nominal.tolerance}` : ''}` },
         ]} />
       </section>
@@ -265,7 +297,7 @@ export function NewOptimizationTask({ base }: { base: string }) {
           { key: 'factors', label: '因素', children: `${factors.length} 个` },
           ...(surrogate ? [] : [{ key: 'config', label: taguchi ? '内表 / 外表' : method === 'ORTHOGONAL' ? '标准阵列' : '总实验预算',
             children: taguchi ? `L${innerGroups} / L${outerGroups}` : method === 'ORTHOGONAL' ? array : budget.totalGroups ?? '不限' }]),
-          { key: 'groups', label: surrogate ? '最多推荐' : '本轮预计', children: invalidMethod ? '—' : `${surrogate ? recommendationCount : taguchi ? innerGroups * outerGroups * repetitions : method === 'ORTHOGONAL' ? groupCount : Math.min(budget.groupsPerRound, budget.totalGroups ?? budget.groupsPerRound)} 组` },
+          { key: 'groups', label: surrogate ? '最多推荐' : '本轮预计', children: invalidMethod ? '—' : `${surrogate ? recommendationCount : taguchi ? innerGroups * outerGroups * repetitions : method === 'ORTHOGONAL' ? (factors.length === 1 ? levels : groupCount) : Math.min(budget.groupsPerRound, budget.totalGroups ?? budget.groupsPerRound)} 组` },
         ]} /></section>
       </div>}
       {invalidMethod && <Alert type="warning" showIcon message={invalidMethod} />}

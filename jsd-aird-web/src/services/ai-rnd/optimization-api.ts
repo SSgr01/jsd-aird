@@ -62,8 +62,9 @@ export type BayesianRoundBudget = {
 export type FormalReading = { experimentId: string; experimentVersionId: string; sampleKey: string; candidateId: string; value: number }
 export type ResearchObservation = {
   candidateId: string; value: number; comparisonStatus: string; reasonCode?: string
+  actualInputs?: Record<string, unknown>
   experimentId?: string; experimentVersionId?: string; sampleKey?: string
-  metrics?: { residual?: number; inputChanges?: Record<string, unknown> }
+  metrics?: { residual?: number; inputChanges?: Record<string, unknown>; objectiveValues?: Record<string, number> }
 }
 export type ResearchLoop = {
   runId: string; comparableCount: number; experiments: LoopExperiment[]

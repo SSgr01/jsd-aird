@@ -10,6 +10,8 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 final class OrthogonalDesign {
     enum ArrayType {
@@ -29,13 +31,26 @@ final class OrthogonalDesign {
     record Factor(String name, String unit, List<String> levels, Role role) {
         Factor(String name, String unit, List<String> levels) { this(name, unit, levels, null); }
     }
-    record Target(String name, String unit, Direction direction, BigDecimal targetValue, BigDecimal tolerance) {
+    record Target(String name, String unit, Direction direction, BigDecimal targetValue, BigDecimal tolerance, BigDecimal weight) {
+        Target(String name, String unit, Direction direction, BigDecimal targetValue, BigDecimal tolerance) {
+            this(name, unit, direction, targetValue, tolerance, null);
+        }
         Target(String name, String unit, Direction direction) { this(name, unit, direction, null, null); }
         NominalTarget nominal() { return direction == Direction.MATCH ? new NominalTarget(targetValue, tolerance) : null; }
     }
     record SourceSelection(java.util.UUID datasetId, String sourceVersion, String name, List<String> factorCodes,
                            String targetCode, List<String> experimentVersions) {}
-    record Definition(ArrayType arrayType, List<Factor> factors, Target target, Integer repetitions, SourceSelection source) {
+    record Definition(ArrayType arrayType, List<Factor> factors, Target target, Integer repetitions, SourceSelection source,
+                      List<Target> additionalTargets) {
+        Definition(ArrayType arrayType, List<Factor> factors, Target target, Integer repetitions, SourceSelection source) {
+            this(arrayType, factors, target, repetitions, source, List.of());
+        }
+        List<Target> targets() {
+            var targets = new ArrayList<Target>();
+            targets.add(target);
+            if (additionalTargets != null) targets.addAll(additionalTargets);
+            return targets;
+        }
         Definition(ArrayType arrayType, List<Factor> factors, Target target) { this(arrayType, factors, target, null); }
         Definition(ArrayType arrayType, List<Factor> factors, Target target, Integer repetitions) {
             this(arrayType, factors, target, repetitions, null);
@@ -44,7 +59,16 @@ final class OrthogonalDesign {
     record Row(int number, List<String> settings, Integer controlCombination, Integer noiseCombination, Integer repetition) {
         Row(int number, List<String> settings) { this(number, settings, null, null, null); }
     }
-    record Observation(int number, BigDecimal value, String deviation, String note, List<String> actualSettings) {}
+    record Observation(int number, BigDecimal value, String deviation, String note, List<String> actualSettings,
+                       Map<String, BigDecimal> additionalValues) {
+        Observation(int number, BigDecimal value, String deviation, String note, List<String> actualSettings) {
+            this(number, value, deviation, note, actualSettings, null);
+        }
+        BigDecimal reading(Definition definition, Target target) {
+            if (target.equals(definition.target())) return value;
+            return additionalValues == null ? null : additionalValues.get(target.name());
+        }
+    }
     record LevelMean(String level, BigDecimal mean, long count) {}
     record FactorEffect(String name, String unit, List<LevelMean> levels, BigDecimal range) {}
     record Analysis(int measured, int comparable, Integer bestRow, BigDecimal bestValue, BigDecimal mean,
@@ -60,8 +84,9 @@ final class OrthogonalDesign {
         var type = definition.arrayType();
         boolean taguchi = definition.repetitions() != null;
         int limit = taguchi ? 2 * type.columns : type.columns;
-        if (definition.factors().size() < 2 || definition.factors().size() > limit) {
-            throw invalid(type + " 支持 2 至 " + limit + " 个因素");
+        int minimum = taguchi ? 2 : 1;
+        if (definition.factors().size() < minimum || definition.factors().size() > limit) {
+            throw invalid(type + " 支持 " + minimum + " 至 " + limit + " 个因素");
         }
         if (taguchi && (definition.repetitions() < 1 || definition.repetitions() > 3)) {
             throw invalid("每种内表与外表组合可重复 1 至 3 次");
@@ -81,11 +106,19 @@ final class OrthogonalDesign {
             if (taguchi && factor.role() == null) throw invalid("请选择每个因素的角色");
             factors.add(new Factor(name, bounded(factor.unit(), 24, false, "因素单位"), levels, taguchi ? factor.role() : null));
         }
-        var target = definition.target();
-        if (!taguchi && target.direction() == Direction.MATCH) throw invalid("此目标方向适用于田口稳健设计");
-        var nominal = target.nominal();
-        var targetName = bounded(target.name(), 60, generate, "目标名称");
-        if (generate && names.contains(targetName.toLowerCase(Locale.ROOT))) throw invalid("目标名称不能与因素名称重复");
+        if (definition.targets().size() > 16) throw invalid("最多支持 16 项优化目标");
+        var targets = new ArrayList<Target>();
+        for (var target : definition.targets()) {
+            if (target == null || target.direction() == null) throw invalid("请选择目标方向");
+            var nominal = target.nominal();
+            var name = bounded(target.name(), 60, generate, "目标名称");
+            if (!name.isEmpty() && !names.add(name.toLowerCase(Locale.ROOT))) throw invalid("目标名称不能重复或与因素同名");
+            var weight = target.weight() == null ? BigDecimal.ONE : target.weight();
+            if (weight.signum() <= 0 || weight.compareTo(BigDecimal.valueOf(1000)) > 0 || weight.scale() > 10)
+                throw invalid("目标权重须大于 0 且不超过 1000，最多 10 位小数");
+            targets.add(new Target(name, bounded(target.unit(), 24, false, "目标单位"), target.direction(),
+                    nominal == null ? null : nominal.value(), nominal == null ? null : nominal.tolerance(), weight));
+        }
         if (taguchi) {
             long controls = factors.stream().filter(factor -> factor.role() == Role.CONTROL).count();
             long noise = factors.size() - controls;
@@ -93,14 +126,17 @@ final class OrthogonalDesign {
                 throw invalid("控制因素和噪声因素各需 1 至 " + type.columns + " 个");
             }
         }
-        return new Definition(type, List.copyOf(factors),
-                new Target(targetName, bounded(target.unit(), 24, false, "目标单位"), target.direction(),
-                        nominal == null ? null : nominal.value(), nominal == null ? null : nominal.tolerance()),
-                definition.repetitions(), definition.source());
+        return new Definition(type, List.copyOf(factors), targets.getFirst(), definition.repetitions(),
+                definition.source(), List.copyOf(targets.subList(1, targets.size())));
     }
 
     static List<Row> matrix(Definition definition) {
         var type = definition.arrayType();
+        if (definition.factors().size() == 1) {
+            var levels = definition.factors().getFirst().levels();
+            return java.util.stream.IntStream.range(0, levels.size())
+                    .mapToObj(index -> new Row(index + 1, List.of(levels.get(index)))).toList();
+        }
         var rows = new ArrayList<Row>();
         // Columns are distinct linear forms over GF(2) or GF(3), so each pair of levels occurs once.
         for (int a = 0; a < type.levels; a++) {
@@ -117,6 +153,10 @@ final class OrthogonalDesign {
     }
 
     static List<Observation> normalizeObservations(List<Row> rows, List<Observation> observations) {
+        return normalizeObservations(rows, observations, List.of());
+    }
+
+    static List<Observation> normalizeObservations(List<Row> rows, List<Observation> observations, List<Target> additionalTargets) {
         if (observations == null || observations.size() > rows.size()) throw invalid("实测组数超出方案范围");
         var numbers = new HashSet<Integer>();
         var result = new ArrayList<Observation>();
@@ -124,9 +164,14 @@ final class OrthogonalDesign {
             if (entry == null || entry.number() < 1 || entry.number() > rows.size() || !numbers.add(entry.number())) {
                 throw invalid("实测结果包含无效或重复组号");
             }
-            var value = entry.value();
-            if (value != null && (value.precision() > 30 || Math.abs((long) value.scale()) > 100)) {
-                throw invalid("实测值超出支持的数值范围");
+            var value = normalizeReading(entry.value());
+            var additional = new LinkedHashMap<String, BigDecimal>();
+            if (entry.additionalValues() != null) {
+                for (var reading : entry.additionalValues().entrySet()) {
+                    if (additionalTargets.stream().noneMatch(target -> target.name().equals(reading.getKey())))
+                        throw invalid("实测值包含未知目标");
+                    if (reading.getValue() != null) additional.put(reading.getKey(), normalizeReading(reading.getValue()));
+                }
             }
             var deviation = bounded(entry.deviation(), 500, false, "执行偏差");
             var note = bounded(entry.note(), 500, false, "备注");
@@ -140,14 +185,26 @@ final class OrthogonalDesign {
                     throw invalid("请记录第 " + entry.number() + " 组实际执行条件变更的原因");
                 }
             }
-            if (value != null || !deviation.isEmpty() || !note.isEmpty() || actual != null) {
-                result.add(new Observation(entry.number(), value == null ? null : value.stripTrailingZeros(), deviation, note, actual));
+            if (value != null || !additional.isEmpty() || !deviation.isEmpty() || !note.isEmpty() || actual != null) {
+                result.add(new Observation(entry.number(), value, deviation, note, actual,
+                        additional.isEmpty() ? null : Map.copyOf(additional)));
             }
         }
         return result.stream().sorted(Comparator.comparingInt(Observation::number)).toList();
     }
 
+    private static BigDecimal normalizeReading(BigDecimal value) {
+        if (value == null) return null;
+        if (value.precision() > 30 || Math.abs((long) value.scale()) > 100)
+            throw invalid("实测值超出支持的数值范围");
+        return value.stripTrailingZeros();
+    }
+
     static Analysis analyze(Definition definition, List<Row> rows, List<Observation> observations) {
+        return analyze(definition, rows, observations, false);
+    }
+
+    static Analysis analyze(Definition definition, List<Row> rows, List<Observation> observations, boolean includeTaguchiEffects) {
         var measured = observations.stream().filter(entry -> entry.value() != null).toList();
         boolean taguchi = definition.repetitions() != null;
         var comparable = measured.stream().filter(entry -> comparable(rows.get(entry.number() - 1), entry, taguchi)).toList();
@@ -156,7 +213,7 @@ final class OrthogonalDesign {
             if (best == null || better(entry, best, definition.target())) best = entry;
         }
         var effects = new ArrayList<FactorEffect>();
-        if (!taguchi && !rows.isEmpty() && comparable.size() == rows.size()) {
+        if ((!taguchi || includeTaguchiEffects) && !rows.isEmpty() && comparable.size() == rows.size()) {
             for (int column = 0; column < definition.factors().size(); column++) {
                 var factor = definition.factors().get(column);
                 var levels = new ArrayList<LevelMean>();

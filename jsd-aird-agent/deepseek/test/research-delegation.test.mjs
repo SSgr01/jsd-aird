@@ -70,7 +70,8 @@ function fixture(llm, beforeBusiness = () => {}) {
         ...(body.expert_id === 'quality-assistant' ? ['specification_compare'] : [])],
       record_types: [body.expert_id === 'spectrum-assistant' ? 'SPECTRUM' : 'QUALITY_RECORD'],
     };
-    return action === 'tool' ? { citation_links: { fact: 'authorized-source' } } : {};
+    return action === 'tool' ? { citation_links: { fact: 'authorized-source' },
+      candidates:[{evidence_id:'fact',title:'Reading',text:'Original measurement',reading:{section:'content'}}] } : {};
   };
   const install = () => installResearchDelegation(ctx, {
     runs, business, prepareBinding: agent => runs.get(agent.id),
@@ -274,8 +275,10 @@ test('single expert delegation spawns exactly one scoped worker and returns its 
   await assert.rejects(f.delegation.read('specification_compare', {},
     {agent:child.agent,signal,callId:'forbidden-check'}), /ENTERPRISE_TOOL_DENIED/);
   child.result.resolve({stopReason:'completed',output:[{type:'text',text:'从原图核实 [E:fact]'}]});
-  assert.deepEqual(await result, {mode:'delegate',tasks:[{role:'spectrum-assistant',name:'spectrum-assistant',
-    status:'completed',findings:'从原图核实 [E:fact]',task:tasks[0].task}]});
+  const {cited_sources,...returned} = (await result).tasks[0];
+  assert.equal(cited_sources[0].excerpt,'Original measurement');
+  assert.deepEqual(returned, {role:'spectrum-assistant',name:'spectrum-assistant',
+    status:'completed',findings:'从原图核实 [E:fact]',task:tasks[0].task});
   assert.equal(f.bound.citation_links.fact, 'authorized-source');
   await assert.rejects(f.automatic.definition.execute({mode:'delegate',tasks}, context), /COLLABORATION_ALREADY_SELECTED/);
 });
@@ -298,12 +301,15 @@ test('sequential collaboration waits for the first worker and passes its finding
   await f.delegation.read('specification_compare', { specification_revision: '2' },
     { agent: first.agent, signal, callId: 'compare' });
   assert.equal(f.calls.at(-1).delegated_expert_id, 'quality-assistant');
+  await f.delegation.read('business_read',{ref:{type:'QUALITY_RECORD',id:'check'}},
+    {agent:first.agent,signal,callId:'read'});
   first.result.resolve({ stopReason: 'completed', output: [{ type: 'text', text: '已核对 [E:fact]' }] });
   await new Promise(resolve => setImmediate(resolve));
   const second = f.activations[1];
-  assert.match(second.spec.prompt[0].text, /已核对 \[E:fact\]/);
+  assert.match(second.spec.prompt[0].text, /Original measurement/);
+  assert.doesNotMatch(second.spec.prompt[0].text, /已核对 \[E:fact\]/);
   second.result.resolve({ stopReason: 'completed', output: [{ type: 'text', text: '图谱结果' }] });
-  assert.deepEqual((await result).tasks.map(item => item.status), ['completed', 'completed']);
+  assert.deepEqual((await result).tasks.map(item => item.status), ['completed', 'no_evidence']);
 });
 
 test('a slow or unavailable parallel profile leaves the independent expert free to finish', async () => {
@@ -317,12 +323,112 @@ test('a slow or unavailable parallel profile leaves the independent expert free 
     {agent:f.parent,signal:new AbortController().signal,callId:'parallel'});
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(f.activations.map(child => child.spec.label), ['spectrum-assistant']);
-  f.activations[0].result.resolve({stopReason:'completed',output:[{type:'text',text:'Result [E:chart]'}]});
+  await f.delegation.read('business_read',{ref:{type:'SPECTRUM',id:'chart'}},
+    {agent:f.activations[0].agent,signal:new AbortController().signal,callId:'chart'});
+  f.activations[0].result.resolve({stopReason:'completed',output:[{type:'text',text:'Result [E:fact]'}]});
   delayed.reject(new Error('unavailable'));
   const result = await pending;
   assert.deepEqual(result.tasks.map(task => task.status), ['incomplete','completed']);
-  assert.equal(result.tasks[1].findings,'Result [E:chart]');
+  assert.equal(result.tasks[1].findings,'Result [E:fact]');
   assert.equal(f.activations.length,1);
+});
+
+test('consultation survives restore without consuming delegation, identical parallel work runs once', async () => {
+  const f = fixture();
+  delete f.bound.expert_id;
+  const ctx = {agent:f.parent,signal:new AbortController().signal,callId:'rules'};
+  const task = {expert_id:'quality-assistant',task:'check quality'};
+  const args = {mode:'consult',tasks:[task]};
+  await f.automatic.definition.execute(args,ctx);
+  f.events.push({type:'tool/call',data:{turn:7,callId:'rules',name:'collaborate_experts',arguments:JSON.stringify(args)}});
+  f.bound.task_expert_id = task.expert_id;
+  f.install();
+  assert.equal(await f.automatic.config.when(ctx),true);
+  const pending = f.automatic.definition.execute({mode:'parallel',tasks:[task,{...task,task:' check quality '}]},
+    {...ctx,callId:'parallel'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.activations.length,1);
+  f.activations[0].result.resolve({stopReason:'completed',output:[{type:'text',text:'No sources read'}]});
+  const result = await pending;
+  assert.equal(result.merged_duplicates,1);
+  assert.equal(result.tasks[0].status,'no_evidence');
+  assert.equal(result.tasks[0].findings,undefined);
+  assert.equal(await f.automatic.config.when(ctx),false);
+});
+
+test('an unverified claim cannot unlock a dependent worker, even with a directory link', async () => {
+  const f = fixture(undefined, action => action==='tool' ? {citation_links:{a:'link'},
+    candidates:[{evidence_id:'a',reading:{section:'summary'},text:'Directory entry'}]} : undefined);
+  delete f.bound.expert_id;
+  const signal = new AbortController().signal;
+  const pending = f.automatic.definition.execute({mode:'sequence',tasks:[
+    {expert_id:'quality-assistant',task:'inspect'}, {expert_id:'project-assistant',task:'verify'}]},
+    {agent:f.parent,signal,callId:'sequence'});
+  await new Promise(resolve=>setImmediate(resolve));
+  const first = f.activations[0];
+  await f.delegation.read('business_search',{type:'QUALITY_RECORD'},{agent:first.agent,signal,callId:'search'});
+  first.result.resolve({stopReason:'completed',output:[{type:'text',text:'Unverified [E:a] [E:invented]'}]});
+  const result = await pending;
+  assert.equal(f.activations.length,1);
+  assert.deepEqual(result.tasks.map(row=>row.status),['no_evidence','blocked']);
+  assert.doesNotMatch(JSON.stringify(result),/invented/);
+});
+
+test('multiple project sources keep their own risks and discard a blended narrative', async () => {
+  const rows = ['bubble','blank'].map((text,i)=>({evidence_id:'e'+i,title:'project '+i,
+    ref:{type:'PROJECT',id:String(i)},text,reading:{section:'content'}}));
+  const f = fixture(undefined, (action,body) => {
+    if (body.action==='collaboration-profile') return {id:'project-assistant',name:'Project',instructions:'inspect',
+      record_types:['PROJECT'],tools:['business_read']};
+    if (action==='tool') return {candidates:rows,citation_links:{e0:'first',e1:'second'}};
+  });
+  delete f.bound.expert_id;
+  const signal = new AbortController().signal;
+  const pending = f.automatic.definition.execute({mode:'delegate',tasks:[{expert_id:'project-assistant',task:'compare'}]},
+    {agent:f.parent,signal,callId:'compare'});
+  await new Promise(resolve=>setImmediate(resolve));
+  const first = f.activations[0];
+  await f.delegation.read('business_read',{ref:rows[0].ref},{agent:first.agent,signal,callId:'read'});
+  first.result.resolve({stopReason:'completed',output:[{type:'text',text:'both risks in first project [E:e0] [E:e1]'}]});
+  const result = await pending;
+  assert.doesNotMatch(result.tasks[0].findings,/both risks/);
+  assert.deepEqual(result.tasks[0].cited_sources.map(s=>[s.ref.id,s.excerpt]),[['0','bubble'],['1','blank']]);
+  assert.equal(f.automatic.definition.output.presentationMeta({},result).tasks[0].sourceCount,2);
+});
+
+test('three independent questions run at most two at a time and preserve input order', async () => {
+  const f = fixture();
+  delete f.bound.expert_id;
+  const tasks = ['first','second','third'].map(task=>({expert_id:'quality-assistant',task}));
+  const pending = f.automatic.definition.execute({mode:'parallel',tasks},
+    {agent:f.parent,signal:new AbortController().signal,callId:'parallel'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.activations.length,2);
+  const done = i=>f.activations[i].result.resolve({stopReason:'completed',output:[]});
+  done(1);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.activations.length,3);
+  done(2);
+  done(0);
+  assert.deepEqual((await pending).tasks.map(t=>t.task),tasks.map(t=>t.task));
+});
+
+test('a plain review question selects only a catalog expert and consults before dispatch', async () => {
+  const {parseExpertPlan}=await import('../../enterprise-plugin/src/collaboration-routing.mjs');
+  const catalog=[{id:'quality-assistant'}], question='这个检测记录有哪些风险？';
+  assert.equal(parseExpertPlan('{"kind":"direct"}',catalog,question),undefined);
+  assert.equal(parseExpertPlan('{"kind":"review","expert_id":"unknown"}',catalog,question),undefined);
+  const plan=parseExpertPlan('```json\n{"kind":"review","expert_id":"quality-assistant"}\n```',catalog,question);
+  const f=fixture();
+  delete f.bound.expert_id;
+  const signal=new AbortController().signal;
+  const pending=f.automatic.definition.execute(plan,{agent:f.parent,signal,callId:'natural'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(f.calls.filter(row=>row.expert_id).map(row=>row.action),['collaboration-consult','collaboration-profile']);
+  assert.ok(f.activations[0].spec.prompt[0].text.includes(question));
+  f.activations[0].result.resolve({stopReason:'completed',output:[]});
+  const meta=f.automatic.definition.output.presentationMeta(plan,await pending);
+  assert.deepEqual(meta.tasks.map(row=>row.status),['selected','no_evidence']);
 });
 
 test('a rejected task shape permits one correction across session restore', async () => {
@@ -370,7 +476,8 @@ test('native DSH resolves the parent tool, runs two fresh child loops and return
   const business = async (action, body) => {
     if (action === 'tool') {
       readCalls.push(body);
-      return { fact: body.name, citation_links: { [body.name]: 'source-' + body.name } };
+      return { fact: body.name, citation_links: { [body.name]: 'source-' + body.name },
+        candidates:[{evidence_id:body.name,text:'Original record',reading:{section:'content'}}] };
     }
     return {};
   };
@@ -417,7 +524,14 @@ test('native DSH resolves the parent tool, runs two fresh child loops and return
   const childRequests = modelRequests.filter(row => row.sessionId !== parentId);
   assert.equal(childRequests.length, 4);
   assert.ok(childRequests.every(row => !JSON.stringify(row.messages).includes('父会话私有上下文')));
-  assert.ok(childRequests.every(row => row.tools.length === 2 && row.tools.every(tool => tool.name !== 'delegate_research')));
+  for (const row of childRequests) {
+    const names = row.tools.map(tool => tool.name);
+    assert.equal(names.includes('delegate_research'), false);
+    assert.equal(names.includes('collaborate_experts'), false);
+    const previous = childRequests.find(item => item.sessionId === row.sessionId) !== row;
+    assert.equal(names.includes('report_research_finding'), previous);
+    assert.equal(names.length, previous ? 3 : 2);
+  }
   assert.deepEqual(readCalls.map(call => call.name).sort(), ['business_read', 'document_read']);
   assert.ok(readCalls.every(call => call.session_id === parentId && call.run_id === 'rnd-run' && call.epoch === 3));
   const last = modelRequests.filter(row => row.sessionId === parentId).at(-1);

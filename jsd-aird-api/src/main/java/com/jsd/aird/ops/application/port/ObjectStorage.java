@@ -10,6 +10,10 @@ public interface ObjectStorage {
 
     StoredObject get(String objectKey);
 
+    default StoredObject getRange(String key, long offset, long length) {
+        throw new UnsupportedOperationException("Range reads unavailable");
+    }
+
     default Optional<String> presignedGetUrl(String objectKey, Duration expiry) {
         return Optional.empty();
     }

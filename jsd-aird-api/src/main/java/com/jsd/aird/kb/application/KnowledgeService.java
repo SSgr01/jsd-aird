@@ -1,5 +1,7 @@
 package com.jsd.aird.kb.application;
 
+import com.jsd.aird.shared.observability.QueryPhases;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.ByteArrayOutputStream;
@@ -584,6 +586,16 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     }
 
     public FileStorageFacade.StoredFile openVersionContent(UUID documentId, UUID versionId) {
+        return storage.open(ActorContext.required().organizationId(), authorizedVersionFile(documentId, versionId));
+    }
+
+    public java.util.Optional<FileStorageFacade.StoredFile> openVersionIfChanged(UUID documentId, UUID versionId,
+            FileStorageFacade.Selection unchanged) {
+        return storage.openIfChanged(ActorContext.required().organizationId(),
+                authorizedVersionFile(documentId, versionId), unchanged);
+    }
+
+    private UUID authorizedVersionFile(UUID documentId, UUID versionId) {
         var actor = ActorContext.required();
         repository.findDocument(actor.organizationId(), documentId)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "知识文件不存在"));
@@ -592,7 +604,7 @@ public class KnowledgeService implements KnowledgeSearchFacade {
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "知识文件版本不存在"));
         audit.append(actor.organizationId(), actor.userId(), "KB_DOCUMENT_DOWNLOAD", "KB_DOCUMENT", documentId,
                 objectMapper.createObjectNode().put("versionId", version.id().toString()));
-        return storage.open(actor.organizationId(), version.fileObjectId());
+        return version.fileObjectId();
     }
 
     public byte[] exportDocuments(List<UUID> documentIds) {
@@ -838,18 +850,21 @@ public class KnowledgeService implements KnowledgeSearchFacade {
         }
         var analyzeMs = elapsedMs(analyzeStarted);
         var dbStarted = System.nanoTime();
-        try {
+        var phases = QueryPhases.open();
+        try (phases) {
             OperationBudget.check();
             var ranks = allowed==null ? repository.batchBm25Rank(organizationId, queries, aiOnly, categoryIds, 48)
                 : repository.batchBm25Rank(organizationId,queries,aiOnly,categoryIds,allowed,48);
-            var dbMs = elapsedMs(dbStarted);
-            return new ChannelResult(ranks, rankTraces("BM25", variants, ranks, dbMs, "SUCCEEDED"), List.of(),
-                    Map.of("lexicalAnalyzeMs", analyzeMs, "bm25DbMs", dbMs));
+            var timings = phases.timings("bm25", System.nanoTime() - dbStarted);
+            timings.put("lexicalAnalyzeMs", analyzeMs);
+            return new ChannelResult(ranks, rankTraces("BM25", variants, ranks, timings.get("bm25DbMs"), "SUCCEEDED"),
+                    List.of(), timings);
         } catch (RuntimeException exception) {
-            var dbMs = elapsedMs(dbStarted);
+            var timings = phases.timings("bm25", System.nanoTime() - dbStarted);
+            timings.put("lexicalAnalyzeMs", analyzeMs);
             log.warn("Batch BM25 search failed; continuing with other channels", exception);
-            return new ChannelResult(List.of(), rankTraces("BM25", variants, List.of(), dbMs, "FAILED"),
-                    List.of(com.jsd.aird.shared.resource.ResourceFailures.code(exception)==ApiErrorCode.OPERATION_TIMEOUT?"BM25_TIMEOUT":"BM25_ERROR"), Map.of("lexicalAnalyzeMs", analyzeMs, "bm25DbMs", dbMs));
+            return new ChannelResult(List.of(), rankTraces("BM25", variants, List.of(), timings.get("bm25DbMs"), "FAILED"),
+                    List.of(com.jsd.aird.shared.resource.ResourceFailures.code(exception)==ApiErrorCode.OPERATION_TIMEOUT?"BM25_TIMEOUT":"BM25_ERROR"), timings);
         }
     }
 

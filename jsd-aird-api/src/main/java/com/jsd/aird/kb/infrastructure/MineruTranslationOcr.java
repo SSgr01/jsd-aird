@@ -42,14 +42,22 @@ public class MineruTranslationOcr {
 
     public boolean prepare(UUID organization, UUID actor, UUID version, String fingerprint, int pageNumber,
             PDDocument single, Path directory) throws Exception {
-        if (!enabled || !layer.configured() || !MineruPdfOcrLayer.supportedGeometry(single)) return false;
+        return prepare(organization,actor,version,fingerprint,pageNumber,single,directory,new MineruPdfOcrLayer.Attempt());
+    }
+
+    public boolean prepare(UUID organization, UUID actor, UUID version, String fingerprint, int pageNumber,
+            PDDocument single, Path directory, MineruPdfOcrLayer.Attempt attempt) throws Exception {
+        if (!available(attempt)) return false;
         var cached = jdbc.query("""
                 SELECT page_text::text FROM kb.pdf_translation_ocr
                 """ + WHERE_PAGE, (rs, row) -> rs.getString(1), organization, version, fingerprint, pageNumber, revision);
         if (!cached.isEmpty() && cached.getFirst() != null) {
-            return layer.append(single, mapper.readValue(cached.getFirst(), MineruPdfOcrLayer.PageText.class));
+            return layer.apply(single, mapper.readValue(cached.getFirst(), MineruPdfOcrLayer.PageText.class), attempt, false);
         }
-        if (!parser.isPreciselyConfigured()) return false;
+        if (!parser.isPreciselyConfigured()) {
+            attempt.demand = "MINERU_NOT_CONFIGURED";
+            return false;
+        }
         var owner = UUID.randomUUID();
         int claimed = jdbc.update("""
                 INSERT INTO kb.pdf_translation_ocr AS entry
@@ -63,13 +71,16 @@ public class MineruTranslationOcr {
         boolean saved = false;
         try {
             var pageText = recognize(organization, actor, single, directory);
-            if (pageText == null || !layer.append(single, pageText)) return false;
+            if (pageText == null) {
+                attempt.demand = "NO_PAGE_TEXT";
+                return false;
+            }
             saved = jdbc.update("""
                     UPDATE kb.pdf_translation_ocr SET page_text = CAST(? AS jsonb)
                     """ + WHERE_PAGE + " AND owner = ?", mapper.writeValueAsString(pageText),
                     organization, version, fingerprint, pageNumber, revision, owner) == 1;
             if (!saved) throw new ApiException(ApiErrorCode.SERVER_BUSY, "此页 OCR 任务已变更");
-            return true;
+            return layer.apply(single, pageText, attempt, false);
         } finally {
             if (!saved) jdbc.update("DELETE FROM kb.pdf_translation_ocr " + WHERE_PAGE + " AND owner = ?",
                     organization, version, fingerprint, pageNumber, revision, owner);
@@ -77,10 +88,25 @@ public class MineruTranslationOcr {
     }
 
     public boolean prepareUpload(UUID organization, UUID actor, PDDocument single, Path directory) throws Exception {
-        if (!enabled || !layer.configured() || !parser.isPreciselyConfigured()
-                || !MineruPdfOcrLayer.supportedGeometry(single)) return false;
+        return prepareUpload(organization,actor,single,directory,new MineruPdfOcrLayer.Attempt());
+    }
+
+    private boolean available(MineruPdfOcrLayer.Attempt attempt) {
+        if (!enabled) attempt.demand = "DISABLED";
+        else if (!layer.configured()) attempt.demand = "OCR_FONT_UNAVAILABLE";
+        else return true;
+        return false;
+    }
+
+    public boolean prepareUpload(UUID organization, UUID actor, PDDocument single, Path directory,
+            MineruPdfOcrLayer.Attempt attempt) throws Exception {
+        if (!available(attempt)) return false;
+        if (!parser.isPreciselyConfigured()) {
+            attempt.demand = "MINERU_NOT_CONFIGURED";
+            return false;
+        }
         var text = recognize(organization, actor, single, directory);
-        return text != null && layer.append(single, text);
+        return layer.apply(single, text, attempt, false);
     }
 
     private MineruPdfOcrLayer.PageText recognize(UUID organization, UUID actor, PDDocument single, Path directory)

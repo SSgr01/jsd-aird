@@ -39,42 +39,8 @@ public class OptimizationRepository {
     }
 
     public List<HistoryDatasetRow> historyDatasets(UUID org, String keyword) {
-        var like = "%" + (keyword == null ? "" : keyword.strip()) + "%";
-        return jdbc.query("""
-            SELECT tv.id dataset_id,t.name dataset_name,
-                   sum(greatest(coalesce(samples.sample_count,0),1)) row_count,max(v.created_at) updated_at
-            FROM rnd.experiment e
-            JOIN rnd.experiment_version v ON v.organization_id=e.organization_id AND v.id=e.current_version_id
-            JOIN tpl.template_version tv ON tv.id=v.template_version_id
-            JOIN tpl.template t ON t.id=tv.template_id AND t.organization_id=e.organization_id
-            LEFT JOIN LATERAL (
-              SELECT count(DISTINCT group_key) sample_count
-              FROM (
-                SELECT coalesce(nullif(item->>'logicalSampleKey',''),nullif(item->>'sampleKey',''),nullif(item->>'sourceGroupKey',''),
-                         CASE WHEN nullif(item->>'sourceIdentity','') IS NOT NULL THEN nullif(item->>'sourceRecordKey','') END) group_key
-                FROM jsonb_array_elements(coalesce(v.edit_model_jsonb->'sourceGroups','[]'::jsonb)) item
-                UNION ALL
-                SELECT coalesce(nullif(item->>'logicalSampleKey',''),nullif(item->>'sampleKey',''),nullif(item->>'sourceGroupKey',''),
-                         CASE WHEN nullif(item->>'sourceIdentity','') IS NOT NULL THEN nullif(item->>'sourceRecordKey','') END) group_key
-                FROM jsonb_array_elements(coalesce(v.edit_model_jsonb->'formulaItems','[]'::jsonb)) item
-                UNION ALL
-                SELECT coalesce(nullif(item->>'logicalSampleKey',''),nullif(item->>'sampleKey',''),nullif(item->>'sourceGroupKey',''),
-                         CASE WHEN nullif(item->>'sourceIdentity','') IS NOT NULL THEN nullif(item->>'sourceRecordKey','') END)
-                FROM jsonb_array_elements(coalesce(v.edit_model_jsonb->'processSteps','[]'::jsonb)) item
-                UNION ALL
-                SELECT coalesce(nullif(item->>'logicalSampleKey',''),nullif(item->>'sampleKey',''),nullif(item->>'sourceGroupKey',''),
-                         CASE WHEN nullif(item->>'sourceIdentity','') IS NOT NULL THEN nullif(item->>'sourceRecordKey','') END)
-                FROM jsonb_array_elements(coalesce(v.edit_model_jsonb->'testResults','[]'::jsonb)) item
-              ) grouped WHERE group_key IS NOT NULL
-            ) samples ON true
-            WHERE e.organization_id=? AND e.deleted=false AND e.status='COMPLETED'
-              AND v.status='COMPLETED'
-              AND t.template_code IN (?,?)
-              AND (t.name ILIKE ? OR e.title ILIKE ? OR e.experiment_no ILIKE ?)
-            GROUP BY tv.id,t.name ORDER BY max(v.created_at) DESC,t.name
-            """, (r,n)->new HistoryDatasetRow(r.getObject("dataset_id",UUID.class),r.getString("dataset_name"),
-                r.getInt("row_count"),instant(r,"updated_at")),org,com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.TEST,
-                com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SYNTHESIS,like,like,like);
+        // The catalog counts completed experiments. Only expand sample JSON for the selected table.
+        return modelingDatasets(org, keyword);
     }
 
     public List<HistoryRecordRow> historyRecords(UUID org, UUID templateVersionId) {
@@ -87,11 +53,11 @@ public class OptimizationRepository {
             JOIN tpl.template t ON t.id=tv.template_id AND t.organization_id=e.organization_id
             WHERE e.organization_id=? AND e.deleted=false AND e.status='COMPLETED' AND v.status='COMPLETED'
               AND v.template_version_id=?
-              AND t.template_code IN (?,?)
+              AND t.template_code = ANY (?)
             ORDER BY v.created_at,e.experiment_no,e.id
             """,(r,n)->new HistoryRecordRow(r.getObject("experiment_id",UUID.class),r.getObject("version_id",UUID.class),
                 r.getString("experiment_no"),r.getString("title"),read(r,"edit_model_jsonb"),instant(r,"created_at")),org,templateVersionId,
-                com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.TEST,com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SYNTHESIS);
+                com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.HISTORY.toArray(String[]::new));
     }
 
     public List<HistoryDatasetRow> modelingDatasets(UUID org, String keyword) {
@@ -103,12 +69,12 @@ public class OptimizationRepository {
             JOIN tpl.template_version tv ON tv.id=v.template_version_id
             JOIN tpl.template t ON t.id=tv.template_id AND t.organization_id=e.organization_id
             WHERE e.organization_id=? AND e.deleted=false AND e.status='COMPLETED'
-              AND v.status='COMPLETED' AND t.template_code IN (?,?)
+              AND v.status='COMPLETED' AND t.template_code = ANY (?)
               AND (t.name ILIKE ? OR e.title ILIKE ? OR e.experiment_no ILIKE ?)
             GROUP BY tv.id,t.name ORDER BY max(v.created_at) DESC,t.name
             """, (r,n)->new HistoryDatasetRow(r.getObject("dataset_id",UUID.class),r.getString("dataset_name"),
-                r.getInt("row_count"),instant(r,"updated_at")),org,com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.TEST,
-                com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SYNTHESIS,like,like,like);
+                r.getInt("row_count"),instant(r,"updated_at")),org,
+                com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.HISTORY.toArray(String[]::new),like,like,like);
     }
 
     public List<HistoryRecordRow> selectedHistoryRecords(UUID org,UUID templateVersionId,List<UUID> ids) {
@@ -126,17 +92,16 @@ public class OptimizationRepository {
     }
 
     public Optional<String> historyDatasetName(UUID org,UUID id) {
-        return jdbc.query("SELECT t.name FROM tpl.template_version tv JOIN tpl.template t ON t.id=tv.template_id WHERE t.organization_id=? AND tv.id=? AND t.template_code IN (?,?)",
-            (r,n)->r.getString(1),org,id,com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.TEST,com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SYNTHESIS).stream().findFirst();
+        return jdbc.query("SELECT t.name FROM tpl.template_version tv JOIN tpl.template t ON t.id=tv.template_id WHERE t.organization_id=? AND tv.id=? AND t.template_code = ANY (?)",
+            (r,n)->r.getString(1),org,id,com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.HISTORY.toArray(String[]::new)).stream().findFirst();
     }
 
     public Optional<String> historyDatasetTemplateCode(UUID org, UUID id) {
         return jdbc.query("""
             SELECT t.template_code FROM tpl.template_version tv JOIN tpl.template t ON t.id=tv.template_id
-            WHERE t.organization_id=? AND tv.id=? AND t.template_code IN (?,?)
+            WHERE t.organization_id=? AND tv.id=? AND t.template_code = ANY (?)
             """, (row, index) -> row.getString(1), org, id,
-            com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.TEST,
-            com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SYNTHESIS).stream().findFirst();
+            com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.HISTORY.toArray(String[]::new)).stream().findFirst();
     }
 
     public MaterialCatalogSnapshot materialCatalog(UUID organizationId) {

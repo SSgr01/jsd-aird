@@ -108,12 +108,42 @@ describe('HistoricalOptimizationWorkbench', () => {
     render(<App><MemoryRouter><HistoricalOptimizationWorkbench /></MemoryRouter></App>)
     fireEvent.click(await screen.findByRole('button', { name: '刷新实验关联' }))
     expect((await screen.findAllByText('实测 − 预测 +2 GU')).length).toBeGreaterThan(0)
-    expect(screen.getByText('2 GU')).toBeInTheDocument()
-    expect(screen.getByText(/1 条同条件正式读数/)).toBeInTheDocument()
     expect(screen.getAllByText('执行条件已调整').length).toBeGreaterThan(0)
     expect(screen.getAllByText('接近搜索边界').length).toBeGreaterThan(0)
     expect(screen.getAllByText('超出历史实测范围').length).toBeGreaterThan(0)
     expect(screen.queryByText(/实测 − 预测 [-−](5|18) GU/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: '结果分析' }))
+    expect(screen.getByText('2 GU')).toBeInTheDocument()
+    expect(screen.getByText(/1 条同条件正式读数/)).toBeInTheDocument()
+  })
+
+  it('filters the Pareto batch and compares each target only under matching conditions', async () => {
+    const objectives = [
+      { code: 'result:gloss', name: '光泽', unit: 'GU', direction: 'MAXIMIZE' },
+      { code: 'result:size', name: '细度（μm）', unit: 'μm', direction: 'MATCH', targetValue: 9, tolerance: 1 },
+    ]
+    const first = { ...completedRun.candidates[0], quality: { pareto: true, compromiseScore: 96 },
+      results: { targets: [...completedRun.candidates[0]!.results.targets,
+        { targetId: 'result:size', result: { value: 10, lower: 8, upper: 12 } }] } }
+    const second = { ...first, id: 'candidate-2', title: '候选方案 2', quality: { pareto: false, compromiseScore: 80 } }
+    api.run.mockResolvedValue({ ...completedRun, frozenRequest: { ...completedRun.frozenRequest, objectives }, candidates: [first, second] })
+    api.loop.mockResolvedValue({ runs: [{ runId: completedRun.id, comparableCount: 2, experiments: [], observations: [
+      { candidateId: first.id, value: 51.1, comparisonStatus: 'COMPARABLE',
+        metrics: { objectiveValues: { 'result:gloss': 51.1, 'result:size': 7 } } },
+      { candidateId: second.id, value: 40, comparisonStatus: 'COMPARABLE',
+        metrics: { inputChanges: { time: {} }, objectiveValues: { 'result:gloss': 40, 'result:size': 15 } } },
+    ] }] })
+    window.history.replaceState({}, '', '/assistant/experiment-optimization?runId=run-1')
+    render(<App><MemoryRouter><HistoricalOptimizationWorkbench /></MemoryRouter></App>)
+    fireEvent.click(await screen.findByRole('button', { name: '刷新实验关联' }, { timeout: 15000 }))
+    expect(await screen.findByText('实测 7 · 偏差 -3', {}, { timeout: 15000 })).toBeInTheDocument()
+    expect(screen.getByText('实测 15 · 条件已调整')).toBeInTheDocument()
+    expect(screen.queryByText('细度（μm）（μm）')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('checkbox', { name: /仅看帕累托方案/ }))
+    expect(screen.queryByText('候选方案 2')).not.toBeInTheDocument()
+    expect(screen.getByText('候选方案 1')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: '结果分析' }))
+    expect(screen.getByText('3', { selector: 'strong' })).toBeInTheDocument()
   })
 
   it('submits a one-time historical surrogate recommendation and shows its diagnostics', async () => {
@@ -123,17 +153,25 @@ describe('HistoricalOptimizationWorkbench', () => {
     })
     render(<App><MemoryRouter><HistoricalOptimizationWorkbench startNew startSurrogate initialSetup={{
       handoffId: 'surrogate-setup', taskTitle: '涂层配方筛选', datasetIds: [dataset.id], xColumns: ['input:temperature'],
+      selectedRowIdsByDataset: { [dataset.id]: dataset.rows.slice(1).map(row => row.id) },
       yColumn: 'result:gloss', direction: 'MAXIMIZE', nominalTarget: {}, roundPolicy: { groupsPerRound: 4 }, recommendationCount: 3,
     }} /></MemoryRouter></App>)
     const generate = await screen.findByRole('button', { name: '生成推荐方案' })
     await waitFor(() => expect(generate).toBeEnabled())
+    expect(screen.getByText('推荐设置')).toBeInTheDocument()
+    expect(screen.queryByText('实验预算')).not.toBeInTheDocument()
     fireEvent.click(generate)
+    fireEvent.click(await screen.findByRole('tab', { name: '结果分析' }))
     expect(await screen.findByText('0.74 GU')).toBeInTheDocument()
     expect(screen.getByText('合并的同条件记录')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '用正式结果优化下一轮' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '涂层配方筛选' })).toBeInTheDocument()
     expect(api.submit.mock.calls[0]?.[0]).toMatchObject({ algorithm: 'HISTORICAL_OLS', candidateCount: 3, taskTitle: '涂层配方筛选' })
     expect(api.submit.mock.calls[0]?.[0]).not.toHaveProperty('roundPolicy')
+    expect(api.submit.mock.calls[0]?.[0]).toMatchObject({
+      selectedRowIdsByDataset: { [dataset.id]: dataset.rows.slice(1).map(row => row.id) },
+      bounds: { 'input:temperature': { minimum: 22, maximum: 34 } },
+    })
   })
 
   it('keeps a failed selection visible and retries only the unread table', async () => {
@@ -181,7 +219,7 @@ describe('HistoricalOptimizationWorkbench', () => {
     fireEvent.click(screen.getByRole('radio', { name: /60°光泽/ }))
     const setRangeButton = screen.getByRole('button', { name: /下一步：设置范围/ })
     expect(setRangeButton).toBeDefined()
-    fireEvent.click(setRangeButton!)
+    fireEvent.click(setRangeButton)
     fireEvent.click(screen.getByRole('button', { name: '开始优化' }))
 
     await waitFor(() => expect(api.submit).toHaveBeenCalledOnce())
@@ -191,10 +229,10 @@ describe('HistoricalOptimizationWorkbench', () => {
       yColumn: 'result:gloss', direction: 'MAXIMIZE',
       xColumns: ['input:temperature', 'input:time'],
     })
-    expect(await screen.findByText('下一轮实验建议')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '候选方案与实验读数' })).toBeInTheDocument()
     expect(screen.getByText('49.1')).toBeInTheDocument()
-    expect(screen.getByText('29.123456')).toBeInTheDocument()
-    expect(screen.getByText('8.54321')).toBeInTheDocument()
+    expect(screen.getByText('29.123')).toBeInTheDocument()
+    expect(screen.getByText('8.543')).toBeInTheDocument()
     expect(screen.queryByText('49.1 GU')).not.toBeInTheDocument()
   })
 
@@ -355,7 +393,7 @@ describe('HistoricalOptimizationWorkbench', () => {
     window.history.replaceState({}, '', '/assistant/experiment-optimization?runId=run-1')
     const view = render(<App><MemoryRouter><HistoricalOptimizationWorkbench /></MemoryRouter></App>)
 
-    await screen.findByText('下一轮实验建议')
+    await screen.findByRole('heading', { name: '候选方案与实验读数' })
     const nextRoundButton = screen.getByRole('button', { name: '用正式结果优化下一轮' })
     expect(nextRoundButton).toBeDisabled()
 
@@ -377,6 +415,8 @@ describe('HistoricalOptimizationWorkbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '用正式结果优化下一轮' }))
     await waitFor(() => expect(api.nextRound).toHaveBeenCalledOnce())
+    await waitFor(() => expect(window.location.search).toBe('?runId=run-2'))
+    fireEvent.click(await screen.findByRole('tab', { name: '结果分析' }))
     await screen.findByText(/使用 9 条实验记录学习/)
     expect(api.nextRound).toHaveBeenCalledWith('run-1', expect.any(String))
     expect(window.location.search).toBe('?runId=run-2')
@@ -385,9 +425,10 @@ describe('HistoricalOptimizationWorkbench', () => {
     localStorage.clear()
     api.run.mockClear()
     render(<App><MemoryRouter><HistoricalOptimizationWorkbench /></MemoryRouter></App>)
+    expect(await screen.findByRole('spinbutton', { name: /候选方案 1待处理读数/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: '结果分析' }))
     await screen.findByText(/使用 9 条实验记录学习/)
     expect(api.run).toHaveBeenCalledWith('run-2')
-    expect(screen.getByRole('spinbutton', { name: /候选方案 1待处理读数/ })).toBeInTheDocument()
   })
 
   it('keeps the setup editable and explains structured data shortage when optimization is rejected', async () => {

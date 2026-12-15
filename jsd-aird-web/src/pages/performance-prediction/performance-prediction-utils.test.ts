@@ -10,9 +10,9 @@ describe('performance prediction input and restore', () => {
     expect(inputError(field, undefined)).toBe('请填写温度'); expect(inputError(field, NaN)).toBe('请输入有效数值')
   })
   it('uses compact precision without rounding small nonzero predictions to zero', () => {
-    expect(formatPredictionNumber(0.000018)).toBe('1.800e-5')
-    expect(formatPredictionNumber(0.12345678)).toBe('0.123457')
-    expect(formatPredictionNumber(80.123456)).toBe('80.1235')
+    expect(formatPredictionNumber(0.000018)).toBe('1.8e-5')
+    expect(formatPredictionNumber(0.12345678)).toBe('0.123')
+    expect(formatPredictionNumber(80.123456)).toBe('80.123')
   })
   it('isolates account drafts and tolerates corrupted saved content', () => {
     localStorage.setItem('org-a:user-a', JSON.stringify({ form: { targets: ['a'], inputs: { TEMPERATURE_C: 28 } } }))

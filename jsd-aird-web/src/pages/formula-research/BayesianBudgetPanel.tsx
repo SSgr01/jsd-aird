@@ -1,4 +1,5 @@
 import { Checkbox, InputNumber, Typography } from 'antd'
+import { formatAnalysisNumber as format } from '@/utils/format-analysis-number'
 import { Link } from 'react-router-dom'
 import type { BayesianRoundBudget, BayesianRoundPolicy, FormalReading, ResearchLoop, ResearchObservation } from '@/services/ai-rnd/optimization-api'
 
@@ -43,7 +44,7 @@ export function BayesianPredictionError({ loop, unit }: { loop: ResearchLoop; un
   const mean = Array.from(errors.values()).reduce((sum, error) => sum + error / errors.size, 0)
   const displayUnit = errorUnit(unit)
   return <Typography.Paragraph type="secondary">
-    本轮平均绝对误差（MAE） <Typography.Text strong>{mean.toLocaleString('zh-CN', { maximumSignificantDigits: 6 })}{displayUnit && ` ${displayUnit}`}</Typography.Text>
+    本轮平均绝对误差（MAE） <Typography.Text strong>{format(mean)}{displayUnit && ` ${displayUnit}`}</Typography.Text>
     {' · '}{errors.size} 条同条件正式读数
   </Typography.Paragraph>
 }
@@ -54,8 +55,8 @@ export function BayesianGroupStatus({ candidateId, loop, unit }: { candidateId: 
   const results = loop.observations.filter(row => row.candidateId === candidateId)
   const comparable = results.find(row => row.comparisonStatus === 'COMPARABLE')
   const link = loop.experiments.find(row => row.candidateId === candidateId)
-  const display = adopted ? `${adopted.value} · 已进入下一轮`
-    : comparable ? `${comparable.value} · 正式可比`
+  const display = adopted ? `${format(adopted.value)} · 已进入下一轮`
+    : comparable ? `${format(comparable.value)} · 正式可比`
       : !link ? '待关联实验'
         : link.status === 'VOIDED' ? '关联实验已作废'
           : link.status !== 'COMPLETED' ? '待实验完成'
@@ -65,7 +66,7 @@ export function BayesianGroupStatus({ candidateId, loop, unit }: { candidateId: 
   return <div>
     {link ? <Link to={link.path}>{display}</Link> : <Typography.Text type="secondary">{display}</Typography.Text>}
     {error !== undefined && <div><Typography.Text type="secondary">
-      实测 − 预测 {error.toLocaleString('zh-CN', { signDisplay: 'exceptZero', maximumSignificantDigits: 6 })}{displayUnit && ` ${displayUnit}`}
+      实测 − 预测 {error > 0 ? '+' : ''}{format(error)}{displayUnit && ` ${displayUnit}`}
     </Typography.Text></div>}
     {comparable && changedCandidateInputs(comparable) && <div><Typography.Text type="secondary">执行条件已调整</Typography.Text></div>}
   </div>
@@ -78,7 +79,7 @@ export function BayesianBudgetFields({ value, disabled, onChange }: {
     <h3>实验预算</h3>
     <div className="history-budget-fields">
       <label>每轮实验组数
-        <InputNumber min={1} max={8} precision={0} value={value.groupsPerRound} disabled={disabled}
+        <InputNumber min={1} max={96} precision={0} value={value.groupsPerRound} disabled={disabled}
           onChange={count => { if (count != null) onChange({ ...value, groupsPerRound: count }) }} />
       </label>
       <label>总实验预算（组）
@@ -122,7 +123,6 @@ export function BayesianBudgetOverview({ budget, policy, loop, groupCount, pendi
         : '下一轮需要至少一条新增正式可比读数')
   const target = budget.targetStatus
   const reading = target?.closestReading
-  const format = (value: number) => value.toLocaleString('zh-CN', { maximumSignificantDigits: 12 })
   return <section className="history-budget-overview" aria-label="本轮与预算">
     <h3>本轮与预算</h3>
     <dl className="history-budget-stats">
@@ -155,7 +155,7 @@ function ReadingList({ title, readings = [] }: { title: string; readings?: Forma
     <summary>{title} · {readings.length} 条</summary>
     {readings.length > 0 ? <ul>{readings.map(row => <li key={readingKey(row)}>
       <Link to={`/experiments/${row.experimentId}`}>{row.sampleKey || '查看实验样品'}</Link>
-      <span>{row.value.toLocaleString('zh-CN', { maximumSignificantDigits: 10 })}</span>
+      <span>{format(row.value)}</span>
     </li>)}</ul> : <p>暂无读数</p>}
   </details>
 }

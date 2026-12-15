@@ -1,4 +1,5 @@
 import { StopOutlined } from '@ant-design/icons'
+import { formatAnalysisNumber as format } from '@/utils/format-analysis-number'
 import { Button, Table, Typography } from 'antd'
 import { Link } from 'react-router-dom'
 import { optimizationRunPath, type BayesianTaskOverview, type BayesianTaskRound } from '@/services/ai-rnd/optimization-task-api'
@@ -19,7 +20,6 @@ export function BayesianTaskRounds({ task, selectedRunId, onEnd }: {
 }) {
   const current = task.rounds.find(round => round.runId === task.currentRunId)
   const target = task.unit ? `${task.targetName}（${task.unit}）` : task.targetName
-  const format = (value?: number) => value == null ? '—' : value.toLocaleString('zh-CN', { maximumSignificantDigits: 8 })
   return <section className="history-rounds" aria-label="贝叶斯任务轮次">
     <header className="history-rounds-header">
       <div><h2>{task.title}</h2>

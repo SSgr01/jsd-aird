@@ -16,6 +16,17 @@ public interface FileStorageFacade {
 
     StoredFile open(UUID organizationId, UUID fileId);
 
+    record Slice(long offset, long length) {}
+    interface Selection {
+        // A null slice means the caller already completed a response without a body.
+        Slice select(String hash, long size, String name);
+    }
+
+    default Optional<StoredFile> openIfChanged(UUID organizationId, UUID fileId,
+            Selection selection) {
+        return Optional.of(open(organizationId, fileId));
+    }
+
     default Optional<String> presignedUrl(UUID organizationId, UUID fileId, Duration expiry) {
         return Optional.empty();
     }

@@ -112,6 +112,8 @@ class KnowledgeRetrievalBudgetTest {
             .thenThrow(new org.springframework.dao.QueryTimeoutException("statement timed out"));
         var result=service(Runnable::run).recall(request());
         assertThat(result.trace().fallbacks()).contains("BM25_TIMEOUT");
+        assertThat(result.trace().timings()).containsKeys("bm25PoolAcquireUs", "bm25SqlExecuteUs", "bm25ResultReadUs");
+        assertThat(com.jsd.aird.shared.observability.QueryPhases.current()).isNull();
         verify(repository,never()).fullTextSearch(any(),anyString(),anyBoolean(),anyList(),anyInt());
     }
 

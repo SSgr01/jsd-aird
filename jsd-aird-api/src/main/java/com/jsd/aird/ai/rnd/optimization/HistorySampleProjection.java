@@ -110,7 +110,7 @@ public final class HistorySampleProjection {
                     if (massPercent && "MASS_PERCENT".equals(basis) && Set.of("", "%", "PERCENT").contains(unit))
                         unit = "%";
                     if(!formula&&item.path("valueStatus").asText().matches("NOT_MEASURED|NOT_APPLICABLE"))continue;
-                    if(!formula&&item.path("parseStatus").asText().matches("LIMIT|RANGE|CONFLICT"))continue;
+                    if(item.path("reviewRequired").asBoolean() || item.path("parseStatus").asText().matches("LIMIT|RANGE|CONFLICT|ESTIMATED|MULTIPLE"))continue;
                     if(!formula&&!item.has("direction")&&item.path("value").isNumber()&&"EXACT".equals(item.path("parseStatus").asText()))raw=item.path("value");
                     if(unit.isBlank()&&snapshotPercentage(model,item))unit="%";
                     if(unit.isBlank())unit=MeasurementValueParser.inferredUnit(raw.asText());

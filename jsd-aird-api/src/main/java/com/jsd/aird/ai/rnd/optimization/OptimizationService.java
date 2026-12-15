@@ -168,7 +168,7 @@ public class OptimizationService {
         var tests = new ArrayList<JsonNode>();
         for (int i=0;i<ids.size();i++) {
             var code=repository.historyDatasetTemplateCode(org,ids.get(i)).orElseThrow(()->validation("所选数据表已变化"));
-            if (com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SYNTHESIS.equals(code)) synthesis.add(sources.get(i));
+            if (com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.isSynthesis(code)) synthesis.add(sources.get(i));
             else tests.add(sources.get(i));
         }
         if (synthesis.isEmpty()||tests.isEmpty()) throw validation("样品配对需要同时选择合成实验和测试实验");
@@ -442,10 +442,32 @@ public class OptimizationService {
         for(var sourceId:datasetIds){var ids=selectedIdsByDataset.putArray(sourceId.toString());for(var row:selectedRows)if(sourceId.toString().equals(row.path("sourceDatasetId").asText(datasetId.toString())))ids.add(row.path("id").asText());}
         var columns=new LinkedHashMap<String,JsonNode>();dataset.path("columns").forEach(column->columns.put(column.path("code").asText(),column));
         var knownMaterialIds=repository.materialCatalog(actor.organizationId()).validIds();
-        var ratioColumns=columns.values().stream().filter(column->"MATERIAL_RATIO".equals(column.path("semanticType").asText())).toList();
+        var localMaterials = useFrozenRows ? previous.request().path("materialCodes") : body.path("materialCodes");
+        var localCodes = new LinkedHashSet<String>();
+        if (localMaterials.isArray() && !localMaterials.isEmpty()) {
+            if (datasetIds.size()!=1) throw validation("按原料编号优化时请只选择一张数据表");
+            for (var material : localMaterials) {
+                var column = columns.get(material.asText());
+                if (!(column instanceof ObjectNode field) || !"NUMERIC".equals(field.path("kind").asText())
+                        || !localCodes.add(material.asText()) || field.path("name").asText().isBlank())
+                    throw validation("原料列无效或重复，请重新选择");
+                if ("RESEARCH_TABLE".equals(dataset.path("sourceType").asText())) {
+                    var unit = field.path("unit").asText();
+                    if (!"%".equals(unit) && !"g".equalsIgnoreCase(unit)) throw validation("请在原料列表头注明 g 或 %");
+                    field.put("semanticType", "%".equals(unit) ? "MATERIAL_RATIO" : "MATERIAL_AMOUNT")
+                         .put("compositionBasis", "%".equals(unit) ? "MASS_PERCENT" : "MASS_AMOUNT");
+                } else if (!Set.of("MATERIAL_RATIO","MATERIAL_AMOUNT").contains(field.path("semanticType").asText())
+                        || !"UNMAPPED".equals(field.path("mappingStatus").asText())) {
+                    throw validation("请选择当前实验表内的原料编号列");
+                }
+            }
+        }
         var materialColumns=columns.values().stream().filter(column->Set.of("MATERIAL_RATIO","MATERIAL_AMOUNT").contains(column.path("semanticType").asText())).toList();
-        var formulaCodes=columns.values().stream().filter(column->mappedFormulaColumn(column,knownMaterialIds)).map(column->column.path("code").asText()).toList();
+        var formulaCodes=columns.values().stream().filter(column->mappedFormulaColumn(column,knownMaterialIds)
+                || localCodes.contains(column.path("code").asText())).map(column->column.path("code").asText()).toList();
         var requestedX=body.path("xColumns").deepCopy();var targetCode=body.path("yColumn").asText();
+        var ratioColumns=materialColumns.stream().filter(c->formulaCodes.contains(c.path("code").asText())
+                && "MATERIAL_RATIO".equals(c.path("semanticType").asText())).toList();
         if(requestedX.isArray()&&java.util.stream.StreamSupport.stream(requestedX.spliterator(),false).anyMatch(x->formulaCodes.contains(x.asText()))) {
             var requestedCodes=new LinkedHashSet<String>();requestedX.forEach(x->requestedCodes.add(x.asText()));
             for(var column:columns.values())if(mappedFormulaColumn(column,knownMaterialIds)&&!requestedCodes.contains(column.path("code").asText())) {
@@ -458,13 +480,19 @@ public class OptimizationService {
         for(var selected:requestedX) {
             var column=columns.get(selected.asText());
             if(column!=null&&Set.of("MATERIAL_RATIO","MATERIAL_AMOUNT").contains(column.path("semanticType").asText())
-                    &&!mappedFormulaColumn(column,knownMaterialIds))
+                    &&!formulaCodes.contains(selected.asText()))
                 throw validation("材料“"+column.path("name").asText(selected.asText())+"”的身份尚未确认，请补充材料编号后再优化");
         }
         boolean formulaSelected=false;
         for(var selected:requestedX)if(formulaCodes.contains(selected.asText())){formulaSelected=true;break;}
-        if(formulaSelected&&materialColumns.stream().anyMatch(column->!mappedFormulaColumn(column,knownMaterialIds)))
+        if (!localCodes.isEmpty() && (!formulaSelected || formulaCodes.size()<2))
+            throw validation("配方优化至少需要两列原料");
+        if(formulaSelected&&materialColumns.stream().anyMatch(column->!formulaCodes.contains(column.path("code").asText())
+                && selectedRows.stream().anyMatch(row->row.path("values").hasNonNull(column.path("code").asText()))))
             throw validation("配方中有材料身份尚未确认，请补充材料编号后再优化");
+        if(formulaSelected && !ratioColumns.isEmpty() && materialColumns.stream().anyMatch(c ->
+                formulaCodes.contains(c.path("code").asText()) && "MATERIAL_AMOUNT".equals(c.path("semanticType").asText())))
+            throw validation("同一配方不能混用克数和百分比");
         if(!columns.containsKey(targetCode)||!"NUMERIC".equals(columns.get(targetCode).path("kind").asText()))throw validation("Y 指标需要是有数值记录的实验结果列");
         var featureNodes=json.createArrayNode();var featureCodes=new LinkedHashSet<String>();
         for(var selected:requestedX){
@@ -551,13 +579,42 @@ public class OptimizationService {
         }
         if(!adjustable)throw validation("当前范围与配方总量约束没有留下可调整空间，请调整因素范围");
 
+        var objectives = json.createArrayNode();
+        var goalCodes = new LinkedHashSet<String>();
+        var extras = useFrozenRows ? previous.request().path("objectives") : body.path("additionalTargets");
+        if (extras.isArray() && !extras.isEmpty()) {
+            var goals = new ArrayList<JsonNode>();
+            if (!useFrozenRows) goals.add(body);
+            extras.forEach(goals::add);
+            for (var goal : goals) {
+                var code = goal == body ? targetCode : goal.path("code").asText();
+                var col = columns.get(code);
+                var sense = goal.path("direction").asText();
+                if (!goalCodes.add(code) || featureCodes.contains(code) || col == null || !"NUMERIC".equals(col.path("kind").asText())
+                        || !Set.of("MAXIMIZE","MINIMIZE","MATCH").contains(sense))
+                    throw validation("请为每个目标选择不同的数值字段和优化方向，不能与因素重复");
+                var item = objectives.addObject().put("code",code).put("name",col.path("name").asText(code))
+                        .put("unit",col.path("unit").asText()).put("direction",sense);
+                var weight = goal.path(goal == body ? "targetWeight" : "weight");
+                if (!weight.isMissingNode() && (!weight.isNumber() || !Double.isFinite(weight.asDouble())
+                        || weight.asDouble() <= 0 || weight.asDouble() > 1000))
+                    throw validation("目标权重须大于 0 且不超过 1000");
+                item.put("weight",weight.asDouble(1));
+                if (isNonNegativeCountUnit(col.path("unit").asText())) item.put("nonNegative",true);
+                var range = NominalTarget.from(goal);
+                if (range != null) item.put("targetValue",range.value()).put("tolerance",range.tolerance());
+            }
+        }
         var rows=json.createArrayNode();
         if (useFrozenRows) {
-            supplementalRows.forEach(row -> appendHistoryRow(rows, row, targetCode, featureNodes));
+            supplementalRows.forEach(row -> appendHistoryRow(rows, row, targetCode, featureNodes, goalCodes));
         } else {
-            selectedRows.forEach(row -> appendHistoryRow(rows, row.path("values"), targetCode, featureNodes));
+            selectedRows.forEach(row -> appendHistoryRow(rows, row.path("values"), targetCode, featureNodes, goalCodes));
         }
         if(rows.size()<4)throw validation("所选 X/Y 组合只有"+rows.size()+"条完整记录，至少需要4条");
+        for (var code : goalCodes) if (java.util.stream.StreamSupport.stream(rows.spliterator(),false)
+                .map(r -> r.path(code).asDouble()).distinct().limit(2).count()<2)
+            throw validation("目标“"+columns.get(code).path("name").asText()+"”的历史值没有变化");
         var outcomes=new HashSet<Double>();rows.forEach(row -> outcomes.add(row.path(targetCode).asDouble()));
         if(outcomes.size()<2)throw validation("所选记录的Y结果未变化，无法学习改进方向，请补充不同结果的记录");
         var direction=body.path("direction").asText("MAXIMIZE");
@@ -589,6 +646,7 @@ public class OptimizationService {
                 .put("datasetName",dataset.path("name").asText()).put("target",targetCode)
                 .put("targetName",columns.get(targetCode).path("name").asText(targetCode)).put("direction",direction)
                 .put("candidateCount",candidateCount).put("selectedRowCount",selectedRows.size());
+        if (!objectives.isEmpty()) request.set("objectives",objectives);
         if (!taskTitle.isEmpty()) request.put("taskTitle", taskTitle);
         if (isHistoricalSurrogate(body)) request.put("algorithm", "HISTORICAL_OLS");
         if (nominal != null) {
@@ -609,6 +667,7 @@ public class OptimizationService {
         request.put("projectionVersion",dataset.path("projectionVersion").asInt(HistorySampleProjection.VERSION));
         request.set("features",featureNodes);request.set("rows",rows);request.set("columns",dataset.path("columns").deepCopy());
         if(amountTotal!=null)request.put("formulaTotal",amountTotal);
+        if (!localCodes.isEmpty()) request.set("materialCodes", json.valueToTree(localCodes));
         if(useFrozenRows) {
             request.put("parentRunId",previous.id().toString());
             request.set("priorConditions", json.valueToTree(repository.priorHistoricalConditions(
@@ -624,7 +683,7 @@ public class OptimizationService {
             var anchorSample=selectedRows.stream().filter(row->row.path("versionId").asText().equals(anchor.versionId().toString())
                 &&row.path("values").path(targetCode).isNumber()&&featureCodes.stream().allMatch(code->row.path("values").hasNonNull(code))).findFirst().orElseThrow();
             anchorSample.path("values").properties().forEach(entry->{
-                if(entry.getKey().startsWith("process:")&&!featureCodes.contains(entry.getKey())&&!targetCode.equals(entry.getKey()))
+                if(entry.getKey().startsWith("process:")&&!featureCodes.contains(entry.getKey())&&!targetCode.equals(entry.getKey())&&!goalCodes.contains(entry.getKey()))
                     context.set(entry.getKey(),entry.getValue());
             });
             if(rawMaterials!=null)request.set("materialDossiers",rawMaterials.snapshot(dataset.path("columns")));
@@ -652,9 +711,11 @@ public class OptimizationService {
         return new OptimizationAccepted(runId,jobId,"QUEUED",Map.of(),1000);
     }
 
-    private void appendHistoryRow(ArrayNode rows,JsonNode source,String targetCode,ArrayNode features){
+    private void appendHistoryRow(ArrayNode rows,JsonNode source,String targetCode,ArrayNode features,Set<String> goals){
+        if (goals.stream().anyMatch(code -> !source.path(code).isNumber())) return;
         if (!BayesianRoundBudget.complete(source, targetCode, features)) return;
         var point = rows.addObject().put(targetCode, source.path(targetCode).asDouble());
+        for (var code : goals) point.set(code, source.path(code));
         for (var feature : features) {
             var code = feature.path("code").asText();
             point.set(code, source.path(code).deepCopy());
@@ -771,6 +832,27 @@ public class OptimizationService {
                 quality.put("expectedImprovement",proposal.path("expectedImprovement").asDouble());
             }
             target.set("result",prediction);
+            if (run.request().has("objectives")) {
+                var goals = run.request().path("objectives");
+                var outputs = proposal.path("predictions");
+                if (outputs.size() != goals.size() || !proposal.has("compromiseScore")) throw validation("计算结果缺少目标预测");
+                var targets = result.putArray("targets");
+                for (int i=0;i<goals.size();i++) {
+                    var goal=goals.get(i);var output=outputs.get(i);
+                    if (!goal.path("code").equals(output.path("code")) || !output.path("value").isNumber())
+                        throw validation("计算结果的指标不匹配");
+                    var value=output.path("value").asDouble();
+                    var p=targets.addObject().put("targetId",goal.path("code").asText()).put("targetName",goal.path("name").asText())
+                            .put("status","SUCCEEDED").putObject("result").put("resultType","CONTINUOUS").put("value",value)
+                            .put("unit",goal.path("unit").asText());
+                    if (surrogate) p.put("mae",output.path("mae").asDouble());
+                    else {
+                        double width=1.96*output.path("uncertainty").asDouble();
+                        p.put("lower",value-width).put("upper",value+width);
+                    }
+                }
+                quality.put("pareto",proposal.path("pareto").asBoolean()).put("compromiseScore",proposal.path("compromiseScore").asDouble());
+            }
             var evidence=json.createObjectNode().put("algorithm",surrogate ? "Ordinary Least Squares" : "Gaussian Process + Expected Improvement")
                     .put("trainingRowCount",response.path("searchEvidence").path("trainingRowCount").asInt());
             var hash=hashing.hash(values);

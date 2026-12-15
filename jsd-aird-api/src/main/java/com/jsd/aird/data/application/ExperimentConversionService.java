@@ -47,11 +47,9 @@ public class ExperimentConversionService implements com.jsd.aird.data.api.Experi
         require("create"); require("view");
         var actor=ActorContext.required();
         var template=templates.getPublished(actor.organizationId(),templateId);
-        var kind=switch(template.templateCode()) {
-            case "EXP_TEST_UNIFIED" -> "test";
-            case "EXP_SYNTHESIS_UNIFIED" -> "synthesis";
-            default -> throw invalid("专家转换仅支持公司测试实验和合成实验标准模板");
-        };
+        if(!com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.contains(template.templateCode()))
+            throw invalid("专家转换仅支持公司测试实验和合成实验标准模板");
+        var kind=com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.isSynthesis(template.templateCode())?"synthesis":"test";
         if(template.importContractVersion()!=9) throw invalid("请选择已发布的实验模板");
         if(categoryId!=null)experiments.requireActiveCategory(actor.organizationId(),categoryId);
         var owned=jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM ops.file_object WHERE organization_id=? AND id=? AND created_by=? AND status IN ('STAGED','ACTIVE'))",
@@ -127,7 +125,10 @@ public class ExperimentConversionService implements com.jsd.aird.data.api.Experi
                 throw new ApiException(ApiErrorCode.IDEMPOTENCY_CONFLICT,"已有转换结果，请在核对工作台修正");
             return task;
         }
+        attachTemplate(task);
         validateResult(task,plan,report,resultSha);
+        if(task.hasNonNull("templateCode"))
+            templates.prepareImport(ActorContext.required().organizationId(),uuid(task,"templateVersionId"),resultFileId);
         ((ObjectNode)report).put("human_review","pending");
         var job = imports.createExperimentConversionResult(new DataImportService.CreateCommand(
                 resultFileId, uuid(task, "templateVersionId"), null, task.path("duplicateOverride").asBoolean(),
@@ -138,7 +139,28 @@ public class ExperimentConversionService implements com.jsd.aird.data.api.Experi
         return get(id,false);
     }
 
+    @Override
+    public ObjectNode sourceTask(UUID id) {
+        var task=get(id,false);
+        attachTemplate(task);
+        return task;
+    }
+
+    private void attachTemplate(ObjectNode task) {
+        var version=templates.getExperimentTemplateVersion(ActorContext.required().organizationId(),uuid(task,"templateVersionId"));
+        if(!com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.specialized(version.templateCode()))return;
+        var bytes=new com.jsd.aird.shared.office.SnapshotWorkbookExporter(json).conversionBlank(version.snapshot(),version.versionId().toString());
+        try {
+            task.put("templateCode",version.templateCode()).put("templateVersion",version.versionNo())
+                .put("templateSha256",java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)))
+                .put("templateBase64",java.util.Base64.getEncoder().encodeToString(bytes));
+        } catch(java.security.NoSuchAlgorithmException e) {throw new IllegalStateException(e);}
+    }
+
     public static void validateResult(JsonNode task, JsonNode plan, JsonNode report, String resultSha) {
+        if(task.hasNonNull("templateSha256"))for(var document:List.of(plan,report))
+            if(!task.path("templateSha256").equals(document.path("template_sha256")))
+                throw invalid("转换模板与任务指定版本不符，请使用该任务的标准模板重新转换");
         if(!task.path("sourceSha256").asText().equals(plan.path("source_sha256").asText()) ||
                 !task.path("kind").asText().equals(plan.path("kind").asText())) throw invalid("映射计划与原件或分类不匹配");
         if(!task.path("sourceSha256").asText().equals(report.path("source_sha256").asText()) ||

@@ -190,7 +190,7 @@ public class KnowledgeGovernanceService {
         return saved;
     }
 
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public IndexBuildView publish(UUID documentId, UUID versionId, UUID reviewRevisionId,
                                   int lockVersion, UUID basePublicationId, boolean authorizeAi) {
         var actor = ActorContext.required();
@@ -215,17 +215,27 @@ public class KnowledgeGovernanceService {
         var confirmedText = projection.confirmedText();
         if (StringUtils.hasText(tableText)) confirmedText = StringUtils.hasText(confirmedText)
                 ? confirmedText + "\n\n" + tableText : tableText;
-        if (!governance.reservePublication(actor.organizationId(), documentId, versionId, reviewRevisionId,
-                lockVersion, basePublicationId, confirmedText)) {
-            optimisticConflict(documentId, versionId);
-        }
-        knowledge.markIndexStale(actor.organizationId(), documentId, versionId, reviewRevisionId);
-        enqueueIndex(actor.organizationId(), actor.userId(), documentId, versionId, reviewRevisionId, lockVersion,
-                authorizeAi, "FAILED".equals(review.reviewRevision().status()));
-        audit(actor.organizationId(), actor.userId(), "KB_PUBLICATION_INDEX_QUEUED", documentId,
-                objectMapper.createObjectNode().put("versionId", versionId.toString())
-                        .put("reviewRevisionId", reviewRevisionId.toString()));
-        return new IndexBuildView(documentId, versionId, reviewRevisionId, "BUILDING");
+        // Projection and immutable-source I/O can outlive the database transaction
+        // budget. Only reserve the reviewed version and enqueue its job atomically.
+        var publicationText = confirmedText;
+        return itemTransaction.execute(ignored -> {
+            workspaceReviews.requireApproved("KNOWLEDGE_VERSION", versionId);
+            if (authorizeAi) {
+                authorization.require(new PermissionCheck(actor.organizationId(), actor.userId(), "ai.external",
+                        "KNOWLEDGE", documentId, "WRITE"));
+            }
+            if (!governance.reservePublication(actor.organizationId(), documentId, versionId, reviewRevisionId,
+                    lockVersion, basePublicationId, publicationText)) {
+                optimisticConflict(documentId, versionId);
+            }
+            knowledge.markIndexStale(actor.organizationId(), documentId, versionId, reviewRevisionId);
+            enqueueIndex(actor.organizationId(), actor.userId(), documentId, versionId, reviewRevisionId, lockVersion,
+                    authorizeAi, "FAILED".equals(review.reviewRevision().status()));
+            audit(actor.organizationId(), actor.userId(), "KB_PUBLICATION_INDEX_QUEUED", documentId,
+                    objectMapper.createObjectNode().put("versionId", versionId.toString())
+                            .put("reviewRevisionId", reviewRevisionId.toString()));
+            return new IndexBuildView(documentId, versionId, reviewRevisionId, "BUILDING");
+        });
     }
 
     public IndexBuildView rebuildPublishedIndex(UUID documentId) {

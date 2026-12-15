@@ -1,0 +1,52 @@
+{
+  "search": [
+    {
+      "id": "title",
+      "query": "REPLACE_已发布文章的完整题名",
+      "relevant_documents": ["REPLACE_文章document_id"]
+    },
+    {
+      "id": "book-interior",
+      "query": "REPLACE_大书中段章节的特征短句或术语",
+      "relevant_documents": ["REPLACE_大书document_id"],
+      "evidence_groups": [
+        {
+          "alternatives": [
+            {
+              "document_id": "REPLACE_大书document_id",
+              "version_id": "REPLACE_大书已发布version_id",
+              "text": "REPLACE_连续原文证据，由人工在原件标注"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "no-match",
+      "query": "REPLACE_已核实库中不存在的标识符"
+    }
+  ],
+  "kb_workbench": [
+    {
+      "id": "book-discovery",
+      "question": "只在我有权限的企业知识库搜索 REPLACE_主题或书内术语。找到最相关的资料后读原文，回答 REPLACE_一个可核查的问题 并给出处、页码或章节。不要联网，不要新建或保存业务记录。"
+    }
+  ],
+  "literature": [
+    {
+      "id": "compare-two-sources",
+      "question": "只用已授权企业知识库，比较 REPLACE_两个真实题名 对 REPLACE_共同指标 的测量方法、样品条件、结果与限制。逐项给出原文引用，条件不同请明确指出。只在本轮回答，不要联网、下载或保存业务报告。",
+      "documents": [
+        {"document_id": "REPLACE_文献A的document_id", "publication_id": "REPLACE_文献A的publication_id"},
+        {"document_id": "REPLACE_文献B的document_id", "publication_id": "REPLACE_文献B的publication_id"}
+      ]
+    }
+  ],
+  "optimization": [
+    {
+      "id": "existing-task-audit",
+      "pack_ids": ["core", "business-data", "literature"],
+      "question": "核对实验优化中已有的 REPLACE_唯一任务名。读取任务绑定的数据版本、因素、目标和单位，按任务的方法核对已有实测与候选值，指出下一步验证依据并给出任务链接。只读已有数据，不创建任务、不发起计算、不保存。"
+    }
+  ]
+}

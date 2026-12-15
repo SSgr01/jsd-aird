@@ -49,7 +49,14 @@ public class OptimizationTaskService {
     record Page(List<Summary> items, Integer nextOffset) {}
     record Task(UUID id, String title, Method method, Status status, Definition definition, List<Row> matrix,
                 List<Observation> observations, Analysis analysis, TaguchiDesign.Robustness robustness, UUID experimentId, boolean archived,
-                long revision, Instant updatedAt) {}
+                long revision, Instant updatedAt, DesignRanking.Result multiObjective) {
+        Task(UUID id, String title, Method method, Status status, Definition definition, List<Row> matrix,
+             List<Observation> observations, Analysis analysis, TaguchiDesign.Robustness robustness, UUID experimentId,
+             boolean archived, long revision, Instant updatedAt) {
+            this(id, title, method, status, definition, matrix, observations, analysis, robustness, experimentId,
+                    archived, revision, updatedAt, definition == null ? null : DesignRanking.analyze(definition, matrix, observations));
+        }
+    }
     record Create(UUID id, String title, Method method) {}
     record SaveDefinition(long revision, String title, Definition definition, boolean generate) {}
     record SaveObservations(long revision, List<Observation> observations) {}
@@ -243,7 +250,7 @@ public class OptimizationTaskService {
                 ? dataset.path("sourceVersion").asText() : BusinessViews.hash(dataset.toString());
         var pinned = new SourceSelection(source.datasetId(), sourceVersion,
                 dataset.path("name").asText(), source.factorCodes(), source.targetCode(), List.copyOf(versions));
-        return new Definition(definition.arrayType(), definition.factors(), definition.target(), definition.repetitions(), pinned);
+        return new Definition(definition.arrayType(), definition.factors(), definition.target(), definition.repetitions(), pinned, definition.additionalTargets());
     }
 
     private Task writeDefinition(UUID id, SaveDefinition request, String title, Definition definition) {
@@ -278,7 +285,7 @@ public class OptimizationTaskService {
         if (task.status() == Status.DRAFT || task.status() == Status.COMPLETED) {
             throw conflict("当前任务状态无法保存实测");
         }
-        var observations = normalizeObservations(task.matrix(), request.observations());
+        var observations = normalizeObservations(task.matrix(), request.observations(), task.definition().targets().subList(1, task.definition().targets().size()));
         var changes = observationChanges(task, observations);
         if (changes.isEmpty()) return task;
         jdbc.update("""
@@ -302,7 +309,7 @@ public class OptimizationTaskService {
             case RESTORE -> archived = false;
             case COMPLETE -> {
                 if (archived || (status != Status.IN_PROGRESS && status != Status.GENERATED)
-                        || task.analysis().measured() != task.matrix().size()) {
+                        || (task.multiObjective() == null ? task.analysis().measured() : task.multiObjective().experiments().size()) != task.matrix().size()) {
                     throw conflict("请保存各组实测结果后结束任务");
                 }
                 status = Status.COMPLETED;
@@ -362,6 +369,7 @@ public class OptimizationTaskService {
             var next = after.getOrDefault(group, empty);
             addChange(changes, "actualSettings", group, previous.actualSettings(), next.actualSettings());
             addChange(changes, "value", group, previous.value(), next.value());
+            addChange(changes, "additionalValues", group, previous.additionalValues(), next.additionalValues());
             addChange(changes, "deviation", group, previous.deviation(), next.deviation());
             addChange(changes, "note", group, previous.note(), next.note());
         }
@@ -481,7 +489,7 @@ public class OptimizationTaskService {
                     definition, matrix, observations, analyze(definition, matrix, observations),
                     method == Method.TAGUCHI ? TaguchiDesign.analyze(definition, matrix, observations) : null,
                     row.getObject("experiment_id", UUID.class), row.getBoolean("archived"), row.getLong("revision"),
-                    row.getTimestamp("updated_at").toInstant());
+                    row.getTimestamp("updated_at").toInstant(), DesignRanking.analyze(definition, matrix, observations));
         } catch (com.fasterxml.jackson.core.JsonProcessingException error) {
             throw new SQLException("Invalid orthogonal optimization task data", error);
         }

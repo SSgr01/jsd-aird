@@ -33,7 +33,12 @@ vi.mock('@/utils/uuid', async importOriginal => {
   const original = await importOriginal<typeof UuidModule>();
   return { generateUUID: vi.fn(original.generateUUID) };
 });
-vi.mock('@/components/project-relations/ProjectRelationPicker', () => ({ ProjectRelationPicker: () => null }));
+vi.mock('@/components/project-relations/ProjectRelationPicker', () => ({
+  ProjectRelationPicker: ({ onChange }: { onChange: (rows: { projectId: string; stageId?: string; taskId?: string }[]) => void }) => <>
+    <button onClick={() => onChange([{ projectId: '' }])}>添加项目关系</button>
+    <button onClick={() => onChange([{ projectId: 'p', stageId: 's', taskId: 't' }])}>关联任务</button>
+  </>,
+}));
 vi.mock('@/components/upload-workspace', () => ({
   UploadWorkspace: (props: ComponentProps<typeof UploadWorkspace>) => <div>
     {props.classification}
@@ -73,6 +78,23 @@ async function prepare(mode = '按模板导入') {
   if (mode !== '按模板导入') fireEvent.click(screen.getByRole('radio', { name: mode }));
   fireEvent.click(screen.getByRole('button', { name: '选择文件' }));
 }
+
+it.each([
+  { action: '添加项目关系', expected: [] },
+  { action: '关联任务', expected: [{ projectId: 'p', stageId: 's', taskId: 't' }] },
+])('only submits selected project relations after $action', async ({ action, expected }) => {
+  await prepare();
+  fireEvent.click(screen.getByRole('button', { name: action }));
+  fireEvent.click(screen.getByRole('button', { name: '开始上传' }));
+  await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ projectRelations: expected })));
+});
+
+it('ignores an empty project row for content-only uploads', async () => {
+  await prepare('无模板导入');
+  fireEvent.click(screen.getByRole('button', { name: '添加项目关系' }));
+  fireEvent.click(screen.getByRole('button', { name: '开始上传' }));
+  await waitFor(() => expect(api.importFile).toHaveBeenCalledWith(expect.objectContaining({ projectId: undefined })));
+});
 
 it('submits experimental files on LAN HTTP without crypto.randomUUID', async () => {
   vi.stubGlobal('crypto', { getRandomValues: cryptoApi.getRandomValues.bind(cryptoApi) });

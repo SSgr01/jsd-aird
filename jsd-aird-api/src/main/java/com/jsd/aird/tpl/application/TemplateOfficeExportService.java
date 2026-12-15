@@ -104,6 +104,11 @@ public class TemplateOfficeExportService {
         var workspace = repository.findWorkspace(ActorContext.required().organizationId(), versionId)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "模板版本不存在"));
         if (!requested.equals(workspace.status().name())) throw new ApiException(ApiErrorCode.NOT_FOUND, "请求的模板版本状态不存在");
+        if (com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SYNTHESIS.equals(workspace.templateCode())
+                && repository.findPublishedDataTemplates(ActorContext.required().organizationId()).stream()
+                .map(TemplateRepository.TemplateListItem::templateCode).collect(java.util.stream.Collectors.toSet())
+                .containsAll(com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.INITIAL_CODES))
+            throw new ApiException(ApiErrorCode.NOT_FOUND,"通用合成模板已停用，请下载对应的合成实验模板");
         return workspace;
     }
 

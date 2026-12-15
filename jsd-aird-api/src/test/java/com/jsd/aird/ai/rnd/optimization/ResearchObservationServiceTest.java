@@ -3,10 +3,20 @@ package com.jsd.aird.ai.rnd.optimization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
+import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ResearchObservationServiceTest {
     private final ObjectMapper json=new ObjectMapper();
+    @Test void standaloneRowsUseTheirTableVersionWithoutAnExperiment() {
+        var service = new ResearchObservationService(null, null, null, json, null);
+        var org = UUID.randomUUID();
+        var table = UUID.randomUUID().toString();
+        var sample = row().put("sourceTableId", table).put("versionId", table);
+        assertThat(service.currentSource(org, sample)).isTrue();
+        assertThat(service.currentSource(org, sample.put("versionId", UUID.randomUUID().toString()))).isFalse();
+        assertThat(service.currentSource(org, sample.put("sourceTableId", "").put("versionId", ""))).isFalse();
+    }
     private ObjectNode request() {
         var r=json.createObjectNode().put("target","gloss");
         r.putArray("features").addObject().put("code","resin").put("kind","NUMERIC");

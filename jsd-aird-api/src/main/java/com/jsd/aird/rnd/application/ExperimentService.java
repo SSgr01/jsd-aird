@@ -334,7 +334,11 @@ public class ExperimentService {
         if(!confirmingData && !contentOnly && com.jsd.aird.shared.lab.LabWorkbook.supported(current.templateSnapshot())) {
             var working=ExperimentWorkbookPreparation.prepare(json,templates,actor.organizationId(),current.templateVersionId(),
                     current.templateSnapshot(),model.path("documentSnapshot"),id);
-            model=com.jsd.aird.shared.lab.LabWorkbook.extract(json,working,model,id.toString());
+            var reviews=new com.jsd.aird.shared.lab.LabNumericReviews(current.editModel(),
+                    command.editModel().path("numericReviewRequests"),actor.userId().toString());
+            model.remove("numericReviewRequests");
+            model=com.jsd.aird.shared.lab.LabWorkbook.extract(json,working,model,id.toString(),reviews);
+            reviews.validate();
         }
         if(!confirmingData && com.jsd.aird.shared.excel.WorkbookStructure.instance(model.path("documentSnapshot")).isObject())
             model=com.jsd.aird.shared.excel.WorkbookStructure.project(json,model.path("documentSnapshot"),model);
@@ -369,6 +373,7 @@ public class ExperimentService {
                     || importReviewMatches(previous, current.editModel().path("documentSnapshot"))
                     && com.jsd.aird.shared.excel.WorkbookReviewContent.equivalent(json,
                             current.editModel().path("documentSnapshot"),model.path("documentSnapshot"));
+            if(!command.editModel().path("numericReviewRequests").isEmpty())unchanged=false;
             marker.put("confirmed", unchanged);
             if (unchanged) {
                 marker.put("confirmedRevision", revision + 1);
@@ -452,6 +457,7 @@ public class ExperimentService {
 
     public Detail confirmTemplateData(UUID id, long revision) {
         var current = detail(id);
+        requireQuantities(current.editModel());
         if (current.summary().revision() != revision) throw validation("实验版本已变化，请刷新后确认数据");
         if(current.editModel().path("templateInstance").path("issues").size()>0)throw validation("配方或字段仍有待确认内容，请修正后确认数据");
         if ("EXCEL_IMPORT".equals(current.summary().sourceType()) || isTemplateImport(current)) {
@@ -716,8 +722,14 @@ public class ExperimentService {
         repository.delete(actor.organizationId(), id, revision, actor.userId(), actor.username());
     }
 
+    private void requireQuantities(JsonNode model) {
+        for(var entry:model.path("formulaItems"))if(entry.path("reviewRequired").asBoolean())
+            throw validation("请在数值识别中确认配方用量："+entry.path("sourceRefs").path(0).path("cellRange").asText());
+    }
+
     public Detail publish(UUID id, long revision) {
         requireView(id);
+        requireQuantities(detail(id).editModel());
         var actor = ActorContext.required();
         var result = normalize(repository.publish(actor.organizationId(), id, revision, actor.userId(), actor.username()));
         return result;
@@ -731,6 +743,7 @@ public class ExperimentService {
         if (target == ExperimentStatus.PENDING_REVIEW) {
             var current = detail(id);
             var model = current.editModel();
+            requireQuantities(model);
             // Content-only imports are edited like blank documents. Old review
             // markers or recognition results must not add a hidden submit gate.
             var contentOnly = isContentOnlyImport(current);
@@ -937,7 +950,8 @@ public class ExperimentService {
             com.jsd.aird.shared.excel.WorkbookStructure.validate(json, model.path("documentSnapshot"), structure);
             if (com.jsd.aird.shared.lab.LabWorkbook.supported(detail.templateSnapshot())) {
                 var snapshot = com.jsd.aird.shared.lab.LabWorkbook.prepare(json, model.path("documentSnapshot"), detail.templateSnapshot(), detail.summary().id().toString());
-                model = com.jsd.aird.shared.lab.LabWorkbook.extract(json, snapshot, model, detail.summary().id().toString());
+                model = com.jsd.aird.shared.lab.LabWorkbook.extract(json, snapshot, model, detail.summary().id().toString(),
+                        new com.jsd.aird.shared.lab.LabNumericReviews(model,null,""));
             }
             model = com.jsd.aird.shared.excel.WorkbookStructure.project(json, model.path("documentSnapshot"), model);
         }

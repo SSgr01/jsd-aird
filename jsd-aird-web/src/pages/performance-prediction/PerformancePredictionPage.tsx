@@ -8,6 +8,7 @@ import { predictionApi } from '@/services/ai-rnd/prediction-api'
 import { HttpError } from '@/services/http/errors'
 import { useAuthStore } from '@/stores/auth-store'
 import { generateUUID } from '@/utils/uuid'
+import { formatAnalysisRange } from '@/utils/format-analysis-number'
 import { buildPredictionRequest, businessValue, categoryOptions, fieldName, formatPredictionNumber, inputError, invalidContinuousPrediction, predictionFailure, predictionFingerprint, predictionNotes, readPredictionDraft, targetAvailable, targetLabels, unavailableReason, type PredictionDraft, type PredictionForm } from './performance-prediction-utils'
 import './performance-prediction.css'
 
@@ -23,7 +24,7 @@ function PredictionValue({ value }: { value: TypedPrediction }) {
   return <div className="performance-class-result"><strong>{value.label}</strong>{probability && <small>{probability}</small>}{Object.entries(probabilities).map(([label, chance]) => <small key={label}>{label} {(chance * 100).toFixed(1)}%</small>)}</div>
 }
 function intervalText(value: TypedPrediction, extrapolated: boolean) {
-  return value.resultType === 'CONTINUOUS' && !invalidContinuousPrediction(value.value, value.unit) && value.interval && !extrapolated ? `${formatPredictionNumber(value.interval.lower)}～${formatPredictionNumber(value.interval.upper)}（${(value.interval.coverageLevel * 100).toFixed(0)}%）` : '—'
+  return value.resultType === 'CONTINUOUS' && !invalidContinuousPrediction(value.value, value.unit) && value.interval && !extrapolated ? `${formatAnalysisRange(value.interval.lower, value.interval.upper, '～')}（${(value.interval.coverageLevel * 100).toFixed(0)}%）` : '—'
 }
 export function PerformancePredictionPage() {
   const user = useAuthStore(state => state.user)

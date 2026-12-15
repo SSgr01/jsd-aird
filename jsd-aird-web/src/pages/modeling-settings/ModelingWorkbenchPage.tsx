@@ -5,6 +5,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Key } from 'react'
 import { generateUUID } from '@/utils/uuid'
+import { formatAnalysisNumber } from '@/utils/format-analysis-number'
 
 import { modelingWorkbenchApi, type ModelingWorkbenchRun } from '@/services/ai-rnd/modeling-workbench-api'
 import type { HistoryDataset, HistoryDatasetOption, HistoryDatasetRow } from '@/services/ai-rnd/optimization-api'
@@ -41,7 +42,7 @@ type SavedDraft = { selectedExperimentIdsByDataset?: Record<string, string[]>; d
 type PendingTraining = { key: string; request: Parameters<typeof modelingWorkbenchApi.train>[0]; runId?: string }
 
 function cellText(value: unknown) {
-  if (typeof value === 'number') return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(4)))
+  if (typeof value === 'number') return formatAnalysisNumber(value)
   if (typeof value === 'string' && value.trim()) return value
   return '—'
 }

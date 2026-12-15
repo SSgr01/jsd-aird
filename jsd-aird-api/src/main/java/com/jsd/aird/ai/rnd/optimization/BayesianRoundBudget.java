@@ -30,7 +30,7 @@ final class BayesianRoundBudget {
     static Policy policy(JsonNode request) {
         var node = request.path("roundPolicy");
         if (!node.isMissingNode() && !node.isObject()) throw invalid("实验预算格式无效");
-        var count = integer(node.isObject() ? node : request, node.isObject() ? "groupsPerRound" : "candidateCount", 8, "每轮实验组数");
+        var count = integer(node.isObject() ? node : request, node.isObject() ? "groupsPerRound" : "candidateCount", 96, "每轮实验组数");
         var total = integer(node, "totalGroups", 800, "总实验预算");
         var rounds = integer(node, "maxRounds", 100, "最大轮数");
         var patience = integer(node, "patience", 100, "连续改善不足轮数");
@@ -80,7 +80,14 @@ final class BayesianRoundBudget {
             }
         }
         String reason = null;
-        if (targetStatus != null && targetStatus.reached()) reason = "TARGET_REACHED";
+        boolean reached = targetStatus != null && targetStatus.reached();
+        if (request.has("objectives")) {
+            boolean onlyMatches = true;
+            for (var goal:request.path("objectives")) if (!"MATCH".equals(goal.path("direction").asText())) onlyMatches=false;
+            reached = onlyMatches && manifest.stream().anyMatch(r -> matchesAll(request, r));
+            targetStatus = null;
+        }
+        if (reached) reason = "TARGET_REACHED";
         else if (remaining != null && remaining == 0) reason = "BUDGET_EXHAUSTED";
         else if (policy.maxRounds() != null && round >= policy.maxRounds()) reason = "ROUND_LIMIT";
         else if (policy.patience() != null && streak >= policy.patience()) reason = "LOW_IMPROVEMENT";
@@ -100,6 +107,15 @@ final class BayesianRoundBudget {
         };
     }
 
+    private static boolean matchesAll(JsonNode request,JsonNode reading) {
+        for (var goal:request.path("objectives")) {
+            var value=reading.path("metrics").path("objectiveValues").path(goal.path("code").asText());
+            if (!value.isNumber() || value.decimalValue().subtract(goal.path("targetValue").decimalValue()).abs()
+                    .compareTo(goal.path("tolerance").decimalValue())>0) return false;
+        }
+        return true;
+    }
+
     static String identity(JsonNode reading) {
         return reading.path("experimentId").asText() + ":" + reading.path("experimentVersionId").asText() + ":" + reading.path("sampleKey").asText();
     }
@@ -112,7 +128,7 @@ final class BayesianRoundBudget {
         var features = request.path("features");
         for (var row : request.path("baseRows")) {
             var values = row.path("values");
-            if (complete(values, target, features) && currentSource.test(row)
+            if (complete(values, target, features) && completeGoals(request,values) && currentSource.test(row)
                     && samples.add(row.path("sourceExperimentId").asText() + ":" + row.path("sampleKey").asText())) {
                 rows.add(values);
             }
@@ -121,7 +137,11 @@ final class BayesianRoundBudget {
             if (!target.equals(reading.path("fieldCode").asText()) || !(reading.path("actualInputs") instanceof ObjectNode inputs)) continue;
             var values = inputs.deepCopy();
             values.set(target, reading.path("value"));
-            if (complete(values, target, features)
+            for (var goal:request.path("objectives")) {
+                var code=goal.path("code").asText();
+                values.set(code,reading.path("metrics").path("objectiveValues").path(code));
+            }
+            if (complete(values, target, features) && completeGoals(request,values)
                     && samples.add(reading.path("experimentId").asText() + ":" + reading.path("sampleKey").asText())) {
                 rows.add(values);
                 readings.add(reading);
@@ -137,6 +157,11 @@ final class BayesianRoundBudget {
             return "有效训练记录的 Y 值相同，请补充不同结果的正式读数";
         }
         return null;
+    }
+
+    private static boolean completeGoals(JsonNode request, JsonNode values) {
+        for (var goal:request.path("objectives")) if (!values.path(goal.path("code").asText()).isNumber()) return false;
+        return true;
     }
 
     static boolean complete(JsonNode row, String target, JsonNode features) {

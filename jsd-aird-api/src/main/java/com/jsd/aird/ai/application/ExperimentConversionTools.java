@@ -23,7 +23,7 @@ public class ExperimentConversionTools {
         if(action.equals("list")) return json.createObjectNode().set("tasks",json.valueToTree(queue.list(uuid(args,"batch_id"))));
         var id=uuid(args,"conversion_id");
         if(action.equals("source")) {
-            var task=queue.get(id,false);
+            var task=queue.sourceTask(id);
             try(var file=queue.original(id)) {
                 var bytes=com.jsd.aird.shared.resource.BoundedStreams.readBytes(file.stream(),8*1024*1024);
                 if(!hash(bytes).equals(task.path("sourceSha256").asText())) throw invalid("原件指纹不一致");

@@ -21,7 +21,7 @@ python3.12 -m venv /opt/aird-pdf-translation
 | `JSD_PDF_TRANSLATION_CACHE_DIR` | worker 专用的绝对缓存路径 |
 | `JSD_PDF_TRANSLATION_REVISION` | 默认 `1`。切换模型、引擎版本或翻译配置时递增，API 和 worker 使用同一个值 |
 | `APP_KNOWLEDGE_PDF_TRANSLATION_TIMEOUT` | 默认 `10m`，单页引擎执行的最长时间，同时受 worker 作业上限约束 |
-| `JSD_PDF_TRANSLATION_OCR_FONT` | 扫描页 OCR 文字层所用的 TrueType 字体的绝对路径。字体应覆盖原文字符，留空时仅处理已有文字层的页面 |
+| `JSD_PDF_TRANSLATION_OCR_FONT` | 扫描页用的 TrueType 字体绝对路径，可用分号或逗号分隔多个 TTF。配置后还会尝试常用 Linux 路径的 DroidSansFallback 和 DejaVuSans，按字符回退。留空时仅处理已有文字层的页面 |
 | `JSD_PDF_TRANSLATION_MINERU_ON_DEMAND` | 默认 `true`。缓存缺失且已配置 OCR 字体和 MinerU 精准通道时，提交待翻译页进行 OCR。设为 `false` 可关闭按需识别 |
 | `JSD_PDF_TRANSLATION_OCR_REVISION` | 默认 `1`。改动 MinerU 服务、模型或坐标转换规则后更新，与历史译文缓存版本独立 |
 | `JSD_PDF_TRANSLATION_LAYOUT_PYTHON` | 可选。上述固定版本虚拟环境的 Python 绝对路径。配置后记录逐页版面检测耗时 |
@@ -36,7 +36,9 @@ env HOME="$JSD_PDF_TRANSLATION_CACHE_DIR" /opt/aird-pdf-translation/bin/python \
 
 缺少必需配置时，翻译请求不可提交。后台仅接收显式提交的页码。应用根据原文读取权限、文档启用状态和 AI 授权控制提交及译文读取。worker 从原始文件版本提取该页后调用翻译引擎，完成的单页译文保存在对象存储。队列沿用 worker 容量配置。
 
-扫描页优先复用同一版本和文件指纹的 MinerU 中间结果。翻译以所选页为单位，从分片的逻辑页范围定位文字及坐标，向临时 PDF 写入不可见文字，再用 `--ocr-workaround` 翻译。首版接收未旋转且裁切框与页面框一致的页面。只有整段框、重复文字框或几何异常时，缓存不予复用。源文件、解析产物和已完成译文保留原样。
+扫描页优先复用同一版本和文件指纹的 MinerU 中间结果。原版排版使用临时 PDF 不可见文字层及 `--ocr-workaround`。旋转、裁剪或自定义单位的扫描页先按可见区域渲染临时副本，再按需识别。源文件和入库归档不变。
+
+若有同页文字但缺少文字框、坐标重复、尺寸或缩放不兼容，改用独立的单页文本重排版翻译。该模式不保留原图、公式及表格版式，建议对照原页阅读。上限为 50,000 个 UTF-16 单元和 240 行，超限时停止，避免截断。按需 OCR 结果在排版前缓存。结果字段 `ocrNormalized`、`ocrReflow` 和 `ocrReflowReason` 可用于核对处理路径。失败时检查任务 `last_error` 中归档和按需识别的原因。缺字会显示 Unicode 码位，补充相应 TTF 后重试。
 
 部署翻译 worker 前应用 `V139__knowledge_pdf_translation_batches.sql` 和 `V140__knowledge_pdf_translation_ocr.sql`。同一组织、版本、源文件指纹、页码和 OCR 版本共享识别结果，各目标语言可直接复用。后台任务结果的 `textSource` 区分 `PDF_TEXT`、`MINERU_ARCHIVE` 和 `MINERU_ON_DEMAND`。
 

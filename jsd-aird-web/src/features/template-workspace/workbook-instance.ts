@@ -709,6 +709,14 @@ export function discoverWorkbookField(
     valueMode: column ? 'ARRAY_ROW' : 'ARRAY_COLUMN',
   };
   const semantic = instanceLocalSemantic(neighbor);
+  const lab = column && source.execution?.templateUsage === 'EXPERIMENT_DATA';
+  const protectedLabel = /编号|批号|编码|型号|牌号|名称|备注|说明|描述|日期|等级|硬度|附着力|实验内容|样品号|配方号/.test(name);
+  const unit = !lab || protectedLabel ? '' : name.match(/[（(]\s*(%|％|℃|°C|g|mg|kg|ppm|rpm|m?Pa[·.]s|cps?|nm|[μµu]m|mm|cm|s|min|h|秒|分钟|小时|次|GU|KU|mN\/m|MPa|°)\s*[)）]\s*$/i)?.[1] ?? '';
+  const values = lab ? Object.entries(sheet?.cellData?.[String(at.startRow - 1)] ?? {})
+    .filter(([col]) => Number(col) >= range.startColumn - 1 && Number(col) < range.endColumn)
+    .map(([,cell]) => String(cell.v ?? '').trim()).filter(v => v && !/^(未测|不适用|\/|N\/A)$/.test(v)) : [];
+  const numeric = lab && !protectedLabel && (unit || /pH|温度|固含|转速|转化率|黏度|粘度|粒径|保温时间/i.test(name)
+    || (values.length >= 2 && values.every(v => /^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(v))));
   instance.mapping.push({
     bindingId: id,
     fieldCode: code,
@@ -734,7 +742,7 @@ export function discoverWorkbookField(
     groupId: section?.id ?? neighbor?.groupId ?? source.model.groups[0]?.id ?? 'other',
     name,
     kind: 'SCALAR',
-    valueType: 'string',
+    valueType: numeric ? 'number' : 'string',
     fieldType: 'TABLE_COLUMN',
     displayRole: 'FIELD',
     labelStatus: 'RESOLVED',
@@ -744,9 +752,9 @@ export function discoverWorkbookField(
     standardMatchStatus: 'CONFIRMED',
     requiresStandardConfirmation: false,
     pathSegments: [section?.name ?? source.model.groups.find(group => group.id === neighbor?.groupId)?.name ?? '', name].filter(Boolean),
-    unit: '',
+    unit,
     required: false,
-    reviewStatus: 'CONFIRMED',
+    reviewStatus: lab ? 'NEEDS_CONFIRMATION' : 'CONFIRMED',
     experimentSemanticStatus:
       source.execution?.templateUsage === 'EXPERIMENT_DATA'
         ? 'AUTO_CONFIRMED'

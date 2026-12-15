@@ -1,5 +1,6 @@
 import { BookOutlined, DownloadOutlined, MinusCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
-import { Alert, App, Button, Descriptions, Form, Input, InputNumber, Modal, Radio, Select, Spin, Table } from 'antd'
+import { formatAnalysisNumber as format } from '@/utils/format-analysis-number'
+import { Alert, App, Button, Descriptions, Form, Input, InputNumber, Modal, Radio, Select, Space, Spin, Table } from 'antd'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { usePermission } from '@/components/auth/usePermission'
@@ -11,6 +12,9 @@ import { OptimizationTaskStatus } from './OptimizationTaskStatus'
 import { OrthogonalTaskHistory } from './OrthogonalTaskHistory'
 import { OptimizationResearchBasis } from './OptimizationResearchBasis'
 import { TaguchiAnalysis } from './TaguchiAnalysis'
+import { DesignObjectiveAnalysis } from './DesignObjectiveAnalysis'
+import { OptimizationReportDownload } from './OptimizationReportDownload'
+import { designReport, reportFile } from './optimization-report'
 import { DesignSourcePicker } from './DesignSourcePicker'
 import { WorkbenchSteps } from '@/components/ai-rnd/WorkbenchSteps'
 import { OptimizationMethodStep } from './OptimizationMethodStep'
@@ -21,7 +25,6 @@ type ConditionEdit = { row: MatrixRow; settings: string[]; deviation: string }
 const arraySizes = { L4: { levels: 2, factors: 3, runs: 4 }, L9: { levels: 3, factors: 4, runs: 9 } }
 const blankObservation = (number: number): Observation => ({ number, value: null, deviation: '', note: '' })
 const withUnit = (name: string, unit: string) => unit ? `${name}（${unit}）` : name
-const format = (value?: number | null) => value == null ? '—' : value.toLocaleString('zh-CN', { maximumSignificantDigits: 10 })
 
 function factorColumns(definition: Definition) {
   return definition.factors.map((factor, index) => ({
@@ -108,16 +111,19 @@ export function OrthogonalOptimizationTask({ id, initialView }: { id: string; in
   const editable = !task.archived && task.status !== 'COMPLETED'
   const activeView = view ?? (draft
     ? (initialView === 'factors' || initialView === 'preview' ? 'factors' : 'source')
-    : initialView === 'analysis' || initialView === 'factors' ? initialView : task.status === 'COMPLETED' ? 'analysis' : 'plan')
+    : initialView === 'analysis' || task.status === 'COMPLETED' ? 'analysis' : 'plan')
   const definitionEditable = draft && editable && !busy
   const limits = arraySizes[definition.arrayType]
   const controlCount = definition.factors.filter(factor => factor.role === 'CONTROL').length
   const noiseCount = definition.factors.length - controlCount
   const innerCount = controlCount === 1 ? limits.levels : limits.runs
   const outerCount = noiseCount === 1 ? limits.levels : limits.runs
-  const planned = taguchi ? innerCount * outerCount * (definition.repetitions ?? 1) : limits.runs
+  const planned = taguchi ? innerCount * outerCount * (definition.repetitions ?? 1)
+    : definition.factors.length === 1 ? limits.levels : limits.runs
   const hasValidRoles = !taguchi || (controlCount > 0 && noiseCount > 0 && controlCount <= limits.factors && noiseCount <= limits.factors)
-  const hasValidTarget = definition.target.direction !== 'MATCH' || hasNominalRange(definition.target)
+  const targets = [definition.target, ...(definition.additionalTargets ?? [])]
+  const hasValidTarget = targets.every(goal => goal.direction !== 'MATCH' || hasNominalRange(goal))
+  const completeGroups = task.multiObjective?.experiments.length ?? task.analysis.measured
   const target = withUnit(definition.target.name, definition.target.unit)
   const factors = factorColumns(definition)
   const columns = [{ title: '组号', dataIndex: 'number', width: 68, align: 'center' as const, fixed: 'left' as const },
@@ -165,7 +171,9 @@ export function OrthogonalOptimizationTask({ id, initialView }: { id: string; in
     const missing = task.matrix.filter(row => {
       const current = observations[row.number]
       const saved = task.observations.find(entry => entry.number === row.number)
-      return current?.value != null && !current.actualSettings && !current.deviation.trim() && current.value !== saved?.value
+      return current && (current.value != null || Object.values(current.additionalValues ?? {}).some(value => value != null))
+        && !current.actualSettings && !current.deviation.trim()
+        && (current.value !== saved?.value || current.additionalValues !== saved?.additionalValues)
     })
     const save = (entries: Observation[]) => run('observations', async () => {
       applyTask(await optimizationTaskApi.saveObservations(id, task.revision, entries))
@@ -194,12 +202,13 @@ export function OrthogonalOptimizationTask({ id, initialView }: { id: string; in
     const headings = task.definition.factors.map(factor => withUnit(factor.name, factor.unit))
     const rows = [
       ['组号', ...(taguchi ? ['控制组合', '噪声组合', '重复编号'] : []), ...headings.map(name => `计划 · ${name}`),
-        ...headings.map(name => `实际 · ${name}`), target, '偏差原因', '备注'],
+        ...headings.map(name => `实际 · ${name}`), ...targets.map(goal => withUnit(goal.name, goal.unit)), '偏差原因', '备注'],
       ...task.matrix.map(row => {
         const actual = task.observations.find(entry => entry.number === row.number)
         return [row.number, ...(taguchi ? [row.controlCombination ?? '', row.noiseCombination ?? '', row.repetition ?? ''] : []),
           ...row.settings, ...row.settings.map((_, index) => actual?.actualSettings?.[index] ?? ''),
-          actual?.value ?? '', actual?.deviation ?? '', actual?.note ?? '']
+          actual?.value ?? '', ...(task.definition.additionalTargets ?? []).map(goal => actual?.additionalValues?.[goal.name] ?? ''),
+          actual?.deviation ?? '', actual?.note ?? '']
       }),
     ]
     const url = URL.createObjectURL(new Blob(['\uFEFF', rows.map(row => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }))
@@ -272,7 +281,11 @@ export function OrthogonalOptimizationTask({ id, initialView }: { id: string; in
         }} />
     </div>}
     {activeView === 'history' ? <OrthogonalTaskHistory key={task.revision} id={id} factors={task.definition.factors} />
-      : activeView === 'analysis' ? (taguchi ? <TaguchiAnalysis task={task} /> : <OrthogonalAnalysis task={task} />)
+      : activeView === 'analysis' ? <>
+        <OptimizationReportDownload build={() => reportFile(task.title, designReport(task))} />
+        {task.multiObjective ? <DesignObjectiveAnalysis task={task} />
+          : taguchi ? <TaguchiAnalysis task={task} /> : <OrthogonalAnalysis task={task} />}
+      </>
       : activeView === 'method' ? <section>
         <div className="optimization-section-title"><h2>方法设计</h2></div>
         <OptimizationMethodStep value={task.method} disabled />
@@ -337,7 +350,7 @@ export function OrthogonalOptimizationTask({ id, initialView }: { id: string; in
                     onChange={event => changeFactor({ levels: factor.levels.map((item, position) => position === levelIndex ? event.target.value : item) })} />
                 </td>)}
                 <td><Button type="text" icon={<MinusCircleOutlined />} aria-label={`移除因素 ${index + 1}`}
-                  disabled={disabled || definition.factors.length === 2}
+                  disabled={disabled || definition.factors.length <= (taguchi ? 2 : 1)}
                   onClick={() => editDefinition({ ...definition, factors: definition.factors.filter((_, position) => position !== index) })} /></td>
               </tr>
             })}</tbody>
@@ -363,11 +376,35 @@ export function OrthogonalOptimizationTask({ id, initialView }: { id: string; in
             onChange={event => editDefinition({ ...definition, target: { ...definition.target,
               direction: event.target.value as Definition['target']['direction'] } })}
             options={[{ value: 'MAXIMIZE', label: '最大化' }, { value: 'MINIMIZE', label: '最小化' },
-              ...(taguchi ? [{ value: 'MATCH', label: '接近目标值' }] : [])]} />
+              { value: 'MATCH', label: '接近目标值' }]} />
         </div>
         {definition.target.direction === 'MATCH' && <NominalTargetFields value={definition.target} unit={definition.target.unit}
           disabled={!definitionEditable}
           onChange={values => editDefinition({ ...definition, target: { ...definition.target, ...values } })} />}
+        <label>目标权重<InputNumber min={0.000001} max={1000} value={definition.target.weight ?? 1} disabled={!definitionEditable}
+          onChange={weight => editDefinition({ ...definition, target: { ...definition.target, weight: weight ?? 1 } })} /></label>
+        {(definition.additionalTargets ?? []).map((goal, index) => {
+          const change = (value: Partial<typeof goal>) => editDefinition({ ...definition,
+            additionalTargets: (definition.additionalTargets ?? []).map((item, i) => i === index ? { ...item, ...value } : item),
+          })
+          return <fieldset key={index} disabled={!definitionEditable}>
+            <legend>目标 {index + 2}</legend>
+            <Space wrap>
+              <label>名称<Input disabled={!definitionEditable} value={goal.name} maxLength={60} onChange={event => change({ name: event.target.value })} /></label>
+              <label>单位<Input disabled={!definitionEditable} value={goal.unit} maxLength={24} onChange={event => change({ unit: event.target.value })} /></label>
+              <label>方向<Select disabled={!definitionEditable} value={goal.direction} onChange={direction => change({ direction })}
+                options={[{ value: 'MAXIMIZE', label: '最大化' }, { value: 'MINIMIZE', label: '最小化' }, { value: 'MATCH', label: '接近目标值' }]} /></label>
+              <label>权重<InputNumber disabled={!definitionEditable} min={0.000001} max={1000} value={goal.weight ?? 1} onChange={weight => change({ weight: weight ?? 1 })} /></label>
+              {definitionEditable && <Button onClick={() => editDefinition({ ...definition,
+                additionalTargets: (definition.additionalTargets ?? []).filter((_, i) => i !== index),
+              })}>移除目标</Button>}
+            </Space>
+            {goal.direction === 'MATCH' && <NominalTargetFields value={goal} unit={goal.unit} disabled={!definitionEditable} onChange={change} />}
+          </fieldset>
+        })}
+        {definitionEditable && targets.length < 16 && <Button onClick={() => editDefinition({ ...definition,
+          additionalTargets: [...(definition.additionalTargets ?? []), { name: '', unit: '', direction: 'MAXIMIZE', weight: 1 }],
+        })}>添加目标</Button>}
       </section>
       {draft && <div className="optimization-actions optimization-design-actions">
         <span>{hasValidRoles ? (taguchi
@@ -399,7 +436,7 @@ export function OrthogonalOptimizationTask({ id, initialView }: { id: string; in
     </section> :
       <section className="optimization-sheet">
         <div className="optimization-section-title">
-          <div><h2>原始排组</h2><span>{definition.arrayType} · {task.matrix.length} 组 · 已录入 {task.analysis.measured} 组</span></div>
+          <div><h2>原始排组</h2><span>{definition.arrayType} · {task.matrix.length} 组 · 已录齐 {completeGroups} 组</span></div>
           <div className="optimization-actions">
             <Button icon={<DownloadOutlined />} onClick={exportPlan}>导出方案</Button>
             {task.experimentId ? <Link to={`/experiments/${task.experimentId}`}
@@ -422,6 +459,12 @@ export function OrthogonalOptimizationTask({ id, initialView }: { id: string; in
           { title: `${target}实测值`, width: 148, render: (_, row) => <InputNumber
             aria-label={`第 ${row.number} 组实测值`} disabled={!editable || Boolean(busy)} value={observations[row.number]?.value ?? null}
             onChange={value => updateObservation(row.number, { value })} /> },
+          ...(definition.additionalTargets ?? []).map(goal => ({
+            title: withUnit(goal.name, goal.unit) + '实测值', width: 148,
+            render: (_: unknown, row: MatrixRow) => <InputNumber aria-label={`第 ${row.number} 组 ${goal.name} 实测值`}
+              disabled={!editable || Boolean(busy)} value={observations[row.number]?.additionalValues?.[goal.name] ?? null}
+              onChange={value => updateObservation(row.number, { additionalValues: { ...observations[row.number]?.additionalValues, [goal.name]: value } })} />,
+          })),
           { title: '偏差原因', width: 180, render: (_, row) =>
             <span className="optimization-wrap">{observations[row.number]?.deviation || '—'}</span> },
           { title: '备注', width: 160, render: (_, row) => <Input value={observations[row.number]?.note ?? ''}
@@ -429,7 +472,7 @@ export function OrthogonalOptimizationTask({ id, initialView }: { id: string; in
             onChange={event => updateObservation(row.number, { note: event.target.value })} /> },
         ]} dataSource={task.matrix} size="small" scroll={{ x: 'max-content' }} pagination={taguchi && task.matrix.length > 12 ? { pageSize: 12 } : false} />
         {editable && <div className="optimization-actions optimization-result-actions">
-          <Button disabled={Boolean(busy) || dirty || task.analysis.measured !== task.matrix.length}
+          <Button disabled={Boolean(busy) || dirty || completeGroups !== task.matrix.length}
             onClick={() => { modal.confirm({ title: `结束${methodName}任务？`, content: '结束后实测记录将锁定。',
               okText: '结束任务', cancelText: '取消', onOk: () => changeState('COMPLETE') }) }}>结束任务</Button>
           <Button type="primary" disabled={!dirty || Boolean(busy)} loading={busy === 'observations'} onClick={saveObservations}>保存实测结果</Button>
@@ -510,7 +553,8 @@ function OrthogonalAnalysis({ task }: { task: OrthogonalTask }) {
       </div>}
     <Descriptions className="optimization-summary" size="small" column={{ xs: 1, sm: 2, md: 3 }}
       items={[
-        { key: 'best', label: definition.target.direction === 'MAXIMIZE' ? '最高实测值' : '最低实测值',
+        { key: 'best', label: definition.target.direction === 'MATCH' ? '最接近目标的实测值'
+          : definition.target.direction === 'MAXIMIZE' ? '最高实测值' : '最低实测值',
           children: analysis.bestRow == null ? '—' : `${format(analysis.bestValue)} · 第 ${analysis.bestRow} 组` },
         { key: 'mean', label: withUnit('实测均值', definition.target.unit), children: format(analysis.mean) },
         { key: 'measured', label: '符合原排组的实测', children: `${analysis.comparable} / ${task.matrix.length} 组` },

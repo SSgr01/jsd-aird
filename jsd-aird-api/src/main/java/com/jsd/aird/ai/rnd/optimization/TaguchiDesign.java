@@ -49,10 +49,6 @@ final class TaguchiDesign {
 
     private static List<Row> array(Definition definition, Role role) {
         var factors = definition.factors().stream().filter(factor -> factor.role() == role).toList();
-        if (factors.size() == 1) {
-            var levels = factors.getFirst().levels();
-            return IntStream.range(0, levels.size()).mapToObj(index -> new Row(index + 1, List.of(levels.get(index)))).toList();
-        }
         return OrthogonalDesign.matrix(new Definition(definition.arrayType(), factors, definition.target()));
     }
 

@@ -5,6 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.jsd.aird.kb.application.port.KnowledgeRepository.AnalyzedQuery;
 import com.jsd.aird.kb.application.port.KnowledgeRepository.AnalyzedTerm;
 import com.jsd.aird.platform.web.IsolatedPostgres;
+import com.jsd.aird.bootstrap.configuration.CapacityConfiguration.BudgetDataSource;
+import com.jsd.aird.bootstrap.configuration.CapacityConfiguration.BudgetTransactionManager;
+import com.jsd.aird.shared.observability.QueryPhases;
+import com.jsd.aird.shared.resource.CapacityProperties;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -50,6 +54,22 @@ class ScopedBm25PostgresTest {
             assertThat(exact).hasSize(96);
             assertThat(scoped).containsExactlyElementsOf(exact);
             assertThat(repository.batchBm25Rank(org, queries, true, List.of(), Set.of(revoked), 48)).isEmpty();
+
+            var limits = CapacityProperties.defaults();
+            var source = new BudgetDataSource(db.source, limits);
+            var tx = new org.springframework.transaction.support.TransactionTemplate(new BudgetTransactionManager(source, limits));
+            tx.setReadOnly(true);
+            var timed = new JdbcKnowledgeRepository(new org.springframework.jdbc.core.JdbcTemplate(source));
+            var started = System.nanoTime();
+            try (var phases = QueryPhases.open()) {
+                var rows = tx.execute(status -> timed.batchBm25Rank(org, queries, true, List.of(), Set.of(document, revoked), 48));
+                assertThat(rows).containsExactlyElementsOf(exact);
+                var timings = phases.timings("bm25", System.nanoTime() - started);
+                assertThat(timings.get("bm25PoolAcquireUs")).isPositive();
+                assertThat(timings.get("bm25SqlExecuteUs")).isPositive();
+                assertThat(timings.get("bm25ResultReadUs")).isPositive();
+            }
+            assertThat(QueryPhases.current()).isNull();
         }
     }
 

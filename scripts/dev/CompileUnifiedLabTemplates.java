@@ -13,9 +13,14 @@ class CompileUnifiedLabTemplates {
         var parser = new XlsxStructureParser(json);
         var canonical = new JsonCanonicalizer(json);
         var output = json.createArrayNode();
-        for (int i = 0; i < 2; i++) {
-            var code = i == 0 ? UnifiedLabTemplateCatalog.SYNTHESIS : UnifiedLabTemplateCatalog.TEST;
-            try (var stream = Files.newInputStream(Path.of(args[i]))) {
+        boolean specialized = "--specialized".equals(args[0]);
+        boolean molecule = "--small-molecule".equals(args[0]);
+        var codes = molecule ? java.util.List.of(com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SMALL_MOLECULE)
+                : specialized ? com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.INITIAL_CODES.stream().sorted().toList()
+                : java.util.List.of(UnifiedLabTemplateCatalog.SYNTHESIS, UnifiedLabTemplateCatalog.TEST);
+        for (var code : codes) {
+            var path = specialized || molecule ? Path.of(args[1],code+".xlsx") : Path.of(args[codes.indexOf(code)]);
+            try (var stream = Files.newInputStream(path)) {
                 var pack = catalog.compile(code, parser.parseInstance(stream));
                 var payload = pack.payload();
                 if (payload.path("versionNo").asInt() != 2) {

@@ -59,6 +59,44 @@ public class LocalFileObjectStorage implements ObjectStorage {
     }
 
     @Override
+    public StoredObject getRange(String key, long offset, long length) {
+        try {
+            var channel = Files.newByteChannel(resolve(key));
+            try {
+                channel.position(offset);
+                var input = java.nio.channels.Channels.newInputStream(channel);
+                var bounded = new java.io.FilterInputStream(input) {
+                    long left = length;
+                    @Override public int read() throws IOException {
+                        if (left == 0) return -1;
+                        int value = super.read();
+                        if (value >= 0) left--;
+                        return value;
+                    }
+                    @Override public int read(byte[] b, int off, int len) throws IOException {
+                        if (len == 0) return 0;
+                        if (left == 0) return -1;
+                        int n = super.read(b, off, (int)Math.min(left, len));
+                        if (n > 0) left -= n;
+                        return n;
+                    }
+                    @Override public long skip(long n) throws IOException {
+                        long skipped = super.skip(Math.min(n, left));
+                        left -= skipped;
+                        return skipped;
+                    }
+                };
+                return new StoredObject(bounded, length, "application/octet-stream");
+            } catch (IOException | RuntimeException error) {
+                channel.close();
+                throw error;
+            }
+        } catch (IOException error) {
+            throw new ApiException(ApiErrorCode.FILE_NOT_READY, "本地对象存储读取失败");
+        }
+    }
+
+    @Override
     public Optional<String> presignedGetUrl(String objectKey, Duration expiry) {
         return Optional.of(resolve(objectKey).toUri().toString());
     }

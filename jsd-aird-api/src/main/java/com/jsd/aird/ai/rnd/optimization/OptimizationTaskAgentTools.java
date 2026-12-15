@@ -189,7 +189,7 @@ public class OptimizationTaskAgentTools {
             }
             return readiness;
         }
-        int measured = task.analysis().measured();
+        int measured = task.multiObjective() == null ? task.analysis().measured() : task.multiObjective().experiments().size();
         int comparable = task.analysis().comparable();
         var complete = taguchi ? task.robustness().combinations().stream().filter(TaguchiDesign.Combination::complete).count() : 0;
         readiness.put("plannedGroups", planned).put("measuredGroups", measured)

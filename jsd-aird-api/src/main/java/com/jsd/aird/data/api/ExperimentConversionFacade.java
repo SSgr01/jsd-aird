@@ -10,6 +10,7 @@ import java.util.UUID;
 public interface ExperimentConversionFacade {
     List<ObjectNode> list(UUID batchId);
     ObjectNode get(UUID id,boolean lock);
+    default ObjectNode sourceTask(UUID id) { return get(id,false); }
     FileStorageFacade.StoredFile original(UUID id);
     ObjectNode stage(UUID id,UUID artifactId,UUID planId,UUID reportId,UUID fileId,JsonNode plan,JsonNode report,String resultSha);
     ObjectNode fail(UUID id,String reason);

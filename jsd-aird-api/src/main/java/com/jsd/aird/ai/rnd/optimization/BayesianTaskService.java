@@ -21,7 +21,9 @@ public class BayesianTaskService {
                     Integer remainingGroups, String stopReason, String stopMessage, Instant endedAt,
                     List<Round> rounds) {}
     record Round(UUID runId, int number, String executionStatus, int groups, int pendingGroups, int comparableGroups,
-                 BigDecimal bestValue, BigDecimal mean, String stopReason, String stopMessage, List<SkippedGroup> skippedGroups) {}
+                 BigDecimal bestValue, BigDecimal mean, String stopReason, String stopMessage, List<SkippedGroup> skippedGroups,
+                 java.util.Map<String, Metric> metrics) {}
+    record Metric(double best, double mean) {}
     record SkippedGroup(UUID candidateId, String reason, Instant skippedAt) {}
     record Group(UUID candidateId, boolean completed, SkippedGroup skipped) {}
     private record RoundRef(UUID id, int number) {}
@@ -63,20 +65,36 @@ public class BayesianTaskService {
             var groups = groups(org, run.id());
             if ("SUCCEEDED".equals(run.executionStatus())) allocated += groups.size();
             observations.refresh(org, run.id());
-            var values = comparableValues(observations.observations(org, run.id()), run.request().path("target").asText());
+            var readings = observations.observations(org, run.id());
+            var values = comparableValues(readings, run.request().path("target").asText());
+            var metrics = new java.util.LinkedHashMap<String, Metric>();
+            for (var goal : run.request().path("objectives")) {
+                var code = goal.path("code").asText();
+                var points = readings.stream().filter(r -> "COMPARABLE".equals(r.path("comparisonStatus").asText()))
+                        .map(r -> r.path("metrics").path("objectiveValues").path(code))
+                        .filter(JsonNode::isNumber).map(JsonNode::asDouble).toList();
+                if (points.isEmpty()) continue;
+                Comparator<Double> sort = switch (goal.path("direction").asText()) {
+                    case "MINIMIZE" -> Comparator.naturalOrder();
+                    case "MATCH" -> Comparator.comparingDouble(v -> Math.abs(v - goal.path("targetValue").asDouble()));
+                    default -> Comparator.reverseOrder();
+                };
+                metrics.put(code, new Metric(points.stream().min(sort).orElseThrow(),
+                        points.stream().mapToDouble(Double::doubleValue).average().orElseThrow()));
+            }
             var best = values.stream().min(order).orElse(null);
             var mean = values.isEmpty() ? null : values.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
                     .divide(BigDecimal.valueOf(values.size()), MathContext.DECIMAL128);
             var skipped = groups.stream().map(Group::skipped).filter(java.util.Objects::nonNull).toList();
             int pending = (int) groups.stream().filter(group -> !group.completed() && group.skipped() == null).count();
             rows.add(new Round(run.id(), ref.number(), run.executionStatus(), groups.size(), pending,
-                    values.size(), best, mean, null, null, skipped));
+                    values.size(), best, mean, null, null, skipped, metrics));
         }
         var stop = ending == null ? automaticStop(org, latest) : "MANUAL_END";
         var message = ending != null ? ending.reason() : stop == null ? null : BayesianRoundBudget.stopMessage(stop);
         var last = rows.removeLast();
         rows.add(new Round(last.runId(), last.number(), last.executionStatus(), last.groups(), last.pendingGroups(),
-                last.comparableGroups(), last.bestValue(), last.mean(), stop, message, last.skippedGroups()));
+                last.comparableGroups(), last.bestValue(), last.mean(), stop, message, last.skippedGroups(), last.metrics()));
         var target = root.request().path("target").asText();
         String unit = "";
         for (var column : root.request().path("columns"))

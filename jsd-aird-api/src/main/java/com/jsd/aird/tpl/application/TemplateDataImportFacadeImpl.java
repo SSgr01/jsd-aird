@@ -80,11 +80,13 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
     @Override
     public List<DataTemplateOption> listPublished(UUID organizationId) {
         var items = repository.findPublishedDataTemplates(organizationId);
+        boolean switched = items.stream().map(TemplateRepository.TemplateListItem::templateCode).collect(java.util.stream.Collectors.toSet())
+                .containsAll(com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.INITIAL_CODES);
         var contracts = repository.findImportContracts(organizationId,
                 items.stream().map(TemplateRepository.TemplateListItem::versionId).toList());
         return items.stream()
                 .map(item -> option(item, contracts.get(item.versionId())))
-                .filter(item->!"EXPERIMENT_DATA".equals(item.templateUsage())||com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.contains(item.templateCode()))
+                .filter(item->!"EXPERIMENT_DATA".equals(item.templateUsage())||com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.creatable(item.templateCode(),switched))
                 .toList();
     }
 
@@ -144,6 +146,7 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
                 && definition.importContract() != null
                 && "EXPERIMENT_DATA".equals(definition.importContract().path("templateUsage").asText())) {
             requireCurrentLabTemplate(workspace.templateCode());
+            requireAvailable(organizationId,workspace.templateCode());
         }
         return definition;
     }
@@ -154,6 +157,7 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
             throw new ApiException(ApiErrorCode.EXPERIMENT_TEMPLATE_REQUIRED, "AI任务未配置实验模板编码");
         }
         requireCurrentLabTemplate(templateCode.strip());
+        requireAvailable(organizationId,templateCode.strip());
         var item = repository.findPublishedDataTemplates(organizationId).stream()
                 .filter(candidate -> templateCode.strip().equals(candidate.templateCode()))
                 .findFirst()
@@ -663,6 +667,12 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
         } catch (Exception exception) {
             throw new ApiException(ApiErrorCode.FILE_NOT_READY, "模板工作簿快照读取失败");
         }
+    }
+
+    private void requireAvailable(UUID org,String code) {
+        if(com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.isSynthesis(code)
+                && listPublished(org).stream().noneMatch(option->code.equals(option.templateCode())))
+            throw new ApiException(ApiErrorCode.EXPERIMENT_TEMPLATE_REQUIRED,"此合成模板已停用或尚未启用，请重新选择模板");
     }
 
     private void requireCurrentLabTemplate(String code) {

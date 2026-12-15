@@ -14,11 +14,7 @@ import com.jsd.aird.kb.application.port.KnowledgeRepository.VersionRow;
 import com.jsd.aird.ops.api.FileStorageFacade;
 import com.jsd.aird.shared.resource.BoundedStreams;
 import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.font.PDType0Font;
-import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.text.PDFTextStripper;
-import org.apache.pdfbox.util.Matrix;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -33,14 +29,20 @@ public class MineruPdfOcrLayer {
     private final FileStorageFacade files;
     private final ObjectMapper mapper;
     private final MineruDocumentAdapter adapter;
-    private final String fontPath;
+    private final List<Path> fonts;
 
     public MineruPdfOcrLayer(FileStorageFacade files, ObjectMapper mapper,
             @Value("${JSD_PDF_TRANSLATION_OCR_FONT:}") String fontPath) {
         this.files = files;
         this.mapper = mapper;
         this.adapter = new MineruDocumentAdapter(mapper);
-        this.fontPath = fontPath;
+        var paths = new java.util.LinkedHashSet<Path>();
+        for (var path : fontPath.split("[;,]")) if (!path.isBlank()) paths.add(Path.of(path.strip()));
+        if (!paths.isEmpty()) for (var path : List.of("/usr/share/fonts/google-droid/DroidSansFallback.ttf",
+                "/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
+            if (Files.isReadable(Path.of(path))) paths.add(Path.of(path));
+        }
+        this.fonts = List.copyOf(paths);
     }
 
     public static boolean needsOcr(PDDocument single) throws IOException {
@@ -76,18 +78,50 @@ public class MineruPdfOcrLayer {
             var archive = archiveFor(mapper.readTree(version.parserMetadataJson()), pageNumber);
             return archive == null ? null : readArchive(organizationId, archive, directory);
         } catch (Exception error) {
-            LoggerFactory.getLogger(getClass()).debug("MinerU cache unreadable: versionId={} page={} reason={}",
+            LoggerFactory.getLogger(getClass()).warn("MinerU cache unreadable: versionId={} page={} reason={}",
                     version.id(), pageNumber, error.getClass().getSimpleName());
             return null;
         }
     }
 
     boolean configured() {
-        return !fontPath.isBlank();
+        return fonts.stream().anyMatch(Files::isReadable);
     }
 
     boolean append(PDDocument single, PageText pageText) throws IOException {
-        return append(single, pageText, Path.of(fontPath));
+        return new OcrPageWriter(single, fonts).write(pageText, false) == null;
+    }
+
+    public static final class Attempt {
+        public String archive = "NOT_TRIED";
+        public String demand = "NOT_TRIED";
+        public boolean reflow;
+        public boolean normalized;
+    }
+
+    public boolean restore(CachedPage cached, PDDocument single, Attempt attempt) throws IOException {
+        if (cached == null) {
+            attempt.archive = "ARCHIVE_UNAVAILABLE";
+            return false;
+        }
+        return apply(single, readPage(cached.root(), cached.index()), attempt, true);
+    }
+
+    boolean apply(PDDocument single, PageText text, Attempt attempt, boolean archive) throws IOException {
+        var writer = text == null ? null : new OcrPageWriter(single, fonts);
+        String reason = writer == null ? "NO_PAGE_TEXT" : writer.write(text, false);
+        if (reason == null) return true;
+        if (archive) attempt.archive = reason;
+        else attempt.demand = reason;
+        if (!Set.of("DUPLICATE_BOX", "INVALID_TEXT_SCALE", "PAGE_GEOMETRY", "MISSING_BOX").contains(reason)) return false;
+        String failure = writer.write(text, true);
+        if (failure != null) {
+            if (archive) attempt.archive = failure;
+            else attempt.demand = failure;
+            return false;
+        }
+        attempt.reflow = true;
+        return true;
     }
 
     PageText archivedPage(UUID organizationId, ArchivePage archive, Path directory) throws Exception {
@@ -231,18 +265,31 @@ public class MineruPdfOcrLayer {
                 readBlocks(block.path("blocks"), width, height, spans, depth + 1);
                 readBlocks(block.path("content"), width, height, spans, depth + 1);
             } else if (TEXT_BLOCKS.contains(type)) {
+                if (block.path("lines").isEmpty()) {
+                    var value = block.path("text").isTextual() ? block.path("text") : block.path("content");
+                    if (value.isTextual()) {
+                        String raw = value.asText().replaceAll("[\\p{Cc}\\p{Cf}]+", " ").strip();
+                        if (!raw.isBlank()) spans.add(new TextSpan(raw, 0, 0, 0, 0));
+                    }
+                }
                 for (var line : block.path("lines")) {
                     for (var span : line.path("spans")) {
                         if (!"text".equals(span.path("type").asText()) || !span.path("content").isTextual()) continue;
                         String text = span.path("content").asText().replaceAll("[\\p{Cc}\\p{Cf}]+", " ").strip();
                         var box = span.path("bbox");
-                        if (text.isBlank() || text.length() > 4000 || box.size() != 4 || !box.isArray()) continue;
+                        if (text.isBlank()) continue;
+                        if (text.length() > 4000 || box.size() != 4 || !box.isArray()) {
+                            spans.add(new TextSpan(text, 0, 0, 0, 0));
+                            continue;
+                        }
                         double left = box.path(0).asDouble(-1) / width;
                         double top = box.path(1).asDouble(-1) / height;
                         double right = box.path(2).asDouble(-1) / width;
                         double bottom = box.path(3).asDouble(-1) / height;
                         if (left >= 0 && top >= 0 && right <= 1 && bottom <= 1 && right > left && bottom > top) {
                             spans.add(new TextSpan(text, left, top, right, bottom));
+                        } else {
+                            spans.add(new TextSpan(text, 0, 0, 0, 0));
                         }
                     }
                 }
@@ -262,44 +309,7 @@ public class MineruPdfOcrLayer {
     }
 
     static boolean append(PDDocument single, PageText text, Path fontPath) throws IOException {
-        var page = single.getPage(0);
-        var crop = page.getCropBox();
-        if (!supportedGeometry(single) || Math.abs(crop.getWidth() - text.width()) > 1
-                || Math.abs(crop.getHeight() - text.height()) > 1) return false;
-        var font = PDType0Font.load(single, fontPath.toFile());
-        var writable = new ArrayList<PositionedText>();
-        var boxes = new java.util.HashSet<List<Double>>();
-        for (var span : text.spans()) {
-            if (!boxes.add(List.of(span.left(), span.top(), span.right(), span.bottom()))) return false;
-            float width;
-            try {
-                width = font.getStringWidth(span.text()) / 1000;
-            } catch (IllegalArgumentException error) {
-                // Missing glyphs must not silently change the OCR text.
-                return false;
-            }
-            if (width <= 0) continue;
-            float height = (float) ((span.bottom() - span.top()) * crop.getHeight());
-            float scale = (float) ((span.right() - span.left()) * crop.getWidth() / (width * height) * 100);
-            // Some provider exports give each span the full paragraph box instead of line geometry.
-            if (!Float.isFinite(scale) || scale < 40 || scale > 250) return false;
-            float x = crop.getLowerLeftX() + (float) (span.left() * crop.getWidth());
-            float y = crop.getUpperRightY() - (float) (span.bottom() * crop.getHeight()) + height * .18f;
-            writable.add(new PositionedText(span.text(), height, scale, Matrix.getTranslateInstance(x, y)));
-        }
-        if (writable.isEmpty()) return false;
-        try (var content = new PDPageContentStream(single, page, PDPageContentStream.AppendMode.APPEND, true, true)) {
-            content.beginText();
-            content.setRenderingMode(RenderingMode.NEITHER);
-            for (var item : writable) {
-                content.setFont(font, item.size());
-                content.setHorizontalScaling(item.scale());
-                content.setTextMatrix(item.matrix());
-                content.showText(item.text());
-            }
-            content.endText();
-        }
-        return true;
+        return new OcrPageWriter(single, List.of(fontPath)).write(text, false) == null;
     }
 
     record ArchivePage(UUID fileId, int pageIndex) { }
@@ -309,6 +319,27 @@ public class MineruPdfOcrLayer {
     private record PageData(double width, double height, boolean normalized, JsonNode blocks) { }
     record PageText(double width, double height, List<TextSpan> spans) { }
     record TextSpan(String text, double left, double top, double right, double bottom) { }
-    private record PositionedText(String text, float size, float scale, Matrix matrix) { }
+    public static void normalize(PDDocument pdf, Attempt attempt) throws IOException {
+        if (supportedGeometry(pdf)) return;
+        var page = pdf.getPage(0);
+        var crop = page.getCropBox();
+        boolean sideways = page.getRotation() % 180 != 0;
+        float width = (sideways ? crop.getHeight() : crop.getWidth()) * page.getUserUnit();
+        float height = (sideways ? crop.getWidth() : crop.getHeight()) * page.getUserUnit();
+        if (!(width > 0 && height > 0 && width <= 14400 && height <= 14400)) {
+            throw new com.jsd.aird.shared.error.ApiException(com.jsd.aird.shared.error.ApiErrorCode.BAD_REQUEST,
+                    "OCR 页面尺寸超出范围");
+        }
+        float scale = Math.min(2 * page.getUserUnit(), 4096f / Math.max(crop.getWidth(),crop.getHeight()));
+        var image = new org.apache.pdfbox.rendering.PDFRenderer(pdf).renderImage(0, scale);
+        var flat = new org.apache.pdfbox.pdmodel.PDPage(new org.apache.pdfbox.pdmodel.common.PDRectangle(width,height));
+        pdf.addPage(flat);
+        try (var content = new org.apache.pdfbox.pdmodel.PDPageContentStream(pdf, flat)) {
+            content.drawImage(org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(pdf,image),
+                    0, 0, width, height);
+        }
+        pdf.removePage(0);
+        attempt.normalized = true;
+    }
 
 }

@@ -63,11 +63,11 @@ export async function serveTranslationPreview(req, res, office, javaUrl) {
     const extension = extensions.get(response.headers.get('content-type')?.split(';')[0]);
     if (!extension || !response.body) { res.writeHead(415).end(); return; }
     const length = response.headers.get('content-length');
-    const version = randomUUID();
+    const version = response.headers.get('etag') || randomUUID();
     const result = await office.convert({
       extension, priority: 'foreground',
       source: {
-        key: source, version,
+        key: new URL(source, javaUrl).href, version,
         ...(length && /^\d+$/.test(length) ? { bytes: Number(length) } : {}),
         async read(readSignal, maxBytes) {
           const bytes = await readBounded(response.body, readSignal, maxBytes);

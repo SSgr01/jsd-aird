@@ -117,13 +117,14 @@ class LabStructureCompatibilityTest {
         var json=new ObjectMapper();var parser=new XlsxStructureParser(json);
         var pack=new UnifiedLabTemplateCatalog(json).compile(UnifiedLabTemplateCatalog.TEST,parser.parseInstance(getClass().getResourceAsStream("/templates/unified/test.xlsx"))).payload();
         var source=pack.path("snapshot").deepCopy();
-        LabWorkbook.cell(LabWorkbook.sheet(source),140,2).put("v","待定位内容");
         var prepared=LabWorkbook.prepare(json,source,pack.path("snapshot"),"unbound");
+        var outside=LabWorkbook.definition(prepared).path("lastRow").asInt()+2;
+        LabWorkbook.cell(LabWorkbook.sheet(prepared),outside,2).put("v","待定位内容");
         WorkbookStructure.seed(json,prepared,pack.path("schema"),pack.path("mapping"),"unbound");
         for(int pass=0;pass<2;pass++) {
             var model=LabWorkbook.extract(json,prepared,json.createObjectNode(),"unbound");
             assertThat(java.util.stream.StreamSupport.stream(model.path("templateInstance").path("issues").spliterator(),false)
-                .filter(i->i.path("code").asText().equals("UNBOUND_VALUE")&&i.path("address").asText().equals("C141"))).hasSize(1);
+                .filter(i->i.path("code").asText().equals("UNBOUND_VALUE")&&i.path("address").asText().equals("C"+(outside+1)))).hasSize(1);
         }
     }
 
@@ -182,12 +183,14 @@ class LabStructureCompatibilityTest {
         var pack=new UnifiedLabTemplateCatalog(json).compile(UnifiedLabTemplateCatalog.TEST,parser.parseInstance(getClass().getResourceAsStream("/templates/unified/test.xlsx"))).payload();
         var snapshot=pack.path("snapshot").deepCopy();var sheet=LabWorkbook.sheet(snapshot);
         LabWorkbook.cell(sheet,6,2).put("v","S001");
-        LabWorkbook.cell(sheet,51,1).put("v","MAT-A");LabWorkbook.cell(sheet,51,2).put("v",10);
-        LabWorkbook.cell(sheet,52,1).put("v","MAT-B");
-        var total=LabWorkbook.cell(sheet,59,2);total.remove("f");total.put("v",10.2);
+        int start=LabWorkbook.definition(snapshot).path("formulaStartRow").asInt();
+        int originalTotalRow=LabWorkbook.findField(sheet,"formula.total")[0];
+        LabWorkbook.cell(sheet,start,1).put("v","MAT-A");LabWorkbook.cell(sheet,start,2).put("v",10);
+        LabWorkbook.cell(sheet,start+1,1).put("v","MAT-B");
+        var total=LabWorkbook.cell(sheet,originalTotalRow,2);total.remove("f");total.put("v",10.2);
         var prepared=LabWorkbook.prepare(json,snapshot,pack.path("snapshot"),"entered-total");
         var model=LabWorkbook.extract(json,prepared,json.createObjectNode(),"entered-total");
-        assertThat(LabWorkbook.cell(LabWorkbook.sheet(prepared),59,2).path("v").asDouble()).isEqualTo(10.2);
+        assertThat(LabWorkbook.cell(LabWorkbook.sheet(prepared),originalTotalRow,2).path("v").asDouble()).isEqualTo(10.2);
         assertThat(model.path("formulaItems").get(0).path("formulaComplete").asBoolean()).isFalse();
         var exported=new SnapshotWorkbookExporter(json).export(LabWorkbook.present(json,prepared).snapshot(),json.createArrayNode(),json.createObjectNode(),null).content();
         var restored=parser.parseInstance(new ByteArrayInputStream(exported)).snapshot();
@@ -209,7 +212,7 @@ class LabStructureCompatibilityTest {
         double day=org.apache.poi.ss.usermodel.DateUtil.getExcelDate(java.time.LocalDate.of(2026,10,26));
         if(java.util.Set.of("date","datetime","time").contains(type)) {
             LabWorkbook.cell(sheet,138,2).put("v",type.equals("time")?0.5:day+(type.equals("datetime")?0.5:0));
-            LabWorkbook.cell(sheet,138,2).withObject("/s/n").put("pattern",type.equals("date")?"yyyy-mm-dd":type.equals("time")?"hh:mm:ss":"yyyy-mm-dd hh:mm:ss");
+            LabWorkbook.cell(sheet,138,2).putObject("s").putObject("n").put("pattern",type.equals("date")?"yyyy-mm-dd":type.equals("time")?"hh:mm:ss":"yyyy-mm-dd hh:mm:ss");
         }
         var instance=WorkbookStructure.seed(json,snapshot,pack.path("schema"),pack.path("mapping"),"types");
         instance.withArray("/model/fields").addObject().put("id","typed").put("bindingId","typed").put("fieldCode","INSTANCE_LOCAL.typed").put("name","验收格式").put("groupId","film").put("kind","SCALAR").put("valueType",type).put("fieldOrigin","INSTANCE_LOCAL").put("reviewStatus","CONFIRMED").withObject("/experimentField").put("domain","TEST").put("field","VALUE");
@@ -259,6 +262,13 @@ class LabStructureCompatibilityTest {
             var pack=catalog.compile(kind.equals("test")?UnifiedLabTemplateCatalog.TEST:UnifiedLabTemplateCatalog.SYNTHESIS,
                 parser.parseInstance(getClass().getResourceAsStream("/templates/unified/"+kind+".xlsx"))).payload();
             var snapshot=LabWorkbook.prepare(json,parser.parseInstance(getClass().getResourceAsStream("/unified-lab/"+kind+"-example.xlsx")).snapshot(),pack.path("snapshot"),"acceptance");
+            var def=LabWorkbook.definition(snapshot);
+            var sheet=LabWorkbook.sheet(snapshot);
+            var identity=LabWorkbook.findField(sheet,"sample.experimentNo")[0];
+            for(int i=0;i<6;i++) {
+                int col=def.path("firstSampleColumn").asInt()+i;
+                if(LabWorkbook.value(sheet,identity,col).isBlank())LabWorkbook.cell(sheet,identity,col).put("v","S"+i);
+            }
             var source=LabWorkbook.extract(json,snapshot,json.createObjectNode(),"acceptance");
             var instance=WorkbookStructure.seed(json,snapshot,pack.path("schema"),pack.path("mapping"),"acceptance");
             assertThat(instance.path("model").path("groups")).isEqualTo(pack.path("schema").path("x-jsd-field-model").path("groups"));
@@ -279,7 +289,8 @@ class LabStructureCompatibilityTest {
         var pack=catalog.compile(UnifiedLabTemplateCatalog.TEST,parser.parseInstance(getClass().getResourceAsStream("/templates/unified/test.xlsx"))).payload();
         var snapshot=pack.path("snapshot").deepCopy();var sheet=LabWorkbook.sheet(snapshot);
         LabWorkbook.cell(sheet,0,1).put("v","Generic test");LabWorkbook.cell(sheet,1,1).put("v","Tester");LabWorkbook.cell(sheet,1,3).put("v","2026-10-25");
-        LabWorkbook.cell(sheet,6,2).put("v","S001");LabWorkbook.cell(sheet,51,1).put("v","MAT-A");LabWorkbook.cell(sheet,51,2).put("v","100g");
+        int start=LabWorkbook.definition(snapshot).path("formulaStartRow").asInt();
+        LabWorkbook.cell(sheet,6,2).put("v","S001");LabWorkbook.cell(sheet,start,1).put("v","MAT-A");LabWorkbook.cell(sheet,start,2).put("v","100g");
         LabWorkbook.cell(sheet,138,1).put("v","临时耐湿热");LabWorkbook.cell(sheet,138,2).put("v","轻微发白");
         var instance=WorkbookStructure.seed(json,snapshot,pack.path("schema"),pack.path("mapping"),"instance");
         instance.withArray("/model/fields").addObject().put("id","new-field").put("bindingId","new-binding").put("fieldCode","INSTANCE_LOCAL.test.FIELD_generic").put("name","临时耐湿热").put("groupId","film").put("kind","SCALAR").put("valueType","string").put("fieldOrigin","INSTANCE_LOCAL").put("reviewStatus","CONFIRMED").withObject("/experimentField").put("domain","TEST").put("field","VALUE");

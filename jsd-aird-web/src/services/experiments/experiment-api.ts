@@ -16,6 +16,7 @@ export interface ExperimentSummary {
   categoryId?: string;
   categoryName?: string;
   sourceType: ExperimentSourceType;
+  creationEntry?: ExperimentSourceType | 'TEMPLATE_IMPORT' | 'CONTENT_ONLY' | 'EXPERT_CONVERSION' | 'LEGACY_IMPORT';
   status: ExperimentStatus;
   projectId?: string;
   projectName?: string;

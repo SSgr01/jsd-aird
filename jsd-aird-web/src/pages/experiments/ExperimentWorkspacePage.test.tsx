@@ -96,10 +96,20 @@ it('opens a published workbook for editing without waiting for a read-only proje
 it('uses workflow responses through submit, approve and publish while projection loads independently', async () => {
   api.actExperiment.mockImplementation((_id: string, action: string, revision: number) =>
     Promise.resolve(detail(action === 'submit-review' ? 'PENDING_REVIEW' : action === 'approve' ? 'APPROVED' : 'COMPLETED', revision + 1)));
-  mount(); fireEvent.click(await screen.findByRole('button', { name: '提交审核' }));
-  fireEvent.click(await screen.findByRole('button', { name: '审核通过' }));
-  fireEvent.click(await screen.findByRole('button', { name: /^发\s*布$/ }));
-  await screen.findByRole('button', { name: '创建修订' });
+  const workflowButton = async (name: string | RegExp) => {
+    const button = (await screen.findByText(name, { selector: 'button, button span' })).closest('button');
+    if (!button) throw new Error('未找到流程按钮 ' + String(name));
+    expect(button).toBeVisible();
+    expect(button).toHaveAccessibleName(name);
+    return button;
+  };
+  mount();
+  for (const name of ['提交审核', '审核通过', /^发\s*布$/]) {
+    const button = await workflowButton(name);
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+  }
+  await workflowButton('创建修订');
   expect(api.actExperiment.mock.calls.map(args => args.slice(1))).toEqual([['submit-review', 1], ['approve', 2], ['publish', 3]]);
   expect(api.getExperiment).toHaveBeenCalledTimes(1); expect(api.listVersions).not.toHaveBeenCalled();
   expect(api.getExperimentTemplateDataReview).not.toHaveBeenCalled(); expect(editor.mounts).toBe(1);

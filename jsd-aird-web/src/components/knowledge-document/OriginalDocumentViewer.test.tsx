@@ -41,6 +41,9 @@ describe('OriginalDocumentViewer', () => {
     await waitFor(() => expect(pdfMock.getDocument).toHaveBeenCalledWith({
       url: '/api/v1/knowledge/documents/document-1/versions/version-1/content',
       withCredentials: true,
+      disableStream: true,
+      disableAutoFetch: true,
+      rangeChunkSize: 524288,
     }));
     expect(load).not.toHaveBeenCalled();
   });

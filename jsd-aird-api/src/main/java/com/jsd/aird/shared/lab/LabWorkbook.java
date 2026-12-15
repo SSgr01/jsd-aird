@@ -94,13 +94,59 @@ public final class LabWorkbook {
         int maxRow=Math.max(def.path("lastRow").asInt(),target.path("rowCount").asInt());
         var cells=target.path("cellData");
         var sectionByRow=new HashMap<Integer,String>();var current="";
+        var starts=new LinkedHashMap<String,Integer>();
         for(int r=0;r<maxRow;r++) {
             var a=value(target,r,0);var meta=cells.path(""+r).path("0").path("custom").path("lab");
-            if(meta.path("role").asText().equals("GROUP"))current=meta.path("groupId").asText();
-            else for(var region:def.path("regions"))if(!a.isBlank()&&normalized(a).equals(normalized(region.path("label").asText()))) {
-                current=region.path("id").asText();mark(cell(target,r,0)).put("role","GROUP").put("groupId",current);break;
+            for(var region:def.path("regions"))if(!a.isBlank()&&normalized(a).equals(normalized(region.path("label").asText()))) {
+                current=region.path("id").asText();starts.put(current,r);
+                mark(cell(target,r,0)).put("role","GROUP").put("groupId",current);break;
             }
+            if(a.isBlank() && meta.path("role").asText().equals("GROUP") && !starts.containsKey(meta.path("groupId").asText()))
+                current=meta.path("groupId").asText();
             sectionByRow.put(r,current);
+        }
+        if(!starts.isEmpty()) {
+            ObjectNode lastRegion=null;
+            for(var region:def.path("regions")) {
+                var start=starts.get(region.path("id").asText());
+                if(start==null)continue;
+                if(lastRegion!=null)lastRegion.put("endRow",start-1);
+                lastRegion=(ObjectNode)region;
+                int height=region.path("endRow").asInt()-region.path("startRow").asInt();
+                lastRegion.put("startRow",start).put("endRow",start+height);
+            }
+        }
+        boolean specialized=UnifiedLabTemplateCodes.specialized(def.path("templateCode").asText());
+        if(specialized) {
+            // Raw uploads lack an identity. Match section-qualified labels, tolerating
+            // custom rows without admitting the other published synthesis layouts.
+            if(!incoming.isObject()) {
+                var present=new HashSet<String>();
+                for(int r=0;r<maxRow;r++) {
+                    var group=sectionByRow.get(r);
+                    var label=normalized(value(target,r,1));
+                    if(DYNAMIC_GROUPS.contains(group)&&!label.isBlank()&&!label.equals(normalized(fields.path("formula.total").path("label").asText())))
+                        present.add(group+":"+label);
+                }
+                int matchedFields=0, standardFields=0;
+                for(var f:fields)if(!f.path("local").asBoolean()&&DYNAMIC_GROUPS.contains(f.path("groupId").asText())) {
+                    standardFields++;
+                    if(present.contains(f.path("groupId").asText()+":"+normalized(f.path("label").asText())))matchedFields++;
+                }
+                // Require 75% overlap of the union, not just the shorter form's labels.
+                if(standardFields==0 || 4*matchedFields < 3*(standardFields+present.size()-matchedFields))
+                    throw invalid("所选模板与文件不匹配，请核对合成实验类型或使用实验转换");
+            }
+            int start=-1;
+            for(var region:def.path("regions")) {
+                if(region.path("id").asText().equals("basic"))continue;
+                String title=region.path("label").asText();
+                int next=starts.getOrDefault(region.path("id").asText(),-1);
+                if(next<=start)throw invalid("所选模板与工作表不匹配，请检查区域："+title);
+                start=next;
+            }
+            var regions=def.path("regions");
+            ((ObjectNode)regions.get(0)).put("endRow",regions.get(1).path("startRow").asInt()-1);
         }
         // Import fallback: anchors are labels + business group, not absolute row numbers.
         for(int r=0;r<maxRow;r++) {
@@ -109,13 +155,16 @@ public final class LabWorkbook {
             var previousLabel=target.path("cellData").path(""+r).path("1").path("custom").path("lab");
             if(previousLabel.path("role").asText().equals("LABEL")) {
                 var previousField=fields.path(previousLabel.path("fieldCode").asText());
-                if(label.equals(normalized(previousField.path("label").asText())))continue;
+                if(label.equals(normalized(previousField.path("label").asText()))
+                        && (!DYNAMIC_GROUPS.contains(sectionByRow.get(r)) || previousField.path("groupId").asText().equals(sectionByRow.get(r))))continue;
                 if(label.isBlank()) {
                     if(previousField.path("supplemental").asBoolean())continue;
                     for(var c:target.path("cellData").path(""+r))if(c instanceof ObjectNode obj&&obj.path("custom").isObject())((ObjectNode)obj.path("custom")).remove("lab");
                     continue;
                 }
-                if(!Set.of("resin","coating","film","appearance","results").contains(sectionByRow.get(r)))continue;
+                if(!DYNAMIC_GROUPS.contains(sectionByRow.get(r)))continue;
+                for(var c:target.path("cellData").path(""+r))if(c.path("custom").path("lab").has("fieldCode"))
+                    ((ObjectNode)c.path("custom")).remove("lab");
             }
             if(label.isBlank())continue;
             boolean matched=false;
@@ -129,18 +178,32 @@ public final class LabWorkbook {
             // Reduced customer forms can omit a section title or place a known
             // field under a different section. A unique exact label is sufficient
             // evidence; ambiguous labels still require their section context.
-            var matches=scoped.isEmpty()?candidates:scoped;
+            var group=sectionByRow.get(r);
+            List<String> matches=scoped.isEmpty()&&!specialized&&!DYNAMIC_GROUPS.contains(group)?candidates:scoped;
+            // The total belongs to the recipe, but its label starts the design section.
+            if(candidates.contains("formula.total")&&"design".equals(group))matches=List.of("formula.total");
             if(matches.size()==1) {
                 mark(cell(target,r,1)).put("role","LABEL").put("fieldCode",matches.getFirst());
                 matched=true;
             }
-            var group=sectionByRow.get(r);
-            if(!matched&&Set.of("resin","coating","film","appearance","results").contains(group)&&!value(target,r,1).isBlank()) {
+            if(!matched&&DYNAMIC_GROUPS.contains(group)&&!value(target,r,1).isBlank()) {
                 var code="LOCAL_"+id(seed,"field:"+group+":"+label).replace("-","");
                 var local=fields.putObject(code).put("fieldCode",code).put("label",value(target,r,1)).put("groupId",group).put("scope","SAMPLE").put("domain","TEST").put("semantic","VALUE").put("resultKind","TEXT").put("unit","").put("local",true).put("confirmed",false).put("trainingEligible",false);
+                if(PROCESS_GROUPS.contains(group))local.put("domain","PROCESS").put("semantic","APPLICATION_CONDITION");
                 describeLocalLabel(local,value(target,r,1),fields);
+                LabObservations.recommend(local,target,r,def.path("firstSampleColumn").asInt(2));
                 mark(cell(target,r,1)).put("role","LABEL").put("fieldCode",code);
             }
+        }
+        if(specialized) {
+            var assigned=new HashSet<String>();
+            for(var row:target.path("cellData")) {
+                var label=row.path("1").path("custom").path("lab");
+                if("LABEL".equals(label.path("role").asText()))assigned.add(label.path("fieldCode").asText());
+            }
+            for(var f:fields)if("SAMPLE".equals(f.path("scope").asText())&&!f.path("local").asBoolean()
+                    &&!DYNAMIC_GROUPS.contains(f.path("groupId").asText())&&!assigned.contains(f.path("fieldCode").asText()))
+                throw invalid("请选择正确的"+UnifiedLabTemplateCodes.name(def.path("templateCode").asText())+"模板，缺少标准字段："+f.path("label").asText());
         }
         // Distinct physical rows must never share a binding, even when their
         // visible labels are identical. Preserve the standard code separately.
@@ -163,7 +226,7 @@ public final class LabWorkbook {
         // The blank title cell remains untouched in the user's workbook.
         int noteFirst=def.path("firstSampleColumn").asInt(2);
         for(int r=6;r<maxRow;r++) {
-            if(!Set.of("resin","coating","film","appearance","results").contains(sectionByRow.get(r)))continue;
+            if(!DYNAMIC_GROUPS.contains(sectionByRow.get(r)))continue;
             if(!value(target,r,1).isBlank()||target.path("cellData").path(""+r).path("1").path("custom").path("lab").has("role"))continue;
             boolean recorded=false;
             for(var col:iterable(target.path("cellData").path(""+r).fields()))if(Integer.parseInt(col.getKey())>=noteFirst&&!col.getValue().hasNonNull("f")&&LabValues.recorded(LabValues.text(col.getValue().path("v"))))recorded=true;
@@ -233,7 +296,8 @@ public final class LabWorkbook {
         var print=target.withObject("/custom/print");print.put("lastRow",last).put("lastColumn",end);
         for(int c=first;c<=end;c++) {
             var result=cell(target,total[0],c);
-            if(!result.hasNonNull("f")&&value(target,total[0],c).isBlank())result.put("f",massFormula(c,formulaStart,total[0]-1,materialColumn));
+            if(result.hasNonNull("f") ? specialized : value(target,total[0],c).isBlank())
+                result.put("f",massFormula(c,formulaStart,total[0]-1,materialColumn));
         }
         LabStructureAdapter.apply(json,copy);
         return copy;
@@ -242,12 +306,15 @@ public final class LabWorkbook {
         for(var row:iterable(sheet.path("cellData").fields()))for(var c:iterable(row.getValue().fields()))if(c.getValue().path("custom").path("lab").path("fieldCode").asText().equals(code))return new int[]{Integer.parseInt(row.getKey()),Integer.parseInt(c.getKey())};
         return null;
     }
+    private static final Set<String> PROCESS_GROUPS=Set.of("conditions","design","process");
+    private static final Set<String> DYNAMIC_GROUPS=Set.of("conditions","resin","coating","film","design","process","appearance","results");
+
     private static void describeLocalLabel(ObjectNode local,String title,JsonNode fields) {
         var matcher=Pattern.compile("^(.*?)\\s*[（(]([^（）()]*)[）)]\\s*$").matcher(title.strip());
         String stem=title.strip(),condition="",unit="";
         if(matcher.matches()) {
             stem=matcher.group(1).strip();var suffix=matcher.group(2).strip();
-            if(Set.of("°","℃","%","g","s","min","h","nm","μm","mN/m","cP","GU").contains(suffix))unit=suffix;
+            if(LabObservations.unitLabel(suffix))unit=suffix;
             else condition=suffix;
         }
         String base=stem;
@@ -286,7 +353,10 @@ public final class LabWorkbook {
 
     /** Snapshot is the editing source; all facts are rebuilt together on the server. */
     public static ObjectNode extract(ObjectMapper json,JsonNode snapshot,JsonNode previous,String seed) {
-        if(LabWorkbookSheets.multiple(snapshot))return LabWorkbookSheets.extract(json,snapshot,previous,seed);
+        return extract(json,snapshot,previous,seed,new LabNumericReviews(null,null,""));
+    }
+    public static ObjectNode extract(ObjectMapper json,JsonNode snapshot,JsonNode previous,String seed,LabNumericReviews reviews) {
+        if(LabWorkbookSheets.multiple(snapshot))return LabWorkbookSheets.extract(json,snapshot,previous,seed,reviews);
         var model=(ObjectNode)previous.deepCopy();var sheet=sheet(snapshot);if(sheet==null)return model;
         var def=definition(snapshot);var fields=def.path("fields");
         var groups=json.createArrayNode();var formula=json.createArrayNode();var processes=json.createArrayNode();var tests=json.createArrayNode();var issues=json.createArrayNode();
@@ -300,11 +370,15 @@ public final class LabWorkbook {
             if(field.path("local").asBoolean()&&!field.path("confirmed").asBoolean())issues.addObject().put("code","FIELD_UNCONFIRMED").put("address",address(r,1)).put("message","新增测试项目“"+field.path("label").asText()+"”待确认类型和单位");
             var label=value(sheet,r,1);if(!label.isBlank()&&!normalized(label).equals(normalized(field.path("label").asText())))issues.addObject().put("code","FIELD_LABEL_CHANGED").put("address",address(r,1)).put("message","项目名称已变化，请按新项目确认字段含义");
         }
+        var splitNotes=UnifiedLabTemplateCodes.specialized(def.path("templateCode").asText())?findField(sheet,"notes.text"):null;
         var order=instance.putArray("sampleOrder");var lines=instance.putArray("materialLines");var bindings=instance.putArray("bindings");
         var first=def.path("firstSampleColumn").asInt(2);var end=def.path("lastSampleColumn").asInt(7);var sid=sheet.path("id").asText();
         for(var row:iterable(sheet.path("cellData").fields()))for(var column:iterable(row.getValue().fields())) {
             int r=Integer.parseInt(row.getKey()),c=Integer.parseInt(column.getKey());var cell=column.getValue();var role=cell.path("custom").path("lab").path("role").asText();
-            if(r>=6&&c>=first&&LabValues.recorded(value(sheet,r,c))&&!cell.hasNonNull("f")&&!Set.of("VALUE","MATERIAL_QTY").contains(role))issues.addObject().put("code","UNBOUND_VALUE").put("address",address(r,c)).put("message","此处有内容但没有对应项目，请填写项目名称或确认字段位置");
+            if(splitNotes!=null&&r==splitNotes[0]&&c>splitNotes[1]&&LabValues.recorded(value(sheet,r,c))) {
+                dynamic.withObject("/columnNotes").put(address(r,c),value(sheet,r,c));
+                issues.addObject().put("code","UNBOUND_VALUE").put("address",address(r,c)).put("message","已保留分列备注，请确认后合并到公共备注或移至对应样品的补充说明");
+            } else if(r>=6&&c>=first&&LabValues.recorded(value(sheet,r,c))&&!cell.hasNonNull("f")&&!Set.of("VALUE","MATERIAL_QTY").contains(role))issues.addObject().put("code","UNBOUND_VALUE").put("address",address(r,c)).put("message","此处有内容但没有对应项目，请填写项目名称或确认字段位置");
         }
         var active=new HashSet<Integer>();
         for(int c=first;c<=end;c++) {
@@ -346,7 +420,15 @@ public final class LabWorkbook {
                 if(parsed.path("parseStatus").asText().equals("CONFLICT")||value(sheet,r,c).matches("#(?:REF!|DIV/0!|VALUE!|N/A|NAME\\?|NUM!|SPILL!)"))issues.addObject().put("code","VALUE_CONFLICT").put("address",address(r,c)).put("message","单位冲突或公式错误，请核对原始填写内容");
                 var key=sheet.path("columnData").path(""+c).path("custom").path("lab").path("sampleKey").asText();
                 boolean duplicate=uniqueFields.getOrDefault(code,r)!=r;
-                parsed.put("itemId",id(seed,code+":"+key+(duplicate?":duplicate:"+r:""))).put("sampleKey",key).put("sourceGroupKey",key).put("logicalSampleKey",key).put("sourceContextKey",seed).put("fieldCode",code).put("testItem",field.path("label").asText()).put("operation",field.path("label").asText()).put("testMethod",field.path("method").asText("")).put("testStage",field.path("groupId").asText()).put("trainingEligible",!field.path("local").asBoolean()&&!duplicate&&field.path("trainingEligible").asBoolean(true)&&!parsed.path("unitStatus").asText().equals("SOURCE_REPORTED_NONSTANDARD"));
+                parsed.put("itemId",id(seed,code+":"+key+(duplicate?":duplicate:"+r:""))).put("sampleKey",key).put("sourceGroupKey",key).put("logicalSampleKey",key).put("sourceContextKey",seed).put("fieldCode",code).put("testItem",field.path("label").asText()).put("operation",field.path("label").asText()).put("testMethod",field.path("method").asText("")).put("testStage",field.path("groupId").asText());
+                reviews.apply(parsed,field,field.path("label").asText()+"|"+field.path("unit").asText()+"|"+pattern(snapshot,cell));
+                boolean eligible=field.path("local").asBoolean()
+                        ?field.path("confirmed").asBoolean() && !field.has("duplicateOf") && !field.path("supplemental").asBoolean()
+                        && field.path("resultKind").asText().equals("NUMBER") && "EXACT".equals(parsed.path("parseStatus").asText())
+                        :field.path("trainingEligible").asBoolean(true);
+                parsed.put("trainingEligible",eligible && !duplicate && parsed.path("trainingEligible").asBoolean(true)
+                        && !parsed.path("parseStatus").asText().matches("LIMIT|RANGE|ESTIMATED|CONFLICT|MULTIPLE")
+                        && !parsed.path("unitStatus").asText().equals("SOURCE_REPORTED_NONSTANDARD"));
                 for(var property:List.of("baseMetric","testCondition","duplicateOf","supplemental"))if(field.has(property))parsed.set(property,field.path(property).deepCopy());
                 // Execution metadata belongs to this sample and version, not to the standard template.
                 var protocol=cell.path("custom").path("measurementProtocol");
@@ -385,6 +467,8 @@ public final class LabWorkbook {
             for(int c:active) {
                 var entry=LabValues.parse(json,inputValue(sheet.path("cellData").path(""+r).path(""+c)),materialField,"");
                 var key=sheet.path("columnData").path(""+c).path("custom").path("lab").path("sampleKey").asText();
+                entry.put("itemId",id(seed,lineId+":"+key));
+                reviews.apply(entry,materialField,code+"|"+material);
                 var valid=!material.isBlank()&&entry.path("value").isNumber()&&!entry.path("parseStatus").asText().equals("CONFLICT");
                 if(!valid){
                     complete.put(c,false);
@@ -393,7 +477,7 @@ public final class LabWorkbook {
                         issues.addObject().put("code","FORMULA_INCOMPLETE").put("address",address(r,c)).put("message","物料编码或g用量待确认");
                 }
                 else totals.put(c,totals.get(c).add(entry.path("value").decimalValue()));
-                entry.set("actualQty",entry.path("value").deepCopy());
+                if(valid)entry.set("actualQty",entry.path("value").deepCopy());else entry.putNull("actualQty");
                 entry.put("itemId",id(seed,lineId+":"+key)).put("lineId",lineId).put("feedSequence",r-start+1).put("materialCode",code).put("materialName",material).put("sampleKey",key).put("sourceGroupKey",key).put("logicalSampleKey",key).put("sourceContextKey",seed).put("compositionBasis","MASS_AMOUNT");
                 entry.set("sourceRefs",json.createArrayNode().add(json.createObjectNode().put("sheetId",sid).put("cellRange",address(r,c)).put("sampleKey",key)));
                 formula.add(entry);
@@ -415,8 +499,23 @@ public final class LabWorkbook {
             if(complete.get(c)&&lines.size()>0)summary.put("calculatedTotal",totals.get(c));
         }
         int totalRow=def.path("formulaTotalRow").asInt();
+        var reviewedSamples=new HashSet<String>();
+        for(var f:formula)if(f.has("numericReview"))reviewedSamples.add(f.path("sampleKey").asText());
         for(int c=first;c<=end;c++) {
             var result=cell(sheet,totalRow,c);
+            var key=sheet.path("columnData").path(""+c).path("custom").path("lab").path("sampleKey").asText();
+            if(reviewedSamples.contains(key)) {
+                var mark=mark(result);
+                if(!mark.has("originalTotal") && result.hasNonNull("v") && !result.hasNonNull("f"))mark.set("originalTotal",result.path("v").deepCopy());
+                mark.put("reviewedTotal",true);
+                result.remove(List.of("p","f"));
+                if(Boolean.TRUE.equals(complete.get(c)))result.put("v",totals.get(c));else result.put("v","");
+                continue;
+            }
+            if(result.at("/custom/lab/reviewedTotal").asBoolean()) {
+                mark(result).remove("reviewedTotal");
+                result.put("f",massFormula(c,start,last,materialColumn));
+            }
             if(result.hasNonNull("f")) {
                 if(active.contains(c)&&complete.get(c)&&lines.size()>0)result.put("v",totals.get(c));else result.put("v","");
             }
@@ -442,6 +541,9 @@ public final class LabWorkbook {
 
     /** Physically compacts a disposable projection. Stored input is never edited. */
     public static Presentation present(ObjectMapper json,JsonNode source) {
+        // Preserve both material columns and all section anchors for a lossless reimport.
+        if(UnifiedLabTemplateCodes.specialized(definition(source).path("templateCode").asText()))
+            return new Presentation(source.deepCopy(),json.createObjectNode());
         if(LabWorkbookSheets.multiple(source))return new Presentation(source.deepCopy(),json.createObjectNode());
         if(!supported(source))return new Presentation(source.deepCopy(),json.createObjectNode());
         // Compacting changes coordinates and removes unmapped content. Preserve the

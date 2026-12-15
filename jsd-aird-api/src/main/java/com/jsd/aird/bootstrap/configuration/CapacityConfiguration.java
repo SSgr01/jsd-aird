@@ -1,6 +1,7 @@
 package com.jsd.aird.bootstrap.configuration;
 
 import com.jsd.aird.shared.resource.*;
+import com.jsd.aird.shared.observability.QueryPhases;
 import com.zaxxer.hikari.HikariDataSource;
 import javax.sql.DataSource;
 import java.lang.reflect.*;
@@ -51,8 +52,17 @@ public class CapacityConfiguration {
         private final io.micrometer.core.instrument.MeterRegistry metrics;
         public BudgetDataSource(DataSource delegate,CapacityProperties limits){this(delegate,limits,null);}
         public BudgetDataSource(DataSource delegate,CapacityProperties limits,io.micrometer.core.instrument.MeterRegistry metrics){this.delegate=delegate;this.limits=limits;this.metrics=metrics;}
-        @Override public Connection getConnection()throws SQLException{OperationBudget.check();return wrap(delegate.getConnection());}
-        @Override public Connection getConnection(String user,String password)throws SQLException{OperationBudget.check();return wrap(delegate.getConnection(user,password));}
+        @Override public Connection getConnection()throws SQLException{return wrap(acquire(delegate::getConnection));}
+        @Override public Connection getConnection(String user,String password)throws SQLException{return wrap(acquire(() -> delegate.getConnection(user,password)));}
+        @FunctionalInterface private interface Checkout { Connection get() throws SQLException; }
+        private Connection acquire(Checkout checkout) throws SQLException {
+            OperationBudget.check();
+            var phases = QueryPhases.current();
+            if (phases == null) return checkout.get();
+            long start = System.nanoTime();
+            try { return checkout.get(); }
+            finally { phases.acquired(System.nanoTime() - start); }
+        }
         private Connection wrap(Connection connection){
             return (Connection)Proxy.newProxyInstance(Connection.class.getClassLoader(),new Class<?>[]{Connection.class},(proxy,method,args)->{
                 try{
@@ -63,13 +73,20 @@ public class CapacityConfiguration {
                     Object result=method.invoke(connection,args);
                     if(result instanceof Statement statement){
                         int seconds=Math.max(1,(OperationBudget.sqlMillis(limits)+999)/1000);statement.setQueryTimeout(seconds);
-                        if(metrics!=null){
+                        if(metrics!=null || QueryPhases.current()!=null){
                             Class<?> type=statement instanceof CallableStatement?CallableStatement.class:statement instanceof PreparedStatement?PreparedStatement.class:Statement.class;
                             return Proxy.newProxyInstance(Statement.class.getClassLoader(),new Class<?>[]{type},(p,m,a)->{
                                 boolean executing=m.getName().startsWith("execute");long started=System.nanoTime();boolean successful=false;
                                 try{if(executing)OperationBudget.check();var value=m.invoke(statement,a);successful=true;return value;}
                                 catch(InvocationTargetException error){throw error.getCause();}
-                                finally{if(executing)metrics.timer("aird.database.statement","kind",OperationBudget.kind().name(),"outcome",successful?"success":"failure").record(System.nanoTime()-started,java.util.concurrent.TimeUnit.NANOSECONDS);}
+                                finally {
+                                    if (executing) {
+                                        long elapsed = System.nanoTime() - started;
+                                        var phases = QueryPhases.current();
+                                        if (phases != null && m.getName().equals("executeQuery")) phases.executed(elapsed);
+                                        if (metrics != null) metrics.timer("aird.database.statement","kind",OperationBudget.kind().name(),"outcome",successful?"success":"failure").record(elapsed,java.util.concurrent.TimeUnit.NANOSECONDS);
+                                    }
+                                }
                             });
                         }
                     }

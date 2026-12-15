@@ -90,6 +90,17 @@ public class ResearchObservationService implements OutboxEventHandler {
             for(var c:request.path("columns"))if(target.equals(c.path("code").asText()))column=c;
             if(column.path("testMethods").isEmpty())reason="MEASUREMENT_METHOD_MISSING";
         }
+        if (request.has("objectives")) {
+            var values = metrics.putObject("objectiveValues");
+            for (var goal : request.path("objectives")) {
+                var code=goal.path("code").asText();
+                var actualValue=row.path("values").path(code);
+                if (!actualValue.isNumber()) reason="RESULT_NOT_COMPARABLE";
+                else values.set(code,actualValue);
+                if (code.startsWith("result:")) for (var col:request.path("columns"))
+                    if (code.equals(col.path("code").asText()) && col.path("testMethods").isEmpty()) reason="MEASUREMENT_METHOD_MISSING";
+            }
+        }
         var changes=metrics.putObject("inputChanges");
         for(var feature:request.path("features")) {
             var code=feature.path("code").asText();var actual=row.path("values").path(code);
@@ -151,6 +162,11 @@ public class ResearchObservationService implements OutboxEventHandler {
     }
 
     public boolean currentSource(UUID org,JsonNode row) {
+        // Standalone tables are immutable. The run access check already verifies ownership.
+        if (row.hasNonNull("sourceTableId")) {
+            var table = row.path("sourceTableId").asText();
+            return !table.isBlank() && table.equals(row.path("versionId").asText());
+        }
         return experiments.isCurrentCompletedVersion(org,UUID.fromString(row.path("sourceExperimentId").asText()),UUID.fromString(row.path("versionId").asText()));
     }
 

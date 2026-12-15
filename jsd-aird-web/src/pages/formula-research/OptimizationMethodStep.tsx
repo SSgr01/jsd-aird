@@ -28,7 +28,7 @@ export function HistoricalSurrogateSettings({ count, onChange, disabled }: {
   return <>
     <h3>推荐设置</h3>
     <label className="optimization-input-label">推荐组数
-      <InputNumber min={1} max={8} precision={0} value={count} onChange={value => {
+      <InputNumber min={1} max={96} precision={0} value={count} onChange={value => {
         if (value != null) onChange(value)
       }} disabled={disabled} />
     </label>

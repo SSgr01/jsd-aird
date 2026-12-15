@@ -1,9 +1,8 @@
 import { Table } from 'antd'
+import { formatAnalysisNumber as format } from '@/utils/format-analysis-number'
 import type { OrthogonalTask } from '@/services/ai-rnd/optimization-task-api'
 
 type Combination = NonNullable<OrthogonalTask['robustness']>['combinations'][number]
-const format = (value?: number | null) => value == null ? '—'
-  : value.toLocaleString('zh-CN', { maximumSignificantDigits: 8 })
 
 export function TaguchiAnalysis({ task }: { task: OrthogonalTask }) {
   const { definition, robustness } = task

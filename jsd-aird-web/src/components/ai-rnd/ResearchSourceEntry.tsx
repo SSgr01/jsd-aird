@@ -1,6 +1,6 @@
 import { ArrowRightOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
 import { Alert, Button, Empty, Input, Segmented, Space, Table, Typography, Upload } from 'antd'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { researchSourceTableApi, type HistoryDataset, type HistoryDatasetRow } from '@/services/ai-rnd/optimization-api'
 import { aiActionFeedback } from '@/services/ai-rnd/action-feedback'
 import './research-source-entry.css'
@@ -10,7 +10,7 @@ const blankRow = (columns: number) => Array.from({ length: columns }, () => '')
 const sourceModes = ['已有记录', '上传表格', '手填数据'] as const
 type SourceMode = typeof sourceModes[number]
 
-export function ResearchSourceEntry({ area, existing, dataset, selectedCount, preview, disabled, nextDisabled, notice, onSelect, onNext }: {
+export function ResearchSourceEntry({ area, existing, dataset, selectedCount, preview, disabled, nextDisabled, notice, onSelect, onNext, onPreviewBlockedChange }: {
   area: 'optimization' | 'modeling'
   existing: ReactNode
   dataset?: HistoryDataset
@@ -21,6 +21,7 @@ export function ResearchSourceEntry({ area, existing, dataset, selectedCount, pr
   notice?: ReactNode
   onSelect: (dataset: HistoryDataset) => void
   onNext: () => void
+  onPreviewBlockedChange?: (blocked: boolean) => void
 }) {
   const [mode, setMode] = useState<SourceMode>('已有记录')
   const [name, setName] = useState('')
@@ -43,6 +44,8 @@ export function ResearchSourceEntry({ area, existing, dataset, selectedCount, pr
 
   const blocked = disabled || busy
   const needsManualPreview = mode === '手填数据' && manualDirty
+  const previewBlocked = busy || needsManualPreview || Boolean(error)
+  useEffect(() => { onPreviewBlockedChange?.(previewBlocked) }, [onPreviewBlockedChange, previewBlocked])
 
   return <section className="research-source-entry" aria-label="选择数据">
       <Segmented block aria-label="数据来源" options={[...sourceModes]} value={mode} disabled={blocked}
@@ -112,7 +115,7 @@ export function ResearchSourceEntry({ area, existing, dataset, selectedCount, pr
       </div>
       <div className="research-source-footer">
         <Typography.Text type="secondary">{needsManualPreview ? '手填数据已修改，请更新预览。' : notice}</Typography.Text>
-        <Button type="primary" disabled={blocked || nextDisabled || needsManualPreview || !dataset || !dataset.columns.length}
+        <Button type="primary" disabled={disabled || nextDisabled || previewBlocked || !dataset || !dataset.columns.length}
           onClick={onNext}>下一步：选择字段 <ArrowRightOutlined /></Button>
       </div>
   </section>

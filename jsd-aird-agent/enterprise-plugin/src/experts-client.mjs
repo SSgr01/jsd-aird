@@ -1,5 +1,5 @@
 /** WorkBuddy-style discovery on native main/menu/modal seats; execution stays native. */
-export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,DisclosureRow,tasks}) {
+export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,DisclosureRow,tasks,icons={}}) {
   const h=React.createElement,{useState,useEffect,useSyncExternalStore}=React;
   const PANEL='enterprise-experts',listeners=new Set();
   let dialog=null;
@@ -267,6 +267,126 @@ export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,Dis
       action('取消',onClose,{disabled:busy}),
       (failure || error) && h('span',{role:'alert'},failure || error));
   }
+  const statuses={selected:'已应用规则',completed:'分析完成',no_evidence:'缺少正文依据',incomplete:'未完成',stopped:'已停止',blocked:'前置依据不足'};
+  function displayQuote(text) {
+    const labels={endDate:'截止日期',startDate:'开始日期',owner:'负责人'};
+    return (text || '').replace(/^([-*]\s*)(endDate|startDate|owner)(?=[:：])/gm,(_,prefix,key)=>prefix+labels[key]);
+  }
+  function displayGap(gap) {
+    return (gap || '').trim().replace(/\b(?:business_search|business_read|business_links|knowledge_search|report_research_finding|collaborate_experts|delegate_research|tool_search|evidence_read|document_read)\b/g,'资料核对');
+  }
+  const collabIcon=(name,size=16)=>icons[name] && h(icons[name],{size,'aria-hidden':true});
+  function collaborationGroups(calls) {
+    const experts=new Map();
+    // Consultation and delivery can arrive together or as separate calls in one turn.
+    function group(name,role) {
+      const key=role || name;
+      if (!experts.has(key)) experts.set(key,{name:name===role?null:name,role,steps:[],sources:new Map(),gaps:new Set()});
+      return experts.get(key);
+    }
+    for (const call of calls.values()) {
+      const rows=call.meta?.collaboration ? call.meta.tasks || [] : [];
+      for (const row of rows) {
+        group(row.name,row.role).steps.push({status:row.status,sourceCount:row.sourceCount,mode:call.meta.mode});
+      }
+      for (const item of call.findings) {
+        const expert=group(item.expert,rows.find(row=>row.name===item.expert)?.role);
+        const key=item.evidence_id || item.url || item.title;
+        if (!expert.sources.has(key)) expert.sources.set(key,{title:item.title,url:item.url,quotes:new Set()});
+        if (item.quote) expert.sources.get(key).quotes.add(item.quote);
+        if (item.gap?.trim()) expert.gaps.add(item.gap.trim());
+        if (!rows.length && !expert.steps.length) expert.steps.push({status:call.finished?'incomplete':'running'});
+      }
+    }
+    return experts;
+  }
+  function CollaborationStep({step,showCount}) {
+    const {status,mode,sourceCount}=step;
+    const action=status==='selected'?'咨询':mode==='parallel' || mode==='sequence'?'专家协作':'委派';
+    const state=status==='running'?'clock':['completed','selected'].includes(status)?'done':'warning';
+    const label=status==='selected'?'已匹配专家':status==='running'?'核对中':statuses[status] || '未完成';
+    const detail=action+' · '+(statuses[status] || label);
+    return h('span',{className:'jsd-collab-step','data-state':state,title:detail},
+      collabIcon(state,15),label,showCount && status!=='selected' && sourceCount!=null && ' · '+sourceCount+' 个来源');
+  }
+  function CollaborationQuote({quote}) {
+    const text=displayQuote(quote);
+    const fields=text.trim().replace(/\r?\n…(?=\r?\n|$)/g,' …').split(/\r?\n/)
+      .map(line=>line.match(/^[-*]\s+([^:：]{1,12})[:：]\s*(.+)$/));
+    if (fields.length<2 || !fields.every(Boolean)) return h('p',null,text);
+    return h('dl',null,fields.map(([,label,value],i)=>h(React.Fragment,{key:i},
+      h('dt',null,label),h('dd',null,value))));
+  }
+  function CollaborationSources({sources,count}) {
+    const label=h('span',{className:'jsd-collab-count'},collabIcon('sources'),count+' 个来源');
+    if (!sources.size) return count==null?null:h('div',{className:'jsd-collab-empty'},label);
+    const items=[...sources.values()];
+    return h('details',{className:'jsd-collab-sources','data-multiple':items.length>1,onToggle:event=>{
+      const panel=event.currentTarget;
+      if (panel.open) panel.scrollIntoView({block:'nearest',inline:'nearest'});
+    }},
+      h('summary',null,label,
+        h('span',{className:'jsd-collab-title'},items.map(item=>item.title || '原文摘录').join('、')),
+        h('span',{className:'jsd-collab-chevron'},collabIcon('expand'))),
+      items.map(({title,url,quotes},i)=>h('div',{key:i,className:'jsd-collab-excerpt'},
+        items.length>1 && h('strong',null,title || '原文摘录'),
+        [...quotes].map((quote,j)=>h(CollaborationQuote,{key:j,quote})),
+        /^(?:https?:\/\/|\/(?!\/))/.test(url) && h('a',{href:url,target:'_blank',rel:'noreferrer'},
+          collabIcon('link',14),'打开原件'))));
+  }
+  function CollaborationGaps({gaps,answers}) {
+    const pending=[...gaps].filter(gap=>!answers.some(text=>text.includes(gap))).flatMap(gap=>{
+      const text=displayGap(gap);
+      const list=text.split(/[；;\n]\s*(?=\d+[)）])/);
+      return list.length>1 && /^1[)）]/.test(text)?list.map(line=>line.replace(/^\d+[)）]\s*/,'')):[text];
+    });
+    return pending.length>0 && h('div',{className:'jsd-collab-gap'},
+      h('strong',null,collabIcon('warning'),'待核对'),
+      pending.length===1?h('p',null,pending[0]):h('ol',null,pending.map((text,i)=>h('li',{key:i},text))));
+  }
+  function CollaborationSummary({turn,events}) {
+    const read=()=>events?.getSnapshot();
+    const snapshot=useSyncExternalStore(listener=>events?.subscribe(listener) || (()=>{}),read,read);
+    const calls=new Map();
+    const answers=[];
+    for (const entry of snapshot?.entries || []) {
+      if (entry.type!=='event') continue;
+      const {type,data}=entry.event;
+      if (type==='assistant/message' && data.turn===turn.turn)
+        for (const part of data.message?.content || []) if (part.type==='text') answers.push(part.text);
+      if (type==='tool/call' && data.turn===turn.turn && ['collaborate_experts','delegate_research'].includes(data.name))
+        calls.set(data.callId,{findings:[]});
+      if (type==='tool/result') {
+        const call=calls.get(data.message?.toolCallId);
+        if (call) {call.meta=data.meta;call.finished=true;}
+      }
+      if (type==='plugin:jsd-aird/research-finding' && data.turn===turn.turn) calls.get(data.callId)?.findings.push(data);
+    }
+    const groups=collaborationGroups(calls);
+    if (!groups.size) return null;
+    return h('section',{className:'jsd-collab-summary','aria-label':'专家协作'},
+      [...groups].map(([id,{name,role,steps,sources,gaps}])=>{
+        const tasks=steps.filter(step=>step.status!=='selected');
+        const count=tasks.length===1?Math.max(tasks[0].sourceCount ?? 0,sources.size):sources.size || null;
+        const matched=name && tasks.length===steps.length;
+        return h('div',{key:id,className:'jsd-collab-group'},
+          h('div',{className:'jsd-collab-line'},
+            h('div',{className:'jsd-collab-identity'},
+              role?.endsWith('-assistant') || role==='materials-advisor'?h(Avatar,{expert:{id:role},small:true}):collabIcon('team',20),
+              h('strong',null,name || '协作专家'),
+              h('span',null,'专家协作')),
+            h('div',{className:'jsd-collab-steps'},
+              matched && h('span',{className:'jsd-collab-step','data-state':'done'},collabIcon('done',15),'已匹配专家'),
+              steps.map((step,i)=>
+              h(CollaborationStep,{key:i,step,showCount:tasks.length>1})))),
+          h(CollaborationSources,{sources,count}),
+          h(CollaborationGaps,{gaps,answers}));
+      }));
+  }
+  scope.slots.inject('conversation.chat.turnTail',()=>scope.slots.register({
+    name:'conversation.chat.turnTail',id:'enterprise-collaboration-summary',
+    inject:sessionId=>({events:scope.sessions.binding?.(sessionId)?.eventSource}),
+  },CollaborationSummary));
   function CollaborationResult({block,phase,sessionId,callId,useDisclosure,events}) {
     const {expanded,toggle}=useDisclosure();
     const [choosing,setChoosing]=useState(false);
@@ -275,22 +395,25 @@ export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,Dis
     const findings=(snapshot?.entries || []).filter(row=>row.type==='event'
       && row.event.type==='plugin:jsd-aird/research-finding' && row.event.data.callId===callId).map(row=>row.event.data);
     const rows=phase==='result' && block.meta?.collaboration && Array.isArray(block.meta.tasks)?block.meta.tasks:[];
-    const status={selected:'已应用规则',completed:'已完成',incomplete:'未完成',stopped:'已停止',blocked:'前置任务未完成'};
+    const status=statuses;
     const mode=rows.length ? block.meta.mode : undefined;
-    const title=mode==='consult'?'已加载专家规则':mode==='delegate'?'已委派专家':'智能协作';
+    const title=mode==='consult'?'已加载专家规则':mode==='delegate'?'已委派专家':
+      mode==='parallel' || mode==='sequence'?'专家协作':'智能协作';
     return h(React.Fragment,null,h(DisclosureRow,{className:'jsd-business-tool',contentClassName:'jsd-tool-header',
       contentLayoutClassName:'jsd-tool-header-content',title,open:expanded,onToggle:toggle,
       expandable:phase==='result',expandOnRowClick:true,running:phase!=='result',
-      collapsedContent:h('span',{className:'jsd-tool-summary'},rows.length?' · '+rows.map(row=>row.name).join('、'):
+      collapsedContent:h('span',{className:'jsd-tool-summary'},rows.length?' · '+rows.map(row=>
+        ['completed','selected'].includes(row.status)?row.name:row.name+'（'+(status[row.status] || '未完成')+'）').join('、'):
         phase==='result'?' · 未完成':' · 处理中')},
       h('div',{className:'jsd-tool-content'},rows.map((row,index)=>h('section',{key:index},
-        h('strong',null,row.name+' · '+(status[row.status] || '未完成')),
-        h('p',null,row.task))),
-        choosing?h(RetryWithExpert,{sessionId,callId,onClose:()=>setChoosing(false)}):
-          action('改用专家并重试',()=>setChoosing(true),{disabled:!sessionId}))),
+        h('strong',null,row.name+' · '+(status[row.status] || '未完成')+(row.sourceCount?' · '+row.sourceCount+' 个来源':'')),
+        !/[a-z]+_[a-z]+/i.test(row.task || '') && h('p',null,row.task))),
+        block.meta?.retryable && (choosing?h(RetryWithExpert,{sessionId,callId,onClose:()=>setChoosing(false)}):
+          action('换专家在新会话重试',()=>setChoosing(true),{disabled:!sessionId})))),
       findings.map(item=>h('blockquote',{key:item.evidence_id+item.quote},
         h('strong',null,item.expert+' · 原文摘录'),
-        h('p',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},item.quote),
+        h('p',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},displayQuote(item.quote)),
+        item.gap && h('p',null,'待核对 · '+displayGap(item.gap)),
         /^(?:https?:\/\/|\/(?!\/))/.test(item.url) ? h('a',{href:item.url,target:'_blank',rel:'noreferrer'},item.title) : item.title)));
   }
   scope.slots.inject('main',()=>scope.slots.register({name:'main',key:PANEL},ExpertCenter));

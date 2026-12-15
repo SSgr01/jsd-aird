@@ -53,7 +53,28 @@ public final class SnapshotWorkbookExporter {
         return export(snapshot, null, null, null, false);
     }
 
+    public byte[] conversionBlank(JsonNode snapshot, String version) {
+        // Omit hidden editor metadata and normalize volatile ZIP times for repeatable SHA-256.
+        byte[] bytes=export(snapshot,null,null,null,false,version).content();
+        try(var input=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(bytes));
+            var buffer=new ByteArrayOutputStream();var out=new java.util.zip.ZipOutputStream(buffer)) {
+            for(java.util.zip.ZipEntry e;(e=input.getNextEntry())!=null;) {
+                var entry=new java.util.zip.ZipEntry(e.getName());
+                entry.setTimeLocal(java.time.LocalDateTime.of(2000,1,1,0,0));
+                out.putNextEntry(entry);
+                input.transferTo(out);
+                out.closeEntry();
+            }
+            out.finish();
+            return buffer.toByteArray();
+        } catch(java.io.IOException e) {throw new IllegalStateException(e);}
+    }
+
     private Result export(JsonNode snapshot, JsonNode mapping, JsonNode data, Manifest manifest, boolean includeImages) {
+        return export(snapshot,mapping,data,manifest,includeImages,null);
+    }
+
+    private Result export(JsonNode snapshot, JsonNode mapping, JsonNode data, Manifest manifest, boolean includeImages, String conversionVersion) {
         var warnings = new ArrayList<Warning>();
         try (var workbook = new XSSFWorkbook(); var output = new ByteArrayOutputStream()) {
             var styles = new HashMap<String, XSSFCellStyle>();
@@ -69,6 +90,20 @@ public final class SnapshotWorkbookExporter {
                     names.put(sheetId, name);
                     copyCells(workbook, snapshot.path("styles"), styles, source, sheet);
                     copyGeometry(source, sheet);
+                    var lab=source.path("custom").path(com.jsd.aird.shared.lab.LabWorkbook.DEFINITION);
+                    if(com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.specialized(lab.path("templateCode").asText())
+                            && lab.path("formulaEndRow").asInt()>=lab.path("formulaStartRow").asInt()) {
+                        int row=lab.path("formulaStartRow").asInt(), col=lab.path("firstSampleColumn").asInt();
+                        var area=new org.apache.poi.ss.util.CellRangeAddressList(row,lab.path("formulaEndRow").asInt(),col,lab.path("lastSampleColumn").asInt());
+                        var helper=sheet.getDataValidationHelper();
+                        var ref=new org.apache.poi.ss.util.CellReference(row,col).formatAsString();
+                        String rule="OR(@=\"\",@=\"/\",IFERROR(AND(ISERROR(SEARCH(\"%\",@)),ISERROR(SEARCH(\"/\",@)),--IF(RIGHT(LOWER(TRIM(@)),1)=\"g\",LEFT(TRIM(@),LEN(TRIM(@))-1),TRIM(@))>=0),FALSE))";
+                        var validation=helper.createValidation(helper.createCustomConstraint(rule.replace("@",ref)),area);
+                        validation.setErrorStyle(org.apache.poi.ss.usermodel.DataValidation.ErrorStyle.WARNING);
+                        validation.createErrorBox("请核对用量","带说明的用量可继续填写，导入后须确认克数。用量不能为负。");
+                        validation.setShowErrorBox(true);
+                        sheet.addValidationData(validation);
+                    }
                 }
             }
             if (workbook.getNumberOfSheets() == 0) workbook.createSheet("Sheet1");
@@ -79,7 +114,19 @@ public final class SnapshotWorkbookExporter {
                 copyImages(snapshot, workbook, names);
                 copyCellImages(snapshot, workbook, names);
             }
-            if(com.jsd.aird.shared.lab.LabWorkbook.supported(snapshot))writeLabMetadata(workbook,snapshot);
+            if(conversionVersion!=null) {
+                var firstSheet=workbook.getSheetAt(0);
+                for(int r=10;r<16;r++) {
+                    var row=firstSheet.getRow(r);
+                    var code=row==null?null:row.getCell(1);
+                    if(code!=null&&code.getCellType()==org.apache.poi.ss.usermodel.CellType.NUMERIC
+                            &&code.getNumericCellValue()==r-9)code.setBlank();
+                }
+                var properties=workbook.getProperties().getCoreProperties();
+                properties.setCreated(java.util.Optional.of(new java.util.Date(946684800000L)));
+                properties.setModified(java.util.Optional.of(new java.util.Date(946684800000L)));
+                properties.setIdentifier(conversionVersion);
+            } else if(com.jsd.aird.shared.lab.LabWorkbook.supported(snapshot))writeLabMetadata(workbook,snapshot);
             else if(com.jsd.aird.shared.excel.WorkbookStructure.instance(snapshot).isObject()) {
                 var encoded=objectMapper.writeValueAsString(com.jsd.aird.shared.excel.WorkbookStructure.metadata(objectMapper,snapshot));
                 var meta=workbook.createSheet(com.jsd.aird.shared.excel.WorkbookStructure.META_SHEET);int row=0;
@@ -381,6 +428,15 @@ public final class SnapshotWorkbookExporter {
                 var cellEntry = cells.next();
                 var cell = row.createCell(Integer.parseInt(cellEntry.getKey()));
                 var sourceCell = cellEntry.getValue();
+                if(sourceCell.hasNonNull("reviewComment")) {
+                    var anchor=workbook.getCreationHelper().createClientAnchor();
+                    anchor.setCol1(cell.getColumnIndex());anchor.setCol2(cell.getColumnIndex()+3);
+                    anchor.setRow1(cell.getRowIndex());anchor.setRow2(cell.getRowIndex()+4);
+                    var comment=target.createDrawingPatriarch().createCellComment(anchor);
+                    comment.setAuthor("原始记录");
+                    comment.setString(workbook.getCreationHelper().createRichTextString(sourceCell.path("reviewComment").asText()));
+                    cell.setCellComment(comment);
+                }
                 if (sourceCell.has("f")) {
                     var formula = sourceCell.path("f").asText().replaceFirst("^=", "");
                     if (!formula.isBlank()) {

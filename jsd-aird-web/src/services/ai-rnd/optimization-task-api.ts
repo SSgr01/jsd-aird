@@ -15,15 +15,19 @@ export const taskStatusLabels: Record<TaskStatus, string> = {
 }
 export type Factor = { name: string; unit: string; levels: string[]; role?: 'CONTROL' | 'NOISE' }
 export type OptimizationDirection = 'MAXIMIZE' | 'MINIMIZE' | 'MATCH'
+export type DesignTarget = { name: string; unit: string; direction: OptimizationDirection; targetValue?: number; tolerance?: number; weight?: number }
 export type Definition = {
   arrayType: 'L4' | 'L9'
   factors: Factor[]
-  target: { name: string; unit: string; direction: OptimizationDirection; targetValue?: number; tolerance?: number }
+  target: DesignTarget
+  additionalTargets?: DesignTarget[]
   repetitions?: number
   source?: { datasetId: string; sourceVersion?: string; name?: string; factorCodes: string[]; targetCode: string; experimentVersions?: string[] }
 }
 export type MatrixRow = { number: number; settings: string[]; controlCombination?: number; noiseCombination?: number; repetition?: number }
-export type Observation = { number: number; value: number | null; deviation: string; note: string; actualSettings?: string[] }
+export type Observation = { number: number; value: number | null; deviation: string; note: string; actualSettings?: string[]; additionalValues?: Record<string, number | null> }
+export type DesignRank = { number: number; rank: number; score: number; pareto: boolean
+  contributions?: Record<string, { weight: number; normalizedScore?: number | null; points: number }> }
 export type TaskSummary = {
   id: string; title: string; method: TaskMethod; status: TaskStatus; runs: number; updatedAt: string; archived: boolean
   currentRunId?: string; currentRound?: number; remainingGroups?: number; pendingGroups?: number
@@ -32,6 +36,7 @@ export type BayesianSkippedGroup = { candidateId: string; reason: string; skippe
 export type BayesianTaskRound = {
   runId: string; number: number; executionStatus: string; groups: number; pendingGroups: number; comparableGroups: number
   bestValue?: number; mean?: number; stopReason?: string; stopMessage?: string; skippedGroups: BayesianSkippedGroup[]
+  metrics?: Record<string, { best: number; mean: number }>
 }
 export type BayesianTaskOverview = {
   taskId: string; currentRunId: string; title: string; targetName: string; unit: string
@@ -45,6 +50,12 @@ export type OrthogonalTask = {
   id: string; title: string; status: TaskStatus; updatedAt: string; archived: boolean; revision: number
   method: ArrayTaskMethod
   definition: Definition; matrix: MatrixRow[]; observations: Observation[]; experimentId?: string | null
+  multiObjective?: {
+    experiments: DesignRank[]; robust: DesignRank[]
+    metrics: Record<string, NonNullable<OrthogonalTask['robustness']>>
+    effects?: Record<string, OrthogonalTask['analysis']>
+    robustCriteria?: Record<string, NonNullable<NonNullable<OrthogonalTask['robustness']>['ranking']>>
+  }
   analysis: {
     measured: number; comparable: number; bestRow?: number | null; bestValue?: number | null; mean?: number | null
     priorityFactors: string[]

@@ -3,6 +3,61 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {registerExpertsUI} from '../../enterprise-plugin/src/experts-client.mjs';
 
+function turnSummary(entries,turn=2) {
+  const require=createRequire(new URL('../../../jsd-aird-web/package.json',import.meta.url));
+  const React=require('react'),slots=[];
+  const snapshot={entries:entries.map(event=>({type:'event',event}))};
+  const events={getSnapshot:()=>snapshot,subscribe:()=>()=>{}};
+  registerExpertsUI({slots:{inject:(_,fn)=>fn(),register:(options,component)=>slots.push({options,component})}},{React});
+  const {component}=slots.find(row=>row.options.name==='conversation.chat.turnTail');
+  return require('react-dom/server').renderToStaticMarkup(React.createElement(component,{turn:{turn},events}));
+}
+
+test('turn summary shows one expert, both steps and a visible gap without requiring the tool drawer',()=>{
+  const entries=[
+    {type:'tool/call',data:{turn:2,name:'collaborate_experts',callId:'id'}},
+    {type:'plugin:jsd-aird/research-finding',data:{turn:2,callId:'id',expert:'项目助理',evidence_id:'e',quote:'摘录',gap:'交期待确认'}},
+    {type:'tool/result',data:{message:{toolCallId:'id'},meta:{collaboration:true,mode:'consult_then_delegate',tasks:[
+      {name:'项目助理',status:'selected'},{name:'项目助理',status:'completed',sourceCount:1,task:'business_search'}]}}},
+  ];
+  const html=turnSummary(entries);
+  assert.match(html,/咨询.*已应用规则.*已匹配专家.*委派.*分析完成.*<summary>.*1 个来源.*<\/details>.*交期待确认/);
+  assert.equal(html.match(/项目助理/g).length,1);
+  assert.doesNotMatch(html,/business_search/);
+  assert.equal(turnSummary(entries,1),'');
+});
+
+test('separate calls merge by expert and one source keeps all quotes and unique pending items',()=>{
+  const task={role:'project-assistant',name:'项目助理'};
+  const finding={turn:2,callId:'second',expert:task.name,evidence_id:'e1',title:'项目原文',url:'/projects/1',gap:'1) 交期；2) 实际用量'};
+  const entries=[
+    {type:'tool/call',data:{turn:2,name:'collaborate_experts',callId:'first'}},
+    {type:'tool/result',data:{message:{toolCallId:'first'},meta:{collaboration:true,mode:'consult',tasks:[{...task,status:'selected'}]}}},
+    {type:'tool/call',data:{turn:2,name:'collaborate_experts',callId:'second'}},
+    ...['- owner: 小王\n…\n- endDate: 2026-12-25','交付安排'].map(quote=>({type:'plugin:jsd-aird/research-finding',data:{...finding,quote}})),
+    {type:'tool/result',data:{message:{toolCallId:'second'},meta:{collaboration:true,mode:'delegate',tasks:[{...task,status:'completed'}]}}},
+  ];
+  const html=turnSummary(entries);
+  assert.equal(html.match(/项目助理/g).length,1);
+  assert.match(html,/已匹配专家.*分析完成.*1 个来源.*项目原文.*负责人.*小王 ….*截止日期.*2026-12-25.*交付安排.*href="\/projects\/1"/);
+  assert.equal(html.match(/<li>/g).length,2);
+  assert.doesNotMatch(turnSummary([...entries,{type:'assistant/message',data:{turn:2,message:{content:[{type:'text',text:finding.gap}]}}}]),/待核对/);
+});
+
+for (const mode of ['parallel','sequence']) test(mode+' experts show matching independently of task outcome',()=>{
+  const html=turnSummary([
+    {type:'tool/call',data:{turn:2,name:'collaborate_experts',callId:'id'}},
+    {type:'plugin:jsd-aird/research-finding',data:{turn:2,callId:'id',expert:'实验助理',title:'实验原文',evidence_id:'e1',quote:'摘录',url:'javascript:invalid'}},
+    {type:'tool/result',data:{message:{toolCallId:'id'},meta:{collaboration:true,mode,tasks:[
+      {role:'experiment-assistant',name:'实验助理',status:'completed',sourceCount:2},
+      {role:'project-assistant',name:'项目助理',status:'no_evidence',sourceCount:0}]}}},
+  ]);
+  assert.match(html,/实验助理.*专家协作.*已匹配专家.*分析完成.*2 个来源.*实验原文.*项目助理.*专家协作.*已匹配专家.*缺少正文依据.*0 个来源/);
+  assert.doesNotMatch(html,/并行核对|依次核对/);
+  assert.equal(html.match(/<details/g).length,1);
+  assert.doesNotMatch(html,/href=/);
+});
+
 test('a running collapsed collaboration displays only its own sourced findings',()=>{
   const require=createRequire(new URL('../../../jsd-aird-web/package.json',import.meta.url));
   const React=require('react'),h=React.createElement,slots=[];

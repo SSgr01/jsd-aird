@@ -259,13 +259,17 @@ public class KnowledgeController {
             @RequestParam(defaultValue = "false") boolean readingCopy,
             HttpServletResponse response
     ) throws IOException {
-        var file = service.openVersionContent(documentId, versionId);
-        response.setContentType(file.contentType());
-        response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
-                HttpContentDisposition.inline(file.originalName()));
-        try (file) {
+        var changed = service.openVersionIfChanged(documentId, versionId, (hash, size, name) ->
+                com.jsd.aird.shared.web.FileRevalidation.select(response,
+                        readingCopy ? "reading-v1" : "original-v1", hash, size,
+                        !readingCopy || !needsReadingCopy(name, size)));
+        if (changed.isEmpty()) return;
+        try (var file = changed.get()) {
+            response.setContentType(file.contentType());
+            response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+                    HttpContentDisposition.inline(file.originalName()));
             if (readingCopy && org.springframework.http.MediaType.APPLICATION_PDF_VALUE.equals(file.contentType())
-                    && file.originalName().matches("(?i)PMC[0-9]+.*") && file.size() <= 16L * 1024 * 1024) {
+                    && response.getStatus() != 206 && needsReadingCopy(file.originalName(), file.size())) {
                 byte[] original = file.stream().readAllBytes();
                 byte[] reading = com.jsd.aird.kb.infrastructure.OpenAccessReadingPdf.readingCopy(original);
                 response.setContentLengthLong(reading.length);
@@ -277,6 +281,10 @@ public class KnowledgeController {
         } catch (Exception exception) {
             throw new IOException("知识文件版本读取失败", exception);
         }
+    }
+
+    private static boolean needsReadingCopy(String name, long size) {
+        return size <= 16L * 1024 * 1024 && name.matches("(?i)PMC[0-9]+.*");
     }
 
     @PostMapping("/documents/export")

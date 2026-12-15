@@ -178,6 +178,7 @@ export function ExperimentUploadPage() {
         : '暂无可用模板，可选择无模板导入');
       return;
     }
+    const selectedRelations = projectRelations.filter(({ projectId }) => projectId.trim());
     setUploading(true);
     const failedFiles = new Set<string>();
     let skipped = 0;
@@ -200,7 +201,7 @@ export function ExperimentUploadPage() {
             } else if (mode === 'CONTENT_ONLY') {
               const ext = file.name.split('.').pop()?.toLowerCase();
               const format = ext === 'xls' ? 'XLS' : ext === 'xlsx' ? 'XLSX' : ext === 'csv' ? 'CSV' : ext === 'pdf' ? 'PDF' : ext === 'doc' || ext === 'docx' ? 'DOCX' : 'IMAGE';
-              const relation = projectRelations[0];
+              const relation = selectedRelations[0];
               await importExperimentFile({
                 fileId: staged.fileId, fileName: staged.originalName, sha256: staged.sha256, format,
                 processingMode: 'CONTENT_ONLY', title: file.name.replace(/\.[^.]+$/, ''),
@@ -217,7 +218,7 @@ export function ExperimentUploadPage() {
                 duplicateOverride,
                 importPurpose: 'EXPERIMENT_DRAFT',
                 targetExperimentCategoryId: experimentCategoryId,
-                projectRelations,
+                projectRelations: selectedRelations,
               });
             }
           };

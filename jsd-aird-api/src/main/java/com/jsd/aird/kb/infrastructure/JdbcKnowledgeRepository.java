@@ -12,7 +12,9 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.jsd.aird.kb.application.port.KnowledgeRepository;
+import com.jsd.aird.shared.observability.QueryPhases;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapperResultSetExtractor;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -1309,6 +1311,10 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                     JOIN query_terms q ON q.term = c.term AND q.analyzer_version = c.analyzer_version
                 """;
         var frequency = documentIds == null ? "q.term_frequency" : "c.term_frequency";
+        // A scoped search reuses the same authorized window and corpus across all matching terms.
+        // Keep predicate pushdown for the unscoped path, where the window can be the entire library.
+        var documentsPlan = documentIds == null ? "NOT MATERIALIZED" : "MATERIALIZED";
+        var corpusPlan = documentIds == null ? "" : "MATERIALIZED";
         var sql = """
                 WITH query_terms AS (
                     SELECT DISTINCT * FROM unnest(?::int[], ?::int[], ?::text[], ?::text[])
@@ -1316,7 +1322,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                 ), matching_terms AS NOT MATERIALIZED (
                     SELECT q.*, t.chunk_id, t.term_frequency
                     FROM query_terms q JOIN kb.chunk_term t ON t.term = q.term
-                ), eligible_documents AS NOT MATERIALIZED (
+                ), eligible_documents AS %s (
                     SELECT d.id, p.document_version_id, p.review_revision_id
                     FROM kb.document d
                     JOIN kb.publication p ON p.id = d.current_publication_id AND p.status = 'CURRENT'
@@ -1324,10 +1330,10 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                     JOIN ops.file_object f ON f.id = v.file_object_id
                         AND f.organization_id = d.organization_id AND f.status <> 'DELETED'
                     WHERE d.organization_id = ? AND d.lifecycle_status = 'ACTIVE'
-                """ + aiClause + categoryClause(categoryIds) + documentClause(documentIds) + """
+                """.formatted(documentsPlan) + aiClause + categoryClause(categoryIds) + documentClause(documentIds) + """
                 )
                 """ + scopedPostings + """
-                , corpus AS (
+                , corpus AS %s (
                     SELECT s.analyzer_version, sum(s.chunk_count)::double precision AS document_count,
                            (sum(s.total_token_length) / sum(s.chunk_count))::double precision AS average_document_length
                     FROM eligible_documents d
@@ -1339,7 +1345,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                     SELECT q.query_ordinal, q.family_ordinal, q.analyzer_version, c.id AS chunk_id,
                            sum(%s)::double precision AS family_tf,
                            max(c.token_length) AS token_length
-                """.formatted(frequency) + matchFrom + """
+                """.formatted(corpusPlan, frequency) + matchFrom + """
                     GROUP BY q.query_ordinal, q.family_ordinal, q.analyzer_version, c.id
                 ), family_stats AS (
                     SELECT *, count(*) OVER (
@@ -1384,8 +1390,15 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
         if (documentIds != null) args.addAll(documentIds);
         args.add(limit);
         args.add(limit);
-        return jdbc.query(sql, (rs, ignored) -> new RankedChunk(rs.getInt("query_ordinal"),
-                rs.getObject("chunk_id", UUID.class), rs.getDouble("score"), rs.getInt("rank_no")), args.toArray());
+        var extractor = new RowMapperResultSetExtractor<RankedChunk>((rs, ignored) ->
+                new RankedChunk(rs.getInt("query_ordinal"), rs.getObject("chunk_id", UUID.class),
+                        rs.getDouble("score"), rs.getInt("rank_no")));
+        return jdbc.query(sql, rs -> {
+            var phases = QueryPhases.current();
+            long start = System.nanoTime();
+            try { return extractor.extractData(rs); }
+            finally { if (phases != null) phases.read(System.nanoTime() - start); }
+        }, args.toArray());
     }
 
     @Override

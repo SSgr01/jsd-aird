@@ -38,7 +38,8 @@ class JdbcKnowledgeRepositoryTest {
         repository.batchVectorRank(org,List.of(new KnowledgeRepository.VectorQuery(0,"resin","[0.1,0.2]","qwen3"),
             new KnowledgeRepository.VectorQuery(1,"adhesive","[0.3,0.4]","qwen3")),true,List.of(category),java.util.Set.of(document),48,2);
         var sql=ArgumentCaptor.forClass(String.class);var args=ArgumentCaptor.forClass(Object[].class);
-        verify(jdbc,times(2)).query(sql.capture(),any(org.springframework.jdbc.core.RowMapper.class),args.capture());
+        verify(jdbc).query(sql.capture(),any(org.springframework.jdbc.core.ResultSetExtractor.class),args.capture());
+        verify(jdbc).query(sql.capture(),any(org.springframework.jdbc.core.RowMapper.class),args.capture());
         assertThat(sql.getAllValues()).allSatisfy(value->assertThat(value).contains("d.id IN (", "p.status = 'CURRENT'", "kb.document_ai_grant"));
         assertThat(sql.getAllValues().getFirst().indexOf("d.id IN (")).isLessThan(sql.getAllValues().getFirst().indexOf("eligible_chunks AS MATERIALIZED"));
         assertThat(sql.getAllValues().getLast().indexOf("d.id IN (")).isLessThan(sql.getAllValues().getLast().indexOf("ORDER BY e.embedding"));
@@ -302,7 +303,8 @@ class JdbcKnowledgeRepositoryTest {
         repository.loadSearchRows(organizationId, chunkIds);
 
         var sql = ArgumentCaptor.forClass(String.class);
-        verify(jdbc, times(3)).query(sql.capture(), any(org.springframework.jdbc.core.RowMapper.class),
+        verify(jdbc).query(sql.capture(), any(org.springframework.jdbc.core.ResultSetExtractor.class), any(Object[].class));
+        verify(jdbc, times(2)).query(sql.capture(), any(org.springframework.jdbc.core.RowMapper.class),
                 any(Object[].class));
         assertThat(sql.getAllValues().get(0)).contains(
                 "unnest(?::int[], ?::int[], ?::text[], ?::text[])",

@@ -367,9 +367,21 @@ export async function apply(ctx) {
       const bound = runs.get(agent?.id);
       if (bound?.profile !== 'agent' || bound.automation || bound.research_requirements?.require_report
           || !bound.tools?.some(tool => tool.name === 'lookup_evidence')) return '';
-      return '当用户要你自行从系统里查资料并直接回答时，第一步用 lookup_evidence，把相关业务类型和可选知识库查询放在同一次调用中。'
+      if (isResearchChild(agent.session)) return '';
+      return '仅在简单事实、状态、数量或列表查询时优先直接使用 lookup_evidence，把相关业务类型和可选知识库查询放在同一次调用中。专业判断、风险核验和跨领域分析先按协作规则选择分工。'
         + '按主题检索时加短词；用户让你任选一条、未指定所属项目时，传 types 和 sample_scope=true，不限主题时省略 query。按返回的业务字段和原始口径回答。缺少必要字段再定向补查。已有记录定位或用户指定了委派、操作、文件、研究报告时，按原任务选择工具。';
     } }));
+  ctx.effect(() => ctx.systemPrompt.section({name:'enterprise-research-sources',order:1,interpolate:false,
+    text:({agent}) => {
+      const bound = runs.get(agent?.id);
+      if (bound?.profile !== 'agent' || bound.automation) return '';
+      return '分析项目或实验的原因、机理、测法适用性、技术路线或改进方案时，按问题读取 project-diagnosis、jsd-experiment-reading 或 literature-review 技能。'
+        + '从实际内部记录提取材料类别、指标和条件，主动用 knowledge_search 检索授权知识库。'
+        + '需要公开论文、专利、最新资料或内部证据不足以支撑技术判断时，用 tool_search 发现 literature_search、bibliography_lookup 等工具，按通用技术词检索并核对原文。'
+        + '需要一般网络资料或官方说明时使用可用的 web_search，必要时 web_fetch 核对页面；普通状态、数量、登记字段查询直接依据内部记录回答。'
+        + '用户明确只限内部、指定文档或禁止联网时遵守范围。公开检索仅使用通用技术条件，省去客户身份、内部编号和未公开配方。'
+        + '分别引用内部事实与外部研究，核对材料、条件和指标；工具失败须说明实际失败范围，已有证据足够时交付。';
+    }}));
   ctx.effect(() => ctx.systemPrompt.context({ name: 'enterprise-business', order: 0, required: true,
     interpolate: false, text: ({ agent }) => runs.get(agent?.id)?.context || '' }));
   ctx.effect(() => ctx.systemPrompt.context({ name: 'enterprise-conversion', order: 1, required: true,
@@ -422,6 +434,7 @@ export async function apply(ctx) {
     try { const bound=await pending;claimedInputs.delete(agent.id);return bound; }
     catch (error) { preparedBindings.delete(agent.id); throw error; }
   }
+  const pendingExpertQuestions=new WeakMap();
   async function bindInput(agent, signal, input) {
     await executionDirectory(executionRoot, ctx.fs.hostPath(await ctx.workingDirectory.ensure(agent, signal)));
     const profile = profileOf(agent);
@@ -440,6 +453,9 @@ export async function apply(ctx) {
       ...(grant ? {run_id:grant.run_id,epoch:grant.epoch,input_signature:grant.inputSignature} : {}),
       profile, request: text, attachments, ...(automation ? {automation} : {}) }, signal);
     const bound=mergeBinding(previous,current,hasInput);
+    if (profile==='agent' && hasInput && !automation && !attachments.length && !files.length && !isFolderSession(agent.id)
+        && input.messages.some(m=>m.source?.kind==='user'))
+      pendingExpertQuestions.set(agent,{id:bound.id,turn:bound.dsh_turn,text});
     runs.set(agent.id, bound);
     alignNativeTools(agent,bound);
     if(hasInput && conversionId(agent.id)) {
@@ -545,6 +561,21 @@ export async function apply(ctx) {
     const assistant = bound?.profile === 'assistant';
     if (title) await sessionProfile(options.sessionId, options.signal);
     const conversation = !options.purpose || options.purpose === 'conversation';
+    const pending=conversation && !child && !assistant && pendingExpertQuestions.get(agent);
+    if (pending && pending.id===bound.id && pending.turn===bound.dsh_turn) {
+      pendingExpertQuestions.delete(agent);
+      timing.emit('expert_selection',{run_id:bound.id,tool_available:options.tools?.some(t=>t.name==='collaborate_experts')});
+      const plan=await delegation.plan(agent,options,bound,pending.text);
+      if (plan) {
+        options.signal?.throwIfAborted();
+        const name='collaborate_experts',args=JSON.stringify(plan);
+        yield {type:'block-start',index:0,blockType:'tool-call'};
+        yield {type:'tool-call-delta',index:0,id:callId,name,argumentsDelta:args};
+        yield {type:'block-end',index:0,block:{type:'tool-call',id:callId,name,arguments:args}};
+        yield {type:'finish',reason:{kind:'tool-calls'}};
+        return;
+      }
+    }
     const lookupAnswer = conversation && bound?.profile === 'agent' && !child && !bound.automation
       && !bound.research_requirements?.require_report && prepareLookupAnswer(options, bound.citation_links);
     if (assistant && conversation) {
@@ -599,8 +630,8 @@ export async function apply(ctx) {
         yield* scopeAttachments(ctx.llm.stream(retryRequest));
       });
       const answerStream = lookupAnswer ? lookupAnswerStream(downstream,bound.citation_links,randomUUID,
-        fields => timing.emit('lookup_answer_validation',{run_id:bound.id,...fields}),lookupAnswer.excerpt) : downstream;
-      const stream = assistant || child || ['report-review', 'evidence-score', 'compaction', assistantRoutingPurpose].includes(options.purpose) || title
+        fields => timing.emit('lookup_answer_validation',{run_id:bound.id,...fields}),lookupAnswer.excerpt,lookupAnswer.receipts) : downstream;
+      const stream = assistant || child || ['report-review', 'evidence-score', 'compaction', 'expert-routing', assistantRoutingPurpose].includes(options.purpose) || title
         ? downstream : nativeArgumentsStream(citationStream(researchWordingStream(answerStream), bound.citation_links || {}));
       for await (const chunk of stream) {
         firstChunkMs ??= performance.now()-modelStarted;

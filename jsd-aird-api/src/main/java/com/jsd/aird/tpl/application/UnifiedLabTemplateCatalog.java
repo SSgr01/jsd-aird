@@ -9,6 +9,7 @@ import com.jsd.aird.shared.lab.LabValues;
 import com.jsd.aird.shared.lab.LabWorkbook;
 import com.jsd.aird.shared.excel.WorkbookInstanceParser;
 import java.util.*;
+import com.jsd.aird.shared.lab.UnifiedLabTemplateCodes;
 
 /** Offline compilation of reviewed customer forms. No AI, sample data or filesystem dependency at runtime. */
 public final class UnifiedLabTemplateCatalog {
@@ -17,9 +18,9 @@ public final class UnifiedLabTemplateCatalog {
     private final ObjectMapper json;
     public UnifiedLabTemplateCatalog(ObjectMapper json){this.json=json;}
     public Package compile(String code,WorkbookInstanceParser.ParsedWorkbook parsed) {
-        boolean test=code.equals(TEST);if(!test&&!code.equals(SYNTHESIS))throw new IllegalArgumentException("Unknown unified template");
+        boolean test=code.equals(TEST);var layout=SynthesisLayout.ALL.get(code);if(!UnifiedLabTemplateCodes.contains(code))throw new IllegalArgumentException("Unknown unified template");
         var snapshot=(ObjectNode)parsed.snapshot().deepCopy();
-        snapshot.put("id",LabWorkbook.id(code,"workbook")).put("name",test?"测试实验":"合成实验");
+        snapshot.put("id",LabWorkbook.id(code,"workbook")).put("name",UnifiedLabTemplateCodes.name(code));
         var sheet=(ObjectNode)snapshot.path("sheets").path("sheet-1");
         boolean latest=test ? LabWorkbook.value(sheet,13,1).startsWith("烘烤温度") : LabWorkbook.value(sheet,9,2).equals("物料名称");
         int first=!test&&latest?3:2;
@@ -31,6 +32,19 @@ public final class UnifiedLabTemplateCatalog {
         var fields=def.putObject("fields");var regions=def.putArray("regions");
         region(regions,"basic","基础信息",0,5);
         if(test){region(regions,"conditions","实验条件",6,latest?19:17);region(regions,"resin","树脂物性",latest?20:18,latest?52:47);region(regions,"plan","实验方案",latest?53:48,latest?54:49);region(regions,"formula","实验配方",latest?55:50,latest?64:59);region(regions,"coating","涂料物性",latest?65:60,latest?67:62);region(regions,"film","涂层性能",latest?68:63,latest?187:134);region(regions,"conclusion","实验结论",latest?188:135,latest?189:136);region(regions,"notes","备注",latest?190:137,latest?190:137);}
+        else if(layout!=null) {
+            if(!latest)throw new IllegalArgumentException("合成模板缺少物料名称列");
+            def.put("lastRow",layout.best()+2);
+            region(regions,"plan","实验方案",6,8);
+            region(regions,"formula","配方",9,22);
+            region(regions,"design","设计参数",23,layout.process()-2);
+            region(regions,"process","合成工艺",layout.process()-1,layout.appearance()-2);
+            region(regions,"appearance","出料外观",layout.appearance()-1,layout.results()-2);
+            region(regions,"results","测试结果",layout.results()-1,layout.best()-2);
+            region(regions,"best","最优方案",layout.best()-1,layout.best()-1);
+            region(regions,"notes","备注",layout.best(),layout.best());
+            region(regions,"conclusion","小结",layout.best()+1,layout.best()+2);
+        }
         else {region(regions,"plan","实验方案",6,8);region(regions,"formula","配方",9,22);region(regions,"design","设计参数",23,34);region(regions,"process","合成工艺",35,41);region(regions,"appearance","出料外观",42,44);region(regions,"results","测试结果",latest?46:45,latest?50:49);region(regions,"best","最优方案",latest?51:50,latest?51:50);region(regions,"notes","备注",latest?52:51,latest?52:51);region(regions,"conclusion","小结",latest?53:52,latest?54:53);}
         global(fields,sheet,"basic.title",0,1,"实验题目","TITLE",true);
         global(fields,sheet,"basic.owner",1,1,"实验人","OWNER",!latest);
@@ -68,6 +82,20 @@ public final class UnifiedLabTemplateCatalog {
             sample(fields,sheet,"plan.content",7,"plan","PROCESS","APPLICATION_CONDITION");
             sample(fields,sheet,"sample.experimentNo",8,"plan","BASIC","SOURCE_IDENTITY");
             sample(fields,sheet,"formula.total",23,"formula","FORMULA","ACTUAL_QTY").put("valueSource","FORMULA");
+            if(layout!=null) {
+                rows(fields,sheet,24,SynthesisLayout.codes("design",layout.designFields()),"design","PROCESS");
+                rows(fields,sheet,layout.process()-1,SynthesisLayout.codes("process",layout.processFields()),"process","PROCESS");
+                rows(fields,sheet,layout.appearance()-1,SynthesisLayout.codes("appearance",layout.appearanceFields()),"appearance","TEST");
+                rows(fields,sheet,layout.results()-1,SynthesisLayout.codes("product",layout.resultFields()),"results","TEST");
+                sample(fields,sheet,"best.choice",layout.best()-1,"best","OTHER","DYNAMIC_VALUE");
+                global(fields,sheet,"notes.text",layout.best(),1,"备注","DYNAMIC_VALUE",false);
+                global(fields,sheet,"conclusion.main",layout.best()+1,1,"小结","MAIN_CONCLUSION",false);
+                for(var region:regions) {
+                    if(!region.path("id").asText().equals("basic") &&
+                        !region.path("label").asText().equals(LabWorkbook.value(sheet,region.path("startRow").asInt(),0)))
+                        throw new IllegalArgumentException(code+" 区域位置错误 "+region.path("label"));
+                }
+            } else {
             rows(fields,sheet,24,new String[]{"design.solidMass","design.theoreticalHalfSolids","design.actualHalfSolids","design.theoreticalHydroxyl","design.conversion","design.theoreticalMass","design.productMass","design.recovery","design.fluorine","design.initiator"},"design","PROCESS");
             rows(fields,sheet,35,new String[]{"process.summary","process.temperature","process.vacuumTemperature","process.additionTemperature","process.time"},"process","PROCESS");
             rows(fields,sheet,42,new String[]{"appearance.beforePurification","appearance.afterPurification","appearance.afterCooling"},"appearance","TEST");
@@ -75,6 +103,7 @@ public final class UnifiedLabTemplateCatalog {
             sample(fields,sheet,"best.choice",latest?51:50,"best","OTHER","DYNAMIC_VALUE");
             global(fields,sheet,"notes.text",latest?52:51,1,"备注","DYNAMIC_VALUE",false);
             global(fields,sheet,"conclusion.main",latest?53:52,1,"小结","MAIN_CONCLUSION",false);
+            }
         }
         def.set("adhesionGrades",json.valueToTree(LabValues.ADHESION));def.set("hardnessGrades",json.valueToTree(LabValues.HARDNESS));
         sheet.withObject("/custom").set(LabWorkbook.DEFINITION,def);
@@ -132,7 +161,7 @@ public final class UnifiedLabTemplateCatalog {
         projection.putObject("valueField").put("name","用量");
         var layout=(ObjectNode)physicalLayout.deepCopy();layout.set("initialSnapshot",prepared);
         var canon=new JsonCanonicalizer(json);var contract=new TemplateImportContractCompiler(json,canon).compile(layout,schema,mapping);
-        var payload=json.createObjectNode().put("templateCode",code).put("versionNo",def.path("version").asInt(PACKAGE_VERSION)).put("name",test?"测试实验":"合成实验");payload.set("snapshot",prepared);payload.set("schema",schema);payload.set("mapping",mapping);payload.set("layout",layout);payload.set("contract",contract.contract());
+        var payload=json.createObjectNode().put("templateCode",code).put("versionNo",def.path("version").asInt(PACKAGE_VERSION)).put("name",UnifiedLabTemplateCodes.name(code));payload.set("snapshot",prepared);payload.set("schema",schema);payload.set("mapping",mapping);payload.set("layout",layout);payload.set("contract",contract.contract());
         return new Package(code,payload,canon.hash(prepared),canon.hash(payload));
     }
 
@@ -153,7 +182,7 @@ public final class UnifiedLabTemplateCatalog {
         var canon=new JsonCanonicalizer(json);
         var layout=json.createObjectNode().put("structureVersion",7);
         var contract=new TemplateImportContractCompiler(json,canon).compile(layout,schema,mapping);
-        var payload=json.createObjectNode().put("templateCode",code).put("versionNo",PACKAGE_VERSION).put("name",code.equals(TEST)?"测试实验":"合成实验");
+        var payload=json.createObjectNode().put("templateCode",code).put("versionNo",PACKAGE_VERSION).put("name",UnifiedLabTemplateCodes.name(code));
         payload.set("snapshot",source.deepCopy());payload.set("schema",schema);payload.set("mapping",mapping);payload.set("layout",layout);payload.set("contract",contract.contract());
         return new Package(code,payload,canon.hash(source),canon.hash(payload));
     }
@@ -189,6 +218,15 @@ public final class UnifiedLabTemplateCatalog {
         if(code.equals("curing.ebEnergy"))f.set("allowedUnits",json.valueToTree(List.of("keV","MeV")));
         if(code.endsWith("curvature"))f.put("parser","CURVATURE");
         LabWorkbook.cell(sheet,row,column).withObject("/custom/lab").put("role","VALUE").put("fieldCode",code);
+        if(UnifiedLabTemplateCodes.specialized(sheet.path("custom").path(LabWorkbook.DEFINITION).path("templateCode").asText())) {
+            if(label.isBlank()) throw new IllegalArgumentException("缺少字段 "+code);
+            if(label.contains("s/min/h")) f.put("unit","").put("resultKind","MIXED").set("allowedUnits",json.valueToTree(List.of("s","min","h")));
+            if(code.equals("product.particleSize") || code.equals("product.viscosity")) f.put("unit","").put("resultKind","MIXED");
+            if(label.endsWith("(%)")) f.put("unit","%").put("resultKind","MIXED");
+            if(label.endsWith("（PPM）")) f.put("unit","ppm").put("resultKind","MIXED");
+            if(Set.of("product.conversion","product.conductivity","product.molecularWeight","product.fineness").contains(code)||code.endsWith("Count"))
+                f.put("resultKind","MIXED");
+        }
         return f;
     }
     private String unit(String label,String code){

@@ -505,6 +505,20 @@ class FormulaModelV2Service:
             if not valid_target:
                 raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "目标区间超出数值范围")
 
+        objectives = request.get("objectives") or [{"code": target, "direction": direction,
+                                                    "targetValue": request.get("targetValue"), "tolerance": request.get("tolerance")}]
+        if not isinstance(objectives, list) or not all(isinstance(o, dict) for o in objectives):
+            raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "目标格式错误")
+        codes_y = [o.get("code") for o in objectives]
+        if codes_y[0] != target or len(set(codes_y)) != len(codes_y) or any(not c for c in codes_y):
+            raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "目标列无效或重复")
+        for obj in objectives:
+            if obj.get("direction") not in ("MAXIMIZE", "MINIMIZE", "MATCH"):
+                raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "目标方向无效")
+            if obj["direction"] == "MATCH" and (not all(type(obj.get(k)) in (float, int) and np.isfinite(obj[k])
+                                                         for k in ("targetValue", "tolerance")) or obj["tolerance"] <= 0):
+                raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "需要目标值及正容差")
+
         selected_features: list[dict[str, Any]] = []
         for feature in features:
             if not isinstance(feature, dict) or not feature.get("code"):
@@ -521,7 +535,8 @@ class FormulaModelV2Service:
             try:
                 y = float(row[target])
                 record: dict[str, Any] = {"__y": y}
-                valid = np.isfinite(y)
+                record["__outputs"] = [float(row[c]) for c in codes_y]
+                valid = np.isfinite(record["__outputs"]).all()
                 for feature in selected_features:
                     code = feature["code"]
                     value = row.get(code)
@@ -644,7 +659,10 @@ class FormulaModelV2Service:
             except (KeyError, TypeError, ValueError, OverflowError):
                 continue
         excluded_conditions = np.concatenate((x, np.asarray(prior_vectors))) if prior_vectors else x
-        minimum_spacing = 0.025
+        candidate_count = int(request.get("candidateCount", 4))
+        if not 1 <= candidate_count <= 96:
+            raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "推荐数量应在 1 到 96 之间")
+        minimum_spacing = min(0.025, 0.35 / candidate_count)
         near_boundary_ratio = 0.05
         effective_bounds = search_bounds.copy()
         for codes, total in composition_groups:
@@ -656,7 +674,6 @@ class FormulaModelV2Service:
 
         seed = int(request.get("seed", 0)) & 0xFFFFFFFF
         rng = np.random.default_rng(seed)
-        candidate_count = max(1, min(int(request.get("candidateCount", 4)), 8))
         pool_size = max(2048, min(16384, candidate_count * 1024))
         candidates: list[dict[str, Any]] = []
         attempt_limit = pool_size * (20 if composition_groups else 1)
@@ -735,7 +752,60 @@ class FormulaModelV2Service:
                 x, observed, encoded_candidates, direction, seed,
                 (target_value, tolerance) if match_target else None,
             )
+        predictions = []
+        if len(objectives) > 1:
+            valid_pool = np.ones(len(mean), dtype=bool)
+            utilities = []
+            improvements = []
+            for j, obj in enumerate(objectives):
+                values_y = np.array([row["__outputs"][j] for row in data])
+                if np.std(values_y) < 1e-12:
+                    raise FormulaModelError(ErrorCode.INSUFFICIENT_DATA, "目标没有变化：" + obj.get("name", obj["code"]))
+                sense = obj["direction"]
+                nominal = (obj["targetValue"], obj["tolerance"]) if sense == "MATCH" else None
+                if linear:
+                    if j:
+                        fit, diag = self._fit_historical_linear(x, values_y)
+                        mu, supported = fit(encoded_candidates)
+                    else:
+                        mu, supported, diag = mean, estimable, diagnostics
+                    valid_pool &= supported
+                    error = np.full(len(mu), diag["crossValidationMae"])
+                else:
+                    if j:
+                        mu, error, gain, _ = self._rank_historical_gp(x, values_y, encoded_candidates, sense, seed, nominal)
+                    else:
+                        mu, error, gain = mean, std, ei
+                    improvements.append(gain / max(np.max(gain), 1e-12))
+                valid_pool &= np.isfinite(mu) & np.isfinite(error)
+                if obj.get("nonNegative"):
+                    valid_pool &= mu >= 0
+                predictions.append((mu, error))
+                utility = (-np.maximum(0, np.abs(mu - nominal[0]) - nominal[1]) if nominal
+                           else -mu if sense == "MINIMIZE" else mu)
+                utilities.append(utility)
+            matrix = np.column_stack(utilities)
+            if not valid_pool.any():
+                raise FormulaModelError(ErrorCode.NO_FEASIBLE_CANDIDATE, "没有同时满足所有目标的候选")
+            supported = matrix[valid_pool]
+            spread = np.ptp(supported, axis=0)
+            normalized = (matrix - np.min(supported, axis=0)) / np.where(spread > 0, spread, 1)
+            weights = np.asarray([obj.get("weight", 1) for obj in objectives], dtype=float)
+            if not np.all(np.isfinite(weights) & (weights > 0) & (weights <= 1000)):
+                raise FormulaModelError(ErrorCode.UNSUPPORTED_CONTRACT, "目标权重须大于 0 且不超过 1000")
+            varying = spread > 0
+            compromise = np.full(len(matrix), 100.)
+            if np.any(varying):
+                distance = np.average((1 - normalized[:, varying]) ** 2, axis=1, weights=weights[varying])
+                compromise = 100 * (1 - np.sqrt(distance))
+            priority = compromise if linear else 0.9 * compromise + 10 * np.average(improvements, axis=0, weights=weights)
+            ranked = np.flatnonzero(valid_pool)
+            ranked = ranked[np.argsort(-priority[ranked], kind="stable")]
+            search_evidence.update(objectiveCount=len(objectives), ranking=(
+                "EQUAL_WEIGHT_IDEAL_DISTANCE" if np.all(weights == weights[0]) else "WEIGHTED_IDEAL_DISTANCE"))
+
         selected: list[dict[str, Any]] = []
+        chosen = []
         selected_vectors: list[np.ndarray] = []
         invalid_prediction_count = 0
         for index in ranked:
@@ -763,9 +833,22 @@ class FormulaModelV2Service:
             }
             if not linear:
                 proposal.update(uncertainty=float(std[index]), expectedImprovement=float(max(ei[index], 0.0)))
+            if predictions:
+                chosen.append(index)
+                proposal["compromiseScore"] = float(compromise[index])
+                proposal["predictions"] = [
+                    {"code": obj["code"], "value": float(mu[index]),
+                     ("mae" if linear else "uncertainty"): float(error[index])}
+                    for obj, (mu, error) in zip(objectives, predictions)
+                ]
             selected.append(proposal)
             if len(selected) >= candidate_count:
                 break
+        if chosen:
+            batch = matrix[chosen]
+            for proposal, point in zip(selected, batch):
+                proposal["pareto"] = not bool(np.any(np.all(batch >= point, axis=1) & np.any(batch > point, axis=1)))
+            selected.sort(key=lambda p: -p["compromiseScore"])
         if not selected:
             if invalid_prediction_count:
                 raise FormulaModelError(ErrorCode.NO_FEASIBLE_CANDIDATE,

@@ -209,6 +209,10 @@ public class FileObjectService implements FileStorageFacade {
     }
 
     public DownloadedFile download(UUID fileId) {
+        return download(fileId, (hash, size, name) -> new Slice(0, size));
+    }
+
+    public DownloadedFile download(UUID fileId, Selection selection) {
         var actor = ActorContext.required();
         requireRead(actor.organizationId(), fileId);
         var file = repository.find(actor.organizationId(), fileId)
@@ -216,11 +220,14 @@ public class FileObjectService implements FileStorageFacade {
         if ("DELETED".equals(file.status())) {
             throw new ApiException(ApiErrorCode.NOT_FOUND, "文件已删除");
         }
-        var stored = objectStorage.get(file.objectKey());
+        var slice = selection.select(file.sha256(), file.size(), file.originalName());
+        if (slice == null) return null;
+        var stored = slice.length() == file.size() ? objectStorage.get(file.objectKey())
+                : objectStorage.getRange(file.objectKey(), slice.offset(), slice.length());
         return new DownloadedFile(
                 file.originalName(),
                 file.contentType(),
-                file.size(),
+                slice.length(),
                 new ObjectStorage.StoredObject(com.jsd.aird.shared.resource.BoundedStreams.limit(stored.stream(),capacity.fileBytes()),stored.size(),stored.contentType())
         );
     }
@@ -237,21 +244,30 @@ public class FileObjectService implements FileStorageFacade {
 
     @Override
     public FileStorageFacade.StoredFile open(UUID organizationId, UUID fileId) {
+        return openIfChanged(organizationId, fileId, (hash, size, name) -> new Slice(0, size)).orElseThrow();
+    }
+
+    @Override
+    public java.util.Optional<FileStorageFacade.StoredFile> openIfChanged(UUID organizationId, UUID fileId,
+            Selection selection) {
         requireRead(organizationId, fileId);
         var file = repository.find(organizationId, fileId)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "文件不存在"));
         if ("DELETED".equals(file.status())) {
             throw new ApiException(ApiErrorCode.NOT_FOUND, "文件已删除");
         }
-        var stored = objectStorage.get(file.objectKey());
-        return new FileStorageFacade.StoredFile(
+        var slice = selection.select(file.sha256(), file.size(), file.originalName());
+        if (slice == null) return java.util.Optional.empty();
+        var stored = slice.length() == file.size() ? objectStorage.get(file.objectKey())
+                : objectStorage.getRange(file.objectKey(), slice.offset(), slice.length());
+        return java.util.Optional.of(new FileStorageFacade.StoredFile(
                 fileId,
                 file.originalName(),
                 file.contentType(),
-                file.size(),
+                slice.length(),
                 file.sha256(),
                 com.jsd.aird.shared.resource.BoundedStreams.limit(stored.stream(),capacity.fileBytes())
-        );
+        ));
     }
 
     @Override

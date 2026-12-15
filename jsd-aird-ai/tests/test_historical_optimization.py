@@ -13,6 +13,54 @@ def service() -> FormulaModelV2Service:
     return FormulaModelV2Service(Settings())
 
 
+@pytest.mark.parametrize("algorithm", ["GAUSSIAN_PROCESS_EI", "HISTORICAL_OLS"])
+def test_multiple_objectives_and_batch_limit(algorithm):
+    request = {
+        "algorithm": algorithm, "target": "strength", "direction": "MAXIMIZE",
+        "features": [{"code": "a"}, {"code": "b"}],
+        "objectives": [{"code": "strength", "direction": "MAXIMIZE"},
+                       {"code": "cost", "direction": "MINIMIZE"},
+                       {"code": "gloss", "direction": "MATCH", "targetValue": 4, "tolerance": 0.2}],
+        "rows": [{"a": a, "b": b, "strength": a + b, "cost": 2*a - b + 10, "gloss": a + 2*b}
+                 for a in range(5) for b in range(4)],
+        "candidateCount": 96,
+    }
+    result = service().recommend_from_history(request)
+    candidates = result["candidates"]
+    assert len(candidates) == 96
+    scores = [c["compromiseScore"] for c in candidates]
+    assert scores == sorted(scores, reverse=True)
+    points = []
+    for c in candidates:
+        a, b, y = c["predictions"]
+        assert all(p.get("uncertainty", p.get("mae")) >= 0 for p in c["predictions"])
+        points.append([a["value"], -b["value"], -max(0, abs(y["value"] - 4) - 0.2)])
+    for point, c in zip(points, candidates):
+        assert c["pareto"] == (not any(all(b >= a for a, b in zip(point, other)) and point != other for other in points))
+    with pytest.raises(FormulaModelError):
+        service().recommend_from_history(request | {"candidateCount": 97})
+
+
+@pytest.mark.parametrize("algorithm", ["GAUSSIAN_PROCESS_EI", "HISTORICAL_OLS"])
+def test_target_weights_change_the_top_recommendation(algorithm):
+    request = {
+        "algorithm": algorithm, "target": "strength", "direction": "MAXIMIZE",
+        "features": [{"code": "x"}],
+        "rows": [{"x": x, "strength": x + 1, "cost": x + 2} for x in range(10)],
+        "candidateCount": 4,
+    }
+    def recommend(strength, cost):
+        return service().recommend_from_history(request | {"objectives": [
+            {"code": "strength", "direction": "MAXIMIZE", "weight": strength},
+            {"code": "cost", "direction": "MINIMIZE", "weight": cost},
+        ]})
+    stronger, cheaper = recommend(30, 1), recommend(1, 30)
+    assert stronger["searchEvidence"]["ranking"] == "WEIGHTED_IDEAL_DISTANCE"
+    assert stronger["candidates"][0]["values"]["x"] > cheaper["candidates"][0]["values"]["x"]
+    with pytest.raises(FormulaModelError, match="目标权重"):
+        recommend(0, 1)
+
+
 def rows() -> list[dict[str, float | str]]:
     result = []
     for temperature in np.linspace(20, 32, 13):

@@ -11,7 +11,16 @@ public final class ExperimentModels {
     public record Summary(UUID id, String experimentNo, String title, UUID categoryId, String categoryName, String sourceType,
                           ExperimentStatus status, UUID projectId, String projectName, UUID stageId, String stageName,
                           UUID taskId, String taskName, String ownerName,
-                          LocalDate experimentDate, int versionNo, long revision, Instant updatedAt, String documentFormat) {
+                          LocalDate experimentDate, int versionNo, long revision, Instant updatedAt, String documentFormat,
+                          String creationEntry) {
+        public Summary(UUID id, String experimentNo, String title, UUID categoryId, String categoryName, String sourceType,
+                       ExperimentStatus status, UUID projectId, String projectName, UUID stageId, String stageName,
+                       UUID taskId, String taskName, String ownerName, LocalDate experimentDate, int versionNo,
+                       long revision, Instant updatedAt, String documentFormat) {
+            this(id, experimentNo, title, categoryId, categoryName, sourceType, status, projectId, projectName,
+                    stageId, stageName, taskId, taskName, ownerName, experimentDate, versionNo, revision, updatedAt,
+                    documentFormat, null);
+        }
         public Summary(UUID id, String experimentNo, String title, UUID categoryId, String categoryName, String sourceType,
                        ExperimentStatus status, UUID projectId, String projectName, UUID stageId, String stageName,
                        UUID taskId, String taskName, String ownerName, LocalDate experimentDate, int versionNo,

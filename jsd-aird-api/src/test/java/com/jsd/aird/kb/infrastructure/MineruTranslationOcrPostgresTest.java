@@ -55,7 +55,7 @@ class MineruTranslationOcrPostgresTest {
                     List.of(new MineruPdfOcrLayer.TextSpan("Example OCR text", .1, .2, .7, .3)));
             when(layer.archivedPage(eq(organization), eq(new MineruPdfOcrLayer.ArchivePage(archiveId, 0)), eq(directory)))
                     .thenReturn(pageText);
-            when(layer.append(any(), eq(pageText))).thenReturn(true);
+            when(layer.apply(any(), eq(pageText), any(), eq(false))).thenReturn(false, true);
             when(parser.parse(any(), eq("translation-page.pdf"), any())).thenAnswer(call -> {
                 DocumentParser.ParseContext context = call.getArgument(2);
                 assertThat(context.ocrMode()).isEqualTo(OcrMode.ON);
@@ -66,7 +66,7 @@ class MineruTranslationOcrPostgresTest {
                 return new DocumentParser.ParsedDocument(List.of(), "mineru-test", null,
                         Map.of("resultFileId", archiveId.toString()));
             });
-            assertThat(ocr.prepare(organization, actor, version, sha, 2, first, directory)).isTrue();
+            assertThat(ocr.prepare(organization, actor, version, sha, 2, first, directory)).isFalse();
             assertThat(ocr.prepare(organization, actor, version, sha, 2, second, directory)).isTrue();
             verify(parser).parse(any(), eq("translation-page.pdf"), any());
         }

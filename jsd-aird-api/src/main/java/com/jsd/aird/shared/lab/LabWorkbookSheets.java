@@ -181,7 +181,7 @@ public final class LabWorkbookSheets {
         instance.removeAll(); instance.setAll(combine(json, locals));
     }
 
-    static ObjectNode extract(ObjectMapper json, JsonNode snapshot, JsonNode previous, String seed) {
+    static ObjectNode extract(ObjectMapper json, JsonNode snapshot, JsonNode previous, String seed, LabNumericReviews reviews) {
         var model = (ObjectNode) previous.deepCopy();
         var originalInstance = WorkbookStructure.instance(snapshot).deepCopy();
         var updatedSheets = new LinkedHashMap<String,JsonNode>();
@@ -190,7 +190,7 @@ public final class LabWorkbookSheets {
         for (var sheet : businessSheets(snapshot)) {
             var sid = sheet.path("id").asText();
             var localSnapshot = single(json, snapshot, sheet);
-            var local = LabWorkbook.extract(json, localSnapshot, json.createObjectNode(), seed + ":" + sid);
+            var local = LabWorkbook.extract(json, localSnapshot, json.createObjectNode(), seed + ":" + sid,reviews);
             for (var key : List.of("sourceGroups", "sampleGroups", "formulaItems", "processSteps", "testResults"))
                 for (var item : local.path(key)) model.withArray("/" + key).add(item);
             var context = contexts.addObject().put("sourceContextKey", seed + ":" + sid).put("sheetId", sid).put("sheetName", sheet.path("name").asText());

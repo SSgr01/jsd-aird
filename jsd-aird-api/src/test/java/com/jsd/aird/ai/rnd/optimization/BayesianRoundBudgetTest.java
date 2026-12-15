@@ -62,12 +62,40 @@ class BayesianRoundBudgetTest {
     }
 
     @Test
+    void carriesPartialFormalReadingsAcrossThreeBatchesWithoutRecountingThem() {
+        var request = json.createObjectNode().put("direction", "MATCH").put("targetValue", 55).put("tolerance", 0.5);
+        request.putObject("roundPolicy").put("groupsPerRound", 3).put("totalGroups", 7).put("maxRounds", 5);
+        var readings = List.of(reading(50, "A"), reading(51, "B"), reading(53, "C"));
+        var first = BayesianRoundBudget.status(run(request, 3), readings.subList(0, 2));
+        assertThat(first.newReadings()).isEqualTo(2);
+        assertThat(first.remainingGroups()).isEqualTo(4);
+        assertThat(first.nextCandidateCount()).isEqualTo(3);
+
+        var state = request.putObject("roundState").put("number", 2).put("allocatedBefore", first.allocatedGroups());
+        request.set("observationManifest", json.valueToTree(readings.subList(0, 2)));
+        var secondRun = run(request, first.nextCandidateCount());
+        assertThat(BayesianRoundBudget.status(secondRun, readings.subList(0, 2)).newReadings()).isZero();
+        var second = BayesianRoundBudget.status(secondRun, readings);
+        assertThat(second.newReadings()).isOne();
+        assertThat(second.remainingGroups()).isOne();
+        assertThat(second.nextCandidateCount()).isOne();
+
+        state.put("number", 3).put("allocatedBefore", second.allocatedGroups());
+        request.set("observationManifest", json.valueToTree(readings));
+        var last = BayesianRoundBudget.status(run(request, second.nextCandidateCount()), readings);
+        assertThat(last.allocatedGroups()).isEqualTo(7);
+        assertThat(last.remainingGroups()).isZero();
+        assertThat(last.stopReason()).isEqualTo("BUDGET_EXHAUSTED");
+        assertThat(last.nextCandidateCount()).isZero();
+    }
+
+    @Test
     void honorsRoundLimitAndSupportsLegacyRequests() {
         var request = json.createObjectNode().put("candidateCount", 4);
         assertThat(BayesianRoundBudget.status(run(request, 2), List.of()).nextCandidateCount()).isEqualTo(4);
         request.putObject("roundPolicy").put("groupsPerRound", 2).put("maxRounds", 1);
         assertThat(BayesianRoundBudget.status(run(request, 2), List.of()).stopReason()).isEqualTo("ROUND_LIMIT");
-        request.withObject("/roundPolicy").put("groupsPerRound", 9);
+        request.withObject("/roundPolicy").put("groupsPerRound", 97);
         assertThatThrownBy(() -> BayesianRoundBudget.policy(request)).isInstanceOf(ApiException.class);
     }
 

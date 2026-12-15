@@ -28,6 +28,18 @@ public final class LabValues {
     }
     public static boolean recorded(String value) { return state(value,false).equals("RECORDED"); }
     public static ObjectNode parse(ObjectMapper json,JsonNode raw,JsonNode field,String pattern) {
+        var out=scalar(json,raw,field,pattern);
+        var kind=field.path("resultKind").asText();
+        boolean material="ACTUAL_QTY".equals(field.path("semantic").asText());
+        if((material || kind.equals("MIXED") || kind.equals("NUMBER"))
+                && out.path("valueStatus").asText().equals("RECORDED") && !out.has("unitStatus")
+                && !out.path("value").isNumber() && !out.has("direction")) {
+            LabObservations.parse(json,out,field,LabObservations.normalize(text(raw)),material);
+            if(material)out.put("reviewRequired",true).put("trainingEligible",false);
+        }
+        return out;
+    }
+    static ObjectNode scalar(ObjectMapper json,JsonNode raw,JsonNode field,String pattern) {
         var out=json.createObjectNode();
         out.set("rawValue",raw==null?json.nullNode():raw.deepCopy());
         var text=text(raw); var material="ACTUAL_QTY".equals(field.path("semantic").asText());

@@ -25,8 +25,8 @@ public class ModelingSelectionService {
         authorization.require(new PermissionCheck(actor.organizationId(),actor.userId(),"ai.modeling.read","AI_MODELING",dataset,"READ"));
         var scope=authorization.resolveScope(new PermissionCheck(actor.organizationId(),actor.userId(),"experiment.view","EXPERIMENT",null,"READ"));
         if(!scope.allowed())throw new ApiException(ApiErrorCode.PERMISSION_DENIED);
-        var sql=new StringBuilder(" WHERE e.organization_id=? AND e.deleted=false AND e.status='COMPLETED' AND v.status='COMPLETED' AND t.template_code IN ('EXP_SYNTHESIS_UNIFIED','EXP_TEST_UNIFIED') AND v.template_version_id=?");
-        var args=new ArrayList<Object>(List.of(actor.organizationId(),dataset));
+        var sql=new StringBuilder(" WHERE e.organization_id=? AND e.deleted=false AND e.status='COMPLETED' AND v.status='COMPLETED' AND t.template_code = ANY (?) AND v.template_version_id=?");
+        var args=new ArrayList<Object>(List.of(actor.organizationId(),com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.HISTORY.toArray(String[]::new),dataset));
         switch(scope.scopeType()) {
             case "ALL","ORG" -> {}
             case "SELF","CREATOR" -> {sql.append(" AND e.created_by=?");args.add(actor.userId());}

@@ -146,6 +146,36 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
   const marker = (label, value) => '[' + label.replace(/[\[\]\n]/g, ' ').slice(0, 240) + '](jsd-resource:' + encode(value) + ')';
   const addressFor = value => 'dsh-resource://enterprise/' + encode(value);
   const refOnly = value => {const {only, ...ref} = value; return ref;};
+  async function readOriginal(address, signal, allowRange) {
+    const options = {signal, cache:'no-cache', credentials:'same-origin'};
+    const chunk = 64 * 1024;
+    const response = await fetch(address, allowRange
+      ? {...options, headers:{Range:'bytes=0-'+(chunk-1)}} : options);
+    if (response.status !== 206) return {response};
+    const version = response.headers.get('etag');
+    const match = /^bytes 0-(\d+)\/(\d+)$/.exec(response.headers.get('content-range'));
+    const length = Number(match?.[2]);
+    if (match && Number(match[1])+1 === length) return {response};
+    if (!version || !Number.isSafeInteger(length) || Number(match[1])+1 !== chunk ||
+        length <= chunk || response.headers.get('content-type')?.split(';')[0] !== 'application/pdf') {
+      await response.body?.cancel();
+      return {response:await fetch(address, options)};
+    }
+    return {response, ranges:{length, chunk, async read(begin, end, lifetime) {
+      const span = begin+'-'+(end-1);
+      const part = await fetch(address, {...options, signal:AbortSignal.any([signal,lifetime]),
+        headers:{Range:'bytes='+span}});
+      if (part.status !== 206 || part.headers.get('etag') !== version ||
+          part.headers.get('content-range') !== 'bytes '+span+'/'+length) {
+        await part.body?.cancel();
+        throw new Error('原文版本或权限已变化，请重新打开。');
+      }
+      const bytes = new Uint8Array(await part.arrayBuffer());
+      if (bytes.length !== end-begin) throw new Error('原文分段不完整。');
+      return bytes;
+    }}};
+  }
+
   const originalPdfSlot = '@jsd-aird/original.pdf';
   const nativePdfKey = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/pdf';
   const pdfLanguages = {
@@ -495,18 +525,19 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
     useEffect(() => {
       const controller = new AbortController(); let imageUrl; setContent(null); setError('');
       if (!readingAddress) {setError('原文地址无效。'); return;}
-      fetch(readingAddress, {signal:controller.signal, cache:'no-store', credentials:'same-origin'})
-        .then(async response => {
+      readOriginal(readingAddress, controller.signal, knowledgePdf)
+        .then(async ({response,ranges}) => {
           if (!response.ok) throw new Error('无法读取原文，请检查当前权限和版本。');
           const mime = response.headers.get('content-type')?.split(';')[0];
           if (mime !== 'application/pdf' && knowledgePdf) {
-            const state = await fetch(url.pathname.replace(/\/content$/, '/file-translation/status'), {
+            void fetch(url.pathname.replace(/\/content$/, '/file-translation/status'), {
               signal:controller.signal, cache:'no-store', credentials:'same-origin',
-            }).then(response=>response.ok ? response.json() : null).catch(()=>null);
+            }).then(response=>response.ok ? response.json() : null).then(state => {
             const version = url.pathname.match(/^\/api\/v1\/knowledge\/documents\/([a-f0-9-]{36})\/versions\/([a-f0-9-]{36})\/content$/);
             if (!controller.signal.aborted && state?.data?.status && state.data.status !== 'UNAVAILABLE' && version) {
               setFileTranslation({address,href:'/knowledge/documents/'+version[1]+'?view=translation&versionId='+version[2]});
             }
+            }).catch(()=>null);
           }
           if (mime?.startsWith('image/')) {
             const blob = await response.blob();
@@ -515,7 +546,8 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
           }
           if (mime !== 'application/pdf') throw new Error('此原文格式请使用原文件入口打开。');
           const data = new Uint8Array(await response.arrayBuffer());
-          if (!controller.signal.aborted) setContent({kind:'bytes',data});
+          if (ranges && data.length !== ranges.chunk) throw new Error('原文分段不完整。');
+          if (!controller.signal.aborted) setContent({kind:'bytes',data,ranges});
         }).catch(e => {if (!controller.signal.aborted) setError(e.message);});
       return () => {controller.abort(); if (imageUrl) URL.revokeObjectURL(imageUrl);};
     }, [readingAddress]);
@@ -1483,8 +1515,12 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       const icons={search:IconSearchOutlineRegular,previous:IconChevronLeftOutlineRegular,
         next:IconChevronRightOutlineRegular,
         filters:IconSlidersTwoOutlineRegular,reset:IconRefreshOutlineRegular};
-      const {DisclosureRow}=require('@deepseek-ai/dsh-client-ui-primitives');
-      const expertActions=expertsUI.registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,DisclosureRow,tasks});
+      const {DisclosureRow,IconCheckCircleFillRegular,IconWarningOutlineRegular,IconClockOutlineRegular,
+        IconLayersOutlineRegular,IconChevronDownOutlineRegular,IconLinkOutlineRegular,IconUsersOutlineRegular}
+        =require('@deepseek-ai/dsh-client-ui-primitives');
+      const expertActions=expertsUI.registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,DisclosureRow,tasks,
+        icons:{done:IconCheckCircleFillRegular,warning:IconWarningOutlineRegular,clock:IconClockOutlineRegular,
+          sources:IconLayersOutlineRegular,expand:IconChevronDownOutlineRegular,link:IconLinkOutlineRegular,team:IconUsersOutlineRegular}});
       const {useExpert}=expertActions;
       const entry = new URL(window.location.href);
       if (entry.searchParams.get('assistantDraft') === '1') {

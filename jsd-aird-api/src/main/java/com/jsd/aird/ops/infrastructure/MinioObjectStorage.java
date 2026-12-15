@@ -98,12 +98,15 @@ public class MinioObjectStorage implements ObjectStorage {
 
     @Override
     public StoredObject get(String objectKey) {
+        return getRange(objectKey, 0, -1);
+    }
+
+    @Override
+    public StoredObject getRange(String objectKey, long offset, long length) {
         try {
-            var stream = client.getObject(GetObjectArgs.builder()
-                    .bucket(bucket)
-                    .object(objectKey)
-                    .build());
-            return new StoredObject(stream, -1, "application/octet-stream");
+            var args = GetObjectArgs.builder().bucket(bucket).object(objectKey);
+            if (length > 0) args.offset(offset).length(length);
+            return new StoredObject(client.getObject(args.build()), length, "application/octet-stream");
         } catch (Exception exception) {
             throw new ApiException(ApiErrorCode.FILE_NOT_READY, "对象存储读取失败");
         }

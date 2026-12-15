@@ -133,6 +133,79 @@ class MineruPdfOcrLayerTest {
         }
     }
 
+    @Test
+    void reflowsOnlyThisPageWhenParagraphBoxesAreShared() throws Exception {
+        var layer = new MineruPdfOcrLayer(mock(FileStorageFacade.class), mapper, testFont().toString());
+        var cached = new MineruPdfOcrLayer.CachedPage(mapper.readTree("""
+                {"pdf_info":[{"page_idx":0,"page_size":[300,400],"preproc_blocks":[
+                  {"type":"text","lines":[{"spans":[
+                    {"type":"text","content":"First sentence","bbox":[20,30,130,48]},
+                    {"type":"text","content":"Second sentence","bbox":[20,30,130,48]}
+                  ]}]}]}]}
+                """), 0);
+        try (var pdf = new PDDocument()) {
+            pdf.addPage(new PDPage(new PDRectangle(300,400)));
+            var attempt = new MineruPdfOcrLayer.Attempt();
+            assertThat(layer.restore(cached,pdf,attempt)).isTrue();
+            assertThat(attempt.reflow).isTrue();
+            assertThat(attempt.archive).isEqualTo("DUPLICATE_BOX");
+            var output = directory.resolve("reflow.pdf");
+            pdf.save(output.toFile());
+            try (var saved = org.apache.pdfbox.Loader.loadPDF(output.toFile())) {
+                assertThat(saved.getNumberOfPages()).isEqualTo(1);
+                assertThat(new PDFTextStripper().getText(saved)).contains("First sentence","Second sentence");
+            }
+        }
+    }
+
+    @Test
+    void normalizesOnlyVisibleCropAndRotation() throws Exception {
+        try (var pdf = new PDDocument()) {
+            var page = new PDPage(new PDRectangle(300,400));
+            page.setCropBox(new PDRectangle(10,20,250,350));
+            page.setRotation(90);
+            pdf.addPage(page);
+            var attempt = new MineruPdfOcrLayer.Attempt();
+            MineruPdfOcrLayer.normalize(pdf,attempt);
+            assertThat(attempt.normalized).isTrue();
+            assertThat(MineruPdfOcrLayer.supportedGeometry(pdf)).isTrue();
+            assertThat(pdf.getPage(0).getCropBox().getWidth()).isEqualTo(350f);
+            assertThat(pdf.getPage(0).getCropBox().getHeight()).isEqualTo(250f);
+        }
+    }
+
+    @Test
+    void fallbackFontAndMissingGlyphAreHandledBeforeAnyWrite() throws Exception {
+        try (var pdf = new PDDocument()) {
+            pdf.addPage(new PDPage(new PDRectangle(300,400)));
+            var writer = new OcrPageWriter(pdf,java.util.List.of(directory.resolve("missing.ttf"),testFont()));
+            var span = new MineruPdfOcrLayer.TextSpan("Sample 1",0,0,.2,.05);
+            var missing = new MineruPdfOcrLayer.TextSpan("X" + Character.toString(0x10ffff),0,.1,.2,.15);
+            assertThat(writer.write(new MineruPdfOcrLayer.PageText(300,400,java.util.List.of(span,missing)),false))
+                    .isEqualTo("MISSING_GLYPH_U+10ffff");
+            assertThat(new PDFTextStripper().getText(pdf)).isBlank();
+            assertThat(writer.write(new MineruPdfOcrLayer.PageText(300,400,java.util.List.of(span)),false)).isNull();
+            assertThat(new PDFTextStripper().getText(pdf)).contains("Sample 1");
+        }
+    }
+
+    @Test
+    void retainsParagraphsWithoutCoordinatesOnTheirOwnPage() throws Exception {
+        var layer = new MineruPdfOcrLayer(mock(FileStorageFacade.class), mapper, testFont().toString());
+        var cached = new MineruPdfOcrLayer.CachedPage(mapper.readTree("""
+                {"pdf_info":[{"page_idx":0,"page_size":[300,400],"preproc_blocks":[
+                {"type":"text","content":"Original paragraph"}]},
+                {"page_idx":1,"page_size":[300,400],"preproc_blocks":[{"type":"text","content":"Other page"}]}]}
+                """),0);
+        try (var pdf = new PDDocument()) {
+            pdf.addPage(new PDPage(new PDRectangle(300,400)));
+            var attempt = new MineruPdfOcrLayer.Attempt();
+            assertThat(layer.restore(cached,pdf,attempt)).isTrue();
+            assertThat(attempt.archive).isEqualTo("MISSING_BOX");
+            assertThat(new PDFTextStripper().getText(pdf)).contains("Original paragraph").doesNotContain("Other page");
+        }
+    }
+
     private Path testFont() throws Exception {
         var path = directory.resolve("LiberationSans-Regular.ttf");
         try (var resource = PDDocument.class.getResourceAsStream("/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {

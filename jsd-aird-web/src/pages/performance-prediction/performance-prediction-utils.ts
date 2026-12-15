@@ -1,4 +1,5 @@
 import type { PredictionCatalogTarget, PredictionContext, PredictionInputField, PredictionRequest, PredictionResponse, TargetBlocked, TargetFailed, TargetSuccess } from '@/services/ai-rnd/ai-rnd-types'
+import { formatAnalysisNumber } from '@/utils/format-analysis-number'
 
 export type PredictionForm = { targets: string[]; inputs: Record<string, unknown> }
 export type PredictionSubmission = { request: PredictionRequest; context: PredictionContext }
@@ -20,10 +21,7 @@ export function fieldName(field: PredictionInputField) { const name = field.name
 export function businessValue(value: unknown) { if (typeof value === 'boolean') return value ? '是' : '否'; const text = typeof value === 'string' || typeof value === 'number' ? String(value) : ''; if (text === 'UV_CURED') return 'UV固化后'; return categoryLabels[text] ?? categoryLabels[text.toUpperCase()] ?? (/^[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+$/.test(text) ? '' : text) }
 export function materialName(material?: { name?: string; code: string }) { return material?.name || material?.code || '选择材料' }
 export function formatPredictionNumber(value: number) {
-  if (!Number.isFinite(value)) return '—'
-  if (value === 0) return '0'
-  const magnitude = Math.abs(value)
-  return magnitude < 0.0001 || magnitude >= 1e9 ? value.toExponential(3) : String(Number(value.toFixed(magnitude < 1 ? 6 : 4)))
+  return formatAnalysisNumber(value)
 }
 export function invalidContinuousPrediction(value: number, unit?: string) {
   const normalized = (unit ?? '').normalize('NFKC').trim().toLocaleLowerCase('en-US')

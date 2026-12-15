@@ -1,4 +1,5 @@
 import { InputNumber, Space, Typography } from 'antd'
+import { formatAnalysisNumber as format } from '@/utils/format-analysis-number'
 
 export type NominalTargetValues = { targetValue?: number; tolerance?: number }
 
@@ -12,11 +13,11 @@ export function NominalTargetFields({ value, unit, disabled, onChange }: {
 }) {
   const suffix = unit ? `（${unit}）` : ''
   const { targetValue, tolerance } = value
-  const format = (number: number) => number.toLocaleString('zh-CN', { maximumSignificantDigits: 12 })
   return <Space wrap>
     <label>目标值{suffix} <InputNumber aria-label="目标值" value={targetValue ?? null} disabled={disabled}
       onChange={targetValue => onChange({ ...value, targetValue: targetValue ?? undefined })} /></label>
     <label>容差 ±{suffix} <InputNumber aria-label="容差" value={tolerance ?? null} disabled={disabled}
+      controls={false} keyboard={false}
       status={tolerance != null && tolerance <= 0 ? 'error' : undefined}
       onChange={tolerance => onChange({ ...value, tolerance: tolerance ?? undefined })} /></label>
     {targetValue != null && tolerance != null && hasNominalRange(value) && <Typography.Text type="secondary">

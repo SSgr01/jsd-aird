@@ -142,7 +142,10 @@ public class DataImportService {
 
     private DataRepository.Job create(CreateCommand command, String sourceOwner, boolean experimentUpload) {
         var actor = ActorContext.required();
-        var template = templates.getPublished(actor.organizationId(), command.templateVersionId());
+        // A conversion already owns a pinned version, even if the catalog switched during execution.
+        var template = "EXPERIMENT".equals(sourceOwner) && !experimentUpload
+                ? templates.getVersion(actor.organizationId(), command.templateVersionId())
+                : templates.getPublished(actor.organizationId(), command.templateVersionId());
         var importPurpose = normalizeImportPurpose(command.importPurpose());
         if ("EXPERIMENT".equals(sourceOwner) && !"EXPERIMENT_DRAFT".equals(importPurpose)) {
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR,

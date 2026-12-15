@@ -192,7 +192,11 @@ export function projectSourceBlocks(blocks, origin='http://localhost', names=new
   const sources=[], links=[], byDocument=new Map(), citations=[], otherCitations=[], spectrumImages=[];
   const projected=blocks.map(block=>{
     if(block.kind!=='text') return block;
-    const text=normalizeOriginalLinks(block.text,origin,(label,url,linkTitle)=>{
+    const labels={endDate:'截止日期',startDate:'开始日期',owner:'负责人'};
+    const display=block.text.replace(/^(>\s*[-*]\s*)(endDate|startDate|owner)(?=[:：])/gm,
+      (_,prefix,key)=>prefix+labels[key]).replace(/(\*\*待核对\*\*\s*1\) [^\n]+)/g,
+        list=>list.replace(/；\s*(?=\d+\) )/g,'\n'));
+    const text=normalizeOriginalLinks(display,origin,(label,url,linkTitle)=>{
       const key=url.origin+url.pathname+(url.searchParams.has('version_id') ? '?version_id='+url.searchParams.get('version_id') : '');
       let source=byDocument.get(key);
       const title=labelText(String(linkTitle||label).replace(/\\([\\\[\]*_`])/g,'$1').replace(/\*\*|__/g,''))

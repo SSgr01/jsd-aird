@@ -131,7 +131,8 @@ public class KnowledgeFileTranslationService implements AsyncJobHandler {
             }
         }
         var name = input.version().originalName().replaceFirst("\\.[^.]+$", "") + "-" + languages.targetLanguage() + "." + extension;
-        return new Download(new ObjectStorage.StoredObject(stream, stored.size(), contentType), name);
+        return new Download(new ObjectStorage.StoredObject(stream, stored.size(), contentType), name,
+                job.id() + "-" + job.attemptCount());
     }
 
     @Override public boolean supports(String kind) { return JOB.equals(kind); }
@@ -292,7 +293,11 @@ public class KnowledgeFileTranslationService implements AsyncJobHandler {
     private static View view(AsyncJobView job) { return new View(job.status(), job.progress()); }
 
     public record View(String status, int progress) {}
-    public record Download(ObjectStorage.StoredObject object, String fileName) {}
+    public record Download(ObjectStorage.StoredObject object, String fileName, String version) {
+        public Download(ObjectStorage.StoredObject object, String fileName) {
+            this(object, fileName, null);
+        }
+    }
     private record Source(UUID organization, UUID user, UUID document, UUID version, Languages languages) {}
     private record Input(KnowledgeRepository.VersionRow version, UUID publicationId, Format format) {}
 

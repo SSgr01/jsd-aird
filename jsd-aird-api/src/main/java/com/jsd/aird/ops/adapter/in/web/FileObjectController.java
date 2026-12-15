@@ -73,7 +73,9 @@ public class FileObjectController {
 
     @GetMapping("/{fileId}/content")
     public void download(@PathVariable UUID fileId, HttpServletResponse response) throws IOException {
-        var file = service.download(fileId);
+        var file = service.download(fileId, (hash, size, name) ->
+                com.jsd.aird.shared.web.FileRevalidation.select(response, "original-v1", hash, size, true));
+        if (file == null) return;
         response.setContentType(file.contentType());
         response.setContentLengthLong(file.size());
         response.setHeader(
@@ -92,7 +94,9 @@ public class FileObjectController {
     /** Serve a browser-friendly representation while keeping /content as the original download. */
     @GetMapping("/{fileId}/preview")
     public void preview(@PathVariable UUID fileId, HttpServletResponse response) throws IOException {
-        var file = service.download(fileId);
+        var file = service.download(fileId, (hash, size, name) ->
+                com.jsd.aird.shared.web.FileRevalidation.select(response, "preview-v1", hash, size, false));
+        if (file == null) return;
         if (isLegacyWord(file.originalName())) {
             if (file.size() > MAX_DOC_PREVIEW_BYTES) {
                 throw new ApiException(ApiErrorCode.BAD_REQUEST,
@@ -117,7 +121,6 @@ public class FileObjectController {
                             .filename(normalized.normalizedName(), StandardCharsets.UTF_8)
                             .build().toString()
             );
-            response.setHeader(HttpHeaders.CACHE_CONTROL, "private, no-store");
             response.getOutputStream().write(normalized.content());
             return;
         }

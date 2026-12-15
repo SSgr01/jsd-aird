@@ -130,10 +130,14 @@ export function prepareLookupAnswer(options, links) {
     + (handoff || priorDelegation ? '标明每项发现的归属。对照 cited_sources 的题名、材料、测量指标与用户原问题核对专家结论；主题或指标不同的项目不能充当该问题的处理记录。completed 的 findings 是专家回执；stopped 的 read_pages 只是该专家读到的原文，由你据此独立核对。located_sources 仅供定位。优先交付用户要求的证据数量；其余不确定条件直接写入缺口。' : '')
     + (handoff || sample ? '直接输出一个 JSON 对象，依次包含 fact（首条事实和来源）、answer（其余答复）、lookup（null 或必要的只读工具名称）。'
       : '调用 submit_lookup_answer 交付答复。') + '逐字复制资料中的引用标记。'
-    + '其余事实也须引用来源，建议和缺口写明依据。次要缺口在正文中注明即可。只有必答事项缺少会改变结论的证据时，lookup 才填需要发现的只读工具名称。';
+    + '其余事实也须引用来源，建议和缺口写明依据。次要缺口在正文中注明即可。'
+    + '用户要求的原因分析、机理解释、方法适用性或改进建议需要知识依据。尚未检索这些依据时，先使用检索或技能工具，核对后回答。'
+    + '用户要求查文献、公开资料或网络时必须完成对应检索，不能把未执行的检索列成次要缺口而结束。'
+    + '内部状态和读数查询已有依据时直接交付。只有必答事项缺少会改变结论的证据时，lookup 才填需要发现的只读工具名称。';
   // The request carries a complete tool list. Keep policy text from historical
   // developer messages, omitting incremental declarations for that older list.
-  const history = messages.slice(0,index).flatMap(message => {
+  const history = messages.slice(0,index).flatMap((message,position) => {
+    if (handoff && message.role==='tool' && position < userIndex) return [];
     if (message.role !== 'developer') return [message];
     const content = message.content.filter(block => !['tool-addition','tool-removal'].includes(block.type));
     return content.length ? [{...message,content}] : [];
@@ -157,16 +161,31 @@ export function prepareLookupAnswer(options, links) {
   if (history.some(message => message.content?.some(block => block.type === 'image'))) return false;
   const directions = history.filter(message => ['system','developer'].includes(message.role))
     .flatMap(message => message.content.filter(block => block.type === 'text').map(block => block.text));
-  const data = {dialogue,source_results:sources};
+  const collaboration = handoff || priorDelegation;
+  const reviewed = handoff && sources.length===1 && sources[0].result.mode==='consult_then_delegate'
+    && sources[0].result.tasks?.length===1 && sources[0].result.tasks[0].status==='completed'
+    && sources[0].result.tasks[0].reported_findings?.filter(row=>row.quote && Object.hasOwn(links || {},row.evidence_id));
+  const receipts = reviewed?.length ? reviewed : undefined;
+  if (collaboration) directions.push('按原件逐条核对风险、措施和读数，每条紧跟该原件引用。不同 ref 分列。仅凭相同条件、标题或客户描述不能归为同一项目或批次。需要确认关联时查 business_links 或已读关联字段。未确认时标注仅供对照。no_evidence、blocked 没有交付证据，主任务只补查必答缺口。回执已足够时直接给出结论和待核对事项，不复述内部工具名或参数，不另建报告、证据矩阵或任务。');
+  const data = receipts
+    ? {question:dialogue.findLast(row=>row.role==='user')?.text, evidence:receipts}
+    : {dialogue,source_results:sources};
+  if (receipts) directions.push('这是只读核查的最后汇总。根据提供的来源原文和待确认项回答问题。区分事实与推断，不重复摘录，不创建附件。只有缺少决定结论的关键事实才给出 lookup。');
   const renderer = [{role:'system',content:[{type:'text',text:[...directions,instruction].join('\n')}]},
     {role:'user',content:[{type:'text',text:JSON.stringify(data)}]}];
-  return {request:{...options,messages:renderer,tools:handoff || sample ? [] : [delivery],toolHistory:undefined},
-    excerpt:sourceExcerpt(sources,links)};
+  const followup = (options.tools || []).filter(tool => [
+    ...(collaboration ? ['business_links','business_read','business_search'] : []),
+    'tool_search','skill','knowledge_search','web_search','web_fetch','literature_search','bibliography_lookup',
+    'document_read','document_outline','evidence_read','evidence_context',
+  ].includes(tool.name));
+  return {request:{...options,messages:renderer,tools:receipts ? [] : [...followup,...(handoff || sample ? [] : [delivery])],toolHistory:undefined},
+    excerpt:sourceExcerpt(sources,links), receipts};
 }
 
 /** Render the grounded answer, then optionally resume native authorized discovery. */
-export async function* lookupAnswerStream(stream, links, newId, record, excerpt = '') {
+export async function* lookupAnswerStream(stream, links, newId, record, excerpt = '', receipts) {
   let content = '', block = '', fact = '', nextIndex = 0;
+  const followups = [];
   const citationsValid = (text, required) => {
     const ids = [...text.matchAll(/\[E:([^\]]+)\]/g)];
     return (!required || ids.length > 0) && ids.every(match => Object.hasOwn(links || {}, match[1]));
@@ -179,6 +198,9 @@ export async function* lookupAnswerStream(stream, links, newId, record, excerpt 
   }
   if (excerpt) yield* publish(excerpt);
   for await (const chunk of stream) {
+    if (chunk.type === 'block-end' && chunk.block.type === 'tool-call' && chunk.block.name !== delivery.name) {
+      followups.push(chunk.block);
+    }
     if (chunk.type === 'text-delta') block += chunk.text;
     if (chunk.type === 'block-end' && chunk.block.type === 'text') {
       content += chunk.block.text;
@@ -204,6 +226,15 @@ export async function* lookupAnswerStream(stream, links, newId, record, excerpt 
       continue;
     }
     if (!['stop','tool-calls','max-tokens'].includes(chunk.reason.kind)) { yield chunk; continue; }
+    if (followups.length) {
+      for (const call of followups) {
+        const index = nextIndex++;
+        yield {type:'block-start',index,blockType:'tool-call'};
+        yield {type:'block-end',index,block:call};
+      }
+      yield {type:'finish',reason:{kind:'tool-calls'}};
+      return;
+    }
     let answer;
     const response = content.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi,'');
     try { answer = JSON.parse(response); }
@@ -219,6 +250,13 @@ export async function* lookupAnswerStream(stream, links, newId, record, excerpt 
       characters:response.length,citations:[...response.matchAll(/\[E:[^\]]+\]/g)].length});
     if (valid && text) yield* publish((fact ? '\n\n' : '') + text);
     const query = typeof answer?.lookup === 'string' ? answer.lookup.trim().slice(0,128) : '';
+    if (!query && !valid && receipts?.length && excerpt) {
+      // A malformed summary does not invalidate the already checked, attributed extract.
+      const gaps = [...new Set(receipts.map(row=>row.gap?.trim()).filter(Boolean))];
+      if (gaps.length) yield* publish('\n\n**待核对**\n\n'+gaps.join('\n\n'));
+      yield {type:'finish',reason:{kind:'stop'}};
+      return;
+    }
     if (query || !valid) {
       const index = nextIndex, id = newId(), name = 'tool_search';
       const args = JSON.stringify({query:query || 'business_read evidence_read'});

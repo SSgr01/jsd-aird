@@ -121,6 +121,7 @@ public class MultiFileTranslationController {
         }
         try (var source = item.documentId() == null ? original(item) : knowledge.openVersionContent(item.documentId(), version)) {
             noCache(response);
+            if (com.jsd.aird.shared.web.FileRevalidation.unchanged(response, "translation-source-v1", source.sha256())) return;
             response.setContentType(source.contentType());
             response.setContentLengthLong(source.size());
             // Served to authenticated viewers as bytes, and as an attachment on direct navigation.
@@ -149,6 +150,7 @@ public class MultiFileTranslationController {
         } else {
             var result = files.open(item.documentId(), item.version(), item.languages());
             try (var file = result.object()) {
+                if (com.jsd.aird.shared.web.FileRevalidation.unchanged(response, "translation-result-v1", result.version())) return;
                 response.setContentType(file.contentType());
                 response.setContentLengthLong(file.size());
                 attachment(response, result.fileName());

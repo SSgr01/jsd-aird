@@ -1,10 +1,11 @@
+import { openPdf } from './document-cache';
 import { Alert, Spin } from 'antd';
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import { useEffect, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 
 interface PdfCanvasPreviewProps {
-  blob: Blob;
+  blob: Blob | string;
 }
 
 /**
@@ -25,27 +26,12 @@ export function PdfCanvasPreview({ blob }: PdfCanvasPreviewProps) {
 
   useEffect(() => {
     let active = true;
-    let task: PDFDocumentLoadingTask | undefined;
     setPdf(undefined);
     setError(undefined);
-
-    void (async () => {
-      // The standard pdfjs build uses Promise.withResolvers directly. That
-      // API is missing in older Safari/Chrome versions and many embedded
-      // WebViews, which made the preview fail before a PDF was even parsed.
-      // The legacy build includes the compatibility polyfills needed by
-      // those browsers while keeping the same canvas API.
-      const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-        'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
-        import.meta.url,
-      ).toString();
-      const data = new Uint8Array(await blob.arrayBuffer());
-      if (!active) return;
-      task = pdfjs.getDocument({ data });
-      const value = await task.promise;
+    const task = openPdf(blob);
+    void task.promise.then(value => {
       if (active) setPdf(value);
-    })().catch(() => {
+    }).catch(() => {
       if (active) setError('PDF 预览加载失败，请下载原文件查看');
     });
 

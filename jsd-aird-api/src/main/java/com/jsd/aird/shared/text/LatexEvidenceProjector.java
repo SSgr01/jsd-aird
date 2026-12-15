@@ -1,14 +1,11 @@
 package com.jsd.aird.shared.text;
 
-import java.io.StringReader;
 import java.util.Set;
 
-import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
-import org.xml.sax.InputSource;
 import uk.ac.ed.ph.snuggletex.SnuggleEngine;
 import uk.ac.ed.ph.snuggletex.SnuggleInput;
 
@@ -25,15 +22,12 @@ public final class LatexEvidenceProjector {
         try {
             var session = new SnuggleEngine().createSession();
             if (!session.parseInput(new SnuggleInput("$" + renderLatex + "$"))) return fallback(renderLatex);
-            var xml = session.buildXMLString();
-            var factory = DocumentBuilderFactory.newInstance();
-            factory.setNamespaceAware(true);
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
-            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-            var document = factory.newDocumentBuilder().parse(new InputSource(new StringReader("<root>" + xml + "</root>")));
+            // Build into our own DOM: XML serialization/parsing would repeatedly scan
+            // service providers across the packaged application's entire classpath.
+            var document = DocumentBuilderFactory.newDefaultNSInstance().newDocumentBuilder().newDocument();
+            var root = document.createElement("root");
+            document.appendChild(root);
+            if (!session.buildDOMSubtree(root)) return fallback(renderLatex);
             var maths = document.getElementsByTagNameNS("http://www.w3.org/1998/Math/MathML", "math");
             if (maths.getLength() != 1) return fallback(renderLatex);
             var projected = projectNode(maths.item(0));

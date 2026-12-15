@@ -95,6 +95,7 @@ import { templateApi, type TemplateCategory } from '@/services/templates/templat
 import { ExperimentFieldReviewPanel } from './ExperimentFieldReviewPanel';
 import './experiments.css';
 import { ExperimentTemplateDataPanel } from './ExperimentTemplateDataPanel';
+import { ExperimentNumericReview } from './ExperimentNumericReview';
 import { ExperimentImportDataPanel } from './ExperimentImportDataPanel';
 import { labDefinition, labBindings } from '@/features/experiment-workspace/lab-template';
 import { InstanceFieldEditor } from '@/features/template-workspace/InstanceFieldEditor';
@@ -1320,6 +1321,23 @@ export function ExperimentWorkspacePage({
         </Can>
       )}
       {editable && <Button onClick={openMetadataEditor}>编辑基本信息</Button>}
+      {unifiedDefinition && view !== 'versions' && (
+        <ExperimentNumericReview
+          model={editModel}
+          editable={editable && view === 'edit'}
+          disabled={busy || saveState !== 'SAVED'}
+          onLocate={(sheet, address) => editorRef.current?.focusCell?.(sheet, address)}
+          onConfirm={async (numericReviewRequests) => {
+            const model = { ...draftModelRef.current(), numericReviewRequests };
+            const updated = await persistDraft(model, '已确认数值并重新计算配方');
+            if (updated) {
+              setEditModel(updated.editModel);
+              setSnapshot(updated.editModel.documentSnapshot);
+            }
+            return !!updated;
+          }}
+        />
+      )}
       <Can permission="template.create">
         <Button
           disabled={view === 'versions' || status === 'VOIDED'}

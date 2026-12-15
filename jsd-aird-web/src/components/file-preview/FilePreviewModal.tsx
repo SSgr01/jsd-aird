@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 
 import { downloadBlob, triggerNativeDownload } from '@/services/files';
 import { buildSpreadsheetPreview, detectPreviewMode, excelColumnLabel, type FilePreviewDescriptor, type FilePreviewMode, type SpreadsheetCell, type SpreadsheetPreview } from './file-preview-utils';
+import { renderWord } from './document-cache';
 import { PdfCanvasPreview } from './PdfCanvasPreview';
 import './file-preview-modal.css';
 
@@ -41,6 +42,56 @@ interface SpreadsheetRow {
   key: string;
   rowNumber: number;
   cells: SpreadsheetCell[];
+}
+
+let recentSheet: { hash: string; sheets: SpreadsheetSheet[] } | undefined;
+let expiry: ReturnType<typeof setTimeout> | undefined;
+
+async function parseSheets(loaded: Blob) {
+  const [XLSX, bytes] = await Promise.all([import('xlsx'), loaded.arrayBuffer()]);
+  const digest = await globalThis.crypto?.subtle?.digest('SHA-256', bytes);
+  const hash = digest && new Uint8Array(digest).join('.');
+  if (hash && recentSheet?.hash === hash) return recentSheet.sheets;
+  const workbook = XLSX.read(bytes, { type: 'array', cellDates: true });
+  const parsedSheets = workbook.SheetNames.map((name) => {
+    const worksheet = workbook.Sheets[name];
+    if (!worksheet) return { name, preview: buildSpreadsheetPreview([]) };
+    const range = worksheet['!ref'] && XLSX.utils.decode_range(worksheet['!ref']);
+    if (!range) return { name, preview: buildSpreadsheetPreview([]) };
+    // One extra row and column preserve the truncation indicator.
+    const rawRows = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
+      range: { s: range.s, e: {
+        r: Math.min(range.e.r, range.s.r + MAX_ROWS),
+        c: Math.min(range.e.c, range.s.c + MAX_COLUMNS),
+      } },
+      header: 1,
+      raw: false,
+      defval: '',
+    });
+    const rows = rawRows.map((row) => row.map((cell) => {
+      if (cell === null || cell === undefined) return '';
+      if (typeof cell === 'string') return cell;
+      if (typeof cell === 'number' || typeof cell === 'boolean' || typeof cell === 'bigint') return cell.toString();
+      return JSON.stringify(cell) || '';
+    }));
+    return {
+      name,
+      preview: buildSpreadsheetPreview(
+        rows,
+        worksheet['!merges'] || [],
+        range.s.r,
+        range.s.c,
+        MAX_ROWS,
+        MAX_COLUMNS,
+      ),
+    };
+  });
+  if (hash && parsedSheets.length <= 8 && loaded.size <= 24 * 1024 * 1024) {
+    recentSheet = { hash, sheets: parsedSheets };
+    clearTimeout(expiry);
+    expiry = setTimeout(() => { recentSheet = undefined; }, 120_000);
+  }
+  return parsedSheets;
 }
 
 export function FilePreviewModal({ open, file, onClose, showSpreadsheetMerges = true }: FilePreviewModalProps) {
@@ -81,6 +132,11 @@ export function FilePreviewModal({ open, file, onClose, showSpreadsheetMerges = 
       const nextMode = detectPreviewMode(file.fileName, file.contentType);
       setMode(nextMode);
       try {
+        if (file.downloadUrl && /^\/api\/v1\/files\/[\da-f-]{36}\/content$/i.test(file.downloadUrl)
+          && ['pdf', 'audio', 'video'].includes(nextMode)) {
+          setObjectUrl(file.downloadUrl);
+          return;
+        }
         if ((file.size || 0) > MAX_PREVIEW_BYTES) {
           throw new Error('文件超过 50 MB，暂不支持在线预览，请下载原文件查看。');
         }
@@ -96,34 +152,8 @@ export function FilePreviewModal({ open, file, onClose, showSpreadsheetMerges = 
         } else if (nextMode === 'text') {
           setText(await loaded.text());
         } else if (nextMode === 'spreadsheet') {
-          const XLSX = await import('xlsx');
-          const workbook = XLSX.read(await loaded.arrayBuffer(), { type: 'array', cellDates: true });
-          const parsedSheets = workbook.SheetNames.map((name) => {
-            const worksheet = workbook.Sheets[name];
-            if (!worksheet) return { name, preview: buildSpreadsheetPreview([]) };
-            const rawRows = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
-              header: 1,
-              raw: false,
-              defval: '',
-            });
-            const rows = rawRows.map((row) => row.map((cell) => {
-              if (cell === null || cell === undefined) return '';
-              if (typeof cell === 'string') return cell;
-              if (typeof cell === 'number' || typeof cell === 'boolean' || typeof cell === 'bigint') return cell.toString();
-              return JSON.stringify(cell) || '';
-            }));
-            return {
-              name,
-              preview: buildSpreadsheetPreview(
-                rows,
-                worksheet['!merges'] || [],
-                worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']).s.r : 0,
-                worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']).s.c : 0,
-                MAX_ROWS,
-                MAX_COLUMNS,
-              ),
-            };
-          });
+          const parsedSheets = await parseSheets(loaded);
+          if (!active) return;
           setSheets(parsedSheets);
           setActiveSheet(parsedSheets[0]?.name);
         }
@@ -148,17 +178,14 @@ export function FilePreviewModal({ open, file, onClose, showSpreadsheetMerges = 
     const styles = docxStyleRef.current;
     let active = true;
     setDocxRendering(true);
-    void import('docx-preview').then(({ renderAsync }) => {
-      if (!active) return;
-      return renderAsync(blob, body, styles, {
+    void renderWord(blob, body, styles, {
         breakPages: true,
         renderHeaders: true,
         renderFooters: true,
         renderFootnotes: true,
         renderEndnotes: true,
         useBase64URL: true,
-      });
-    }).catch((reason: unknown) => {
+      }).catch((reason: unknown) => {
       if (active) setError(reason instanceof Error ? reason.message : 'Word 预览加载失败，请下载原文件查看。');
     }).finally(() => {
       if (active) setDocxRendering(false);
@@ -258,8 +285,8 @@ export function FilePreviewModal({ open, file, onClose, showSpreadsheetMerges = 
         <div className="file-preview-state"><Spin indicator={<LoadingOutlined spin />} /><Typography.Text type="secondary">正在生成预览…</Typography.Text></div>
       ) : error ? (
         <div className="file-preview-state"><Alert type="warning" showIcon message={error} /><Button icon={<DownloadOutlined />} onClick={() => void download()}>下载原文件</Button></div>
-      ) : mode === 'pdf' && blob ? (
-        <PdfCanvasPreview blob={blob} />
+      ) : mode === 'pdf' && (blob || objectUrl) ? (
+        <PdfCanvasPreview blob={blob || objectUrl!} />
       ) : mode === 'image' && objectUrl ? (
         <div className="file-preview-image-wrap"><img className="file-preview-image" src={objectUrl} alt={file.fileName} /></div>
       ) : mode === 'audio' && objectUrl ? (

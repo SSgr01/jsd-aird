@@ -75,6 +75,49 @@ public class ExperimentExportService {
         }
         if ("BLANK".equals(view) && LabWorkbook.supported(snapshot)) {
             snapshot = LabWorkbook.blank(snapshot);
+        } else if ("RESULT".equals(view) && LabWorkbook.supported(snapshot)) {
+            snapshot = snapshot.deepCopy();
+            for(var group : java.util.List.of("formulaItems","processSteps","testResults")) {
+                for(var item:detail.editModel().path(group)) {
+                    if(!item.has("numericReview") || !item.path("value").isNumber())continue;
+                    var ref=item.path("sourceRefs").path(0);
+                    var sheet=snapshot.path("sheets").path(ref.path("sheetId").asText());
+                    var range=com.jsd.aird.shared.excel.WorkbookStructure.range(ref.path("cellRange").asText());
+                    if(range==null || !(sheet instanceof com.fasterxml.jackson.databind.node.ObjectNode source))continue;
+                    var cell=LabWorkbook.cell(source,range[0]-1,range[1]-1);
+                    cell.remove(java.util.List.of("f","p"));
+                    cell.put("reviewComment",item.path("rawValue").asText());
+                    if(group.equals("formulaItems")) {
+                        cell.set("v",item.path("value"));
+                        var lab=source.path("custom").path(LabWorkbook.DEFINITION);
+                        var col=range[1]-1;
+                        var total=LabWorkbook.cell(source,lab.path("formulaTotalRow").asInt(),col);
+                        var original=total.at("/custom/lab/originalTotal").asText(total.path("v").asText());
+                        for(var sample:detail.editModel().path("sourceGroups")) {
+                            if(!sample.path("sampleKey").equals(item.path("sampleKey")))continue;
+                            if(sample.hasNonNull("calculatedTotal")) {
+                                var amount=sample.path("calculatedTotal");
+                                if(!original.isBlank()&&!original.equals(amount.asText()))total.put("reviewComment","原合计："+original);
+                                total.set("v",amount);
+                            }else total.put("v","");
+                        }
+                        total.remove("p");
+                        total.put("f",LabWorkbook.massFormula(col,lab.path("formulaStartRow").asInt(),lab.path("formulaEndRow").asInt(),lab.path("formulaMaterialColumn").asInt(1)));
+                    }
+                    else {
+                        var field=sheet.path("custom").path(LabWorkbook.DEFINITION).path("fields").path(item.path("fieldCode").asText());
+                        var unit=field.path("unit").asText();
+                        var number=item.path("value").decimalValue();
+                        if("s".equals(item.path("unit").asText()) && !unit.isEmpty()) {
+                            var divisor=switch(com.jsd.aird.shared.lab.LabValues.canonicalUnit(unit)){case "h"->3600;case "min"->60;default->1;};
+                            number=number.divide(java.math.BigDecimal.valueOf(divisor),java.math.MathContext.DECIMAL128);
+                        }
+                        var pattern=cell.path("s").isTextual()?snapshot.path("styles").path(cell.path("s").asText()):cell.path("s");
+                        if("%".equals(unit)&&com.jsd.aird.shared.data.FieldValueTypes.percentage(pattern.path("n").path("pattern").asText()))number=number.movePointLeft(2);
+                        cell.put("v",number);
+                    }
+                }
+            }
         }
         var result = workbookExporter.export(
                 snapshot,

@@ -189,6 +189,7 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
             String fingerprint = copySource(source, version, original);
             var input = directory.resolve("source.pdf");
             String textSource = "PDF_TEXT";
+            var attempt = new MineruPdfOcrLayer.Attempt();
             MineruPdfOcrLayer.PageLayout layout = null;
             long layoutCacheMs = 0;
             try (var pdf = Loader.loadPDF(original.toFile()); var single = new PDDocument()) {
@@ -199,28 +200,34 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
                 imported.setResources(sourcePage.getResources());
                 imported.setAnnotations(java.util.List.of());
                 boolean needsOcr = MineruPdfOcrLayer.needsOcr(single);
-                boolean reuseLayout = engine.reuseLayout() && MineruPdfOcrLayer.supportedGeometry(single);
+                if (needsOcr) MineruPdfOcrLayer.normalize(single, attempt);
+                boolean reuseLayout = !attempt.normalized && engine.reuseLayout() && MineruPdfOcrLayer.supportedGeometry(single);
                 long cacheStarted = System.nanoTime();
-                var cached = source.document() != null && (needsOcr || reuseLayout)
+                var cached = source.document() != null && !attempt.normalized && (needsOcr || reuseLayout)
                         ? ocr.cachedPage(source.organization(), version, fingerprint, source.page(), directory) : null;
                 if (reuseLayout) {
                     layout = ocr.layout(cached, single);
                     layoutCacheMs = java.time.Duration.ofNanos(System.nanoTime() - cacheStarted).toMillis();
                 }
                 if (needsOcr) {
-                    if (ocr.reuse(cached, single)) {
+                    if (ocr.restore(cached, single, attempt)) {
                         textSource = "MINERU_ARCHIVE";
                     } else {
                         requireTranslatable(source);
                         jobs.checkExecution(execution, false);
                         boolean prepared = source.document() == null
-                                ? onDemandOcr.prepareUpload(source.organization(), source.user(), single, directory)
+                                ? onDemandOcr.prepareUpload(source.organization(), source.user(), single, directory, attempt)
                                 : onDemandOcr.prepare(source.organization(), source.user(), version.id(), fingerprint,
-                                        source.page(), single, directory);
+                                        source.page(), single, directory, attempt);
                         if (!prepared) {
-                            throw new ApiException(ApiErrorCode.BAD_REQUEST, "此页缺少可用的 MinerU OCR 文字层");
+                            throw new ApiException(ApiErrorCode.BAD_REQUEST, "第 " + source.page()
+                                    + " 页 OCR 文字层不可用，归档 " + attempt.archive + "，按需识别 " + attempt.demand);
                         }
                         textSource = "MINERU_ON_DEMAND";
+                    }
+                    if (attempt.reflow) {
+                        textSource += "_REFLOW";
+                        layout = null;
                     }
                 }
                 single.save(input.toFile());
@@ -236,7 +243,8 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
             }
             requireTranslatable(source);
             jobs.checkExecution(execution, false);
-            var result = engine.translateWithLayout(directory, input, source.sourceLanguage(), source.targetLanguage(), scan, layout);
+            var result = engine.translateWithLayout(directory, input, source.sourceLanguage(), source.targetLanguage(),
+                    scan && !attempt.reflow, layout);
             var output = result.pdf();
             long size = Files.size(output);
             if (size > MAX_OUTPUT_BYTES) throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE);
@@ -249,10 +257,13 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
                 objects.put(objectKey(source, execution.jobId(), execution.attempt()), data, size, PDF);
             }
             var summary = mapper.createObjectNode().put("sourcePage", source.page()).put("textSource", textSource)
+                    .put("ocrNormalized", attempt.normalized).put("ocrReflow", attempt.reflow)
                     .put("layoutSource", result.rpcHits() > 0 ? "MINERU_ARCHIVE" : "BABELDOC_LOCAL")
                     .put("layoutRpcHits", result.rpcHits()).put("layoutCacheMs", layoutCacheMs)
                     .put("engineMs", result.engineMs());
             if (result.layoutMs() != null) summary.put("layoutMs", result.layoutMs());
+            if (attempt.reflow) summary.put("ocrReflowReason",
+                    textSource.startsWith("MINERU_ARCHIVE") ? attempt.archive : attempt.demand);
             return summary;
         } finally {
             FileSystemUtils.deleteRecursively(directory.toFile());

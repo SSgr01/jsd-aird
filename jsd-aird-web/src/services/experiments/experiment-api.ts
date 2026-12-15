@@ -169,6 +169,49 @@ export interface ExperimentDetail {
   reviews: Array<Record<string, unknown>>;
   attachments: Array<Record<string, unknown>>;
 }
+
+export type ExperimentAnnotationAnchor =
+  | { type: 'SHEET'; sheetId: string; sheetName: string; address: string }
+  | { type: 'DOC'; start: number; end: number; quote: string };
+
+export interface ExperimentReviewAnnotation {
+  id: string;
+  submissionReviewId: string;
+  submitterId: string;
+  submittedAt: string;
+  versionId: string;
+  anchor: ExperimentAnnotationAnchor;
+  note: string;
+  handled: boolean;
+  revision: number;
+  authorName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function listExperimentAnnotations(id: string) {
+  return data(await httpClient.get<ApiResponse<ExperimentReviewAnnotation[]>>(`/api/v1/experiments/${id}/annotations`));
+}
+
+export async function createExperimentAnnotation(id: string, anchor: ExperimentAnnotationAnchor, note: string) {
+  return data(await httpClient.post<ApiResponse<ExperimentReviewAnnotation>>(`/api/v1/experiments/${id}/annotations`, { anchor, note }));
+}
+
+export async function updateExperimentAnnotation(id: string, annotation: ExperimentReviewAnnotation, note: string) {
+  return data(await httpClient.put<ApiResponse<ExperimentReviewAnnotation>>(
+    `/api/v1/experiments/${id}/annotations/${annotation.id}`, { revision: annotation.revision, note }));
+}
+
+export async function deleteExperimentAnnotation(id: string, annotation: ExperimentReviewAnnotation) {
+  return data(await httpClient.delete<ApiResponse<null>>(
+    `/api/v1/experiments/${id}/annotations/${annotation.id}`, { params: { revision: annotation.revision } }));
+}
+
+export async function setExperimentAnnotationHandled(id: string, annotation: ExperimentReviewAnnotation, handled: boolean) {
+  return data(await httpClient.post<ApiResponse<ExperimentReviewAnnotation>>(
+    `/api/v1/experiments/${id}/annotations/${annotation.id}/${handled ? 'handled' : 'reopen'}`,
+    { revision: annotation.revision }));
+}
 export interface ExperimentTemplateDataReview {
   templateInstance?: WorkbookTemplateInstance;
   templateVersionId: string;
@@ -298,10 +341,10 @@ export async function copyExperiment(id: string) {
     await httpClient.post<ApiResponse<ExperimentSummary>>(`/api/v1/experiments/${id}/copy`),
   );
 }
-export async function saveExperiment(id: string, input: Record<string, unknown>) {
+export async function saveExperiment(id: string, input: Record<string, unknown>, reviewEdit = false) {
   return data(
     await httpClient.post<ApiResponse<ExperimentDetail>>(
-      `/api/v1/experiments/${id}/draft`,
+      `/api/v1/experiments/${id}/${reviewEdit ? 'review-draft' : 'draft'}`,
       JSON.stringify(input),
       { headers: { 'Content-Type': 'application/json' }, timeout: LARGE_PAYLOAD_TIMEOUT },
     ),

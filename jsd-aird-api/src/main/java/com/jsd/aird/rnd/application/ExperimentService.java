@@ -288,18 +288,27 @@ public class ExperimentService {
         return saveInternal(id, revision, command, false);
     }
 
+    public Detail saveReview(UUID id, long revision, DraftCommand command) {
+        return saveInternal(id, revision, command, false, null, true);
+    }
+
     private Detail saveInternal(UUID id, long revision, DraftCommand command, boolean confirmingData) {
         return saveInternal(id, revision, command, confirmingData, null);
     }
 
     private Detail saveInternal(UUID id, long revision, DraftCommand command, boolean confirmingData, Detail loaded) {
+        return saveInternal(id, revision, command, confirmingData, loaded, false);
+    }
+
+    private Detail saveInternal(UUID id, long revision, DraftCommand command, boolean confirmingData, Detail loaded,
+                                boolean reviewEdit) {
         try (var timing = new com.jsd.aird.shared.observability.OperationTiming(confirmingData ? "experiment-confirm" : "experiment-save")) {
-            return saveInternal(id, revision, command, confirmingData, loaded, timing);
+            return saveInternal(id, revision, command, confirmingData, loaded, timing, reviewEdit);
         }
     }
 
     private Detail saveInternal(UUID id, long revision, DraftCommand command, boolean confirmingData, Detail loaded,
-            com.jsd.aird.shared.observability.OperationTiming timing) {
+            com.jsd.aird.shared.observability.OperationTiming timing, boolean reviewEdit) {
         var actor = ActorContext.required();
         if (command == null || command.experimentNo() == null || command.experimentNo().isBlank()) {
             throw validation("实验编号不能为空");
@@ -393,11 +402,7 @@ public class ExperimentService {
         if (fieldDefinitionReviews != null) fieldDefinitionReviews.remember(actor.organizationId(), current.templateVersionId(),
                 com.jsd.aird.shared.excel.WorkbookStructure.instance(model.path("documentSnapshot")), actor.userId());
         timing.checkpoint("prepare");
-        var saved = repository.saveDraft(
-                actor.organizationId(),
-                id,
-                revision,
-                new ExperimentRepository.Draft(
+        var draft = new ExperimentRepository.Draft(
                         command.experimentNo().strip(),
                         command.title().strip(),
                         command.categoryId(),
@@ -411,7 +416,13 @@ public class ExperimentService {
                         blankToNull(templateSnapshotHash),
                         templateSnapshot,
                         model
-                ),
+                );
+        var saved = reviewEdit ? repository.saveReviewDraft(
+                actor.organizationId(), id, revision, draft, actor.userId(), actor.username()) : repository.saveDraft(
+                actor.organizationId(),
+                id,
+                revision,
+                draft,
                 actor.userId(),
                 actor.username()
         );

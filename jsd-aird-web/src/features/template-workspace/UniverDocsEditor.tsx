@@ -15,6 +15,7 @@ import {
   type IDocumentData,
 } from '@univerjs/presets';
 import { IPermissionService } from '@univerjs/core';
+import { DocSelectionManagerService } from '@univerjs/docs';
 import {
   DocBackScrollRenderController,
   IRenderManagerService,
@@ -308,6 +309,21 @@ export const UniverDocsEditor = forwardRef<EditorHandle, Props>(function UniverD
           (document?.save() ?? sourceSnapshotRef.current) as Record<string, unknown>,
           sourceSnapshotRef.current,
         );
+      },
+      getDocumentSelection() {
+        const range = univerRef.current?.__getInjector().get(DocSelectionManagerService).getActiveTextRange();
+        const stream = rawSnapshotRef.current()?.body?.dataStream;
+        if (!range || !stream || range.endOffset <= range.startOffset) return undefined;
+        return { start: range.startOffset, end: range.endOffset,
+          quote: stream.slice(range.startOffset, range.endOffset) };
+      },
+      focusDocumentRange(start, end) {
+        const document = apiRef.current?.getActiveDocument();
+        if (!document) return;
+        const renderManager = univerRef.current?.__getInjector().get(IRenderManagerService);
+        document.setSelection(start, end);
+        renderManager?.getRenderUnitById(document.getId())
+          ?.with(DocBackScrollRenderController)?.scrollToRange({ startOffset: start, endOffset: end, collapsed: false });
       },
       readBinding(binding) {
         return locateMarker(rawSnapshotRef.current(), binding.markerId)?.value;

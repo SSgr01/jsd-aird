@@ -114,6 +114,21 @@ class JdbcDataScopeResolverTest {
     }
 
     @Test
+    void experimentDepartmentScopeClosesExistsQuery() {
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).thenReturn(true);
+
+        assertThat(resolver.resolve(check("EXPERIMENT"),
+                new Binding("eln.view.view", "ALLOW", "DEPARTMENT", List.of())).allowed()).isTrue();
+
+        var sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).queryForObject(sql.capture(), eq(Boolean.class),
+                eq(userId), eq(resourceId), eq(organizationId));
+        assertThat(sql.getValue()).contains("FROM rnd.experiment p");
+        assertThat(sql.getValue().chars().filter(c -> c == '(').count())
+                .isEqualTo(sql.getValue().chars().filter(c -> c == ')').count());
+    }
+
+    @Test
     void selectedCustomerScopeAlsoChecksRecordsCreatedByTheUser() {
         var binding = new Binding("customer.list.view", "ALLOW", "SELECTED", List.of(resourceId));
         var createdCustomer = UUID.randomUUID();

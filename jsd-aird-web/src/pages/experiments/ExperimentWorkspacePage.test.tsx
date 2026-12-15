@@ -7,10 +7,13 @@ import type { ExperimentDetail } from '@/services/experiments/experiment-api';
 
 const api = vi.hoisted(() => ({ getExperiment: vi.fn(), listVersions: vi.fn(), getExperimentTemplateDataReview: vi.fn(),
   confirmExperimentTemplateData: vi.fn(), saveExperiment: vi.fn(), actExperiment: vi.fn(), getExperimentPresentation: vi.fn(),
-  getExperimentImportLink: vi.fn(), listExperimentImports: vi.fn(), retryExperimentImport: vi.fn(), getExperimentImport: vi.fn() }));
+  getExperimentImportLink: vi.fn(), listExperimentImports: vi.fn(), retryExperimentImport: vi.fn(), getExperimentImport: vi.fn(),
+  listExperimentAnnotations: vi.fn(), createExperimentAnnotation: vi.fn(), updateExperimentAnnotation: vi.fn(),
+  deleteExperimentAnnotation: vi.fn(), setExperimentAnnotationHandled: vi.fn() }));
 const editor = vi.hoisted(() => ({ revision: 0, mounts: 0 }));
+const permissions = vi.hoisted(() => new Set<string>());
 vi.mock('@/services/experiments/experiment-api', async importOriginal => ({ ...await importOriginal<object>(), ...api }));
-vi.mock('@/components/auth/usePermission', () => ({ usePermission: () => true }));
+vi.mock('@/components/auth/usePermission', () => ({ usePermission: (code: string) => permissions.has(code) }));
 vi.mock('@/components/auth/Can', () => ({ Can: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/features/template-workspace/preload-editor', () => ({ preloadWorkspaceEditor: () => {} }));
 vi.mock('@/components/workspace-review/ReviewHistoryButton', () => ({ ReviewHistoryButton: () => null }));
@@ -19,12 +22,14 @@ vi.mock('@/features/data-workbench/field-presentation', () => ({ presentWorkbook
 vi.mock('@/features/experiment-workspace/template-workbench', () => ({ experimentTemplateWorkbook: () => ({ fields: [], records: [], regions: [] }) }));
 vi.mock('@/features/data-workbench/DataWorkbench', () => ({ DataWorkbenchShell: (props: {
   title: string; rootRef: Ref<HTMLElement>; meta: ReactNode; actions: ReactNode; navigation: ReactNode; canvas: ReactNode; panel: ReactNode; content: ReactNode;
-}) => <main ref={props.rootRef}><h1>{props.title}</h1>{props.meta}{props.actions}{props.navigation}{props.canvas}{props.panel}{props.content}</main> }));
+  children?: ReactNode;
+}) => <main ref={props.rootRef}><h1>{props.title}</h1>{props.meta}{props.actions}{props.navigation}{props.canvas}{props.panel}{props.content}{props.children}</main> }));
 vi.mock('./ExperimentTemplateDataPanel', () => ({ ExperimentTemplateDataPanel: ({ onConfirm, busy, editable }: { onConfirm: () => void; busy: boolean; editable: boolean }) =>
   <button disabled={busy || !editable} onClick={onConfirm}>完成数据核对</button> }));
 vi.mock('@/features/template-workspace/editor-runtime', () => ({ SheetsEditor: forwardRef(function Editor({ snapshot, onDirty }: { snapshot: Record<string, unknown>; onDirty: () => void }, ref) {
   useEffect(() => { editor.mounts++; }, [snapshot]);
-  useImperativeHandle(ref, () => ({ getSnapshot: () => snapshot, getContentRevision: () => editor.revision, flushChanges: () => {} }), [snapshot]);
+  useImperativeHandle(ref, () => ({ getSnapshot: () => snapshot, getContentRevision: () => editor.revision,
+    getSelection: () => ({ sheetId: 's', sheetName: '实验', address: 'B2' }), flushChanges: () => {} }), [snapshot]);
   return <button onClick={() => { editor.revision++; onDirty(); }}>修改数据</button>;
 }), DocsEditor: () => null }));
 
@@ -38,11 +43,46 @@ function detail(status = 'DRAFT', revision = 1): ExperimentDetail {
 function mount(search = '') { render(<App><MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={[`/experiments/one${search}`]}><ExperimentWorkspacePage experimentId="one" /></MemoryRouter></App>); }
 beforeEach(() => {
   vi.clearAllMocks(); editor.revision = 0; editor.mounts = 0;
+  permissions.clear(); permissions.add('eln.view.update'); permissions.add('eln.view.approve');
   vi.mocked(window.matchMedia).mockImplementation(query => ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList);
   api.getExperiment.mockResolvedValue(detail()); api.listVersions.mockResolvedValue([]);
   api.getExperimentPresentation.mockReturnValue(new Promise(() => {}));
+  api.listExperimentAnnotations.mockResolvedValue([]);
   api.confirmExperimentTemplateData.mockResolvedValue(detail('DRAFT', 2));
   api.saveExperiment.mockResolvedValue(detail('DRAFT', 2));
+});
+
+it('lets a reviewer without edit permission save changes during review', async () => {
+  permissions.delete('eln.view.update');
+  api.getExperiment.mockResolvedValue(detail('PENDING_REVIEW'));
+  api.saveExperiment.mockResolvedValue(detail('PENDING_REVIEW', 2));
+  api.actExperiment.mockResolvedValue(detail('APPROVED', 3));
+
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: '修改数据' }));
+  fireEvent.click(screen.getByRole('button', { name: /保存草稿/ }));
+
+  await waitFor(() => expect(api.saveExperiment).toHaveBeenCalledWith('one', expect.objectContaining({ revision: 1 }), true));
+  fireEvent.click(screen.getByRole('button', { name: '审核通过' }));
+  await waitFor(() => expect(api.actExperiment).toHaveBeenCalledWith('one', 'approve', 2));
+});
+
+it('adds a located annotation without saving the experiment draft', async () => {
+  api.getExperiment.mockResolvedValue(detail('PENDING_REVIEW'));
+  api.createExperimentAnnotation.mockImplementation((_id, anchor, note) => Promise.resolve({
+    id: 'annotation-1', versionId: 'current', anchor, note, handled: false, revision: 0, authorName: '审核人',
+    createdAt: new Date().toISOString(),
+  }));
+
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: /标注/ }));
+  fireEvent.change(await screen.findByRole('textbox', { name: '标注内容' }), { target: { value: '请核对该数值' } });
+  fireEvent.click(screen.getByRole('button', { name: /添加标注/ }));
+
+  await waitFor(() => expect(api.createExperimentAnnotation).toHaveBeenCalledWith('one',
+    { type: 'SHEET', sheetId: 's', sheetName: '实验', address: 'B2' }, '请核对该数值'));
+  expect(api.saveExperiment).not.toHaveBeenCalled();
+  expect(await screen.findByText('请核对该数值')).toBeInTheDocument();
 });
 
 it('opens the authoritative embedded workbook without loading history or the same review structure again', async () => {
@@ -84,13 +124,16 @@ it('skips an unchanged draft save and confirms the already saved revision direct
   expect(editor.mounts).toBe(1);
 });
 
-it('opens a published workbook for editing without waiting for a read-only projection', async () => {
+it('opens a published workbook read-only and offers a revision draft', async () => {
   const source = detail('COMPLETED');
   api.getExperiment.mockResolvedValue(source);
+  api.getExperimentPresentation.mockResolvedValue({ revision: 1, snapshot: source.editModel.documentSnapshot, locationMap: {} });
   mount();
-  await screen.findByRole('button', { name: /保存草稿/ });
+  await screen.findByRole('button', { name: '创建修订' });
+  expect(screen.getByRole('tab', { name: '编辑' })).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByRole('button', { name: /保存草稿/ })).toBeDisabled();
   expect(editor.mounts).toBe(1);
-  expect(api.getExperimentPresentation).not.toHaveBeenCalled();
+  expect(api.saveExperiment).not.toHaveBeenCalled();
 });
 
 it('uses workflow responses through submit, approve and publish while projection loads independently', async () => {

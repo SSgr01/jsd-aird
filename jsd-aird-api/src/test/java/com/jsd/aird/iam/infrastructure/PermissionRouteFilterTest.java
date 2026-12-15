@@ -8,6 +8,50 @@ import org.springframework.mock.web.MockHttpServletRequest;
 
 class PermissionRouteFilterTest {
     @Test
+    void experimentAnnotationsUseReviewAndViewPermissions() throws Exception {
+        var actor = new com.jsd.aird.shared.security.Actor(java.util.UUID.randomUUID(),
+                java.util.UUID.randomUUID(), "reviewer", "USER");
+        var codes = new java.util.ArrayList<String>();
+        com.jsd.aird.shared.security.ActorContext.set(actor);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
+                        actor, null, java.util.List.of()));
+        try {
+            var filter = new PermissionRouteFilter(check -> {
+                codes.add(check.permissionCode());
+                return new com.jsd.aird.iam.api.PermissionDecision(true, check.permissionCode(), "ALLOW", "ALL", "TEST");
+            }, new ObjectMapper(), false);
+            var base = "/api/v1/experiments/00000000-0000-0000-0000-000000000101/annotations";
+            var annotation = base + "/00000000-0000-0000-0000-000000000102";
+            for (var request : java.util.List.of(
+                    new MockHttpServletRequest("GET", base),
+                    new MockHttpServletRequest("POST", base),
+                    new MockHttpServletRequest("PUT", annotation),
+                    new MockHttpServletRequest("POST", annotation + "/handled"),
+                    new MockHttpServletRequest("POST", annotation + "/reopen"))) {
+                var resourceId = PermissionRouteFilter.class.getDeclaredMethod("resourceId", jakarta.servlet.http.HttpServletRequest.class);
+                resourceId.setAccessible(true);
+                assertThat(resourceId.invoke(filter, request))
+                        .isEqualTo(java.util.UUID.fromString("00000000-0000-0000-0000-000000000101"));
+                filter.doFilter(request, new org.springframework.mock.web.MockHttpServletResponse(),
+                        (servletRequest, servletResponse) -> { });
+            }
+            assertThat(codes).containsExactly("experiment.view", "eln.view.approve", "eln.view.approve",
+                    "experiment.view", "eln.view.approve");
+            codes.clear();
+            for (var action : java.util.List.of("submit-review", "approve", "return")) {
+                filter.doFilter(new MockHttpServletRequest("POST", base.replace("/annotations", "/" + action)),
+                        new org.springframework.mock.web.MockHttpServletResponse(),
+                        (servletRequest, servletResponse) -> { });
+            }
+            assertThat(codes).containsExactly("eln.view.submit", "eln.view.approve", "eln.view.approve");
+        } finally {
+            com.jsd.aird.shared.security.ActorContext.clear();
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
     void experimentUploadPartsUseCreatePermissionWithoutExperimentId() throws Exception {
         var actor = new com.jsd.aird.shared.security.Actor(java.util.UUID.randomUUID(),
                 java.util.UUID.randomUUID(), "uploader", "USER");
@@ -905,15 +949,15 @@ class PermissionRouteFilterTest {
         assertThat(code("POST", "/api/v1/experiments/" + id + "/draft")).isEqualTo("eln.view.update");
         assertThat(code("POST", "/api/v1/experiments/" + id + "/start")).isEqualTo("eln.view.update");
         assertThat(code("POST", "/api/v1/experiments/" + id + "/submit-review"))
-                .isEqualTo("experiment.submit");
+                .isEqualTo("eln.view.submit");
         assertThat(code("POST", "/api/v1/experiments/" + id + "/approve"))
-                .isEqualTo("experiment.approve");
+                .isEqualTo("eln.view.approve");
         assertThat(code("POST", "/api/v1/experiments/" + id + "/publish"))
                 .isEqualTo("eln.view.publish");
         assertThat(code("POST", "/api/v1/experiments/" + id + "/return"))
-                .isEqualTo("experiment.review");
+                .isEqualTo("eln.view.approve");
         assertThat(code("POST", "/api/v1/experiments/" + id + "/void"))
-                .isEqualTo("experiment.review");
+                .isEqualTo("eln.view.approve");
         assertThat(code("POST", "/api/v1/experiments/" + id + "/versions"))
                 .isEqualTo("eln.view.update");
     }
@@ -956,12 +1000,12 @@ class PermissionRouteFilterTest {
     void mapsReviewAndPublishToTheirOwnPageColumns() {
         var id = "00000000-0000-0000-0000-000000000001";
 
-        assertThat(code("POST", "/api/v1/experiments/" + id + "/submit-review")).isEqualTo("experiment.submit");
-        assertThat(code("POST", "/api/v1/experiments/" + id + "/approve")).isEqualTo("experiment.approve");
+        assertThat(code("POST", "/api/v1/experiments/" + id + "/submit-review")).isEqualTo("eln.view.submit");
+        assertThat(code("POST", "/api/v1/experiments/" + id + "/approve")).isEqualTo("eln.view.approve");
         assertThat(code("POST", "/api/v1/experiments/" + id + "/publish")).isEqualTo("eln.view.publish");
         assertThat(code("POST", "/api/v1/projects/" + id + "/experiments/" + id + "/publish"))
                 .isEqualTo("eln.view.publish");
-        assertThat(code("POST", "/api/v1/experiments/" + id + "/return")).isEqualTo("experiment.review");
+        assertThat(code("POST", "/api/v1/experiments/" + id + "/return")).isEqualTo("eln.view.approve");
 
         assertThat(code("POST", "/api/v1/template-versions/" + id + "/review/submit")).isEqualTo("template.view.submit");
         assertThat(code("POST", "/api/v1/template-versions/" + id + "/review/approve")).isEqualTo("template.view.approve");

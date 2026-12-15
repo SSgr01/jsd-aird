@@ -447,12 +447,18 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
                 return permission("experiment.view", "EXPERIMENT", "READ");
             if (method.equals("POST") && path.equals("/api/v1/experiments"))
                 return permission("eln.create.create", "EXPERIMENT", "WRITE");
+            if (path.contains("/annotations")) {
+                if (read || path.endsWith("/handled"))
+                    return permission("experiment.view", "EXPERIMENT", "READ");
+                return permission("eln.view.approve", "EXPERIMENT", "WRITE");
+            }
             if (read) return permission("experiment.view", "EXPERIMENT", "READ");
-            if (path.contains("/submit-review")) return permission("experiment.submit", "EXPERIMENT", "WRITE");
-            if (path.contains("/approve")) return permission("experiment.approve", "EXPERIMENT", "WRITE");
+            if (path.contains("/submit-review")) return permission("eln.view.submit", "EXPERIMENT", "WRITE");
+            if (path.contains("/approve")) return permission("eln.view.approve", "EXPERIMENT", "WRITE");
+            if (path.endsWith("/review-draft")) return permission("eln.view.approve", "EXPERIMENT", "WRITE");
             // Publishing and approval require separate permissions.
             if (path.endsWith("/publish")) return permission("eln.view.publish", "EXPERIMENT", "WRITE");
-            if (path.contains("/return") || path.contains("/void")) return permission("experiment.review", "EXPERIMENT", "WRITE");
+            if (path.contains("/return") || path.contains("/void")) return permission("eln.view.approve", "EXPERIMENT", "WRITE");
             if (path.contains("/start")) return permission("eln.view.update", "EXPERIMENT", "WRITE");
             if (method.equals("DELETE")) return permission("experiment.delete", "EXPERIMENT", "WRITE");
             if (path.endsWith("/draft") || path.contains("/versions")) return permission("eln.view.update", "EXPERIMENT", "WRITE");
@@ -911,6 +917,9 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
         if (customerMatcher.find()) return UUID.fromString(customerMatcher.group(1));
         var dataSourceMatcher = java.util.regex.Pattern.compile("/api/v1/data/sources/([0-9a-fA-F-]{36})(?:/|$)").matcher(path);
         if (dataSourceMatcher.find()) return UUID.fromString(dataSourceMatcher.group(1));
+        var experimentAnnotationMatcher = java.util.regex.Pattern.compile(
+                "/api/v1/experiments/([0-9a-fA-F-]{36})/annotations(?:/|$)").matcher(path);
+        if (experimentAnnotationMatcher.find()) return UUID.fromString(experimentAnnotationMatcher.group(1));
         if (path.startsWith("/api/v1/project-resource-links") || path.startsWith("/api/v1/project-references")) {
             // These endpoints authorize every project in the application service because the project id is in
             // the request body or the reference record, not reliably in the URL.

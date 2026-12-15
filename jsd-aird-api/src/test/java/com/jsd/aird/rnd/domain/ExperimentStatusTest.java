@@ -46,7 +46,7 @@ class ExperimentStatusTest {
         assertThat(ExperimentStatus.RETURNED.isEditable()).isTrue();
         assertThat(ExperimentStatus.PENDING_REVIEW.isEditable()).isFalse();
         assertThat(ExperimentStatus.APPROVED.isEditable()).isFalse();
-        assertThat(ExperimentStatus.COMPLETED.isEditable()).isTrue();
+        assertThat(ExperimentStatus.COMPLETED.isEditable()).isFalse();
         assertThat(ExperimentStatus.VOIDED.isEditable()).isFalse();
     }
 }

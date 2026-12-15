@@ -486,6 +486,7 @@ export interface TemplateVersionHistoryItem {
 
 export interface EditorHandle {
   getSelection?(): EditorSelection | undefined;
+  getDocumentSelection?(): { start: number; end: number; quote: string } | undefined;
   getTemplateInstance?(): WorkbookTemplateInstance | undefined;
   setTemplateInstance?(instance: WorkbookTemplateInstance): Promise<void>;
   flushChanges?(): void;
@@ -496,6 +497,7 @@ export interface EditorHandle {
   writeLabel?(binding: TemplateBinding, value: unknown): Promise<void>;
   focusBinding(binding: TemplateBinding): void;
   focusCell?(sheetId: string, address: string): void;
+  focusDocumentRange?(start: number, end: number): void;
   focusRange?(sheetId: string, address: string): void;
   writeCell?(sheetId: string, address: string, value: unknown, options?: { raw?: boolean }): Promise<void>;
   clearRangeConstants?(sheetId: string, address: string): Promise<{

@@ -17,11 +17,11 @@ public enum ExperimentStatus {
         };
     }
 
-    /** Review and voided states remain read-only; published records can be corrected. */
+    /** Published versions are immutable; corrections start with a revision draft. */
     public boolean isEditable() {
         return switch (this) {
-            case DRAFT, PENDING, IN_PROGRESS, RETURNED, COMPLETED -> true;
-            case PENDING_REVIEW, APPROVED, VOIDED -> false;
+            case DRAFT, PENDING, IN_PROGRESS, RETURNED -> true;
+            case PENDING_REVIEW, APPROVED, COMPLETED, VOIDED -> false;
         };
     }
 }

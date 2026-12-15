@@ -163,6 +163,23 @@ class JdbcExperimentRepositoryTest {
     }
 
     @Test
+    void refusesToChangeAPublishedVersionInPlace() {
+        givenDetail(detail(ExperimentStatus.COMPLETED));
+
+        assertThatThrownBy(() -> repository.saveDraft(
+                ORGANIZATION_ID, UUID.randomUUID(), 0,
+                new ExperimentRepository.Draft(
+                        "EXP-001", "实验", null, null, null, null, null, "owner", LocalDate.now(),
+                        null, null, mapper.createObjectNode(), mapper.createObjectNode()
+                ), USER_ID, "editor"
+        ))
+                .isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.errorCode()).isEqualTo(ApiErrorCode.RESOURCE_CONFLICT));
+
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+    }
+
+    @Test
     void refusesAnIllegalLifecycleTransitionBeforeUpdatingRows() {
         givenDetail(detail(ExperimentStatus.COMPLETED));
 

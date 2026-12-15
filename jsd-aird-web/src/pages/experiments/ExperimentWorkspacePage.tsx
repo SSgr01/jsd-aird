@@ -24,6 +24,7 @@ import {
   EyeOutlined,
   FileExcelOutlined,
   LoadingOutlined,
+  CommentOutlined,
   ReloadOutlined,
   RobotOutlined,
   SaveOutlined,
@@ -79,6 +80,13 @@ import {
   confirmExperimentTemplateData,
   experimentWorkbookImageStatus,
   retryExperimentWorkbookImages,
+  listExperimentAnnotations,
+  createExperimentAnnotation,
+  updateExperimentAnnotation,
+  deleteExperimentAnnotation,
+  setExperimentAnnotationHandled,
+  type ExperimentAnnotationAnchor,
+  type ExperimentReviewAnnotation,
   type ExperimentWorkbookImageStatus,
   type ExperimentTemplateDataReview,
 } from '@/services/experiments/experiment-api';
@@ -114,6 +122,9 @@ import { DataWorkbenchShell } from '@/features/data-workbench/DataWorkbench';
 import { experimentTemplateWorkbook } from '@/features/experiment-workspace/template-workbench';
 import type { DataFieldValueView } from '@/services/data/data-api';
 import { getExperimentPresentation } from '@/services/experiments/experiment-api';
+import { useAuthStore } from '@/stores/auth-store';
+import { ExperimentAnnotationPanel } from './ExperimentAnnotationPanel';
+import { resolveAnnotationLocation } from './annotation-location';
 import {
   definitionReviewItems,
   issueRepresentedByDefinition,
@@ -168,8 +179,16 @@ export function ExperimentWorkspacePage({
   onBack?: () => void;
 } = {}) {
   const canUpdate = usePermission('eln.view.update');
+  const canApprove = usePermission('eln.view.approve');
+  const viewerId = useAuthStore(state => state.user?.userId);
+  const [annotations, setAnnotations] = useState<ExperimentReviewAnnotation[]>([]);
+  const [annotationsOpen, setAnnotationsOpen] = useState(false);
+  const [annotationBusy, setAnnotationBusy] = useState(false);
+  const [annotationError, setAnnotationError] = useState(false);
+  const annotationAnchorRef = useRef<ExperimentAnnotationAnchor>();
   const { id: routeId = '' } = useParams();
   const id = experimentId ?? routeId;
+  useEffect(() => { annotationAnchorRef.current = undefined; setAnnotations([]); setAnnotationsOpen(false); }, [id]);
   const navigate = useNavigate();
   const location = useLocation();
   const requestedVersion = new URLSearchParams(location.search).get('version_id');
@@ -240,7 +259,31 @@ export function ExperimentWorkspacePage({
   const isDesktop = useDesktopEditing();
   // 只读状态与自动保存共用同一判定，避免两处条件漂移。
   const statusLocked =
-    !detail || ['VOIDED', 'PENDING_REVIEW', 'APPROVED'].includes(detail.summary.status);
+    !detail || ['VOIDED', 'APPROVED', 'COMPLETED'].includes(detail.summary.status)
+      || (detail.summary.status === 'PENDING_REVIEW' && !canApprove);
+  const canEdit = detail?.summary.status === 'PENDING_REVIEW' ? canApprove : canUpdate;
+  const reloadAnnotations = useCallback(async () => {
+    try {
+      const items = await listExperimentAnnotations(id);
+      setAnnotations(items);
+      setAnnotationError(false);
+    } catch {
+      setAnnotationError(true);
+    }
+  }, [id]);
+  useEffect(() => {
+    if (!detail || detail.summary.id !== id) return;
+    let active = true;
+    void listExperimentAnnotations(id).then(items => {
+      if (active) { setAnnotations(items); setAnnotationError(false); }
+    }).catch(() => { if (active) setAnnotationError(true); });
+    return () => { active = false; };
+  }, [id, detail?.summary.id]);
+  useEffect(() => {
+    if (detail?.summary.status === 'RETURNED'
+      && annotations.some(item => !item.handled && item.versionId === detail.currentVersionId
+        && item.submitterId === viewerId)) setAnnotationsOpen(true);
+  }, [detail?.summary.status, detail?.currentVersionId, annotations, viewerId]);
 
   const beginLoad = useWorkspaceLoadGeneration();
   // Status changes do not change business content. Keep the live editor mounted
@@ -310,7 +353,9 @@ export function ExperimentWorkspacePage({
         writeWorkbookInstance(initialSnapshot, verified);
         nextModel.documentSnapshot = initialSnapshot;
       }
-      const editable = !['VOIDED', 'PENDING_REVIEW', 'APPROVED'].includes(d.summary.status);
+      const editable = !['VOIDED', 'APPROVED', 'COMPLETED'].includes(d.summary.status)
+        && (d.summary.status !== 'PENDING_REVIEW' || canApprove);
+      const canEditLoaded = d.summary.status === 'PENDING_REVIEW' ? canApprove : canUpdate;
       // Mount once with the final read-only projection. Mounting the source
       // first destroys and recreates Univer when this request finishes.
       let initialPresentation: Awaited<ReturnType<typeof getExperimentPresentation>> | undefined;
@@ -328,7 +373,7 @@ export function ExperimentWorkspacePage({
         setPresentationLocations(initialPresentation.locationMap);
       }
       setSelectedVersion(pinned);
-      setView(pinned ? 'versions' : editable && canUpdate ? 'edit' : 'preview');
+      setView(pinned ? 'versions' : editable && canEditLoaded ? 'edit' : 'preview');
       setSaveState('SAVED');
       editGenerationRef.current = 0;
       savedGenerationRef.current = 0;
@@ -339,7 +384,7 @@ export function ExperimentWorkspacePage({
       if (!isCurrent()) return;
       setLoadError(error instanceof Error ? error.message : '实验本加载失败');
     }
-  }, [id, beginLoad, requestedVersion, canUpdate, loadPresentation]);
+  }, [id, beginLoad, requestedVersion, canUpdate, canApprove, loadPresentation]);
 
   useEffect(() => {
     setDetail(undefined);
@@ -587,13 +632,13 @@ export function ExperimentWorkspacePage({
     ])).values()];
     const definitionReviews = definitionReviewItems(structureInstance, issues);
     const remainingIssues = issues.filter(issue => !issueRepresentedByDefinition(issue, definitionReviews));
-    const editable = !statusLocked && canUpdate && isDesktop && view === 'edit';
+    const editable = !statusLocked && canEdit && isDesktop && view === 'edit';
     const workbook = measureProcessing('experiment-fields', () => presentWorkbookFields(experimentTemplateWorkbook(
       visibleSnapshot, editable, remainingIssues.map(issue => ({ ...issue, address: issue.address ?? '' })),
     ), structureInstance));
     return { structureInstance, definitionReviews, remainingIssues, workbook };
   }, [fullSource, view, presentationSnapshot, snapshot, currentInstance, editModel.importProcessingMode,
-    editModel.templateInstance, statusLocked, canUpdate, isDesktop]);
+    editModel.templateInstance, statusLocked, canEdit, isDesktop]);
   const handleRecognizedValue = (binding: TemplateBinding, value: unknown) => {
     if (value === undefined || !binding.dataPath) return;
     const dataPath = binding.dataPath;
@@ -748,7 +793,7 @@ export function ExperimentWorkspacePage({
       templateSnapshotHash: currentDetail.templateSnapshotHash,
       templateSnapshot: currentDetail.templateSnapshot,
       editModel: nextModel,
-    });
+    }, currentDetail.summary.status === 'PENDING_REVIEW');
     if (!session.active || saveSession.current !== session || editorRef.current !== editor)
       return undefined;
     savedGenerationRef.current = generation;
@@ -979,7 +1024,8 @@ export function ExperimentWorkspacePage({
         importDataReview: updated.editModel.importDataReview,
       }));
       setTemplateReview(current => current ? { ...current, confirmed: Boolean(updated.editModel.templateDataReview?.confirmed) } : current);
-      if (['VOIDED', 'PENDING_REVIEW', 'APPROVED'].includes(updated.summary.status)) {
+      if (['VOIDED', 'APPROVED', 'COMPLETED'].includes(updated.summary.status)
+        || (updated.summary.status === 'PENDING_REVIEW' && !canApprove)) {
         setView('preview');
         if (labDefinition(editModel.documentSnapshot ?? snapshot) && !presentationSnapshot) void loadPresentation(updated);
       }
@@ -1187,7 +1233,7 @@ export function ExperimentWorkspacePage({
       }
     : undefined;
   const sourceIsImage = /\.(png|jpe?g|gif|webp|bmp|tiff?)$/i.test(sourceFile?.fileName ?? '');
-  const readonly = statusLocked || !canUpdate;
+  const readonly = statusLocked || !canEdit;
   const editable = !readonly && isDesktop && view === 'edit';
   // 无模板导入只编辑原文，不要求单元格或识别字段核对。
   const contentOnlyImport = editModel.importProcessingMode === 'CONTENT_ONLY';
@@ -1236,6 +1282,69 @@ export function ExperimentWorkspacePage({
           : status === 'APPROVED'
             ? 'publish'
             : undefined;
+  const runAnnotation = async <T,>(operation: () => Promise<T>, onSuccess: (value: T) => void): Promise<boolean> => {
+    setAnnotationBusy(true);
+    try {
+      const result = await operation();
+      onSuccess(result);
+      return true;
+    } catch (error) {
+      void message.error(error instanceof Error ? error.message : '标注操作失败');
+      return false;
+    } finally {
+      setAnnotationBusy(false);
+    }
+  };
+  const captureAnnotationAnchor = (): string | undefined => {
+    const editor = editorRef.current;
+    const format = documentFormatOf(editModel, snapshot);
+    const selected = format === 'word' ? editor?.getDocumentSelection?.() : editor?.getSelection?.();
+    if (!selected) return undefined;
+    const anchor: ExperimentAnnotationAnchor = format === 'word'
+      ? { type: 'DOC', ...selected as { start: number; end: number; quote: string } }
+      : { type: 'SHEET', ...selected as EditorSelection };
+    annotationAnchorRef.current = anchor;
+    return anchor.type === 'SHEET' ? `${anchor.sheetName} ${anchor.address}` : anchor.quote.slice(0, 40);
+  };
+  const addAnnotation = async (note: string): Promise<boolean> => {
+    if (!annotationAnchorRef.current) captureAnnotationAnchor();
+    const anchor = annotationAnchorRef.current;
+    if (!anchor) { void message.warning('请先在实验内容中选中标注位置'); return false; }
+    if (saveState !== 'SAVED' && !(await save())) return false;
+    return runAnnotation(() => createExperimentAnnotation(id, anchor, note), item => {
+      setAnnotations(current => [item, ...current]);
+      annotationAnchorRef.current = undefined;
+    });
+  };
+  const updateAnnotation = (item: ExperimentReviewAnnotation, note: string) =>
+    runAnnotation(() => updateExperimentAnnotation(id, item, note), updated =>
+      setAnnotations(current => current.map(candidate => candidate.id === updated.id ? updated : candidate)));
+  const removeAnnotation = async (item: ExperimentReviewAnnotation) => {
+    await runAnnotation(() => deleteExperimentAnnotation(id, item), () =>
+      setAnnotations(current => current.filter(candidate => candidate.id !== item.id)));
+  };
+  const handleAnnotation = async (item: ExperimentReviewAnnotation, handled: boolean) => {
+    await runAnnotation(() => setExperimentAnnotationHandled(id, item, handled), updated =>
+      setAnnotations(current => current.map(candidate => candidate.id === updated.id ? updated : candidate)));
+  };
+  const focusAnnotation = (item: ExperimentReviewAnnotation): boolean => {
+    if (item.versionId !== detail.currentVersionId) {
+      void message.warning('这是历史版本标注，请在版本记录中查看对应实验内容');
+      return false;
+    }
+    const currentSnapshot = editorRef.current?.getSnapshot() ?? snapshot;
+    const location = resolveAnnotationLocation(item.anchor, currentSnapshot);
+    if (!location) { void message.warning('标注位置已变化，请按位置说明查找'); return false; }
+    const focus = () => {
+      if (location.type === 'SHEET') editorRef.current?.focusRange?.(location.sheetId, location.address);
+      else editorRef.current?.focusDocumentRange?.(location.start, location.end);
+    };
+    if (view === 'versions') {
+      setView('preview');
+      window.setTimeout(focus, 250);
+    } else focus();
+    return true;
+  };
   const workspaceMeta = (
     <>
       <span className="workspace-meta-item">V{detail.summary.versionNo || 1}</span>
@@ -1270,6 +1379,11 @@ export function ExperimentWorkspacePage({
     <Space wrap>
       <SaveStateBadge state={saveState} />
       <ReviewHistoryButton items={detail.reviews} />
+      <Button icon={<CommentOutlined />} onMouseDown={() => { captureAnnotationAnchor(); }}
+        onClick={() => setAnnotationsOpen(true)}>
+        标注{annotations.filter(item => !item.handled && item.versionId === detail.currentVersionId).length
+          ? ` (${annotations.filter(item => !item.handled && item.versionId === detail.currentVersionId).length})` : ''}
+      </Button>
       <Button
         className="workspace-export-button"
         icon={<DownloadOutlined />}
@@ -1418,7 +1532,7 @@ export function ExperimentWorkspacePage({
                 </>
               ),
             },
-            ...(canUpdate ? [{ key: 'edit', label: '编辑', disabled: statusLocked }] : []),
+            ...(canEdit ? [{ key: 'edit', label: '编辑', disabled: statusLocked }] : []),
             { key: 'versions', label: '版本记录' },
           ]}
         />
@@ -1426,6 +1540,14 @@ export function ExperimentWorkspacePage({
   );
   const workspaceDialogs = (
     <>
+      <ExperimentAnnotationPanel open={annotationsOpen} onClose={() => setAnnotationsOpen(false)}
+        annotations={annotations} currentVersionId={detail.currentVersionId}
+        canAdd={status === 'PENDING_REVIEW' && canApprove}
+        loadError={annotationError} onRetry={() => void reloadAnnotations()}
+        returned={status === 'RETURNED'} viewerId={viewerId}
+        canReopen={status === 'PENDING_REVIEW' && canApprove} busy={annotationBusy}
+        onAdd={addAnnotation} onUpdate={updateAnnotation} onDelete={removeAnnotation}
+        onHandled={handleAnnotation} onFocus={focusAnnotation} onCaptureAnchor={captureAnnotationAnchor} />
       <FilePreviewModal
         open={Boolean(previewSource)}
         file={previewSource}

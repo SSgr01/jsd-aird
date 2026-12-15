@@ -5,7 +5,7 @@ import { bindSheetWheelFocus } from './sheet-wheel-focus';
 import { scrollableFreeze, workbookWithScrollableFreeze } from './scrollable-freeze';
 import { markPerformance } from '@/services/performance/metrics';
 import { editorReady } from './workspace-loading';
-import { editorTheme } from './editor-theme';
+import { sheetEditorTheme } from './editor-theme';
 import { editorEscapeEvents } from '@/components/workspace/workspace-escape';
 import { WorkspaceFullscreenContext } from '@/components/workspace/workspace-fullscreen';
 import {
@@ -301,7 +301,7 @@ export const UniverSheetsEditor = forwardRef<EditorHandle, Props>(function Unive
         return;
       }
       const { univer, univerAPI } = createUniver({
-        theme: editorTheme,
+        theme: sheetEditorTheme,
         locale: LocaleType.ZH_CN,
         locales: {
           [LocaleType.ZH_CN]: mergeLocales(

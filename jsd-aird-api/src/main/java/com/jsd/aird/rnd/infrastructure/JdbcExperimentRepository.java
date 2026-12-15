@@ -232,7 +232,15 @@ public class JdbcExperimentRepository implements ExperimentRepository {
         return detail(org,id).orElseThrow().summary();
     }
     @Override @Transactional public Detail saveDraft(UUID org,UUID id,long revision,Draft d,UUID actor,String name){
-        var old=required(org,id); requireVersion(old,revision); if(!old.summary().status().isEditable()) conflict("待审核、已完成或作废实验不可直接编辑");
+        return saveDraft(org,id,revision,d,actor,name,false);
+    }
+    @Override @Transactional public Detail saveReviewDraft(UUID org,UUID id,long revision,Draft d,UUID actor,String name){
+        return saveDraft(org,id,revision,d,actor,name,true);
+    }
+    private Detail saveDraft(UUID org,UUID id,long revision,Draft d,UUID actor,String name,boolean reviewEdit){
+        var old=required(org,id); requireVersion(old,revision);
+        if(reviewEdit ? old.summary().status()!=ExperimentStatus.PENDING_REVIEW : !old.summary().status().isEditable())
+            conflict(reviewEdit ? "仅待审核实验可由审核人编辑" : "待审核、已完成或作废实验不可直接编辑");
         if(!text(d.experimentNo())) invalid("实验编号不能为空");
         if(Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM rnd.experiment WHERE organization_id=? AND experiment_no=? AND id<>? AND deleted=false)",Boolean.class,org,d.experimentNo().trim(),id))) conflict("实验编号 " + d.experimentNo().trim() + " 已存在");
         int n=jdbc.update("UPDATE rnd.experiment SET experiment_no=?,title=?,category_id=?,category_name=?,project_id=?,stage_id=?,task_id=?,owner_name=?,experiment_date=?,revision=revision+1,updated_by=?,updated_at=now() WHERE organization_id=? AND id=? AND revision=? AND deleted=false",

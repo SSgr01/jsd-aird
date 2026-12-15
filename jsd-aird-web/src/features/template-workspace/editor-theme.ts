@@ -30,3 +30,9 @@ export const editorTheme: Theme = {
     1000: '#000000',
   },
 };
+
+// Univer renders the active sheet selection from primary.600; this is UI-only.
+export const sheetEditorTheme: Theme = {
+  ...editorTheme,
+  primary: { ...editorTheme.primary, 600: '#2563eb' },
+};

@@ -729,3 +729,145 @@
 @media (max-width: 767px) {
   .eln-bulk-actions[data-has-selection="false"] { display: none; }
 }
+.experiment-annotation-compose {
+  display: grid;
+  gap: 12px;
+  padding: 4px 0 20px;
+}
+
+.experiment-annotation-drawer .ant-drawer-body {
+  padding: 20px 20px 28px;
+}
+
+.experiment-annotation-compose textarea {
+  resize: vertical;
+}
+
+.experiment-annotation-compose-actions {
+  margin-top: 2px;
+}
+
+.experiment-annotation-target {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--app-primary);
+  font-size: 12px;
+}
+
+.experiment-annotation-target span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.experiment-annotation-filter {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 16px;
+  padding: 4px;
+  border-radius: 6px;
+  background: var(--app-surface-subtle);
+}
+
+.experiment-annotation-filter .ant-btn {
+  flex: 1;
+  height: 32px;
+  font-size: 13px;
+}
+
+.experiment-annotation-count {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.experiment-annotation-list {
+  display: grid;
+  gap: 10px;
+}
+
+.experiment-annotation-item {
+  min-width: 0;
+  padding: 13px 14px 11px;
+  border: 1px solid var(--app-border);
+  border-left: 3px solid var(--app-warning);
+  border-radius: 6px;
+  background: var(--app-surface);
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.experiment-annotation-item:hover {
+  background: var(--app-surface-subtle);
+}
+
+.experiment-annotation-item:focus-visible {
+  outline: 2px solid var(--app-focus-border);
+  outline-offset: 2px;
+}
+
+.experiment-annotation-item:has(.ant-tag-success) {
+  border-left-color: var(--app-success);
+}
+
+.experiment-annotation-item-top,
+.experiment-annotation-item-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.experiment-annotation-item-top .ant-tag {
+  flex: none;
+  margin-inline-end: 0;
+}
+
+.experiment-annotation-location.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 75%;
+  padding-inline: 0;
+  color: var(--app-text-secondary);
+  font-size: 12px;
+}
+
+.experiment-annotation-location span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.experiment-annotation-note {
+  margin: 12px 0 14px;
+  color: var(--app-text);
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.experiment-annotation-item > .ant-typography {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+.experiment-annotation-item-footer {
+  padding-top: 9px;
+  border-top: 1px solid var(--app-border);
+}
+
+.experiment-annotation-item-footer > .ant-typography {
+  min-width: 0;
+  font-size: 12px;
+}
+
+.experiment-annotation-item-footer .ant-space {
+  flex: none;
+}

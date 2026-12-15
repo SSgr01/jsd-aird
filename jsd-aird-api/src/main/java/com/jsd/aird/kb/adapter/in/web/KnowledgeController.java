@@ -91,6 +91,15 @@ public class KnowledgeController {
                 projectId, page, size));
     }
 
+    private com.jsd.aird.iam.api.KnowledgeVisibilityPolicy visibilityPolicy;
+    @org.springframework.beans.factory.annotation.Autowired
+    void visibilityPolicy(com.jsd.aird.iam.api.KnowledgeVisibilityPolicy policy) { this.visibilityPolicy = policy; }
+
+    @GetMapping("/visibility-options")
+    public ApiResponse<com.jsd.aird.iam.api.KnowledgeVisibilityPolicy.Options> visibilityOptions() {
+        return success(visibilityPolicy.options(com.jsd.aird.shared.security.ActorContext.required()));
+    }
+
     @GetMapping("/upload-capabilities")
     public ApiResponse<UploadCapabilities> uploadCapabilities() {
         var actor = com.jsd.aird.shared.security.ActorContext.required();

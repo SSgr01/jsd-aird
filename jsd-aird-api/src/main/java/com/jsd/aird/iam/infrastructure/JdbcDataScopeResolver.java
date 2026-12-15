@@ -21,6 +21,14 @@ public class JdbcDataScopeResolver implements DataScopeResolver {
 
     @Override
     public ResolvedDataScope resolve(PermissionCheck check, Binding binding) {
+        if ("KNOWLEDGE".equalsIgnoreCase(check.resourceType()) && check.resourceId() != null) {
+            var visible = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM kb.document d"
+                    + " WHERE d.organization_id = ? AND (d.id = ? OR d.id = (SELECT v.document_id FROM kb.document_version v"
+                    + " WHERE v.id = ?)) AND "
+                    + com.jsd.aird.iam.api.KnowledgeVisibilitySql.visible("d", check.userId()) + ")",
+                    Boolean.class, check.organizationId(), check.resourceId(), check.resourceId());
+            if (!Boolean.TRUE.equals(visible)) return ResolvedDataScope.deny(binding.scopeType(), "KNOWLEDGE_NOT_VISIBLE");
+        }
         var scope = binding.scopeType() == null ? "ALL" : binding.scopeType().toUpperCase(Locale.ROOT);
         if ("ALL".equals(scope)) return ResolvedDataScope.allow(scope);
         if ("ORG".equals(scope)) return ResolvedDataScope.allow("ALL");

@@ -71,7 +71,13 @@ public class DomainBusinessAccess implements BusinessDataAccess {
             };
             var found=rows(actor,id,sql);
             if(found.isEmpty() || !check(actor,code,"PROJECT",(UUID)found.getFirst().get("project_id")))return false;
-            return !"PROJECT_REFERENCE".equals(type) || !download && !export || referenceSource(actor,id,operation);
+            if (!"PROJECT_REFERENCE".equals(type)) return true;
+            if (download || export) return referenceSource(actor,id,operation);
+            var source = rows(actor,id,"SELECT resource_type,resource_id FROM core.project_reference WHERE organization_id=? AND id=? AND status='ACTIVE'");
+            if (source.isEmpty()) return false;
+            var reference = source.getFirst();
+            return !"KNOWLEDGE_DOCUMENT".equals(reference.get("resource_type")) || check(actor,
+                    "knowledge.view", "KNOWLEDGE", (UUID)reference.get("resource_id"));
         }
         if(Set.of("CUSTOMER_CONTACT","CUSTOMER_COMMUNICATION","CUSTOMER_REQUIREMENT").contains(type)) {
             String code="CUSTOMER_COMMUNICATION".equals(type)?"customer.followup.view":"CUSTOMER_REQUIREMENT".equals(type)?"customer.needs.view":"customer.overview.view";

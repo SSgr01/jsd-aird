@@ -134,6 +134,8 @@ public class KnowledgeGovernanceService {
             if (command.targetDocumentId() == null) {
                 throw new ApiException(ApiErrorCode.BAD_REQUEST, "作为新版本时必须指定目标文档");
             }
+            authorization.require(new PermissionCheck(actor.organizationId(), actor.userId(), "knowledge.update",
+                    "KNOWLEDGE", command.targetDocumentId(), "WRITE"));
             created = knowledge.createVersion(command.targetDocumentId(), new KnowledgeService.CreateVersionCommand(
                     command.fileId()));
             governance.updateDraftMetadata(actor.organizationId(), created.id(),
@@ -143,7 +145,18 @@ public class KnowledgeGovernanceService {
             created = knowledge.create(new KnowledgeService.CreateCommand(command.fileId(), command.title(), scope,
                     categoryId));
         }
-        governance.updateSourceInfo(actor.organizationId(), created.id(), created.currentVersionId(), command.sourceInfo());
+        var source = command.sourceInfo();
+        if ("NEW_VERSION".equals(resolution)) {
+            // Uploading a revision preserves the document's audience. Change it via metadata editing.
+            var existing = governance.sourceInfo(actor.organizationId(), created.id());
+            var merged = source != null && source.isObject() ? (com.fasterxml.jackson.databind.node.ObjectNode) source.deepCopy()
+                    : objectMapper.createObjectNode();
+            if (existing != null && existing.has("accessScope")) merged.set("accessScope", existing.get("accessScope"));
+            else merged.remove("accessScope");
+            if (existing != null && existing.has("visibility")) merged.set("visibility", existing.get("visibility"));
+            source = merged;
+        } else source = knowledge.normalizeSourceInfo(source);
+        governance.updateSourceInfo(actor.organizationId(), created.id(), created.currentVersionId(), source);
         governance.replaceTags(actor.organizationId(), actor.userId(), created.id(), normalizeTags(command.tags()));
         if (!"NEW_VERSION".equals(resolution) || command.projectRelations() != null) {
             projectResources.replaceLinks(actor, ResourceType.KNOWLEDGE_DOCUMENT, created.id(),
@@ -153,9 +166,9 @@ public class KnowledgeGovernanceService {
                 .put("libraryScope", scope).put("categoryId", categoryId.toString())
                 .put("resolution", resolution == null ? "NEW_DOCUMENT" : resolution);
         detail.set("tags", objectMapper.valueToTree(normalizeTags(command.tags())));
-        detail.set("sourceInfo", command.sourceInfo() == null ? objectMapper.createObjectNode() : command.sourceInfo());
+        detail.set("sourceInfo", source == null ? objectMapper.createObjectNode() : source);
         audit(actor.organizationId(), actor.userId(), "KB_DOCUMENT_GOVERNANCE_INITIALIZED", created.id(), detail);
-        return knowledge.get(created.id());
+        return knowledge.metadataResult(created.id());
     }
 
     public List<KnowledgeGovernanceRepository.ReviewQueueItem> reviewQueue(String status, int limit) {

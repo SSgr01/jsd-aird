@@ -1,3 +1,6 @@
+import { KnowledgeVisibilityField } from './KnowledgeVisibilityField';
+import { defaultKnowledgeScope, visibilityError, visibilityLabel } from './knowledge-visibility';
+import type { KnowledgeAccessScope } from '@/services/knowledge';
 import { UploadMetadataFields } from '@/components/upload-workspace/UploadMetadataFields';
 import { FileTextOutlined, UploadOutlined } from '@ant-design/icons';
 import { App, Form, Input, Select, Upload } from 'antd';
@@ -60,7 +63,8 @@ export function KnowledgeLibraryPage() {
   const [libraryScope, setLibraryScope] = useState<'INTERNAL' | 'EXTERNAL'>('INTERNAL');
   const [categoryId, setCategoryId] = useState<string>();
   const [uploadTags, setUploadTags] = useState<string[]>([]);
-  const [visibility, setVisibility] = useState('研发部可见');
+  const [accessScope, setAccessScope] = useState<KnowledgeAccessScope>(defaultKnowledgeScope);
+  const visibility = visibilityLabel(accessScope);
   const [sourceDescription, setSourceDescription] = useState('');
   const [categories, setCategories] = useState<KnowledgeCategory[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -96,6 +100,8 @@ export function KnowledgeLibraryPage() {
     document.addEventListener('visibilitychange', visibilityChanged);
     return () => document.removeEventListener('visibilitychange', visibilityChanged);
   }, []);
+
+  useEffect(() => { setAccessScope(defaultKnowledgeScope()); }, [accountKey]);
 
   useEffect(() => () => {
     batch.current?.abort();
@@ -164,6 +170,8 @@ export function KnowledgeLibraryPage() {
     }, []);
     if (!files.length) { void message.warning('请选择文件'); return; }
     if (!categoryId) { void message.warning('请选择保存分类'); return; }
+    const scopeError = visibilityError(accessScope);
+    if (scopeError) { void message.warning(scopeError); return; }
     uploadLock.current = true;
     const controller = new AbortController();
     batch.current = controller;
@@ -173,7 +181,7 @@ export function KnowledgeLibraryPage() {
       let succeeded = 0; let duplicates = 0; let failed = 0;
       const tags = uploadTags.map((item) => item.trim()).filter(Boolean);
       const uploadContext: KnowledgeUploadContext = {
-        libraryScope, categoryId, tags, sourceDescription: sourceDescription.trim(), visibility, projectRelations,
+        libraryScope, categoryId, tags, sourceDescription: sourceDescription.trim(), visibility, accessScope, projectRelations,
       };
       setHistory((current) => ({ ...current, page: 1, filter: 'ALL' }));
       let previous: Promise<void> = Promise.resolve();
@@ -216,7 +224,7 @@ export function KnowledgeLibraryPage() {
             await knowledgeApi.submitUploadTask(task.id, {
               fileId: staged.fileId, title: file.name.replace(/\.[^.]+$/, ''), libraryScope, categoryId, tags,
               resolution: resolution.resolution, targetDocumentId: 'targetDocumentId' in resolution ? resolution.targetDocumentId : undefined,
-              sourceInfo: { description: sourceDescription.trim(), originalName: file.name, visibility }, projectRelations,
+              sourceInfo: { description: sourceDescription.trim(), originalName: file.name, visibility, accessScope }, projectRelations,
             });
             succeeded += 1;
           };
@@ -334,13 +342,13 @@ export function KnowledgeLibraryPage() {
       title="资料上传"
       description="文件解析完成后进入人工校对，确认后发布。"
       leftTitle="基础分类"
-      classification={<UploadMetadataFields primaryLabels={['资料范围', '保存分类', '权限可见']} summary="标签、来源与项目关联"><Form layout="vertical" component={false}>
+      classification={<UploadMetadataFields primaryLabels={['资料范围', '保存分类', '可见范围']} summary="标签、来源与项目关联"><Form layout="vertical" component={false}>
         <Form.Item label="资料范围" required><Select value={libraryScope} onChange={setLibraryScope} options={[{ value: 'INTERNAL', label: '内部资料' }, { value: 'EXTERNAL', label: '外部资料' }]} /></Form.Item>
         <Form.Item label="保存分类" required help="同分类下名称相近时，会提示作为新版本上传。"><Select allowClear value={categoryId} onChange={setCategoryId} placeholder="选择知识库分类" options={categories.map((item) => ({ value: item.id, label: item.name }))} /></Form.Item>
         <Form.Item label="标签"><Select mode="tags" allowClear tokenSeparators={[',', '，']} value={uploadTags} onChange={setUploadTags} placeholder="选择或输入标签，点击 × 移除" /></Form.Item>
         <Form.Item label="来源信息"><Input.TextArea rows={3} value={sourceDescription} onChange={(event) => setSourceDescription(event.target.value)} placeholder="资料来源、提供方或获取背景" /></Form.Item>
         <Form.Item label="关联项目 / 阶段 / 任务" extra="批量上传时，所选关联会应用到所有文件；新版本沿用原有关联。"><ProjectRelationPicker value={projectRelations} onChange={setProjectRelations} /></Form.Item>
-        <Form.Item label="权限可见" required><Select value={visibility} onChange={setVisibility} options={[{ value: '研发部可见', label: '研发部可见' }, { value: '全员可见', label: '全员可见' }, { value: '项目组可见', label: '项目组可见' }]} /></Form.Item>
+        <Form.Item label="可见范围" required extra="新建文档使用此范围；作为新版本上传时沿用原文档范围。"><KnowledgeVisibilityField value={accessScope} onChange={setAccessScope} disabled={!canUpload} /></Form.Item>
       </Form></UploadMetadataFields>}
       accept={uploadCapabilities?.supportedExtensions.join(',') || ''}
       beforeUpload={validateSelectedFile}

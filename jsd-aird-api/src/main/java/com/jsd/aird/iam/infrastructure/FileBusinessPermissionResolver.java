@@ -80,6 +80,15 @@ public class FileBusinessPermissionResolver {
         var creator = jdbc.query("SELECT created_by FROM ops.file_object WHERE organization_id = ? AND id = ? AND status <> 'DELETED'",
                 (rs, row) -> rs.getObject(1, UUID.class), actor.organizationId(), fileId);
         if (creator.isEmpty()) return false;
+        // A document's upload/file association must not bypass its current audience.
+        var documents = jdbc.query("SELECT DISTINCT d.id FROM kb.document d"
+                        + " JOIN kb.document_version v ON v.document_id = d.id"
+                        + " WHERE d.organization_id = ? AND v.file_object_id = ?",
+                (rs, row) -> rs.getObject(1, UUID.class), actor.organizationId(), fileId);
+        for (var document : documents) {
+            if (!authorization.check(new PermissionCheck(actor.organizationId(), actor.userId(),
+                    "knowledge.view", "KNOWLEDGE", document, "READ")).allowed()) return false;
+        }
         var stocktakePhoto = jdbc.queryForObject("""
                 SELECT EXISTS(SELECT 1 FROM mfg.inventory_stocktake_photo photo
                   JOIN mfg.inventory_stocktake stocktake ON stocktake.id=photo.stocktake_id

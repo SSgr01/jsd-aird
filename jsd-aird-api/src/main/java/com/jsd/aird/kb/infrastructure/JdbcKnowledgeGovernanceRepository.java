@@ -34,13 +34,13 @@ public class JdbcKnowledgeGovernanceRepository implements KnowledgeGovernanceRep
 
     @Override
     public List<DuplicateMatch> exactMatches(UUID organizationId, String sha256) {
-        return duplicateRows("WHERE d.organization_id = ? AND v.sha256 = ? ORDER BY d.updated_at DESC, v.version_no DESC",
+        return duplicateRows("WHERE d.organization_id = ? AND v.sha256 = ?" + com.jsd.aird.iam.api.KnowledgeVisibilitySql.currentCondition("d") + " ORDER BY d.updated_at DESC, v.version_no DESC",
                 organizationId, sha256);
     }
 
     @Override
     public List<DuplicateMatch> possibleMatches(UUID organizationId, String normalizedStem, UUID categoryId) {
-        return duplicateRows("WHERE d.organization_id = ? AND d.category_id = ? ORDER BY d.updated_at DESC, v.version_no DESC",
+        return duplicateRows("WHERE d.organization_id = ? AND d.category_id = ?" + com.jsd.aird.iam.api.KnowledgeVisibilitySql.currentCondition("d") + " ORDER BY d.updated_at DESC, v.version_no DESC",
                 organizationId, categoryId);
     }
 
@@ -552,6 +552,7 @@ public class JdbcKnowledgeGovernanceRepository implements KnowledgeGovernanceRep
                 WHERE d.organization_id = ? AND (CAST(? AS text) IS NULL OR v.review_status = ?)
                   AND v.review_status IN ('PENDING_REVIEW', 'REJECTED')
                   AND (v.review_status = 'REJECTED' OR rr.status IS DISTINCT FROM 'BUILDING')
+                """ + com.jsd.aird.iam.api.KnowledgeVisibilitySql.currentCondition("d") + """
                 ORDER BY coalesce(rr.updated_at, v.updated_at) DESC LIMIT ?
                 """, (rs, ignored) -> new ReviewQueueItem(rs.getObject("document_id", UUID.class),
                 rs.getString("title"), rs.getObject("version_id", UUID.class), rs.getInt("version_no"),

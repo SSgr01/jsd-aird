@@ -156,6 +156,8 @@ public class ProjectResourceService implements ProjectResourceFacade {
     @Transactional
     public List<ReferenceView> addReferences(Actor actor, ResourceType resourceType, UUID resourceId,
                                              String summary, List<ProjectRelationTarget> targets) {
+        if (resourceType == ResourceType.KNOWLEDGE_DOCUMENT) authorization.require(new PermissionCheck(
+                actor.organizationId(), actor.userId(), "knowledge.view", "KNOWLEDGE", resourceId, "READ"));
         var source = requireResource(actor.organizationId(), resourceType, resourceId);
         lockDataSource(actor,resourceType,resourceId);
         var normalized = normalizeTargets(targets);
@@ -196,6 +198,7 @@ public class ProjectResourceService implements ProjectResourceFacade {
                 .addValue("projectId", projectId)
                 .addValue("limit", safeSize)
                 .addValue("offset", (safePage - 1) * safeSize);
+        where.append(com.jsd.aird.iam.api.KnowledgeVisibilitySql.referenceCondition("r", actor, authorization));
         if (query != null) {
             if (StringUtils.hasText(query.keyword())) {
                 where.append(" AND (r.title ILIKE :keyword OR coalesce(r.original_name, '') ILIKE :keyword OR coalesce(r.summary, '') ILIKE :keyword)");

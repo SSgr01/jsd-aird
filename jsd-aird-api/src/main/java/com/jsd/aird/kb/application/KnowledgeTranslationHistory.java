@@ -42,7 +42,8 @@ public class KnowledgeTranslationHistory {
         args.add(actor.organizationId());
         args.addAll(ids);
         var placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
-        var dataScope = new RecordDataScope(scope.scopeType(), actor.userId(), scope.targetIds()).sqlCondition("d", args);
+        var dataScope = new RecordDataScope(scope.scopeType(), actor.userId(), scope.targetIds()).sqlCondition("d", args)
+                + com.jsd.aird.iam.api.KnowledgeVisibilitySql.currentCondition("d");
         args.add(actor.userId());
         args.add(pdf.revision());
         args.add("kb-pdf-translation:" + pdf.revision() + ":%");

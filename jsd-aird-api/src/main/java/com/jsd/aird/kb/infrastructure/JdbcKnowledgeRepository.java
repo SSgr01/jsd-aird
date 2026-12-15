@@ -48,26 +48,26 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
             JOIN kb.document_ai_grant g ON g.document_id=d.id AND g.organization_id=d.organization_id
             WHERE d.organization_id=? AND d.lifecycle_status='ACTIVE'
               AND g.status='APPROVED' AND p.status='CURRENT'
-            ORDER BY d.id LIMIT ? OFFSET ?
-            """, (rs, index) -> new ResearchDocument(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+            """ + visibilityClause() + " ORDER BY d.id LIMIT ? OFFSET ?",  (rs, index) -> new ResearchDocument(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
                 rs.getObject(3, UUID.class), rs.getString(4)), organizationId, Math.min(501, limit), Math.max(0, offset));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<ResearchDocument> researchTitleMatches(UUID organizationId, List<String> titles) {
-        return jdbc.query("""
+        return jdbc.query(("""
             WITH terms AS MATERIALIZED (
                 SELECT term, %s AS value FROM unnest(?::text[]) AS input(term)
             ), literal_matches AS MATERIALIZED (
-                SELECT d.id, d.organization_id, d.current_publication_id, d.current_version_no, d.title
+                SELECT d.id, d.organization_id, d.current_publication_id, d.current_version_no, d.title, d.source_info_jsonb, d.created_by, d.department_id
                 FROM kb.document d
                 WHERE d.organization_id = ? AND d.lifecycle_status = 'ACTIVE'
                   AND EXISTS (SELECT 1 FROM terms WHERE length(value) >= 8 AND starts_with(d.title, term))
+            """ + visibilityClause() + """
             ), title_matches AS MATERIALIZED (
                 SELECT * FROM literal_matches
                 UNION ALL
-                SELECT d.id, d.organization_id, d.current_publication_id, d.current_version_no, d.title
+                SELECT d.id, d.organization_id, d.current_publication_id, d.current_version_no, d.title, d.source_info_jsonb, d.created_by, d.department_id
                 FROM kb.document d
                 WHERE NOT EXISTS (SELECT 1 FROM literal_matches)
                   AND d.organization_id = ? AND d.lifecycle_status = 'ACTIVE'
@@ -86,9 +86,10 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
               AND EXISTS (SELECT 1 FROM kb.document_chunk c
                   WHERE c.document_id = d.id AND c.document_version_id = v.id
                     AND c.review_revision_id = p.review_revision_id AND c.chunk_role = 'CHILD')
+            """ + visibilityClause() + """
             ORDER BY d.id
             LIMIT 2
-            """.formatted(normalizedTitle("term"), normalizedTitle("d.title"),
+            """).formatted(normalizedTitle("term"), normalizedTitle("d.title"),
                 normalizedTitle("coalesce(p.metadata_snapshot_jsonb->>'title', d.title)")),
             (rs, index) -> new ResearchDocument(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
                 rs.getObject(3, UUID.class), rs.getString(4)), titles.toArray(String[]::new), organizationId, organizationId);
@@ -178,7 +179,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                 blankToNull(scope), blankToNull(scope), categoryId, categoryId,
                 blankToNull(lifecycleStatus), blankToNull(lifecycleStatus),
                 blankToNull(reviewStatus), blankToNull(reviewStatus)));
-        var dataScopeClause = dataScope.sqlCondition("d", args);
+        var dataScopeClause = dataScope.sqlCondition("d", args) + visibilityClause();
         // Limit the matching document/version pairs before joining display metadata.
         var sql = """
                 WITH document_page AS MATERIALIZED (
@@ -236,7 +237,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                 blankToNull(scope), blankToNull(scope), categoryId, categoryId,
                 blankToNull(lifecycleStatus), blankToNull(lifecycleStatus),
                 blankToNull(reviewStatus), blankToNull(reviewStatus)));
-        var dataScopeClause = dataScope.sqlCondition("d", args);
+        var dataScopeClause = dataScope.sqlCondition("d", args) + visibilityClause();
         if (allowedDocumentIds != null) args.addAll(allowedDocumentIds);
         return jdbc.queryForObject("""
                 SELECT count(*)
@@ -268,7 +269,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                                             com.jsd.aird.iam.api.RecordDataScope dataScope) {
         var normalizedScope = blankToNull(scope);
         var args = new java.util.ArrayList<Object>();
-        var scopeClause = dataScope.sqlCondition("d", args);
+        var scopeClause = dataScope.sqlCondition("d", args) + visibilityClause();
         args.add(organizationId); args.add(normalizedScope); args.add(normalizedScope);
         return jdbc.query("""
                 SELECT c.id, c.scope, c.name, c.description, c.sort_order, count(d.id) AS document_count
@@ -290,6 +291,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                 SELECT c.id, c.scope, c.name, c.description, c.sort_order, count(d.id) AS document_count
                 FROM kb.document_category c
                 LEFT JOIN kb.document d ON d.category_id = c.id AND d.organization_id = c.organization_id
+                """ + visibilityClause() + """
                 WHERE c.organization_id = ? AND c.id = ?
                 GROUP BY c.id, c.scope, c.name, c.description, c.sort_order, c.created_at
                 """, (rs, n) -> new CategoryRow(rs.getObject("id", UUID.class), rs.getString("scope"),
@@ -303,6 +305,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                 SELECT c.id, c.scope, c.name, c.description, c.sort_order, count(d.id) AS document_count
                 FROM kb.document_category c
                 LEFT JOIN kb.document d ON d.category_id = c.id AND d.organization_id = c.organization_id
+                """ + visibilityClause() + """
                 WHERE c.organization_id = ? AND c.scope = ? AND c.name = '未分类'
                 GROUP BY c.id, c.scope, c.name, c.description, c.sort_order, c.created_at
                 """, (rs, n) -> new CategoryRow(rs.getObject("id", UUID.class), rs.getString("scope"),
@@ -1013,7 +1016,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                     JOIN phrases ON c.content ILIKE '%' || phrases.phrase || '%'
                         OR similarity(lower(c.content), lower(phrases.phrase)) >= 0.18
                     WHERE d.organization_id = ? AND d.lifecycle_status = 'ACTIVE' AND c.chunk_role = 'CHILD'
-                """ + aiClause + categoryClause(categoryIds) + """
+                """ + aiClause + categoryClause(categoryIds) + visibilityClause() + """
                     GROUP BY c.id, c.document_id, c.document_version_id,
                              coalesce(published.metadata_snapshot_jsonb->>'title', d.title), v.original_name,
                              c.page_no, c.section, c.content, c.chunk_no
@@ -1573,7 +1576,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
         var args = new java.util.ArrayList<Object>();
         args.add(organizationId);
         args.addAll(ids);
-        return jdbc.query(sql, this::mapHydratedSearch, args.toArray());
+        return jdbc.query(sql + visibilityClause(), this::mapHydratedSearch, args.toArray());
     }
 
     @Override
@@ -1596,7 +1599,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
             """;
         var args=new java.util.ArrayList<Object>();
         children.forEach(c->{args.add(c.chunkId());args.add(c.publicationId());});args.add(organizationId);
-        return jdbc.query(sql,this::mapParent,args.toArray());
+        return jdbc.query(sql + " WHERE true " + visibilityClause(),this::mapParent,args.toArray());
     }
 
     @Override
@@ -1611,7 +1614,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
             JOIN kb.document_version v ON v.id=p.document_version_id
             JOIN ops.file_object f ON f.id=v.file_object_id AND f.organization_id=d.organization_id AND f.status<>'DELETED'
             WHERE parent.id=? AND parent.chunk_role='PARENT'
-            """,this::mapParent,publicationId,organizationId,parentId).stream().findFirst();
+            """ + visibilityClause(),this::mapParent,publicationId,organizationId,parentId).stream().findFirst();
     }
     private ParentChunk mapParent(java.sql.ResultSet rs,int ignored) throws java.sql.SQLException {
         return new ParentChunk(rs.getObject("child_id",UUID.class),rs.getObject("parent_id",UUID.class),
@@ -1727,10 +1730,21 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                 + placeholders + ")\n";
     }
 
+    private com.jsd.aird.iam.api.AuthorizationService authorization;
+    @org.springframework.beans.factory.annotation.Autowired
+    void authorization(com.jsd.aird.iam.api.AuthorizationService value) { this.authorization = value; }
+
+    private String visibilityClause() {
+        var audience = com.jsd.aird.iam.api.KnowledgeVisibilitySql.currentCondition("d");
+        var actor = com.jsd.aird.shared.security.ActorContext.current();
+        if (actor == null || authorization == null) return audience;
+        return " AND " + com.jsd.aird.iam.api.KnowledgeVisibilitySql.readable("d", actor, authorization) + "\n";
+    }
+
     private String documentClause(java.util.Set<UUID> documentIds) {
-        if (documentIds == null) return "";
+        if (documentIds == null) return visibilityClause();
         var placeholders = String.join(",", java.util.Collections.nCopies(documentIds.size(), "?"));
-        return " AND d.id IN (" + placeholders + ")\n";
+        return visibilityClause() + " AND d.id IN (" + placeholders + ")\n";
     }
 
     private boolean isReviewStep(String stepKey) {

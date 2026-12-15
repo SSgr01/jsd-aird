@@ -21,6 +21,9 @@ public class JdbcFileCatalogRepository implements FileCatalogRepository {
                 .addValue("modules", scope.modules()).addValue("project", scope.projectId())
                 .addValue("limit", scope.candidateLimit());
         var filters = new StringBuilder("c.organization_id=:org AND c.module IN (:modules)");
+        filters.append(" AND (c.module <> 'KNOWLEDGE' OR EXISTS (SELECT 1 FROM kb.document audience"
+                + " WHERE audience.organization_id = c.organization_id AND audience.id = c.resource_id AND "
+                + com.jsd.aird.iam.api.KnowledgeVisibilitySql.visible("audience", scope.userId()) + "))");
         if (scope.projectId() != null) filters.append("""
                  AND (c.project_id=:project OR EXISTS (
                     SELECT 1 FROM core.project_resource_link l WHERE l.organization_id=c.organization_id

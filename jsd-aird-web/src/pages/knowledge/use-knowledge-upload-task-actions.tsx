@@ -80,7 +80,7 @@ export function useKnowledgeUploadTaskActions(
         tags: context.tags,
         resolution: resolution.resolution,
         targetDocumentId: resolution.targetDocumentId,
-        sourceInfo: { description: context.sourceDescription || '', originalName: task.fileName, visibility: context.visibility },
+        sourceInfo: { description: context.sourceDescription || '', originalName: task.fileName, visibility: context.visibility, accessScope: context.accessScope },
         projectRelations: context.projectRelations,
       });
       void message.success('已重新进入解析队列');

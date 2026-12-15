@@ -20,6 +20,7 @@ import { knowledgeApi, type KnowledgeDocument, type KnowledgeProcessing, type Kn
 import { projectResourceApi, type ProjectRelationTarget } from '@/services/project/project-resource-api';
 import { useLatestRequest } from '@/services/query/use-request-guard';
 import { usePolling } from '@/hooks/use-polling';
+import { isAccessDenied } from '@/services/http/errors';
 import { canTranslateKnowledgeFile, canTranslateKnowledgePdf, knowledgePdfTranslationPath, pendingKnowledgeReviewPath } from './knowledge-document-routing';
 import { documentWorkflowStatus } from './knowledge-workflow-status';
 
@@ -28,20 +29,30 @@ const aiStatusLabels = { PENDING: '待授权', APPROVED: '已授权', REJECTED: 
 export function KnowledgeDocumentPage() {
   const { message, modal } = App.useApp(); const navigate = useNavigate(); const { id } = useParams<{ id: string }>();
   const location = useLocation();
+  const navigationState = location.state as { fromKnowledgeUpload?: boolean; knowledgeDetail?: boolean; knowledgeList?: boolean } | null;
   const [query] = useSearchParams();
   const translationView = query.get('view') === 'translation';
   const translationVersion = query.get('versionId');
-  const fromUpload = Boolean(location.state?.fromKnowledgeUpload);
+  const fromUpload = Boolean(navigationState?.fromKnowledgeUpload);
   const back = () => navigate(fromUpload ? '/knowledge/library' : '/knowledge/view');
   const backLabel = fromUpload ? '返回资料上传' : '返回知识库';
   const [item, setItem] = useState<KnowledgeDocument>(); const [processing, setProcessing] = useState<KnowledgeProcessing>(); const [versions, setVersions] = useState<KnowledgeVersion[]>([]); const [review, setReview] = useState<KnowledgeReview>(); const [publications, setPublications] = useState<Publication[]>([]); const [publicationId, setPublicationId] = useState<string>(); const [published, setPublished] = useState<PublishedContent>(); const [publishedLoading, setPublishedLoading] = useState(false); const [publishedError, setPublishedError] = useState<string>(); const [publicationLoadAttempt, setPublicationLoadAttempt] = useState(0);
   const [loadError, setLoadError] = useState<string>();
+  const [accessDenied, setAccessDenied] = useState(false);
   const [loading, setLoading] = useState(true); const [uploading, setUploading] = useState(false); const [retrying, setRetrying] = useState(false); const [selectedSourceNodeKey, setSelectedSourceNodeKey] = useState<string>(); const fileInput = useRef<HTMLInputElement>(null);
   const historySelection = useRef<{ documentId: string; publicationId: string }>();
   const [infoOpen, setInfoOpen] = useState(false);
   const [relationOpen, setRelationOpen] = useState(false); const [projectRelations, setProjectRelations] = useState<ProjectRelationTarget[]>([]);
   const canUpdate = usePermission('knowledge.view.update'); const canReview = canUpdate; const canAssign = usePermission('knowledge.view.update'); const canAuthorizeAi = usePermission('ai.external'); const canDownload = usePermission('knowledge.view.view'); const canDelete = usePermission('knowledge.view.delete');
   const loads = useLatestRequest(id || '');
+  const denyAccess = useCallback(() => {
+    loads.invalidate();
+    setAccessDenied(true); setLoading(false); setLoadError(undefined);
+    setItem(undefined); setReview(undefined); setProcessing(undefined); setVersions([]); setPublications([]);
+    setPublicationId(undefined); setPublished(undefined); setPublishedError(undefined); setPublishedLoading(false);
+    setInfoOpen(false); setRelationOpen(false); setProjectRelations([]); setSelectedSourceNodeKey(undefined);
+    historySelection.current = undefined;
+  }, [loads]);
   const load = useCallback(async (silent = false) => {
     if (!id) return;
     const isCurrent = loads.begin();
@@ -50,6 +61,7 @@ export function KnowledgeDocumentPage() {
       const document = await knowledgeApi.get(id);
       if (!isCurrent()) return;
       setItem(document);
+      setAccessDenied(false);
       setPublicationId((selected) => historySelection.current?.documentId === id
         ? selected : document.currentPublicationId);
       setLoadError(undefined);
@@ -63,7 +75,8 @@ export function KnowledgeDocumentPage() {
         try {
           const data = await read;
           if (isCurrent()) apply(data);
-        } catch {
+        } catch (reason) {
+          if (isCurrent() && isAccessDenied(reason)) { denyAccess(); return; }
           metadataErrors.push(label);
         }
       };
@@ -81,13 +94,16 @@ export function KnowledgeDocumentPage() {
       ]);
       if (isCurrent() && metadataErrors.length) setLoadError(`加载失败：${metadataErrors.join('、')}`);
     } catch (reason) {
-      if (isCurrent()) setLoadError(reason instanceof Error ? reason.message : '文件详情加载失败');
+      if (isCurrent()) {
+        if (isAccessDenied(reason)) denyAccess();
+        else setLoadError(reason instanceof Error ? reason.message : '文件详情加载失败');
+      }
     } finally { if (isCurrent()) setLoading(false); }
-  }, [canReview, canUpdate, id, loads]);
+  }, [canReview, canUpdate, denyAccess, id, loads]);
   useEffect(() => {
     setItem(undefined); setReview(undefined); setProcessing(undefined); setVersions([]); setPublications([]);
     setPublicationId(undefined); setPublished(undefined); setInfoOpen(false); setSelectedSourceNodeKey(undefined);
-    historySelection.current = undefined; setLoading(true);
+    historySelection.current = undefined; setLoading(true); setAccessDenied(false); setLoadError(undefined);
   }, [id]);
   useEffect(() => { void load(); }, [load]);
   usePolling(() => load(true), review?.reviewRevision?.status === 'BUILDING'
@@ -108,16 +124,17 @@ export function KnowledgeDocumentPage() {
     return knowledgeApi.contentBlob(id, sourceVersionId);
   }, [id, item?.originalName, sourceVersion?.fileObjectId, sourceVersion?.originalName, sourceVersionId]);
   if (loading || directReviewPath) return <div className="business-page"><Spin /></div>;
+  if (accessDenied) return <div className="business-page"><InlineNotice tone="warning" action={<Button onClick={back}>{backLabel}</Button>}>你没有此文档的访问权限，请联系上传者或管理员确认可见范围。</InlineNotice></div>;
   if (!item) return <div className="business-page"><InlineNotice tone="error" details={loadError} action={<Space wrap><Button onClick={() => void load()}>重新加载</Button><Button onClick={back}>{backLabel}</Button></Space>}>文件详情暂时无法加载，请重试。</InlineNotice></div>;
 
   if (translationView) {
     const version = versions.find(value => value.id === translationVersion && value.documentId === item.id);
-    const fromDetail = location.state?.knowledgeDetail === true;
+    const fromDetail = navigationState?.knowledgeDetail === true;
     const backLabel = fromDetail ? '返回文献详情' : '返回知识库';
     return <WorkspaceFrame maximizable className="business-page knowledge-document-view">
       <header className="knowledge-document-header">
         <Button type="text" className="knowledge-document-back" icon={<ArrowLeftOutlined />} aria-label={backLabel} title={backLabel} onClick={() => {
-          if (fromDetail || location.state?.knowledgeList) navigate(-1);
+          if (fromDetail || navigationState?.knowledgeList) navigate(-1);
           else navigate('/knowledge/view');
         }} />
         <h1>{item.title}</h1>

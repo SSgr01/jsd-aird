@@ -90,6 +90,15 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             else writeError(request, response, ApiErrorCode.PERMISSION_DENIED);
             return;
         }
+        if (request.getRequestURI().equals("/api/v1/knowledge/visibility-options")
+                && Set.of("GET", "HEAD").contains(request.getMethod())) {
+            boolean allowed = java.util.stream.Stream.of("knowledge.upload.create", "knowledge.view", "knowledge.update")
+                    .anyMatch(code -> authorization.check(new PermissionCheck(actor.organizationId(), actor.userId(),
+                            code, "KNOWLEDGE", null, "READ")).allowed());
+            if (allowed) chain.doFilter(request, response);
+            else writeError(request, response, ApiErrorCode.PERMISSION_DENIED);
+            return;
+        }
         var permission = permission(request);
         // The preset service checks the union of upload/view grants and restricts
         // writes to organization dictionary administrators itself.
@@ -912,7 +921,7 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
         if (path.startsWith("/api/v1/files/staged/experiment-uploads/")) return null;
         if (path.startsWith("/api/v1/crm/")) return null;
         // Repair ids identify candidates; the service authorizes their underlying document.
-        if (path.startsWith("/api/v1/knowledge/parse-repairs")) return null;
+        if (path.startsWith("/api/v1/knowledge/parse-repairs") || path.startsWith("/api/v1/knowledge/assets/")) return null;
         var customerMatcher = java.util.regex.Pattern.compile("/api/v1/business-partners/([0-9a-fA-F-]{36})(?:/|$)").matcher(path);
         if (customerMatcher.find()) return UUID.fromString(customerMatcher.group(1));
         var dataSourceMatcher = java.util.regex.Pattern.compile("/api/v1/data/sources/([0-9a-fA-F-]{36})(?:/|$)").matcher(path);
@@ -937,8 +946,7 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
         if (path.startsWith("/api/v1/stages/") || path.startsWith("/api/v1/tasks/")
                 || path.startsWith("/api/v1/meetings/")) return null;
         var segments = path.split("/");
-        if (path.startsWith("/api/v1/knowledge/documents/") &&
-                (path.contains("/pdf-translation/") || path.contains("/file-translation/"))) {
+        if (path.startsWith("/api/v1/knowledge/documents/")) {
             try { return UUID.fromString(segments[5]); } catch (IllegalArgumentException ignored) { return null; }
         }
         for (var index = segments.length - 1; index >= 0; index--) {

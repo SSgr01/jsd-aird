@@ -1,12 +1,14 @@
 import { FormModal } from '@/components/form-dialog/FormModal';
-import { App, Form, Input, Select } from 'antd';
+import { Alert, App, Form, Input, Select } from 'antd';
 import { useEffect, useState } from 'react';
 import { usePermission } from '@/components/auth/usePermission';
 import { ProjectRelationPicker } from '@/components/project-relations/ProjectRelationPicker';
 import type { ProjectRelationTarget } from '@/services/project/project-resource-api';
 import { knowledgeApi, type KnowledgeCategory, type KnowledgeDocument } from '@/services/knowledge';
 
-const knowledgeVisibilityOptions = ['研发部可见', '全员可见', '项目组可见'].map((value) => ({ value, label: value }));
+import type { KnowledgeAccessScope } from '@/services/knowledge';
+import { KnowledgeVisibilityField } from './KnowledgeVisibilityField';
+import { visibilityError, visibilityLabel } from './knowledge-visibility';
 
 type MetadataValues = {
   title: string;
@@ -14,7 +16,7 @@ type MetadataValues = {
   categoryId: string;
   tags: string[];
   description: string;
-  visibility: string;
+  accessScope: KnowledgeAccessScope;
   projectRelations: ProjectRelationTarget[];
 };
 
@@ -51,7 +53,7 @@ export function KnowledgeDocumentEditor({ item, tagOptions, onCancel, onSaved }:
       await knowledgeApi.updateMetadata(item.id, { revision: item.revision,
         title: values.title.trim(), libraryScope: values.libraryScope, categoryId: values.categoryId,
         tags: values.tags || [],
-        sourceInfo: { ...item.sourceInfo, description: values.description?.trim() || '', visibility: values.visibility },
+        sourceInfo: { ...item.sourceInfo, description: values.description?.trim() || '', visibility: visibilityLabel(values.accessScope), accessScope: values.accessScope },
         projectRelations: canAssign ? values.projectRelations || [] : undefined,
       });
       void message.success('文档信息已保存');
@@ -65,7 +67,7 @@ export function KnowledgeDocumentEditor({ item, tagOptions, onCancel, onSaved }:
     <Form form={form} layout="vertical" initialValues={{
       title: item.title, libraryScope: item.libraryScope, categoryId: item.categoryId,
       tags: item.tags || [], description: item.sourceInfo?.description || '',
-      visibility: item.sourceInfo?.visibility || '研发部可见',
+      accessScope: item.sourceInfo?.accessScope,
       projectRelations: (item.relatedProjects || []).map(({ projectId, stageId, taskId }) => ({ projectId, stageId, taskId })),
     }}>
       <Form.Item name="title" label="文件名称" rules={[{ required: true, whitespace: true, message: '请输入文件名称' }]}><Input maxLength={260} /></Form.Item>
@@ -74,7 +76,10 @@ export function KnowledgeDocumentEditor({ item, tagOptions, onCancel, onSaved }:
       <Form.Item name="tags" label="标签"><Select mode="tags" allowClear tokenSeparators={[',', '，']} placeholder="选择或输入标签，点击 × 移除" options={tagOptions.map((value) => ({ value, label: value }))} /></Form.Item>
       <Form.Item name="description" label="来源信息"><Input.TextArea rows={3} maxLength={2000} placeholder="资料来源、提供方或获取背景" /></Form.Item>
       {canAssign && <Form.Item name="projectRelations" label="关联项目 / 阶段 / 任务"><ProjectRelationsField /></Form.Item>}
-      <Form.Item name="visibility" label="权限可见" rules={[{ required: true }]}><Select options={knowledgeVisibilityOptions} /></Form.Item>
+      {!item.sourceInfo?.accessScope && <Alert type="info" showIcon message="此资料沿用原有权限，保存时将启用所选可见范围。" style={{ marginBottom: 16 }} />}
+      <Form.Item name="accessScope" label="可见范围" required rules={[{ validator: (_, value: KnowledgeAccessScope) => {
+        const error = visibilityError(value); return error ? Promise.reject(new Error(error)) : Promise.resolve();
+      } }]}><KnowledgeVisibilityField /></Form.Item>
     </Form>
   </FormModal>;
 }

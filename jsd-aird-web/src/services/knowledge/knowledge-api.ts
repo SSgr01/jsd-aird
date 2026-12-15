@@ -5,7 +5,9 @@ import { appEnv } from '@/app/config/env';
 export type KnowledgeStatus = 'QUEUED' | 'PROCESSING' | 'READY' | 'FAILED' | 'REJECTED' | 'PENDING_PROVIDER';
 export type KnowledgeUploadTaskStatus = 'STAGING' | 'CHECKING' | 'SUBMITTING' | 'QUEUED' | 'COMPLETED' | 'DUPLICATE' | 'FAILED';
 export type KnowledgeUploadTaskFilter = 'ALL' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
-export interface KnowledgeUploadContext { libraryScope: string; categoryId?: string; tags?: string[]; sourceDescription?: string; visibility?: string; projectRelations?: Array<{ projectId: string; stageId?: string; taskId?: string }> }
+export interface KnowledgeAccessScope { mode: 'ALL' | 'DEPARTMENT' | 'PROJECT'; departmentIds?: string[]; includeSubdepartments?: boolean; projectIds?: string[] }
+export interface KnowledgeVisibilityOptions { defaultDepartmentId?: string; departments: Array<{ id: string; name: string; parentId?: string | null }>; projects: Array<{ id: string; name: string; projectCode: string }> }
+export interface KnowledgeUploadContext { libraryScope: string; categoryId?: string; tags?: string[]; sourceDescription?: string; visibility?: string; accessScope?: KnowledgeAccessScope; projectRelations?: Array<{ projectId: string; stageId?: string; taskId?: string }> }
 export interface KnowledgeUploadTask { id: string; actorId?: string; fileName: string; size: number; status: KnowledgeUploadTaskStatus; progress: number; sourceFileId?: string; uploadContext?: KnowledgeUploadContext; documentId?: string; documentVersionId?: string; message?: string; createdAt: string; updatedAt: string }
 type KnowledgeUploadTaskState = Pick<KnowledgeUploadTask, 'id' | 'status' | 'progress' | 'sourceFileId' | 'documentId' | 'documentVersionId' | 'message' | 'updatedAt'>;
 interface GovernedUploadInput {
@@ -92,6 +94,7 @@ function loadContentBlob(path: string): Promise<Blob> {
 }
 
 export const knowledgeApi = {
+  async visibilityOptions() { return (await httpClient.get<ApiResponse<KnowledgeVisibilityOptions>>('/api/v1/knowledge/visibility-options')).data.data; },
   async list(params: { keyword?: string; status?: string; scope?: string; categoryId?: string; lifecycleStatus?: string; reviewStatus?: string; projectId?: string; page?: number; size?: number } = {}, signal?: AbortSignal) { const response = await httpClient.get<ApiResponse<PageResponse<KnowledgeDocument>>>('/api/v1/knowledge/documents', { params, signal }); return response.data.data; },
   async translationStates(versionIds: string[], signal?: AbortSignal) {
     const response = await httpClient.get<ApiResponse<KnowledgeTranslationState[]>>('/api/v1/knowledge/documents/translation-states', {

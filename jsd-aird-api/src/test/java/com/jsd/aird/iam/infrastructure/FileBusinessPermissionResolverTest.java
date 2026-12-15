@@ -73,4 +73,17 @@ class FileBusinessPermissionResolverTest {
         when(policy.allowed(eq(actor),eq("QUALITY_RECORD"),eq(id),eq("DOWNLOAD"),any())).thenReturn(true);
         assertThat(resolver.mayRead(actor,file)).isTrue();
     }
+    @Test void uploadAssociationCannotBypassKnowledgeAudienceOrMissingViewPermission() {
+        var jdbc = mock(JdbcTemplate.class);
+        var auth = mock(AuthorizationService.class);
+        var org = UUID.randomUUID(); var file = UUID.randomUUID(); var document = UUID.randomUUID();
+        var actor = new Actor(org, UUID.randomUUID(), "reader");
+        doReturn(List.of(actor.userId())).when(jdbc).query(contains("ops.file_object"), any(RowMapper.class), eq(org), eq(file));
+        doReturn(List.of(document)).when(jdbc).query(contains("SELECT DISTINCT d.id FROM kb.document"), any(RowMapper.class), eq(org), eq(file));
+        when(auth.check(new PermissionCheck(org, actor.userId(), "knowledge.view", "KNOWLEDGE", document, "READ")))
+                .thenReturn(PermissionDecision.denied("knowledge.view"));
+        assertThat(new FileBusinessPermissionResolver(jdbc, auth).mayRead(actor, file)).isFalse();
+        verify(auth, never()).resolveScope(any());
+    }
+
 }

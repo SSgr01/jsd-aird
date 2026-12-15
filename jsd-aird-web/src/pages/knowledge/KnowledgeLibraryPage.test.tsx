@@ -24,6 +24,7 @@ function signIn(permissions: string[]) {
     displayName: 'Tester', status: 'ACTIVE', authVersion: 1, permissions,
   } satisfies NonNullable<typeof originalAuth.user>;
   useAuthStore.setState({ user, status: 'authenticated', validate: async () => user });
+  vi.spyOn(knowledgeApi, 'visibilityOptions').mockResolvedValue({ defaultDepartmentId: 'department', departments: [{ id: 'department', name: '研发部' }], projects: [] });
   vi.spyOn(knowledgeApi, 'categories').mockResolvedValue([
     { id: 'category', name: '测试分类', scope: 'INTERNAL', sortOrder: 1, documentCount: 0, allowedActions: [], revision: '1' },
   ]);
@@ -167,4 +168,6 @@ it('holds each of four upload slots through ordered confirmation and submission'
   await waitFor(() => expect(submit).toHaveBeenCalledTimes(5), { timeout: 10_000 });
   expect(update).toHaveBeenCalledWith('1.pdf', expect.objectContaining({ status: 'DUPLICATE' }));
   expect(submit.mock.calls.map(([id]) => id)).toEqual(['2.pdf', '3.pdf', '4.pdf', '5.pdf', '6.pdf']);
+  expect(create.mock.calls[0]?.[0].uploadContext?.accessScope).toEqual({ mode: 'DEPARTMENT', departmentIds: ['department'], includeSubdepartments: false });
+  expect(submit.mock.calls[0]?.[1].sourceInfo?.accessScope).toEqual({ mode: 'DEPARTMENT', departmentIds: ['department'], includeSubdepartments: false });
 }, 60_000);

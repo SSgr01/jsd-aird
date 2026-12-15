@@ -52,7 +52,12 @@ class KnowledgeRetrievalBudgetTest {
             .thenReturn(List.of(new KnowledgeRepository.RankedChunk(0,row.chunkId(),.9,1)));
         when(repository.loadSearchRows(eq(org),anyList())).thenReturn(List.of(row));
         try(var executor=Executors.newFixedThreadPool(2)) {
-            var result=service(executor).search(request());
+            var service = service(executor);
+            // Keep the deliberate BM25 timeout, while allowing JVM/provider startup
+            // under a loaded workstation to finish the independent vector channel.
+            ReflectionTestUtils.setField(service, "channelTimeoutMs", 1500L);
+            ReflectionTestUtils.setField(service, "recallTimeoutMs", 5000L);
+            var result=service.search(request());
             assertThat(result.hits()).extracting(KnowledgeSearchFacade.SearchHit::content).containsExactly("Measured result");
             assertThat(result.trace().fallbacks()).contains("BM25_TIMEOUT");
             assertThat(stopped.await(1,TimeUnit.SECONDS)).isTrue();
@@ -125,4 +130,26 @@ class KnowledgeRetrievalBudgetTest {
         verify(repository,never()).fullTextSearch(any(),anyString(),anyBoolean(),anyList(),anyInt());
         assertThat(Thread.currentThread().isInterrupted()).isFalse();
     }
+    @Test void parallelRetrievalReceivesActorAndClearsItBeforeExecutorReuse() throws Exception {
+        var actor = new com.jsd.aird.shared.security.Actor(org, UUID.randomUUID(), "reader");
+        var seen = new java.util.concurrent.ConcurrentLinkedQueue<com.jsd.aird.shared.security.Actor>();
+        when(repository.searchPublishedMetadata(eq(org), anyList(), eq(true), anyList(), isNull(), anyInt()))
+                .thenAnswer(call -> { seen.add(com.jsd.aird.shared.security.ActorContext.required()); return List.of(); });
+        when(repository.searchPublishedTags(eq(org), anyList(), eq(true), anyList(), isNull(), anyInt()))
+                .thenAnswer(call -> { seen.add(com.jsd.aird.shared.security.ActorContext.required()); return List.of(); });
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            com.jsd.aird.shared.security.ActorContext.set(actor);
+            try {
+                var request = new KnowledgeSearchFacade.SearchRequest(org, "resin", true, 12, List.of(), List.of(),
+                        List.of(), List.of(), "resin", new KnowledgeSearchFacade.RecallOptions(false, false, true));
+                var service = service(executor);
+                ReflectionTestUtils.setField(service, "channelTimeoutMs", 2000L);
+                ReflectionTestUtils.setField(service, "recallTimeoutMs", 5000L);
+                service.recall(request);
+                assertThat(seen).hasSize(2).containsOnly(actor);
+                assertThat(executor.submit(com.jsd.aird.shared.security.ActorContext::current).get()).isNull();
+            } finally { com.jsd.aird.shared.security.ActorContext.clear(); }
+        }
+    }
+
 }

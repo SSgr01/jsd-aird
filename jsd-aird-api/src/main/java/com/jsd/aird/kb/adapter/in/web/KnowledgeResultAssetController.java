@@ -30,7 +30,7 @@ public class KnowledgeResultAssetController {
         response.setContentLengthLong(file.size());
         response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
                 HttpContentDisposition.inline(file.originalName()));
-        response.setHeader(HttpHeaders.CACHE_CONTROL, "private, max-age=300");
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "private, no-store");
         try (file) {
             file.stream().transferTo(response.getOutputStream());
         } catch (Exception exception) {

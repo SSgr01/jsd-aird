@@ -125,4 +125,16 @@ class DomainBusinessAccessTest {
         assertThat(policy.allowed(actor,"SAMPLE_DISPATCH",record,"DOWNLOAD",context)).isFalse();
         verify(auth,never()).resolveScope(any());
     }
+    @Test void projectKnowledgeReferenceReadRequiresTheOriginalDocumentPermission() {
+        UUID source = UUID.randomUUID();
+        when(jdbc.queryForList(contains("SELECT project_id"),eq(actor.organizationId()),eq(record)))
+                .thenReturn(List.of(Map.of("project_id",project)));
+        when(jdbc.queryForList(contains("SELECT resource_type,resource_id"),eq(actor.organizationId()),eq(record)))
+                .thenReturn(List.of(Map.of("resource_type","KNOWLEDGE_DOCUMENT","resource_id",source)));
+        grants(c -> !"KNOWLEDGE".equals(c.resourceType()));
+        assertThat(policy.allowed(actor,"PROJECT_REFERENCE",record,"READ",context)).isFalse();
+        grants(c -> true);
+        assertThat(policy.allowed(actor,"PROJECT_REFERENCE",record,"READ",context)).isTrue();
+    }
+
 }

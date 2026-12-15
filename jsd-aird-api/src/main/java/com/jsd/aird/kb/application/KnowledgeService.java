@@ -112,6 +112,25 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     private final LexicalAnalyzer lexicalAnalyzer;
     private final SystemParsingPolicy systemParsingPolicy;
     private final ProjectResourceFacade projectResources;
+    private com.jsd.aird.iam.api.KnowledgeVisibilityPolicy visibilityPolicy;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setVisibilityPolicy(com.jsd.aird.iam.api.KnowledgeVisibilityPolicy policy) { this.visibilityPolicy = policy; }
+
+    JsonNode normalizeSourceInfo(JsonNode source) {
+        return visibilityPolicy == null ? source : visibilityPolicy.normalizeSourceInfo(ActorContext.required(), source);
+    }
+
+    private void requireReadable(UUID documentId) {
+        var actor = ActorContext.required();
+        if (authorization != null) authorization.require(new PermissionCheck(actor.organizationId(), actor.userId(),
+                "knowledge.view", "KNOWLEDGE", documentId, "READ"));
+        requireVisible(documentId);
+    }
+
+    private void requireVisible(UUID documentId) {
+        if (visibilityPolicy != null) visibilityPolicy.requireVisible(ActorContext.required(), documentId);
+    }
+
     private AuthorizationService authorization;
 
     @Autowired
@@ -269,7 +288,7 @@ public class KnowledgeService implements KnowledgeSearchFacade {
             async.appendOutbox("FILE_OBJECT", command.fileId(), "FILE_ACTIVATION_REQUESTED", payload);
             audit.append(actor.organizationId(), actor.userId(), "KB_DOCUMENT_CREATED", "KB_DOCUMENT", documentId,
                     objectMapper.createObjectNode().put("fileId", command.fileId().toString()));
-            return get(documentId);
+            return metadataResult(documentId);
         } finally {
             closeQuietly(file);
         }
@@ -396,12 +415,8 @@ public class KnowledgeService implements KnowledgeSearchFacade {
         if (!category.scope().equals(command.libraryScope())) {
             throw new ApiException(ApiErrorCode.BAD_REQUEST, "分类与资料范围不匹配");
         }
-        var source = command.sourceInfo();
-        if (source != null && !source.isObject()) throw new ApiException(ApiErrorCode.BAD_REQUEST, "来源信息格式无效");
-        var visibility = source == null ? "研发部可见" : source.path("visibility").asText("研发部可见");
-        if (!Set.of("研发部可见", "全员可见", "项目组可见").contains(visibility)) {
-            throw new ApiException(ApiErrorCode.BAD_REQUEST, "权限可见设置无效");
-        }
+        requireVisible(documentId);
+        var source = normalizeSourceInfo(command.sourceInfo());
         var tags = new java.util.LinkedHashMap<String, String>();
         for (var tag : command.tags() == null ? List.<String>of() : command.tags()) {
             if (StringUtils.hasText(tag)) tags.putIfAbsent(tag.strip().toLowerCase(Locale.ROOT), tag.strip());
@@ -416,9 +431,10 @@ public class KnowledgeService implements KnowledgeSearchFacade {
         if (command.projectRelations() != null) {
             projectResources.replaceLinks(actor, ResourceType.KNOWLEDGE_DOCUMENT, documentId, command.projectRelations());
         }
-        audit.append(actor.organizationId(), actor.userId(), "KB_DOCUMENT_UPDATED", "KB_DOCUMENT", documentId,
-                objectMapper.valueToTree(command));
-        return get(documentId);
+        var detail = (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.valueToTree(command);
+        detail.set("sourceInfo", source);
+        audit.append(actor.organizationId(), actor.userId(), "KB_DOCUMENT_UPDATED", "KB_DOCUMENT", documentId, detail);
+        return metadataResult(documentId);
     }
 
     public record UpdateDocumentCommand(String revision, String title, String libraryScope, UUID categoryId, List<String> tags,
@@ -441,6 +457,12 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     }
 
     public DocumentView get(UUID documentId) {
+        requireReadable(documentId);
+        return metadataResult(documentId);
+    }
+
+    // A successful metadata write may deliberately remove the writer from its audience.
+    DocumentView metadataResult(UUID documentId) {
         var actor = ActorContext.required();
         return repository.findDocument(actor.organizationId(), documentId)
                 .map(this::view)
@@ -453,6 +475,7 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     public void setMineruTaskStore(com.jsd.aird.kb.application.port.MineruTaskStore store) { this.mineruTaskStore = store; }
 
     public ProcessingView processing(UUID documentId) {
+        requireReadable(documentId);
         var actor = ActorContext.required();
         var document = repository.findDocument(actor.organizationId(), documentId)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "知识文件不存在"));
@@ -473,6 +496,7 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     }
 
     public List<VersionView> versions(UUID documentId) {
+        requireReadable(documentId);
         var actor = ActorContext.required();
         if (repository.findDocument(actor.organizationId(), documentId).isEmpty()) {
             throw new ApiException(ApiErrorCode.NOT_FOUND, "知识文件不存在");
@@ -482,6 +506,7 @@ public class KnowledgeService implements KnowledgeSearchFacade {
 
     @Transactional
     public DocumentView createVersion(UUID documentId, CreateVersionCommand command) {
+        requireVisible(documentId);
         var actor = ActorContext.required();
         var document = repository.findDocument(actor.organizationId(), documentId)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "知识文件不存在"));
@@ -515,7 +540,7 @@ public class KnowledgeService implements KnowledgeSearchFacade {
             async.appendOutbox("FILE_OBJECT", command.fileId(), "FILE_ACTIVATION_REQUESTED", payload);
             audit.append(actor.organizationId(), actor.userId(), "KB_DOCUMENT_VERSION_CREATED", "KB_DOCUMENT", documentId,
                     objectMapper.createObjectNode().put("versionNo", versionNo).put("fileId", command.fileId().toString()));
-            return get(documentId);
+            return metadataResult(documentId);
         } finally {
             closeQuietly(file);
         }
@@ -572,6 +597,7 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     }
 
     public FileStorageFacade.StoredFile openContent(UUID documentId) {
+        requireReadable(documentId);
         var actor = ActorContext.required();
         var document = repository.findDocument(actor.organizationId(), documentId)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "知识文件不存在"));
@@ -596,6 +622,7 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     }
 
     private UUID authorizedVersionFile(UUID documentId, UUID versionId) {
+        requireReadable(documentId);
         var actor = ActorContext.required();
         repository.findDocument(actor.organizationId(), documentId)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "知识文件不存在"));
@@ -615,6 +642,7 @@ public class KnowledgeService implements KnowledgeSearchFacade {
         try (var output = new ByteArrayOutputStream(); var zip = new ZipOutputStream(output, StandardCharsets.UTF_8)) {
             var usedNames = new java.util.HashSet<String>();
             for (var documentId : documentIds.stream().distinct().toList()) {
+                requireReadable(documentId);
                 var document = repository.findDocument(actor.organizationId(), documentId)
                         .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "知识文件不存在：" + documentId));
                 var version = repository.findVersion(actor.organizationId(), document.currentVersionId())
@@ -786,8 +814,15 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     private PendingChannel channelTask(String name, boolean enabled, Callable<ChannelResult> work) {
         try (var budget = OperationBudget.open(OperationBudget.Kind.READ, Math.max(50, channelTimeoutMs))) {
             long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(OperationBudget.remainingMillis());
-            var task = new FutureTask<>(OperationBudget.propagate(enabled ? work : () -> new ChannelResult(List.of(),
-                List.of(new KnowledgeSearchFacade.QueryTrace("", name, "SKIPPED_CONFIG", 0, 0, "", List.of())), List.of(), Map.of())));
+            var actor = ActorContext.current();
+            Callable<ChannelResult> channel = enabled ? work : () -> new ChannelResult(List.of(),
+                    List.of(new KnowledgeSearchFacade.QueryTrace("", name, "SKIPPED_CONFIG", 0, 0, "", List.of())), List.of(), Map.of());
+            var task = new FutureTask<>(OperationBudget.propagate(() -> {
+                var previousActor = ActorContext.current();
+                if (actor == null) ActorContext.clear(); else ActorContext.set(actor);
+                try { return channel.call(); }
+                finally { if (previousActor == null) ActorContext.clear(); else ActorContext.set(previousActor); }
+            }));
             try { if (enabled) retrievalExecutor.execute(task); else task.run(); }
             catch (java.util.concurrent.RejectedExecutionException error) {
                 task = new FutureTask<>(() -> failedChannel(name, "REJECTED")); task.run();
@@ -1586,6 +1621,7 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     }
 
     private KnowledgeRepository.DocumentRow requireDocument(UUID organizationId, UUID documentId) {
+        if (ActorContext.current() != null) requireVisible(documentId);
         return repository.findDocument(organizationId, documentId)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "知识文件不存在"));
     }

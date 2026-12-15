@@ -95,6 +95,16 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
              ORDER BY page.created_at DESC, page.id DESC
             """;
 
+    private String tasksSql() {
+        var condition = com.jsd.aird.iam.api.KnowledgeVisibilitySql.currentCondition("d");
+        return SELECT_TASKS + (condition.isEmpty() ? "" : " AND (d.id IS NULL OR " + condition.substring(5) + ")");
+    }
+    private String untrackedSql() {
+        return SELECT_UNTRACKED_VERSIONS + com.jsd.aird.iam.api.KnowledgeVisibilitySql.currentCondition("d");
+    }
+    private String history() { return "(" + tasksSql() + " UNION ALL " + untrackedSql() + ") history"; }
+    private String pageHistory() { return PAGE_HISTORY.replace(HISTORY, history()); }
+
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
 
@@ -116,13 +126,13 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
 
     @Override
     public List<UploadTaskRow> list(UUID organizationId, int limit) {
-        return jdbc.query("SELECT * FROM " + HISTORY + " ORDER BY created_at DESC, id DESC LIMIT ?",
+        return jdbc.query("SELECT * FROM " + history() + " ORDER BY created_at DESC, id DESC LIMIT ?",
                 this::map, organizationId, organizationId, limit);
     }
 
     @Override
     public UploadTaskPage page(UUID organizationId, UploadTaskFilter filter, int page, int size) {
-        return jdbc.query(PAGE_HISTORY, rs -> {
+        return jdbc.query(pageHistory(), rs -> {
             rs.next();
             var counts = new UploadTaskCounts(rs.getLong("total"), rs.getLong("processing"),
                     rs.getLong("completed"), rs.getLong("failed"));
@@ -142,8 +152,8 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
         args.addAll(ids);
         args.add(organizationId);
         args.addAll(ids);
-        var selected = "(" + SELECT_TASKS + " AND t.id IN (" + placeholders + ") UNION ALL "
-                + SELECT_UNTRACKED_VERSIONS + " AND v.id IN (" + placeholders + ")) selected";
+        var selected = "(" + tasksSql() + " AND t.id IN (" + placeholders + ") UNION ALL "
+                + untrackedSql() + " AND v.id IN (" + placeholders + ")) selected";
         return jdbc.query("""
                 SELECT id, display_status, display_progress, source_file_id, document_id, document_version_id,
                        display_message, updated_at FROM
@@ -223,7 +233,7 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
     }
 
     private Optional<UploadTaskRow> find(UUID organizationId, UUID actorId, UUID id) {
-        var query = SELECT_TASKS + " AND t.id = ? AND t.actor_id = ? LIMIT 1";
+        var query = tasksSql() + " AND t.id = ? AND t.actor_id = ? LIMIT 1";
         return jdbc.query(query, this::map, organizationId, id, actorId).stream().findFirst();
     }
 

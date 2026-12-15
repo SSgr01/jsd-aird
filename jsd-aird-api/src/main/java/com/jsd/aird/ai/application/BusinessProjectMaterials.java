@@ -44,7 +44,8 @@ public class BusinessProjectMaterials implements BusinessReadPort {
         return switch(type) {
             case "MEETING_MINUTES" -> "SELECT m.id,m.project_id,m.title,m.updated_at,p.organization_id FROM mdm.meeting_minutes m JOIN mdm.project p ON p.id=m.project_id";
             case "PROJECT_DOCUMENT" -> "SELECT m.id,m.project_id,m.title,m.updated_at,p.organization_id FROM mdm.project_document m JOIN mdm.project p ON p.id=m.project_id WHERE m.deleted=false";
-            case "PROJECT_REFERENCE" -> "SELECT m.id,m.project_id,m.title,m.added_at updated_at,m.organization_id,m.resource_type FROM core.project_reference m WHERE m.status='ACTIVE'";
+            case "PROJECT_REFERENCE" -> "SELECT m.id,m.project_id,m.title,m.added_at updated_at,m.organization_id,m.resource_type FROM core.project_reference m WHERE m.status='ACTIVE'"
+                + com.jsd.aird.iam.api.KnowledgeVisibilitySql.referenceCondition("m", ActorContext.current(), null);
             case "QUALITY_UPLOAD" -> "SELECT m.id,m.project_id,m.original_name title,m.created_at updated_at,m.organization_id FROM quality.upload_file m WHERE m.deleted=false";
             case "RESEARCH_TEST_UPLOAD" -> "SELECT m.id,r.project_id,m.original_name title,m.created_at updated_at,m.organization_id FROM rnd.research_test_upload m JOIN rnd.research_test_record r ON r.id=m.record_id AND r.organization_id=m.organization_id WHERE m.deleted=false AND r.deleted=false";
             default -> throw missing();

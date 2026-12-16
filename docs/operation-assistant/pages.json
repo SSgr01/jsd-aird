@@ -801,7 +801,7 @@
     },
     {
       "id": "standard-upload",
-      "title": "上传测试标准方法",
+      "title": "上传测试标准",
       "pageIds": [
         "standard-upload"
       ],
@@ -810,28 +810,28 @@
       ],
       "keywords": [
         "标准上传",
-        "测试方法",
+        "测试标准",
         "测试标准导入",
         "生效日期"
       ],
       "questions": [
-        "怎样上传测试标准方法？"
+        "怎样上传测试标准？"
       ]
     },
     {
       "id": "standard-view",
-      "title": "查找测试标准方法",
+      "title": "查找测试标准",
       "pageIds": [
         "standards"
       ],
       "requiredPermissions": [],
       "keywords": [
         "标准查看",
-        "测试方法查询",
-        "标准方法"
+        "测试标准查询",
+        "测试标准"
       ],
       "questions": [
-        "怎样查找测试标准方法？"
+        "怎样查找测试标准？"
       ]
     },
     {

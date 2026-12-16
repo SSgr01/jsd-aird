@@ -56,7 +56,8 @@
   background: var(--app-background);
 }
 
-.auth-product-brand { display: none; }
+.auth-product-brand { display: flex; align-items: center; margin-bottom: 28px; }
+.auth-brand-logo { display: block; width: min(100%, 220px); height: auto; }
 
 @media (min-width: 1024px) {
   .auth-page {
@@ -71,7 +72,7 @@
     box-shadow: none;
   }
   .auth-page .auth-card .ant-card-body { padding: 36px; }
-  .auth-product-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 36px; }
+  .auth-product-brand { margin-bottom: 36px; }
   .auth-product-brand > div { display: grid; gap: 4px; }
   .auth-product-brand strong { color: var(--app-text); font-size: 14px; font-weight: 600; }
   .auth-product-brand span { color: var(--app-text-secondary); font-size: 12px; }

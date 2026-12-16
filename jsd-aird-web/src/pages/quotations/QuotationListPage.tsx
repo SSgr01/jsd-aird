@@ -1,16 +1,17 @@
 import { RowActions } from '@/components/list-controls/RowActions';
 import { DesktopListFilters } from '@/components/list-controls/DesktopListFilters';
+import { listTablePagination } from '@/components/list-controls/list-pagination-config';
 import { ListEmptyState } from '@/components/list-controls/ListEmptyState';
 import {
   DeleteOutlined,
   DownloadOutlined,
   EyeOutlined,
   ReloadOutlined,
+  SearchOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import {
   Button,
-  Card,
   DatePicker,
   Input,
   Popconfirm,
@@ -223,9 +224,6 @@ export function QuotationListPage() {
           </Typography.Text>
         </div>
         <div className="pm-page-actions">
-          <Button icon={<ReloadOutlined />} onClick={() => void listQuery.refetch()}>
-            刷新
-          </Button>
           <Button
             type="primary"
             icon={<UploadOutlined />}
@@ -236,15 +234,14 @@ export function QuotationListPage() {
         </div>
       </header>
 
-      <Card className="quotation-filter">
+      <section className="pm-list-surface quotation-list-surface" aria-label="报价筛选与记录">
         <DesktopListFilters responsive labels={["客户","报价日期"]} advancedAfter={2}><Space wrap>
-          <Input.Search
+          <Input
             allowClear
+            prefix={<SearchOutlined />}
             placeholder="搜索报价编号/客户/产品"
-            style={{ width: 300 }}
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
-            onSearch={() => setPage(1)}
           />
           <Select<string>
             allowClear
@@ -273,7 +270,6 @@ export function QuotationListPage() {
             重置
           </Button>
         </Space></DesktopListFilters>
-      </Card>
 
       <Table<QuotationSummary>
         rowKey="id"
@@ -284,15 +280,14 @@ export function QuotationListPage() {
         scroll={{ x: 'max-content' }}
         locale={{ emptyText: <ListEmptyState filtered={Boolean(keyword || selectedCustomer || dateFrom || dateTo)} onReset={reset} description={keyword || selectedCustomer || dateFrom || dateTo ? '没有符合筛选条件的报价记录' : '暂无报价记录'} /> }}
         pagination={{
+          ...listTablePagination,
           current: page,
           pageSize,
           total,
-          showSizeChanger: true,
-          pageSizeOptions: [10, 20, 30, 50],
-          showTotal: (value) => `共 ${value} 条报价记录`,
           onChange: changePage,
         }}
       />
+      </section>
 
     </section>
   );

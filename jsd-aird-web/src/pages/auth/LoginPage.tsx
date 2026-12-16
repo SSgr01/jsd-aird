@@ -8,8 +8,6 @@ import { useAuthStore } from '@/stores/auth-store';
 import { HttpError } from '@/services/http/errors';
 import { workbenchReturn } from './workbench-return';
 import { loginDestination } from './login-redirect';
-import { BrandMark } from '@/components/brand/BrandMark';
-import { appEnv } from '@/app/config/env';
 import './auth.css';
 
 interface LoginForm {
@@ -55,8 +53,7 @@ export function LoginPage() {
     <div className="auth-page">
       <Card className="auth-card" variant="borderless">
         <div className="auth-product-brand">
-          <BrandMark size={40} />
-          <div><strong>{appEnv.title || 'AI 研发平台'}</strong><span>研发数据与 AI 协同工作台</span></div>
+          <img className="auth-brand-logo" src="/brand-logo.png" alt="杰事达" />
         </div>
         <div className="auth-card-heading">
           <Typography.Title level={1}>欢迎回来</Typography.Title>

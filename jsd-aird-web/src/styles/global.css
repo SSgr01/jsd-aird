@@ -5262,7 +5262,7 @@ a:active,
   justify-content: space-between;
   gap: 18px;
 }
-.catalog-list-heading > div:first-child {
+.catalog-list-heading > div:first-child:not(.catalog-list-filters) {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -6326,7 +6326,7 @@ a:active,
   justify-content: stretch;
   gap: 12px;
 }
-.templates-catalog-page .catalog-list-heading > div:first-child {
+.templates-catalog-page .catalog-list-heading > div:first-child:not(.catalog-list-filters) {
   min-width: 0;
   flex-wrap: wrap;
 }

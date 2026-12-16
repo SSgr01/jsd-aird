@@ -9,7 +9,6 @@ import { knowledgeApi, type KnowledgeCategory, type KnowledgeDocument } from '@/
 import type { KnowledgeAccessScope } from '@/services/knowledge';
 import { KnowledgeVisibilityField } from './KnowledgeVisibilityField';
 import { visibilityError, visibilityLabel } from './knowledge-visibility';
-
 type MetadataValues = {
   title: string;
   libraryScope: 'INTERNAL' | 'EXTERNAL';

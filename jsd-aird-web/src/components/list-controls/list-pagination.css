@@ -1,0 +1,83 @@
+.app-shell .jsd-list-pagination {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px 16px;
+  border-top: 1px solid var(--app-border);
+  background: var(--app-surface);
+}
+.app-shell .jsd-list-pagination-content {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.app-shell .jsd-list-pagination-content > span { flex: 0 0 auto; white-space: nowrap; color: var(--app-text-secondary); }
+.app-shell :is(.jsd-list-pagination-control, .jsd-list-table-pagination) {
+  display: flex;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  overflow: visible;
+}
+.app-shell .jsd-list-pagination-control { width: auto; flex: 0 1 auto; }
+.app-shell .jsd-list-table-pagination { width: 100%; }
+.app-shell :is(.jsd-list-pagination-control, .jsd-list-table-pagination) > li { flex: 0 0 auto; margin-inline: 0; }
+.app-shell :is(.jsd-list-pagination-control, .jsd-list-table-pagination) > .ant-pagination-options {
+  display: flex;
+  min-width: 0;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline-start: 4px;
+}
+.app-shell :is(.jsd-list-pagination-control, .jsd-list-table-pagination) .ant-pagination-options-size-changer {
+  width: 104px;
+  min-width: 104px;
+  max-width: 104px;
+  flex: 0 0 104px;
+  margin: 0;
+}
+.app-shell :is(.jsd-list-pagination-control, .jsd-list-table-pagination) .ant-pagination-options-size-changer .ant-select-selection-item {
+  overflow: visible;
+  white-space: nowrap;
+}
+.app-shell :is(.jsd-list-pagination-control, .jsd-list-table-pagination) .ant-pagination-options-quick-jumper {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  white-space: nowrap;
+}
+.app-shell :is(.jsd-list-pagination-control, .jsd-list-table-pagination) .ant-pagination-options-quick-jumper input {
+  box-sizing: border-box;
+  width: 44px;
+  margin: 0;
+  padding-inline: 6px;
+}
+.app-shell .jsd-list-table-pagination { padding: 10px 16px; }
+.app-shell :is(.pm-phase-page, .pm-task-page) .jsd-list-pagination-control .ant-pagination-options-size-changer {
+  width: 104px !important;
+  min-width: 104px !important;
+  max-width: 104px !important;
+}
+.app-shell :is(.pm-phase-page, .pm-task-page) .jsd-list-pagination-control .ant-pagination-options-size-changer .ant-select {
+  width: 104px !important;
+  min-width: 104px !important;
+  max-width: 104px !important;
+}
+.app-shell .eln-prototype-page :is(.jsd-list-pagination-control, .jsd-list-table-pagination) { overflow: visible; }

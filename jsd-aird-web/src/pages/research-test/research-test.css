@@ -20,39 +20,46 @@
 .research-test-head h3 {
   margin: 0 0 2px;
 }
-.research-test-filter {
-  min-width: 0;
-  max-width: 100%;
-  border-radius: 12px;
+.app-shell .research-test-page > .desktop-list-filters {
+  margin-bottom: -8px;
+  border: 1px solid var(--app-border);
+  border-bottom: 1px solid var(--app-border);
+  border-radius: 12px 12px 0 0;
+  background: var(--app-surface);
 }
-/* 六个筛选项（关键词、项目/类别、状态、格式、日期、重置）同处一行，
-   所以需要 6 个列轨道；少一列会把重置按钮挤到第二行。 */
-.research-test-filter .ant-space {
-  display: grid;
-  width: 100%;
-  grid-template-columns: minmax(220px, 2fr) repeat(4, minmax(130px, 1fr)) auto;
-  gap: 8px;
+.app-shell .research-test-page > :is(.research-test-card-list, .research-test-table-wrap) {
+  border-radius: 0 0 12px 12px;
 }
-.research-test-filter .ant-space-item { min-width: 0; }
-.research-test-filter .ant-input-search,
-.research-test-filter .ant-select,
-.research-test-filter .ant-picker {
-  width: 100% !important;
-  min-width: 0;
+.app-shell .research-test-page > .research-test-table-wrap {
+  border-top: 0;
 }
-/* 重置按钮保持单行，不随网格收缩换行。 */
-.research-test-filter .pm-filter-reset {
-  width: 82px;
-  min-width: 82px;
-  white-space: nowrap;
+@media (max-width: 768px) {
+  .app-shell .research-test-page > .desktop-list-filters {
+    margin-bottom: 0;
+    border-bottom: 1px solid var(--app-border);
+    border-radius: 12px;
+  }
+  .app-shell .research-test-page > :is(.research-test-card-list, .research-test-table-wrap) {
+    border-radius: 12px;
+  }
+  .app-shell .research-test-page > .research-test-table-wrap {
+    border-top: 1px solid var(--app-border);
+  }
 }
 .research-test-table-wrap {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
+  overscroll-behavior-y: auto;
   border: 1px solid var(--app-border);
   border-radius: 12px;
   background: var(--app-surface);
+}
+.pm-unified-list-page :is(.research-test-report-table, .research-test-standard-table) .ant-table-content {
+  max-height: none;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  overscroll-behavior-y: auto;
 }
 .research-test-batch-row {
   display: flex;
@@ -362,12 +369,21 @@
 }
 .pm-unified-list-page .research-test-report-table .ant-table-thead > tr > th.research-test-name-column,
 .pm-unified-list-page .research-test-report-table .ant-table-tbody > tr > td.research-test-name-column {
-  width: 360px;
+  width: 400px;
+  max-width: 400px;
 }
 .pm-unified-list-page .research-test-standard-table .ant-table-thead > tr > th.research-test-name-column,
 .pm-unified-list-page .research-test-standard-table .ant-table-tbody > tr > td.research-test-name-column {
-  width: 260px;
-  max-width: 300px;
+  width: 330px;
+  max-width: 330px;
+}
+.research-test-name-cell { min-width: 0; }
+.research-test-list-code {
+  display: block;
+  margin-top: 3px;
+  color: var(--app-text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .pm-unified-list-page .research-test-list-table .research-test-name-column .ant-btn,
 .pm-unified-list-page .research-test-list-table .research-test-project-column .ant-table-cell-content,
@@ -380,8 +396,13 @@
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+.pm-unified-list-page .research-test-list-table .research-test-name-column .ant-btn {
+  height: auto;
+  padding: 0;
+  text-align: left;
+}
 .pm-unified-list-page .research-test-report-table .ant-table table {
-  min-width: 1588px;
+  min-width: 1458px;
   table-layout: fixed;
 }
 .pm-unified-list-page .research-test-standard-table .ant-table table {
@@ -449,9 +470,13 @@
   border-radius: 12px;
   overflow: hidden;
 }
+.app-shell .research-test-page .ant-table-wrapper.research-test-list-table {
+  border-radius: 0;
+}
+.app-shell .research-test-page .ant-table-wrapper.research-test-list-table .ant-table .ant-table-thead > tr > th {
+  background: var(--app-surface-subtle);
+}
 @media (max-width: 1100px) {
-  /* 中等宽度下压缩各筛选项，而不是把重置按钮挤到下一行。 */
-  .research-test-filter .ant-space { grid-template-columns: repeat(5, minmax(0, 1fr)) auto; }
   .upload-columns {
     grid-template-columns: 1fr;
   }
@@ -467,7 +492,6 @@
   }
 }
 @media (max-width: 720px) {
-  .research-test-filter .ant-space { grid-template-columns: 1fr; }
   .research-test-head { align-items: stretch; }
   .research-test-head > .ant-space { justify-content: flex-start; }
   /* Keep list columns readable on phones.  The table itself is intentionally
@@ -481,7 +505,6 @@
     min-width: 1280px;
     table-layout: fixed;
   }
-  .pm-unified-list-page .research-test-standard-table .research-test-number-column,
   .pm-unified-list-page .research-test-standard-table .research-test-name-column,
   .pm-unified-list-page .research-test-standard-table .research-test-name-column .ant-btn {
     white-space: nowrap !important;

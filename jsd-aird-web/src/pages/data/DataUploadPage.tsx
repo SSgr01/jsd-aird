@@ -262,7 +262,6 @@ export function DataUploadPage() {
       breadcrumbs={[{ title: '数据中心' }, { title: '数据上传' }]}
       title="数据上传"
       description="Excel / CSV 文件使用已发布的 Excel 模板，DOC / DOCX 文件使用已发布的 Word 模板。数据中心不支持 PDF 导入。上传后可查看处理状态与失败原因。"
-      leftTitle="选择导入模板"
       classification={<Form layout="vertical" component={false}>
         <Form.Item label="模板分类">
           <Select allowClear placeholder="全部模板分类" value={templateCategoryFilter}

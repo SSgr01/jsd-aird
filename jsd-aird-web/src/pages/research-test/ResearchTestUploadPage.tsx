@@ -29,11 +29,6 @@ const allowed = /\.(pdf|doc|docx|xls|xlsx|csv|png|jpe?g|gif|webp|bmp|tiff?)$/i;
 const reportTypeOptions = [{ value: '综合测试报告', label: '综合测试报告' }];
 const standardCategoryOptions = ['国家标准', '行业标准', '企业标准', '客户标准', '内部测试方法']
   .map((value) => ({ value, label: value }));
-const visibilityOptions = [
-  { value: 'ALL', label: '全员可见' },
-  { value: 'RND', label: '研发部可见' },
-  { value: 'PROJECT', label: '项目组可见' },
-];
 type UploadTask = {
   id: string;
   file: File;
@@ -60,7 +55,6 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
   const [scope, setScope] = useState('');
   const [effectiveFrom, setEffectiveFrom] = useState<string>();
   const [effectiveTo, setEffectiveTo] = useState<string>();
-  const [visibility, setVisibility] = useState('ALL');
   const [relations, setRelations] = useState<ProjectRelationTarget[]>([]);
   const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -114,7 +108,7 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
       return;
     }
     if (!sourceFiles.length) {
-      void message.warning(`请先选择${standard ? '测试方法' : '报告'}文件`);
+      void message.warning(`请先选择${standard ? '测试标准' : '报告'}文件`);
       return;
     }
     if (standard && !standardCategory) {
@@ -152,7 +146,7 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
             scope: standard ? scope : undefined,
             effectiveFrom: standard ? effectiveFrom : undefined,
             effectiveTo: standard ? effectiveTo : undefined,
-            visibility,
+            visibility: 'ALL',
             projectId: relation?.projectId,
             stageId: relation?.stageId,
             taskId: relation?.taskId,
@@ -243,7 +237,7 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
       id: task.id,
       name: task.file.name,
       meta: `${formatLabel(task.file.name)} · ${(task.file.size / 1024 / 1024).toFixed(2)} MB`,
-      detail: `${task.stage} · 保存位置：${standard ? standardCategory || '未选择标准类别' : reportType} · ${relationLabel(relations)} · ${visibilityLabel(visibility)}${task.error ? ` · 失败原因：${task.error}` : ''}`,
+      detail: `${task.stage} · 保存位置：${standard ? standardCategory || '未选择标准类别' : reportType} · ${relationLabel(relations)}${task.error ? ` · 失败原因：${task.error}` : ''}`,
       status:
         task.status === 'FAILED'
           ? { label: '失败', color: 'error' }
@@ -266,7 +260,7 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
       id: row.id,
       name: row.originalName,
       meta: `${formatLabel(row.originalName)} · ${new Date(row.createdAt).toLocaleString('zh-CN')}`,
-      detail: `解析完成，已生成${standard ? '测试方法' : '测试报告'}草稿 · 保存位置：${row.category || '未分类'} · ${[row.projectName, row.stageName, row.taskName].filter(Boolean).join(' · ') || '未关联项目'} · ${visibilityLabel(row.visibility)}`,
+      detail: `解析完成，已生成${standard ? '测试方法' : '测试报告'}草稿 · 保存位置：${row.category || '未分类'} · ${[row.projectName, row.stageName, row.taskName].filter(Boolean).join(' · ') || '未关联项目'}`,
       status: { label: '已解析', color: 'success' },
       progress: 100,
       actions: (
@@ -331,9 +325,8 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
         showSubmit={canUpload}
         breadcrumbs={[{ title: '研发测试中心' }, { title: standard ? '测试标准上传' : '报告上传' }]}
         title={standard ? '测试标准上传' : '报告上传'}
-        description={`${standard ? '测试方法' : 'Excel 报告'}按原文档格式打开；图片自动调用 OCR 转为可维护的 Excel 草稿，原始文件和项目关联信息会完整保留。`}
-        headerActions={<Button type="primary" onClick={() => navigate(`/research-test/${standard ? 'standards' : 'reports'}`)}>{standard ? '测试标准查看列表' : '报告列表'}</Button>}
-        leftTitle="基础分类"
+        description={`${standard ? '测试标准' : 'Excel 报告'}按原文档格式打开；图片自动调用 OCR 转为可维护的 Excel 草稿，原始文件和项目关联信息会完整保留。`}
+        headerActions={<Button type="primary" onClick={() => navigate(`/research-test/${standard ? 'standards' : 'reports'}`)}>{standard ? '测试标准查看' : '报告查看'}</Button>}
         classification={
           <Form layout="vertical" component={false}>
             {standard ? <>
@@ -349,14 +342,11 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
               <Form.Item label="失效日期">
                 <DatePicker style={{ width: '100%' }} onChange={(_, value) => setEffectiveTo(Array.isArray(value) ? value[0] : value || undefined)} />
               </Form.Item>
-            </> : <Form.Item label="报告种类">
+            </> : <Form.Item label="报告分类">
               <Select value={reportType} onChange={setReportType} options={reportTypeOptions} />
             </Form.Item>}
             <Form.Item label="关联项目 / 阶段 / 任务">
               <ProjectRelationPicker value={relations} onChange={setRelations} multiple={false} />
-            </Form.Item>
-            <Form.Item label="权限可见">
-              <Select value={visibility} onChange={setVisibility} options={visibilityOptions} />
             </Form.Item>
           </Form>
         }
@@ -419,9 +409,6 @@ function relationLabel(relations: ProjectRelationTarget[]) {
     : '未关联项目';
 }
 
-function visibilityLabel(value?: string) {
-  return visibilityOptions.find((item) => item.value === value)?.label || '全员可见';
-}
 
 function uploadStatus(status: string) {
   if (status === 'UPLOADING' || status === 'PARSING') return 'PARSING';

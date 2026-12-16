@@ -1,21 +1,31 @@
-import { FilterOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Button } from 'antd';
-import { useId, useState, type ReactNode } from 'react';
+import { CloseOutlined, FilterOutlined } from '@ant-design/icons';
+import { Button, Popover } from 'antd';
+import dayjs from 'dayjs';
+import { isValidElement, useState, type ReactNode } from 'react';
 import './list-filter-bar.css';
-import { useDesktopLayout } from '@/hooks/use-desktop-layout';
 
-interface FilterField {
+type FilterControlProps = {
+  value?: unknown;
+  options?: { value?: unknown; label?: ReactNode; options?: FilterControlProps['options'] }[];
+  onChange?: (value: never) => void;
+};
+
+export interface FilterField {
   key: string;
   label: string;
   control: ReactNode;
   wide?: boolean;
   advanced?: boolean;
+  active?: boolean;
+  displayValue?: string;
+  onClear?: () => void;
 }
 
 interface ListFilterBarProps {
   search: ReactNode;
   fields: FilterField[];
-  activeCount: number;
+  title?: string;
+  activeCount?: number;
   summary?: string;
   canReset?: boolean;
   onReset?: () => void;
@@ -23,34 +33,58 @@ interface ListFilterBarProps {
   className?: string;
 }
 
-/** Keep search in reach; disclose the same filter controls on narrow screens. */
-export function ListFilterBar({ search, fields, activeCount, summary, canReset, onReset, actions, className = '' }: ListFilterBarProps) {
-  const [expanded, setExpanded] = useState(false);
-  const fieldsId = useId();
-  const desktop = useDesktopLayout();
-  const hasAdvanced = fields.some(field => field.advanced);
-  const toggle = <Button className="list-filter-toggle" icon={<FilterOutlined />} aria-controls={fieldsId}
-    aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-    <span className="list-filter-toggle-mobile">筛选</span><span className="list-filter-toggle-desktop">{expanded ? '收起筛选' : '更多筛选'}</span>{activeCount > 0 && <span className="list-filter-count">{activeCount}</span>}
-  </Button>;
-  const reset = <>
-    {onReset && <Button className="list-filter-reset" icon={<ReloadOutlined />} disabled={!canReset} onClick={onReset}>重置</Button>}
-    {actions && <div className="list-filter-actions">{actions}</div>}
-  </>;
-  return <div className={`list-filter-bar ${className}`} data-expanded={expanded} data-has-advanced={hasAdvanced}>
-    <div className="list-filter-search">{search}</div>
-    {!desktop && toggle}
-    <div className="list-filter-fields" id={fieldsId}>
-      {fields.map(field => <div className="list-filter-field" role="group" aria-label={field.label} data-wide={field.wide || undefined} data-advanced={field.advanced || undefined} key={field.key}>
-        <span className="list-filter-label" aria-hidden="true">{field.label}</span>
-        {field.control}
+function formatValue(value: unknown): string {
+  if (dayjs.isDayjs(value)) return value.format('YYYY/MM/DD');
+  if (Array.isArray(value)) return value.map(formatValue).filter(Boolean).join(' - ');
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+}
+
+function getSelection(field: FilterField) {
+  if (!isValidElement<FilterControlProps>(field.control)) return null;
+  const { value, options, onChange } = field.control.props;
+  const active = field.active ?? (value !== undefined && value !== null && value !== '' && value !== 'ALL' && value !== 'all'
+    && (!Array.isArray(value) || value.some(Boolean)));
+  if (!active) return null;
+  const flatOptions = options?.flatMap(option => option.options || [option]) || [];
+  const optionLabel = flatOptions.find(option => option.value === value)?.label;
+  const label = field.displayValue || (typeof optionLabel === 'string' ? optionLabel : formatValue(value));
+  return { key: field.key, label: `${field.label}：${label}`, clear: field.onClear || (onChange ? () => onChange(undefined as never) : undefined) };
+}
+
+export function ListFilterBar({ search, fields, title = '筛选条件', onReset, actions, className = '' }: ListFilterBarProps) {
+  const [open, setOpen] = useState(false);
+  const selected = fields.map(getSelection).filter((item): item is NonNullable<typeof item> => item !== null);
+  const clearFilters = () => {
+    if (selected.every(item => item.clear)) selected.forEach(item => item.clear?.());
+    else onReset?.();
+  };
+  const content = <div className="list-filter-popover-content">
+    <strong className="list-filter-popover-title">{title}</strong>
+    <div className="list-filter-popover-fields">
+      {fields.map(field => <div className="list-filter-popover-field" role="group" aria-label={field.label} data-wide={field.wide || undefined} key={field.key}>
+        <label>{field.label}</label>{field.control}
       </div>)}
-      {!desktop && reset}
     </div>
-    {desktop && <div className="list-filter-tail">{hasAdvanced && toggle}{reset}</div>}
-    {activeCount > 0 && <div className="list-filter-summary">
-      <span title={summary}>{summary || `已设置 ${activeCount} 项筛选`}</span>
-      {onReset && <Button type="text" onClick={onReset}>重置</Button>}
+    {selected.length > 0 && <Button className="list-filter-popover-clear" type="link" size="small" onClick={clearFilters}>清除筛选</Button>}
+  </div>;
+
+  return <div className={`list-filter-bar ${className}`}>
+    <div className="list-filter-toolbar">
+      <div className="list-filter-search">{search}</div>
+      {fields.length > 0 && <Popover content={content} trigger="click" placement="bottomLeft" open={open} onOpenChange={setOpen} rootClassName="list-filter-popover" arrow={false}>
+        <Button className="list-filter-toggle" icon={<FilterOutlined />} aria-label="筛选" aria-expanded={open}>
+          筛选{selected.length > 0 && <span className="list-filter-count">{selected.length}</span>}
+        </Button>
+      </Popover>}
+      {actions && <div className="list-filter-actions">{actions}</div>}
+    </div>
+    {selected.length > 0 && <div className="list-filter-selected">
+      <span className="list-filter-selected-title">已筛选</span>
+      {selected.map(item => <span className="list-filter-chip" key={item.key}>
+        <span>{item.label}</span>
+        {item.clear && <button type="button" aria-label={`移除${item.label}`} onClick={item.clear}><CloseOutlined /></button>}
+      </span>)}
+      <Button type="link" size="small" onClick={clearFilters}>清除筛选</Button>
     </div>}
   </div>;
 }

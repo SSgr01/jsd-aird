@@ -1,0 +1,67 @@
+.app-shell .app-content:has(> .data-view-page) {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.app-shell .data-view-page.pm-unified-list-page { display: contents; }
+
+.app-shell .data-view-page .page-heading {
+  min-height: 38px;
+  align-items: center;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 0;
+}
+
+.app-shell .data-view-page .page-heading > :first-child { display: none; }
+.app-shell .data-view-page .pm-page-actions { min-width: 0; flex-wrap: wrap; }
+.app-shell .data-view-page .catalog-category-grid[data-variant='compact'] { margin: 0; }
+
+.app-shell .data-view-page .catalog-list-panel {
+  min-width: 0;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-card);
+  background: var(--app-surface);
+  box-shadow: var(--app-shadow);
+}
+
+.app-shell .data-view-page .catalog-list-heading { display: block; min-width: 0; }
+.app-shell .data-view-page .catalog-list-filters {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.app-shell .data-view-page .desktop-list-filters { border-bottom: 1px solid var(--app-border); }
+.app-shell .data-view-page .list-filter-search {
+  width: auto;
+  min-width: min(180px, 100%);
+  max-width: 480px;
+  flex: 1 1 0;
+}
+.app-shell .data-view-page .catalog-list-panel > .ant-table-wrapper {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.app-shell .data-view-page .catalog-list-panel > .ant-table-wrapper .ant-table-container {
+  border-radius: 0;
+}
+.app-shell .data-view-page .catalog-data-table .ant-table-content {
+  max-height: none;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  overscroll-behavior-y: auto;
+}
+.app-shell .data-view-page .ant-table-wrapper.catalog-data-table .ant-table .ant-table-thead > tr > th {
+  background: var(--app-surface-subtle);
+  color: var(--app-text-secondary);
+  font-weight: 500;
+}
+
+@media (max-width: 700px) {
+  .app-shell .data-view-page .pm-page-actions { width: 100%; justify-content: flex-start; }
+}

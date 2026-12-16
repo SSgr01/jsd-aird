@@ -1,0 +1,99 @@
+.app-shell .app-content:has(> .spectrum-view-page) {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.app-shell .spectrum-view-page.pm-unified-list-page { display: contents; }
+
+.app-shell .spectrum-view-page .page-heading {
+  min-height: 38px;
+  align-items: center;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 0;
+}
+
+.app-shell .spectrum-view-page .page-heading > :first-child { display: none; }
+.app-shell .spectrum-view-page .pm-page-actions { min-width: 0; flex-wrap: wrap; }
+
+.app-shell .spectrum-view-page .spectrum-bulk-actions {
+  display: inline-flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-right: 8px;
+}
+
+.app-shell .spectrum-view-page .catalog-category-grid[data-variant='compact'] { margin: 0; }
+
+.app-shell .spectrum-view-page .catalog-list-panel {
+  min-width: 0;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-card);
+  background: var(--app-surface);
+  box-shadow: var(--app-shadow);
+}
+
+.app-shell .spectrum-view-page .catalog-list-heading { display: block; min-width: 0; }
+.app-shell .spectrum-view-page .catalog-list-filters {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.app-shell .spectrum-view-page .spectrum-filter-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--app-border);
+}
+.app-shell .spectrum-view-page .spectrum-filter-toolbar > .ant-input-affix-wrapper {
+  width: min(480px, 100%);
+  min-width: 0;
+  flex: 0 1 480px;
+  border-color: var(--app-border);
+  background: var(--app-surface);
+}
+.app-shell .spectrum-view-page .spectrum-filter-toolbar > .ant-select { width: 160px; }
+.app-shell .spectrum-view-page .spectrum-filter-toolbar > .ant-select .ant-select-selector {
+  border-color: var(--app-border);
+  background: var(--app-surface);
+}
+.app-shell .spectrum-view-page .catalog-list-panel > .ant-table-wrapper {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.app-shell .spectrum-view-page .catalog-list-panel > .ant-table-wrapper .ant-table-container {
+  border-radius: 0;
+}
+.app-shell .spectrum-view-page .catalog-spectrum-table .ant-table-content {
+  max-height: none;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  overscroll-behavior-y: auto;
+}
+
+.app-shell .spectrum-view-page .ant-table-wrapper.catalog-spectrum-table .ant-table .ant-table-thead > tr > th {
+  background: var(--app-surface-subtle);
+  color: var(--app-text-secondary);
+  font-weight: 500;
+}
+
+@media (max-width: 700px) {
+  .app-shell .spectrum-view-page .spectrum-filter-toolbar > .ant-input-affix-wrapper { flex: 1 1 100%; }
+  .app-shell .spectrum-view-page .pm-page-actions { width: 100%; justify-content: flex-start; }
+  .app-shell .spectrum-view-page .spectrum-bulk-actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    margin-right: 0;
+  }
+}

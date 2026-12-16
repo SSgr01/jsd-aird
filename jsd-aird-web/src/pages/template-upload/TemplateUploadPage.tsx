@@ -313,13 +313,9 @@ export function TemplateUploadPage() {
         breadcrumbs={[{ title: '模板中心' }, { title: '模板上传' }]}
         title="模板上传"
         description="上传后检查字段和表格结构，确认无误后发布模板。"
-        leftTitle="基础分类"
         classification={<Form layout="vertical" component={false}>
           <Form.Item label="模板分类">
             <Select allowClear placeholder="选择模板分类" value={uploadCategory} onChange={(value) => { setUploadCategory(value); form.setFieldValue('category', value); }} options={categories.map((item) => ({ value: item.name, label: item.name }))} />
-          </Form.Item>
-          <Form.Item label="权限可见">
-            <Select defaultValue="全员可见" options={[{ value: '全员可见', label: '全员可见' }, { value: '研发部可见', label: '研发部可见' }, { value: '项目组可见', label: '项目组可见' }]} />
           </Form.Item>
         </Form>}
         accept={accepted}

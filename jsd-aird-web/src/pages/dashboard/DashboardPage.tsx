@@ -166,7 +166,7 @@ function EmptyModule({ label, entryName, to }: { label: string; entryName?: stri
 function ModuleCard({ module }: { module: DashboardModule }) {
   const hasItems = module.items.length > 0;
   return (
-    <section className="dashboard-module">
+    <section className="dashboard-module" data-module={module.key}>
       <header className="dashboard-module-head">
         <h4 className="dashboard-module-title">{module.title}</h4>
         <Link to={module.to} className="dashboard-module-more">查看全部</Link>
@@ -250,7 +250,6 @@ export function DashboardPage() {
       <header className="dashboard-page-head">
         <div>
           <h1 className="dashboard-page-title">工作台</h1>
-          <p className="dashboard-page-desc">看清今天的重点，把研判接到行动。</p>
         </div>
         <div className="dashboard-page-extra">
           <time className="dashboard-page-date">{new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())}</time>

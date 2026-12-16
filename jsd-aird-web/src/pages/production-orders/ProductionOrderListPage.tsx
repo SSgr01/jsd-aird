@@ -1,5 +1,7 @@
 import { RowActions } from '@/components/list-controls/RowActions';
 import { DesktopListFilters } from '@/components/list-controls/DesktopListFilters';
+import { ListPagination } from '@/components/list-controls/ListPagination';
+import { listTablePagination } from '@/components/list-controls/list-pagination-config';
 import { ListEmptyState } from '@/components/list-controls/ListEmptyState';
 import { StatusTag } from '@/components/status/StatusTag';
 import { ListFeedback } from '@/components/loading/ListQueryFeedback';
@@ -14,18 +16,17 @@ import {
   EditOutlined,
   PlusOutlined,
   RedoOutlined,
+  SearchOutlined,
   UnorderedListOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import {
   App,
   Button,
-  Card,
   Checkbox,
   Form,
   Input,
   Modal,
-  Pagination,
   Popconfirm,
   Select,
   Space,
@@ -169,7 +170,7 @@ export function ProductionOrderListPage() {
       }));
     } catch (listFailure) {
       if (request.current()) setListError(listFailure instanceof Error ? listFailure.message : '列表加载失败');
-      if (request.current()) void message.error(listFailure instanceof Error ? listFailure.message : '生产单列表加载失败');
+      if (request.current()) void message.error(listFailure instanceof Error ? listFailure.message : '生产单加载失败');
     } finally {
       if (request.current()) setLoading(false);
     }
@@ -260,7 +261,7 @@ export function ProductionOrderListPage() {
       const csv = [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
       downloadBlob(
         new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' }),
-        `生产单列表_${new Date().toISOString().slice(0, 10)}.csv`,
+        `生产单_${new Date().toISOString().slice(0, 10)}.csv`,
       );
       void message.success(`已导出 ${selectedItems.length} 条生产单`);
     } catch (error) {
@@ -665,7 +666,7 @@ export function ProductionOrderListPage() {
             </Typography.Text>
           </div>
           <div className="pm-page-actions">
-            <span className="list-bulk-actions" data-has-selection={selectedKeys.length > 0}><span className="pm-selected">已选 {selectedKeys.length} 条</span>
+            <span className="list-bulk-actions" data-has-selection={selectedKeys.length > 0}>{selectedKeys.length > 0 && <span className="pm-selected">已选 {selectedKeys.length} 条</span>}
             {selectedKeys.length > 0 && (
               <Button type="link" size="small" onClick={() => setSelectedKeys([])}>
                 清除已选
@@ -732,17 +733,17 @@ export function ProductionOrderListPage() {
           </div>
         </div>
 
-        <Card className="content-card filter-card production-order-filter">
+        <section className="pm-list-surface production-order-list-surface" aria-label="生产单筛选与记录">
           <DesktopListFilters responsive labels={['所属项目', '生产单状态', '文件格式']} advancedAfter={2}><Space wrap>
-            <Input.Search
+            <Input
               allowClear
+              prefix={<SearchOutlined />}
               placeholder="生产单名称、订单号、品名或文件名"
               value={keyword}
               onChange={(event) => {
                 setKeyword(event.target.value);
                 setPage((current) => ({ ...current, current: 1 }));
               }}
-              style={{ width: 'min(300px, 100%)' }}
             />
             <Select
               allowClear
@@ -782,11 +783,9 @@ export function ProductionOrderListPage() {
               重置
             </Button>
           </Space></DesktopListFilters>
-        </Card>
-
       <ListFeedback loading={loading} hasData={listLoaded} error={listError} onRetry={() => void load()} />
         {view === 'card' ? (
-          <Card className="content-card production-order-card-view">
+          <div className="production-order-card-view">
             {loading && !listLoaded ? (
               <div className="production-order-card-loading">
                 <Spin />
@@ -797,24 +796,12 @@ export function ProductionOrderListPage() {
               <ListEmptyState filtered={Boolean(keyword || status || projectId || format)} onReset={resetFilters} description={keyword || status || projectId || format ? '没有符合筛选条件的生产单' : '暂无已保存的生产单'} />
             )}
             {!loading && items.length > 0 && (
-              <Pagination
-                className="production-order-card-pagination"
-                current={page.current}
-                pageSize={page.pageSize}
-                total={page.total}
-                showSizeChanger
-                showTotal={(total) => `共 ${total} 条记录`}
-                onChange={(current, pageSize) =>
-                  setPage((value) => ({ ...value, current, pageSize }))
-                }
-              />
+              <ListPagination current={page.current} pageSize={page.pageSize} total={page.total}
+                onChange={(current, pageSize) => setPage((value) => ({ ...value, current, pageSize }))} />
             )}
-          </Card>
+          </div>
         ) : (
-          <Card
-            className="content-card production-order-table-card"
-            styles={{ body: { padding: 0 } }}
-          >
+          <div className="production-order-table-card">
             <Table
               rowKey="id"
               rowSelection={{
@@ -826,11 +813,10 @@ export function ProductionOrderListPage() {
               locale={{ emptyText: listError ? null : <ListEmptyState filtered={Boolean(keyword || status || projectId || format)} onReset={resetFilters} description={keyword || status || projectId || format ? '没有符合筛选条件的生产单' : '暂无已保存的生产单'} /> }}
               tableLayout="fixed"
               pagination={{
+                ...listTablePagination,
                 current: page.current,
                 pageSize: page.pageSize,
                 total: page.total,
-                showSizeChanger: true,
-                showTotal: (total) => `共 ${total} 条记录`,
                 onChange: (current, pageSize) =>
                   setPage((value) => ({ ...value, current, pageSize })),
               }}
@@ -950,8 +936,9 @@ export function ProductionOrderListPage() {
               ]}
               scroll={{ x: 'max-content' }}
             />
-          </Card>
+          </div>
         )}
+        </section>
       </div>
       <FormModal form={createForm}
         rootClassName="production-order-create-modal"

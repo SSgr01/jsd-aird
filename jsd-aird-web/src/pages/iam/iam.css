@@ -1,7 +1,18 @@
 .iam-page { display: grid; gap: 20px; width: 100%; max-width: 1440px; margin: 0 auto; }
+.iam-user-management-page { max-width: 100%; gap: 16px; }
+.iam-user-management-page .page-heading { justify-content: flex-end; }
+.iam-user-management-page .page-heading .pm-page-actions { min-width: 0; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.iam-user-management-page .page-heading .pm-page-actions .ant-btn { height: 32px; padding-inline: 12px; white-space: nowrap; }
+.iam-department-page { max-width: 100%; gap: 16px; }
+.iam-department-page .page-heading { justify-content: flex-end; }
+.iam-department-page .page-heading .pm-page-actions { display: flex; min-width: 0; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.iam-department-page .page-heading .pm-page-actions .ant-btn { height: 32px; padding-inline: 12px; white-space: nowrap; }
 .iam-stat-card, .iam-card { border: 1px solid var(--app-border); border-radius: var(--app-radius-card) !important; box-shadow: var(--app-shadow); }
 .iam-stat-card .ant-statistic-title { color: var(--app-text-secondary); }
 .iam-stat-card .ant-statistic-content { color: var(--app-text); font-weight: 700; }
+.app-shell .iam-user-management-page .iam-user-summary.list-summary-strip { width: 100%; margin: 0 !important; padding: 8px; border: 1px solid var(--app-border-strong); border-radius: 8px; background: var(--app-surface); }
+.app-shell .iam-user-management-page .iam-user-summary.list-summary-strip > .ant-col { border-inline-end-color: var(--app-border-strong); }
+.app-shell .iam-user-management-page .iam-user-summary .ant-statistic-content { font-weight: 500; }
 .iam-card .ant-card-body { min-width: 0; padding: var(--iam-card-padding); }
 .iam-toolbar, .iam-context-bar, .iam-role-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
 .iam-user-management-page .iam-toolbar { display: grid; grid-template-columns: minmax(0, 360px) minmax(180px, 240px) minmax(0, 1fr); align-items: center; }
@@ -9,6 +20,7 @@
 .iam-user-management-page .iam-user-department-filter { width: 100%; }
 .iam-user-management-page .iam-toolbar > .ant-typography { justify-self: end; }
 .iam-user-management-page .ant-table-wrapper { min-width: 0; }
+.iam-user-management-page.pm-unified-list-page .ant-table-content { max-height: none; overflow-x: auto !important; overflow-y: hidden !important; overscroll-behavior-y: auto; scrollbar-gutter: auto; }
 .iam-audit-page .iam-audit-toolbar { align-items: stretch; justify-content: flex-start; }
 .iam-audit-page .iam-audit-toolbar .ant-input { min-width: 240px; }
 .iam-audit-page .iam-audit-toolbar .ant-select { min-width: 150px; }
@@ -59,6 +71,8 @@
 .iam-loading { display: grid; min-height: 360px; place-items: center; }
 @media (max-width: 700px) {
   .iam-page .page-heading { flex-direction: column; }
+  .iam-user-management-page .page-heading .pm-page-actions { width: 100%; justify-content: flex-start; flex-wrap: wrap; margin-left: 0; }
+  .iam-department-page .page-heading .pm-page-actions { width: 100%; justify-content: flex-start; flex-wrap: wrap; margin-left: 0; }
   .iam-page .page-heading > .ant-space { width: 100%; max-width: 100%; justify-content: flex-start; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
   .iam-page .page-heading > .ant-space .ant-btn { flex: 0 0 auto; padding-inline: 10px; }
   .iam-permission-row { grid-template-columns: 1fr; gap: 6px; padding: 12px; }

@@ -1,7 +1,11 @@
+.app-shell .catalog-list-panel .ant-table-wrapper .ant-table-container .ant-table-thead > tr > th {
+  border-radius: 0;
+}
+
 @media (min-width: 1024px) {
   .app-shell .catalog-list-panel { gap: 0; padding: 0; overflow: hidden; border: 1px solid var(--app-border); border-radius: var(--app-radius-card); background: var(--app-surface); }
   .app-shell .catalog-list-heading { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
-  .app-shell .catalog-list-heading > div:first-child { padding: 14px 20px 0; gap: 10px; }
+  .app-shell .catalog-list-heading > div:first-child:not(.catalog-list-filters) { padding: 14px 20px 0; gap: 10px; }
   .app-shell .catalog-list-heading h3 { font-size: 14px; font-weight: 600; line-height: 22px; }
   .app-shell .catalog-list-heading .catalog-list-count { margin: 0; border: 0; color: var(--app-text-secondary); background: transparent; font-size: 12px; }
   .app-shell .catalog-list-filters { display: block; width: 100%; }

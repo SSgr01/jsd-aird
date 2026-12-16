@@ -3,7 +3,8 @@ import { ListEmptyState } from '@/components/list-controls/ListEmptyState';
 import { ListFeedback } from '@/components/loading/ListQueryFeedback';
 import { useRequestGuard } from '@/services/query/use-request-guard';
 import { AppstoreOutlined, CopyOutlined, DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, UnorderedListOutlined } from '@ant-design/icons';
-import { App, Button, Checkbox, Input, Pagination, Popconfirm, Select, Space, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Checkbox, Input, Pagination, Popconfirm, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import dayjs from 'dayjs';
@@ -16,6 +17,7 @@ import { PartnerPrototypeModal } from './PartnerPrototypeModals';
 import './partner-pages.css';
 import './partner-0730.css';
 import './partner-prototype.css';
+import './partner-list-table.css';
 import '@/styles/management-list.css';
 
 const customerLevels = ['未分类', '重点客户', '普通客户', '潜在客户'];
@@ -276,6 +278,42 @@ export function PartnerListPage() {
     }
   };
 
+  const columns: ColumnsType<BusinessPartner> = [
+    {
+      key: 'selection', width: 50, fixed: 'left',
+      title: <Checkbox checked={allVisibleSelected} indeterminate={someVisibleSelected} onChange={(e) => toggleAllVisible(e.target.checked)} aria-label="全选当前页" />,
+      render: (_, partner) => <Checkbox checked={selectedIds.includes(partner.id)} disabled={partner.status === 'INACTIVE'} onChange={(e) => toggleOne(partner.id, e.target.checked)} aria-label={`选择${partner.name}`} />,
+    },
+    {
+      title: '客户', key: 'customer', width: 300, fixed: 'left',
+      render: (_, partner) => <>
+        {can('view') ? <Link className="cm-customer-link" to={`/partners/${partner.id}`}>{partner.name}</Link> : partner.name}
+        <small className="cm-customer-code">{partner.partnerCode}</small>
+      </>,
+    },
+    { title: '所属行业', dataIndex: 'industry', width: 170, render: (value?: string) => value || '—' },
+    { title: '客户等级', dataIndex: 'customerLevel', width: 150, render: (value?: string) => value ? <Tag color={levelColorMap[value] ?? 'default'}>{value}</Tag> : '—' },
+    {
+      title: '负责人', key: 'owners', width: 180,
+      render: (_, partner) => {
+        const owners = partner.ownerNames?.length ? partner.ownerNames : [partner.contacts[0]?.name].filter(Boolean) as string[];
+        return <span className="cm-owner-names" title={owners.join('、')}>{owners.length ? owners.join('、') : '—'}</span>;
+      },
+    },
+    { title: '合作状态', dataIndex: 'cooperationStatus', width: 150, render: (value?: string) => value ? <span className={statusTagClass(value)}>{value}</span> : '—' },
+    { title: '关联项目', dataIndex: 'projectCount', width: 120, render: (value?: number) => `${value ?? 0} 个` },
+    { title: '最近跟进', dataIndex: 'latestFollowUpAt', width: 180, render: (value?: string) => value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '—' },
+    {
+      title: '操作', key: 'actions', width: 120, fixed: 'right', className: 'table-action-column',
+      render: (_, partner) => <div className="cm-row-actions management-table-actions">
+        {can('view') && <Link to={`/partners/${partner.id}`}>查看</Link>}
+        {can('delete') && <Popconfirm title="删除该公司？" description="历史关联数据不会被删除。" onConfirm={() => void removePartners([partner])}>
+          <Button danger type="link" size="small">删除</Button>
+        </Popconfirm>}
+      </div>,
+    },
+  ];
+
   return (
     <div className="cm-page pm-unified-list-page cm-customer-list-page">
       <div className="page-heading cm-customer-page-heading">
@@ -284,7 +322,7 @@ export function PartnerListPage() {
           <Typography.Text type="secondary">统一管理公司档案、关联项目及沟通记录。</Typography.Text>
         </div>
         <div className="cm-customer-page-actions">
-          <Typography.Text type="secondary">已选 {selectedIds.length} 项</Typography.Text>
+          {selectedIds.length > 0 && <span className="pm-selected" role="status">已选 {selectedIds.length} 项</span>}
           {selectedIds.length > 0 && (
             <Button type="link" size="small" onClick={() => setSelectedIds([])}>
               清除已选
@@ -313,6 +351,8 @@ export function PartnerListPage() {
             <Tooltip title="卡片视图">
               <Button
                 className={viewMode === 'card' ? 'cm-view-btn active' : 'cm-view-btn'}
+                aria-label="卡片视图"
+                aria-pressed={viewMode === 'card'}
                 icon={<AppstoreOutlined />}
                 onClick={() => setViewMode('card')}
               />
@@ -320,6 +360,8 @@ export function PartnerListPage() {
             <Tooltip title="表格视图">
               <Button
                 className={viewMode === 'table' ? 'cm-view-btn active' : 'cm-view-btn'}
+                aria-label="表格视图"
+                aria-pressed={viewMode === 'table'}
                 icon={<UnorderedListOutlined />}
                 onClick={() => setViewMode('table')}
               />
@@ -328,7 +370,7 @@ export function PartnerListPage() {
         </div>
       </div>
 
-      <DesktopListFilters responsive labels={['所属行业', '客户等级', '合作状态', '负责人']} advancedAfter={2}><div className="cm-filter cm-filter-row">
+      <DesktopListFilters responsive title="筛选客户" labels={['所属行业', '客户等级', '合作状态', '负责人']} advancedAfter={2}><div className="cm-filter cm-filter-row">
         <Input
           prefix={<SearchOutlined />}
           placeholder="搜索公司名称、简称、负责人"
@@ -389,75 +431,14 @@ export function PartnerListPage() {
       <ListFeedback loading={loading} hasData={listLoaded} error={listError} onRetry={() => void load()} />
       <div className="cm-table-card" aria-busy={loading}>
         {viewMode === 'table' ? (
-          <div className="cm-table-wrap">
-            <table className="cm-table">
-              <thead>
-                <tr>
-                  <th style={{ width: 40 }}>
-                    <Checkbox
-                      checked={allVisibleSelected}
-                      indeterminate={someVisibleSelected}
-                      onChange={(e) => toggleAllVisible(e.target.checked)}
-                    />
-                  </th>
-                  <th className="mobile-record-code-column">客户编号</th>
-                  <th>客户名称</th>
-                  <th>所属行业</th>
-                  <th>客户等级</th>
-                  <th>负责人</th>
-                  <th>合作状态</th>
-                  <th>关联项目</th>
-                  <th>最近沟通</th>
-                  <th className="table-action-column">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((x) => {
-                  const owners = (x.ownerNames && x.ownerNames.length > 0)
-                    ? x.ownerNames
-                    : [x.contacts[0]?.name].filter(Boolean) as string[];
-                  return (
-                    <tr key={x.id}>
-                      <td>
-                        <Checkbox
-                          checked={selectedIds.includes(x.id)}
-                          onChange={(e) => toggleOne(x.id, e.target.checked)}
-                          disabled={x.status === 'INACTIVE'}
-                        />
-                      </td>
-                      <td className="mobile-record-code-column">{x.partnerCode}</td>
-                      <td>
-                        {can('view') ? <Link className="cm-customer-link" to={`/partners/${x.id}`}>{x.name}</Link> : x.name}
-                        <small className="mobile-record-code">{x.partnerCode}</small><div className="cm-muted">{x.address || '—'}</div>
-                      </td>
-                      <td>{x.industry || '—'}</td>
-                      <td>{x.customerLevel ? <Tag color={levelColorMap[x.customerLevel] ?? 'default'}>{x.customerLevel}</Tag> : '—'}</td>
-                      <td>
-                        {owners.length > 0 ? owners.join('、') : '—'}
-                      </td>
-                      <td>{x.cooperationStatus ? <span className={statusTagClass(x.cooperationStatus)}>{x.cooperationStatus}</span> : '—'}</td>
-                      <td>{x.projectCount ?? 0} 个</td>
-                      <td>{x.latestFollowUpAt ? dayjs(x.latestFollowUpAt).format('YYYY-MM-DD HH:mm') : '—'}</td>
-                      <td className="table-action-column">
-                        <div className="cm-row-actions management-table-actions">
-                          {can('view') && <Link to={`/partners/${x.id}`}>查看</Link>}
-                          {can('delete') && <Popconfirm
-                            title="删除该公司？"
-                            description="历史关联数据不会被删除。"
-                            onConfirm={() => void removePartners([x])}
-                          >
-                            <Button danger type="link" size="small">
-                              删除
-                            </Button>
-                          </Popconfirm>}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          visible.length > 0 && <Table<BusinessPartner>
+            className="cm-customer-ant-table"
+            rowKey="id"
+            columns={columns}
+            dataSource={visible}
+            pagination={false}
+            scroll={{ x: 1420 }}
+          />
         ) : (
           <div className="cm-customer-cards">
             {visible.length > 0 && (

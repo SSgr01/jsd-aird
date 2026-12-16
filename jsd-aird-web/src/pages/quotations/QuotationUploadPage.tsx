@@ -34,12 +34,6 @@ const statusFilters = [
   { key: 'FAILED', label: '失败' },
 ];
 
-const visibilityOptions: Array<{ value: 'ALL' | 'RND' | 'PROJECT'; label: string }> = [
-  { value: 'ALL', label: '全员可见' },
-  { value: 'RND', label: '研发部可见' },
-  { value: 'PROJECT', label: '项目组可见' },
-];
-
 const stageLabels: Record<string, string> = {
   PREPARING: '准备解析',
   LOADING_FILE: '读取文件',
@@ -72,7 +66,6 @@ export function QuotationUploadPage() {
   const [templatesLoading, setTemplatesLoading] = useState(true);
   const [templateVersionId, setTemplateVersionId] = useState<string>();
   const [projectRelations, setProjectRelations] = useState<ProjectRelationTarget[]>([]);
-  const [visibility, setVisibility] = useState<'ALL' | 'RND' | 'PROJECT'>('ALL');
   const [jobs, setJobs] = useState<QuotationImportJob[]>([]);
   const [keyword, setKeyword] = useState('');
   const [status, setStatus] = useState('ALL');
@@ -158,10 +151,6 @@ export function QuotationUploadPage() {
       void message.warning('请先选择识别模板');
       return;
     }
-    if (visibility === 'PROJECT' && !projectRelations.some((item) => item.projectId)) {
-      void message.warning('项目组可见时请先关联项目');
-      return;
-    }
     const sourceFiles = files.flatMap((item) => (item.originFileObj ? [item.originFileObj] : []));
     if (!sourceFiles.length) {
       void message.warning('请先选择报价记录文件');
@@ -181,7 +170,7 @@ export function QuotationUploadPage() {
             format: formatOf(file.name),
             templateVersionId,
             ...relation,
-            visibility,
+            visibility: 'ALL',
           });
         } catch (error) {
           failed += 1;
@@ -251,7 +240,7 @@ export function QuotationUploadPage() {
       [job.quotationNo, job.customerName, job.itemCount ? `${job.itemCount} 条明细` : undefined]
         .filter(Boolean)
         .join(' · ') || '报价记录文件',
-    detail: `关联项目：${[job.projectName, job.stageName, job.taskName].filter(Boolean).join(' · ') || '未关联项目'} · ${visibilityOptions.find((item) => item.value === job.visibility)?.label || '全员可见'} · ${stageText(job)} · 已完成 ${job.status === 'COMPLETED' ? 100 : (job.progress ?? 0)}%${
+    detail: `关联项目：${[job.projectName, job.stageName, job.taskName].filter(Boolean).join(' · ') || '未关联项目'} · ${stageText(job)} · 已完成 ${job.status === 'COMPLETED' ? 100 : (job.progress ?? 0)}%${
       job.errorMessage ? ` · 失败原因：${job.errorMessage}` : ''
     }`,
     status:
@@ -324,10 +313,9 @@ export function QuotationUploadPage() {
       title="报价上传"
       headerActions={
         <Button type="primary" onClick={() => navigate('/quotations/list')}>
-          报价记录列表
+          报价记录查看
         </Button>
       }
-      leftTitle="上传设置"
       classification={
         <Form layout="vertical" component={false}>
           <Form.Item
@@ -358,9 +346,6 @@ export function QuotationUploadPage() {
               onChange={setProjectRelations}
               multiple={false}
             />
-          </Form.Item>
-          <Form.Item label="权限可见">
-            <Select value={visibility} onChange={setVisibility} options={visibilityOptions} />
           </Form.Item>
         </Form>
       }

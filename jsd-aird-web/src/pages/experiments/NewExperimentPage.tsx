@@ -16,12 +16,6 @@ import './experiments.css';
 type DocumentFormat = 'word' | 'excel';
 type RecordMode = DocumentFormat | 'template';
 
-const visibilityOptions = [
-  { value: 'ALL', label: '全员可见' },
-  { value: 'RND', label: '研发部可见' },
-  { value: 'PROJECT', label: '项目组可见' },
-];
-
 export function NewExperimentPage() {
   const { message } = App.useApp();
   const navigate = useNavigate();
@@ -41,7 +35,6 @@ export function NewExperimentPage() {
   useEffect(() => {
     form.setFieldsValue({
       title: '',
-      visibility: 'ALL',
     });
     void listExperiments({ page: 1, size: 14 })
       .then((result) => setRecent(result.items))
@@ -103,7 +96,6 @@ export function NewExperimentPage() {
         title: values.title.trim(),
         ownerName: user?.displayName || user?.username || '当前用户',
         experimentDate: dayjs().format('YYYY-MM-DD'),
-        visibility: values.visibility,
         sourceType: recordMode === 'template' ? 'TEMPLATE' : 'MANUAL',
         templateVersionId: recordMode === 'template' ? values.templateVersionId : undefined,
         ...(relation ? { projectId: relation.projectId, stageId: relation.stageId, taskId: relation.taskId } : {}),
@@ -139,18 +131,14 @@ export function NewExperimentPage() {
         <Typography.Title level={2}>实验在线记录</Typography.Title>
         <Typography.Text type="secondary">在线创建 Word 或 Excel 实验记录，并关联项目、阶段与任务。</Typography.Text>
       </div>
-      <div className="upload-workspace-heading-actions"><Button onClick={() => navigate('/experiments/list')}>实验查看</Button></div>
+      <div className="upload-workspace-heading-actions"><Button type="primary" onClick={() => navigate('/experiments/list')}>实验查看</Button></div>
     </div>
     <div className="upload-workspace-grid">
-    <section className="upload-workspace-panel upload-workspace-panel-left eln-entry-main" aria-labelledby="new-experiment-title">
-      <div className="upload-workspace-section-title" id="new-experiment-title">基础信息</div>
+    <section className="upload-workspace-panel upload-workspace-panel-left eln-entry-main" aria-label="实验记录信息">
       <Form form={form} layout="vertical" className="upload-workspace-classification">
-        <div className="eln-entry-top-grid">
-          <Form.Item name="title" label="文件名称" rules={[{ required: true, whitespace: true, message: '请输入文件名称' }]}>
-            <Input placeholder="请输入文件名称" />
-          </Form.Item>
-          <Form.Item name="visibility" label="权限设置"><Select options={visibilityOptions} /></Form.Item>
-        </div>
+        <Form.Item name="title" label="文件名称" rules={[{ required: true, whitespace: true, message: '请输入文件名称' }]}>
+          <Input placeholder="请输入文件名称" />
+        </Form.Item>
         <Form.Item label="关联项目 / 阶段 / 任务">
           <ProjectRelationPicker value={relations} onChange={setRelations} multiple={false} />
         </Form.Item>

@@ -10,6 +10,9 @@ export function App() {
   useEffect(() => {
     // Serve Unicode subsets locally without blocking the usable system-font UI.
     void import('@/styles/fonts.css').catch(() => undefined);
+    // The reference layout only refines mounted pages; defer it so the startup
+    // skeleton and login screen do not pay for it in the critical CSS bundle.
+    void import('@/styles/reference-layout.css').catch(() => undefined);
   }, []);
 
   return (

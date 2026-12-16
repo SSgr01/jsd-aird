@@ -327,7 +327,7 @@ public class MonthlyStocktakeService {
         var header = lockHeader(id);
         if (!"OPEN".equals(header.status())) throw conflict("盘点单已关闭");
         if (!editable(header)) throw conflict("盘点单已提交审核，暂不可修改实盘数");
-        confirmLine(id, lineNo, actualKg);
+        confirmLine(header, lineNo, actualKg);
         return get(id);
     }
 
@@ -343,23 +343,38 @@ public class MonthlyStocktakeService {
             if (line == null || !seen.add(line.lineNo())) throw invalid("确认行号重复或无效");
             validateActualKg(line.actualKg());
         }
-        for (var line : lines) confirmLine(id, line.lineNo(), line.actualKg());
+        for (var line : lines) confirmLine(header, line.lineNo(), line.actualKg());
         return get(id);
     }
 
-    private void confirmLine(UUID id, int lineNo, BigDecimal actualKg) {
+    private void confirmLine(Header header, int lineNo, BigDecimal actualKg) {
         validateActualKg(actualKg);
         var actor = ActorContext.required();
         var rows = jdbc.query("SELECT id,product_id,batch_no,storage_location,snapshot_kg,confirmed_at FROM mfg.inventory_stocktake_line WHERE stocktake_id=? AND line_no=? FOR UPDATE",
                 (rs, n) -> new Object[] {rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
-                        rs.getString(3), rs.getString(4), rs.getBigDecimal(5), rs.getTimestamp(6)}, id, lineNo);
+                        rs.getString(3), rs.getString(4), rs.getBigDecimal(5), rs.getTimestamp(6)}, header.id(), lineNo);
         if (rows.isEmpty()) throw new ApiException(ApiErrorCode.NOT_FOUND, "盘点行不存在");
         var row = rows.getFirst();
         if (row[5] != null) throw conflict("该行已经确认");
+        var difference = actualKg.subtract((BigDecimal) row[4]);
+        var lineId = (UUID) row[0];
+        var transactionId = moveDifference(header, lineId, lineNo, (UUID) row[1],
+                (String) row[2], (String) row[3], difference);
         jdbc.update("""
-                UPDATE mfg.inventory_stocktake_line SET actual_kg=?,confirmed_by=?,confirmed_at=now()
+                UPDATE mfg.inventory_stocktake_line SET actual_kg=?,adjustment_kg=?,transaction_id=?,confirmed_by=?,confirmed_at=now()
                 WHERE id=? AND confirmed_at IS NULL
-                """, actualKg, actor.userId(), row[0]);
+                """, actualKg, difference, transactionId, actor.userId(), lineId);
+    }
+
+    private UUID moveDifference(Header header, UUID lineId, int lineNo, UUID productId,
+                                String batchNo, String storageLocation, BigDecimal difference) {
+        if (difference.signum() == 0) return null;
+        var movement = new Movement(productId, header.scope(),
+                difference.signum() > 0 ? Direction.INBOUND : Direction.OUTBOUND,
+                "STOCKTAKE", difference.abs(), java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")),
+                header.documentNo() + "-" + lineNo, "STOCKTAKE", lineId,
+                "月度盘点差额", null, batchNo, storageLocation, difference.abs(), "KG");
+        return inventory.move(movement, "STOCKTAKE:" + lineId, true).id();
     }
 
     private static void validateActualKg(BigDecimal actualKg) {
@@ -392,15 +407,8 @@ public class MonthlyStocktakeService {
         for (var line : detail.lines()) {
             if (line.adjustmentKg() != null) continue;
             var difference = line.actualKg().subtract(line.snapshotKg());
-            UUID transactionId = null;
-            if (difference.signum() != 0) {
-                var movement = new Movement(line.productId(), header.scope(),
-                        difference.signum() > 0 ? Direction.INBOUND : Direction.OUTBOUND,
-                        "STOCKTAKE", difference.abs(), java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")),
-                        header.documentNo() + "-" + line.lineNo(), "STOCKTAKE", line.id(),
-                        "月度盘点差额", null, line.batchNo(), line.storageLocation(), difference.abs(), "KG");
-                transactionId = inventory.move(movement, "STOCKTAKE:" + line.id(), true).id();
-            }
+            UUID transactionId = moveDifference(header, line.id(), line.lineNo(), line.productId(),
+                    line.batchNo(), line.storageLocation(), difference);
             jdbc.update("UPDATE mfg.inventory_stocktake_line SET adjustment_kg=?,transaction_id=? WHERE id=? AND adjustment_kg IS NULL",
                     difference, transactionId, line.id());
         }

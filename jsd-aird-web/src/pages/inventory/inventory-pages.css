@@ -28,6 +28,117 @@
 .inventory-page.pm-unified-list-page .inventory-table-card .ant-table-wrapper {
   border-top: 1px solid var(--app-border);
 }
+.app-shell .inventory-page.pm-unified-list-page .inventory-filters {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-filters > .ant-input-search {
+  border-color: var(--app-border);
+  background: var(--app-surface);
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-filters .ant-input-search .ant-input-affix-wrapper {
+  border-color: var(--app-border);
+  background: var(--app-surface);
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-filters > .ant-input-search:focus-within {
+  border-color: var(--app-focus-border);
+  background: var(--app-surface);
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-filters .ant-input-search .ant-input-affix-wrapper:focus-within {
+  border-color: var(--app-focus-border);
+  background: var(--app-surface);
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-filters .ant-select-outlined .ant-select-selector {
+  border-color: var(--app-border);
+  background: var(--app-surface);
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-filters .ant-select-outlined:hover .ant-select-selector {
+  border-color: var(--app-border-strong);
+  background: var(--app-surface);
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-filters .ant-select-outlined.ant-select-focused .ant-select-selector {
+  border-color: var(--app-focus-border);
+  background: var(--app-surface);
+}
+.app-shell .inventory-page.pm-unified-list-page .ant-table-wrapper .ant-table .ant-table-thead > tr > th {
+  background: var(--app-surface-subtle);
+}
+.app-shell .inventory-page.pm-unified-list-page .ant-table-wrapper .ant-table .ant-table-tbody > tr > td {
+  background: var(--app-surface);
+}
+.app-shell .inventory-page.pm-unified-list-page .ant-table-wrapper .ant-table .ant-table-tbody > tr:hover > td {
+  background: color-mix(in srgb, var(--app-primary) 3%, var(--app-surface));
+}
+.inventory-query-page .inventory-query-toolbar {
+  margin: 0;
+}
+.inventory-query-page .inventory-summary {
+  margin: 0;
+}
+.app-shell .inventory-query-page .inventory-summary.list-summary-strip {
+  margin-inline: 0 !important;
+  padding: 8px;
+  border: 1px solid var(--app-border-strong);
+  border-radius: 8px;
+  background: var(--app-surface);
+}
+.app-shell .inventory-query-page .inventory-summary.list-summary-strip > .ant-col {
+  border-inline-end-color: var(--app-border-strong);
+}
+.inventory-page.pm-unified-list-page.inventory-query-page .inventory-table-card {
+  border-radius: 8px;
+  box-shadow: none;
+}
+.inventory-page.pm-unified-list-page.inventory-query-page .inventory-table-card .inventory-filters {
+  gap: 8px;
+  padding: 16px;
+}
+.inventory-query-page .inventory-filters > .ant-input-search {
+  width: 320px;
+  min-width: 200px;
+  max-width: 320px;
+  flex: 0 1 320px;
+}
+.inventory-query-page .inventory-filters > .ant-select {
+  width: 180px;
+  min-width: 150px;
+  max-width: 220px;
+  flex: 0 1 180px;
+}
+.inventory-query-page .inventory-lot-filters > .ant-select:first-child {
+  width: 260px;
+  min-width: 180px;
+  max-width: 300px;
+  flex: 0 1 260px;
+}
+.inventory-query-page .inventory-lot-filters > .inventory-lot-date {
+  width: 280px;
+  min-width: 240px;
+  max-width: 320px;
+  flex: 0 1 280px;
+}
+.inventory-query-page .inventory-table-card .ant-table-container {
+  border-radius: 0;
+}
+.inventory-page.pm-unified-list-page .ant-table-content {
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  max-height: none;
+  overscroll-behavior-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--app-scrollbar) transparent;
+}
+.inventory-query-page .inventory-table-card .ant-table-thead > tr > th {
+  background: #f3f0fa;
+  color: var(--app-text);
+  font-weight: 600;
+  border-bottom: 1px solid var(--app-border);
+}
+.inventory-query-page .inventory-table-card .ant-pagination {
+  margin: 16px;
+}
 .inventory-heading {
   display: flex;
   align-items: flex-start;
@@ -125,6 +236,12 @@
   max-width: 180px;
   flex: 0 1 180px;
 }
+.app-shell .inventory-page .inventory-lot-filters > .ant-btn[aria-label="筛选"] {
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  flex: 0 0 auto;
+}
 .inventory-page .inventory-lot-filters > .ant-select:first-child {
   width: 280px;
   min-width: 220px;
@@ -143,6 +260,50 @@
   padding: 0 14px;
   max-width: none;
 }
+.inventory-filters > .ant-btn[aria-label="筛选"] {
+  width: auto;
+  min-width: 0;
+}
+body .inventory-filter-popover .ant-popover-inner { padding: 16px; }
+body .inventory-filter-popover-content {
+  display: grid;
+  width: min(360px, calc(100vw - 64px));
+  gap: 14px;
+}
+body .inventory-filter-field { display: grid; min-width: 0; gap: 6px; color: var(--app-text-secondary); font-size: 12px; }
+body .inventory-filter-field > :is(.ant-select, .ant-picker) { width: 100% !important; }
+body .inventory-filter-popover-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.inventory-filter-selected {
+  display: flex;
+  width: 100%;
+  flex: 1 1 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--app-text-secondary);
+  font-size: 12px;
+}
+.inventory-filters > .inventory-filter-selected {
+  order: 10;
+  width: 100%;
+  height: auto;
+  min-height: 26px;
+  min-width: 0;
+  max-width: none;
+  flex: 1 1 100%;
+}
+.inventory-filter-chip {
+  display: inline-flex;
+  min-height: 26px;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--app-border);
+  border-radius: 4px;
+  background: var(--app-surface);
+  color: var(--app-text);
+}
+.inventory-filter-chip button { padding: 0; border: 0; background: transparent; color: var(--app-text-secondary); cursor: pointer; }
 .inventory-filters .ant-input-search,
 .inventory-filters .ant-select {
   width: auto;
@@ -275,6 +436,14 @@
   flex-wrap: wrap;
   gap: 10px;
   margin: 10px 0;
+}
+
+.app-shell .app-content > .shipment-detail-page > .inventory-heading {
+  display: none;
+}
+.shipment-detail-page .shipment-sheet-actions {
+  justify-content: flex-end;
+  margin-top: 0;
 }
 
 .shipment-sheet-pagination {

@@ -1,5 +1,4 @@
 import { RowActions } from '@/components/list-controls/RowActions';
-import { DesktopListFilters } from '@/components/list-controls/DesktopListFilters';
 import { ListEmptyState } from '@/components/list-controls/ListEmptyState';
 import { FormModal } from '@/components/form-dialog/FormModal';
 import { useRequestGuard } from '@/services/query/use-request-guard';
@@ -19,6 +18,7 @@ import type { ProjectRelationTarget } from '@/services/project/project-resource-
 import { projectResourceApi } from '@/services/project/project-resource-api';
 import { spectrumApi, type SpectrumCategory, type SpectrumChart } from '@/services/spectrum';
 import { SpectrumChartEditor } from './SpectrumChartEditor';
+import './spectrum-view.css';
 
 const formatSize = (size: number) => size < 1024 * 1024 ? `${Math.ceil(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
 
@@ -164,18 +164,26 @@ export function SpectrumViewPage() {
     setPage((current) => ({ ...current, current: 1 }));
   };
 
-  return <div className="business-page spectrum-view-page">
+  return <div className="business-page spectrum-view-page pm-unified-list-page">
     <div className="page-heading">
       <div><Typography.Title level={2}>图谱查看</Typography.Title><Typography.Text type="secondary">按图谱类型查看和筛选数据。</Typography.Text></div>
-      {permissions.includes('spectrum.upload.create') && <Button type="primary" icon={<UploadOutlined />} onClick={() => navigate('/spectrum/upload')}>上传图谱</Button>}
+      <div className="pm-page-actions">
+        {selectedChartIds.length > 0 && <div className="spectrum-bulk-actions">
+          <span className="pm-selected">已选 {selectedChartIds.length} 项</span>
+          <Button type="link" size="small" onClick={() => setSelectedChartIds([])}>清除已选</Button>
+          {permissions.includes('ai.use') && <Button icon={<MessageOutlined />} disabled={selectedChartIds.length > 12} href={`/agent/?spectrum=${encodeURIComponent(selectedChartIds.join(','))}`} target="_blank" rel="noopener">分析所选</Button>}
+          {can('export') && <Button icon={<DownloadOutlined />} onClick={() => void exportCharts(selectedChartIds)}>导出</Button>}
+        </div>}
+        {permissions.includes('spectrum.upload.create') && <Button type="primary" icon={<UploadOutlined />} onClick={() => navigate('/spectrum/upload')}>上传图谱</Button>}
+      </div>
     </div>
-    <CategoryCardGrid variant="compact" categories={cards} activeId={categoryId}
+    <CategoryCardGrid variant="compact" categories={cards} activeId={categoryId} countLabel="张图谱"
       onSelect={(id) => { setCategoryId(id); setPage((value) => ({ ...value, current: 1 })); }}
       onCreate={canCategory('create') ? () => setEditor({ mode: 'NEW' }) : undefined}
       onRename={canCategory('update') ? (item) => setEditor({ mode: 'EDIT', item: categories.find((candidate) => candidate.id === item.id) }) : undefined}
       onDelete={canCategory('delete') ? (item) => { const category = categories.find((candidate) => candidate.id === item.id); if (category?.allowedActions?.includes('DELETE')) { setReplacementCategoryId(undefined); setDeleteItem(category); } } : undefined} />
-    <CatalogListPanel title="图谱列表" count={page.total}
-      filters={<DesktopListFilters responsive labels={["图谱状态"]} advancedAfter={2}><Space wrap><Input allowClear prefix={<SearchOutlined />} placeholder="搜索图谱名称、样品或批号" value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage((value) => ({ ...value, current: 1 })); }} /><Select allowClear placeholder="全部状态" value={status} onChange={(value) => { setStatus(value); setPage((value) => ({ ...value, current: 1 })); }} options={[{ value: 'READY', label: '可分析' }, { value: 'DELETED', label: '已删除' }]} /><Button icon={<RedoOutlined />} onClick={resetFilters}>重置</Button>{permissions.includes('ai.use') && <Button icon={<MessageOutlined />} disabled={!selectedChartIds.length || selectedChartIds.length > 12} href={`/agent/?spectrum=${encodeURIComponent(selectedChartIds.join(','))}`} target="_blank" rel="noopener">分析所选 ({selectedChartIds.length})</Button>}{can('export') && <Button icon={<DownloadOutlined />} disabled={!selectedChartIds.length} onClick={() => void exportCharts(selectedChartIds)}>导出所选 ({selectedChartIds.length})</Button>}</Space></DesktopListFilters>}
+    <CatalogListPanel title="图谱列表" count={page.total} showSummary={false}
+      filters={<div className="spectrum-filter-toolbar"><Input allowClear prefix={<SearchOutlined />} placeholder="搜索图谱名称、样品或批号" value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage((value) => ({ ...value, current: 1 })); }} /><Select aria-label="图谱状态" allowClear placeholder="全部状态" value={status} onChange={(value) => { setStatus(value); setPage((value) => ({ ...value, current: 1 })); }} options={[{ value: 'READY', label: '可分析' }, { value: 'DELETED', label: '已删除' }]} /><Button icon={<RedoOutlined />} onClick={resetFilters}>重置</Button></div>}
       loading={loading}>
       <Table<SpectrumChart> className="catalog-spectrum-table" rowKey="id" dataSource={items} rowSelection={{ selectedRowKeys: selectedChartIds, onChange: (keys) => setSelectedChartIds(keys.map(String)) }} scroll={{ x: 1580 }} pagination={{ current: page.current, pageSize: page.pageSize, total: page.total, showSizeChanger: true, onChange: (current, pageSize) => setPage({ current, pageSize, total: page.total }) }} locale={{ emptyText: <ListEmptyState filtered={Boolean(keyword || status || (categoryId && categoryId !== 'ALL'))} onReset={resetFilters} description={keyword || status ? '没有符合筛选条件的图谱' : '当前分类暂无图谱'} /> }} columns={[
         { title: '图谱', dataIndex: 'title', width: 280, ellipsis: true, render: (value: string, record) => <Space><LineChartOutlined /><span><Typography.Text strong ellipsis={{ tooltip: value }}>{value}</Typography.Text><br /><Typography.Text type="secondary">{record.originalName}</Typography.Text></span></Space> },

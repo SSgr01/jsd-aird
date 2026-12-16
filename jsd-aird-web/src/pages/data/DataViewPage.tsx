@@ -1,5 +1,4 @@
 import { DesktopListFilters } from '@/components/list-controls/DesktopListFilters';
-import { InlineNotice } from '@/components/inline-notice/InlineNotice';
 import { RowActions } from '@/components/list-controls/RowActions';
 import { ListEmptyState } from '@/components/list-controls/ListEmptyState';
 import { StatusTag } from '@/components/status/StatusTag';
@@ -27,6 +26,7 @@ import { dataApi, type DataCategory, type DataSourceFile } from '@/services/data
 import { dataParseProgress } from '@/services/data/data-progress';
 import { getProjects } from '@/services/project/project-api';
 import { projectResourceApi, type ProjectRelationTarget } from '@/services/project/project-resource-api';
+import './data-view.css';
 
 const statusLabels: Record<string, [string, string]> = {
   CREATED: ['待处理', 'default'], QUEUED: ['上传中', 'processing'], PARSING: ['解析中', 'blue'],
@@ -139,18 +139,19 @@ export function DataViewPage() {
     finally { setSaving(false); }
   };
 
-  return <div className="business-page">
+  return <div className="business-page data-view-page pm-unified-list-page">
     <div className="page-heading">
       <div><Typography.Title level={2}>数据中心</Typography.Title><Typography.Text type="secondary">查看数据中心导入文件及确认状态。</Typography.Text></div>
-      {canUpload && <Button type="primary" icon={<UploadOutlined />} onClick={() => navigate('/data/upload')}>数据上传</Button>}
+      <div className="pm-page-actions">
+        {canUpload && <Button type="primary" icon={<UploadOutlined />} onClick={() => navigate('/data/upload')}>数据上传</Button>}
+      </div>
     </div>
-    <CategoryCardGrid variant="compact" categories={cards} activeId={categoryId}
+    <CategoryCardGrid variant="compact" categories={cards} activeId={categoryId} countLabel="个文件"
       onSelect={(id) => { setCategoryId(id); setPage((value) => ({ ...value, current: 1 })); }}
       onCreate={canCategoryCreate ? () => setEditor({ mode: 'NEW' }) : undefined}
       onRename={canCategoryUpdate ? (item) => setEditor({ mode: 'EDIT', item: categories.find((candidate) => candidate.id === item.id) }) : undefined}
       onDelete={canCategoryDelete ? (item) => { const category = categories.find((candidate) => candidate.id === item.id); if (category?.allowedActions?.includes('DELETE')) setDeleteItem(category); } : undefined} />
-    <InlineNotice>处理完成后需确认数据、提交审核，通过后发布。可在“审核与版本记录”查看版本和审核意见。</InlineNotice>
-    <CatalogListPanel title="来源文件" count={page.total}
+    <CatalogListPanel title="来源文件" count={page.total} showSummary={false}
       feedback={listQuery.data !== undefined ? <ListQueryFeedback query={listQuery} /> : undefined}
       filters={<DesktopListFilters responsive labels={["所属项目","文件状态"]} advancedAfter={2}><Space wrap><Input allowClear prefix={<SearchOutlined />} placeholder="搜索来源文件名" value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage((value) => ({ ...value, current: 1 })); }} /><Select allowClear showSearch optionFilterProp="label" popupMatchSelectWidth={false} classNames={{ popup: { root: 'project-relation-picker-dropdown' } }} placeholder="全部项目" value={projectId} onChange={(value) => { setProjectId(value); setPage((current) => ({ ...current, current: 1 })); }} options={projects.map((project) => ({ value: project.id, label: `${project.projectCode} · ${project.name}` }))} /><Select allowClear placeholder="全部状态" value={status} onChange={(value) => { setStatus(value); setPage((value) => ({ ...value, current: 1 })); }} options={[{ label: '审核发布状态', options: ['DRAFT', 'CONFIRMED', 'PENDING_REVIEW', 'RETURNED', 'APPROVED', 'PUBLISHED', 'DISABLED'].map((value) => ({ value: `PUB_${value}`, label: formalStatusLabels[value]?.[0] || value })) }, { label: '文件处理状态', options: Object.entries(statusLabels).map(([value, item]) => ({ value, label: item[0] })) }]} /><Button icon={<RedoOutlined />} onClick={resetFilters}>重置</Button></Space></DesktopListFilters>}
       loading={loading} error={listQuery.isError && !listQuery.data ? (listQuery.error instanceof Error ? listQuery.error.message : '请稍后重试') : undefined} onRetry={() => void load()}>

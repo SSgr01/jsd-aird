@@ -4,6 +4,60 @@
   overflow: hidden;
 }
 
+.app-shell .production-order-page .production-order-list-surface {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-card);
+  background: var(--app-surface);
+  box-shadow: var(--app-shadow);
+}
+
+.app-shell .production-order-page .production-order-list-surface > .desktop-list-filters {
+  width: 100%;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.app-shell .production-order-page .production-order-list-surface .list-filter-search {
+  width: min(480px, 100%);
+  flex: 0 1 480px;
+}
+
+.app-shell .production-order-page .production-order-list-surface .list-filter-search > .ant-input-affix-wrapper {
+  width: 100%;
+  border-color: var(--app-border);
+  background: var(--app-surface);
+}
+
+.app-shell .production-order-page .production-order-list-surface .list-filter-search > .ant-input-affix-wrapper:focus-within {
+  border-color: var(--app-focus-border);
+  background: var(--app-surface);
+}
+
+.app-shell .production-order-page .production-order-card-view { padding: 16px; }
+.app-shell .production-order-page .production-order-table-card { border: 0; border-radius: 0; box-shadow: none; }
+.app-shell .production-order-page .production-order-table-card .ant-table-wrapper { overflow: visible; }
+.app-shell .production-order-page .production-order-table-card .ant-table-wrapper :is(.ant-table, .ant-table-container),
+.app-shell .production-order-page .production-order-table-card .ant-table-thead > tr > th {
+  border-radius: 0;
+}
+.app-shell .production-order-page .production-order-table-card .ant-table-content {
+  max-height: none;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  overscroll-behavior-y: auto;
+}
+.app-shell .production-order-page .production-order-table-card .ant-table-wrapper .ant-table .ant-table-thead > tr > th {
+  background: var(--app-surface-subtle);
+}
+.app-shell .production-order-page .production-order-table-card .ant-table-tbody > tr > td {
+  background: var(--app-surface);
+}
+.app-shell .production-order-page .production-order-table-card .ant-table-tbody > tr:hover > td {
+  background: color-mix(in srgb, var(--app-primary) 3%, var(--app-surface));
+}
+
 .production-order-page .page-heading {
   min-width: 0;
   flex-wrap: nowrap;

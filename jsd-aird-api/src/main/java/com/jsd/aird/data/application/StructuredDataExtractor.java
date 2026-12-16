@@ -465,6 +465,7 @@ final class StructuredDataExtractor {
                     projection.path("recordAxis").asText(""),
                     projection.path("itemAxis").asText(""),
                     labelRange.get(), valueRange.get(), unitRange.orElse(null),
+                    parseRange(projection.path("materialNameRange").asText("")).orElse(null),
                     projection.path("labelSemantic").asText("DYNAMIC_VALUE"),
                     projection.path("valueSemantic").asText("DYNAMIC_VALUE")));
         }
@@ -485,8 +486,9 @@ final class StructuredDataExtractor {
                 var labelRow = projection.labelRange().startRow() + ("ROW".equals(projection.itemAxis()) ? offset : 0);
                 var labelColumn = projection.labelRange().startColumn() + ("COLUMN".equals(projection.itemAxis()) ? offset : 0);
                 var label = value(sheet.rows(), labelRow, labelColumn);
-                if (label.isBlank() && !projectionItemHasValues(sheet, projection, offset)) continue;
-                var displayLabel=label.isBlank()?"未填写物料编码":label;
+                var materialName = projectedMaterialName(sheet, projection, offset);
+                if (label.isBlank() && materialName.isBlank() && !projectionItemHasValues(sheet, projection, offset)) continue;
+                var displayLabel = !materialName.isBlank() ? materialName : label.isBlank() ? "未填写物料编码" : label;
                 var unitCell = projectionUnitCell(projection, offset);
                 var rawUnit = unitCell == null ? "" : value(sheet.rows(), unitCell.row(), unitCell.column());
                 var standardUnit = rawUnit.isBlank() && "FORMULA".equals(projection.domain()) && "ACTUAL_QTY".equals(projection.valueSemantic()) ? "g" : rawUnit;
@@ -519,6 +521,7 @@ final class StructuredDataExtractor {
                 detail.set("itemLabelField", objectMapper.createObjectNode()
                         .put("domain", projection.domain()).put("field", projection.labelSemantic()));
                 detail.set("labelSource", cellMetadata(sheet, labelRow, labelColumn));
+                attachMaterialName(detail, sheet, projection, offset, label, materialName);
                 if (unitCell != null) {
                     detail.set("unitSource", cellMetadata(sheet, unitCell.row(), unitCell.column()));
                 }
@@ -556,7 +559,8 @@ final class StructuredDataExtractor {
                 var labelRow = projection.labelRange().startRow() + ("ROW".equals(projection.itemAxis()) ? offset : 0);
                 var labelColumn = projection.labelRange().startColumn() + ("COLUMN".equals(projection.itemAxis()) ? offset : 0);
                 var label = value(sheet.rows(), labelRow, labelColumn);
-                if (label.isBlank() && !projectionItemHasValues(sheet, projection, offset)) continue;
+                var materialName = projectedMaterialName(sheet, projection, offset);
+                if (label.isBlank() && materialName.isBlank() && !projectionItemHasValues(sheet, projection, offset)) continue;
                 var unitCell = projectionUnitCell(projection, offset);
                 var rawUnit = unitCell == null ? "" : value(sheet.rows(), unitCell.row(), unitCell.column());
                 var valueRow = "ROW".equals(projection.itemAxis())
@@ -589,6 +593,7 @@ final class StructuredDataExtractor {
                 cell.set("itemLabelField", objectMapper.createObjectNode()
                         .put("domain", projection.domain()).put("field", projection.labelSemantic()));
                 cell.set("labelSource", cellMetadata(sheet, labelRow, labelColumn));
+                attachMaterialName(cell, sheet, projection, offset, label, materialName);
                 if (unitCell != null) {
                     cell.set("unitSource", cellMetadata(sheet, unitCell.row(), unitCell.column()));
                 }
@@ -597,6 +602,19 @@ final class StructuredDataExtractor {
             }
         }
         return emitted;
+    }
+
+    private String projectedMaterialName(TemplateDataImportFacade.ParsedSheet sheet, ListProjection projection, int offset) {
+        var range = projection.materialNameRange();
+        return range == null ? "" : value(sheet.rows(), range.startRow() + offset, range.startColumn());
+    }
+
+    private void attachMaterialName(ObjectNode cell, TemplateDataImportFacade.ParsedSheet sheet, ListProjection projection,
+                                    int offset, String code, String name) {
+        var range = projection.materialNameRange();
+        if (range == null) return;
+        cell.put("materialCode", code).put("materialName", name);
+        cell.set("materialNameSource", cellMetadata(sheet, range.startRow() + offset, range.startColumn()));
     }
 
     private Cell projectionUnitCell(ListProjection projection, int itemOffset) {
@@ -961,7 +979,7 @@ final class StructuredDataExtractor {
 
     private record ListProjection(String id, String domain, String componentId, String parentBindingId,
                                   String recordAxis, String itemAxis, Range labelRange, Range valueRange,
-                                  Range unitRange, String labelSemantic, String valueSemantic) {}
+                                  Range unitRange, Range materialNameRange, String labelSemantic, String valueSemantic) {}
 
     private record Range(int startRow, int endRow, int startColumn, int endColumn) {
         boolean contains(int row, int column) {

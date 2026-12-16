@@ -38,7 +38,7 @@ export function workbookOperationBlock(command: { id: string; params?: object },
   });
   for (const projection of context.instance?.execution?.listProjections ?? []) {
     const parent = mappings.find(binding => binding.bindingId === projection.parentBindingId || projection.componentId && binding.componentId === projection.componentId);
-    for (const value of [projection.labelRange, projection.valueRange, projection.unitRange]) {
+    for (const value of [projection.labelRange, projection.materialNameRange, projection.valueRange, projection.unitRange]) {
       const range = value && a1Rect(value);
       if (range && parent) areas.push({ sheetId: text(parent.locator.sheetId), range, bindingId: `projection:${projection.listProjectionId}`, label: false });
     }

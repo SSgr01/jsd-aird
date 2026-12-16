@@ -5,6 +5,7 @@ import java.util.UUID;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jsd.aird.ops.application.port.AsyncJobHandler;
+import com.jsd.aird.shared.resource.ResourceFailures;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -57,6 +58,12 @@ public class KnowledgeIndexJobHandler implements AsyncJobHandler {
                 uuid(payload, "versionId"), reviewRevisionId, payload.path("lockVersion").asInt(),
                 payload.path("authorizeAi").asBoolean(false));
         return objectMapper.createObjectNode().put("status", "PUBLISHED");
+    }
+
+    @Override
+    public boolean isRetryable(Exception exception) {
+        return !(exception instanceof BlockAwareChunker.ChunkLimitException)
+                && !ResourceFailures.isProgramLimitExceeded(exception);
     }
 
     @Override

@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -78,6 +79,13 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
     public View status(UUID document, UUID version, int page, Languages languages) {
         var actor = ActorContext.required();
         return status(new Source(actor.organizationId(), actor.userId(), document, version, page, languages));
+    }
+
+    public List<Integer> completedPages(UUID document, UUID version, Languages languages) {
+        var actor = ActorContext.required();
+        var source = new Source(actor.organizationId(), actor.userId(), document, version, 1, languages);
+        requireTranslatable(source);
+        return jobs.findSucceededJobPages(source.organization(), JOB, documentPrefix(source));
     }
 
     View status(Source source) {

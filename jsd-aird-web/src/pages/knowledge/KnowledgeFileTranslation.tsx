@@ -12,6 +12,7 @@ import { defaultLanguages } from '@/services/knowledge/pdf-translation-api';
 import type { ApiResponse } from '@/types/api';
 
 import { KnowledgeTranslationActions, TranslationLanguageField, TranslationOptions, languageName, translationViewLabels } from './KnowledgeTranslationToolbar';
+import { KnowledgeTranslationSummary } from './KnowledgeTranslationStates';
 
 type TranslationState = { status: string; progress: number };
 export function KnowledgeFileTranslation({ documentId, version }: { documentId: string; version: KnowledgeVersion }) {
@@ -120,6 +121,7 @@ export function KnowledgeFileTranslation({ documentId, version }: { documentId: 
       download={ready && <Tooltip title={downloadLabel}><Button size="small" type="text" icon={<DownloadOutlined />}
         aria-label={downloadLabel} onClick={downloadSelected} /></Tooltip>} />;
   return <section className="knowledge-translation-view" aria-label="文件翻译">
+    <KnowledgeTranslationSummary versionId={version.id} activity={`${refresh}:${state?.status ?? ''}`} />
     {state?.status === 'UNAVAILABLE' && <Alert type="info" message="文件翻译服务尚未配置" />}
     {state?.status === 'FAILED' && <Alert type="error" message="译文生成失败" />}
     {error && <Alert type="error" message={error} action={<Button onClick={() => setRefresh(value => value + 1)}>重试</Button>} />}

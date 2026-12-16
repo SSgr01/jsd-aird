@@ -610,8 +610,9 @@ export function ExperimentWorkspacePage({
       ? presentationSnapshot
       : (editModel.documentSnapshot ?? snapshot);
   const fullSource = editModel.documentSnapshot ?? snapshot;
-  const currentInstance = useMemo(() => readWorkbookInstance(fullSource ?? {}) ?? resolveInstanceDefinition(fullSource ?? {}, templateReview?.templateInstance)
-    ?? labWorkbookInstance(fullSource ?? {}), [fullSource, templateReview?.templateInstance]);
+  const currentInstance = useMemo(() => labWorkbookInstance(fullSource ?? {},
+    readWorkbookInstance(fullSource ?? {}) ?? resolveInstanceDefinition(fullSource ?? {}, templateReview?.templateInstance)),
+  [fullSource, templateReview?.templateInstance]);
   const displayBindings = useMemo(() => {
     if (!currentInstance || view !== 'preview' || !presentationSnapshot) return undefined;
     return [...currentInstance.mapping, ...projectionFieldViews(currentInstance.execution?.listProjections ?? [], currentInstance.model, currentInstance.mapping).map(v => v.binding)]

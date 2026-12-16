@@ -38,12 +38,14 @@ export function TranslationLanguageField({ label, value, onChange }: {
     onChange={onChange} /></label>;
 }
 
-export function KnowledgeTranslationActions({ action, options, download }: {
+export function KnowledgeTranslationActions({ navigation, action, options, download }: {
+  navigation?: ReactNode;
   action: ReactNode;
   options: ReactNode;
   download?: ReactNode;
 }) {
   return <div className="knowledge-translation-actions" role="group" aria-label="翻译操作">
+    {navigation}
     {action}
     {options}
     {download}

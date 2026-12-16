@@ -280,7 +280,7 @@ public final class WorkbookStructure {
             int stride=Math.max(size,parent.path("recordStride").asInt(1));
             if(rows ? col==value[1]&&(row-value[0])%stride==0 : row==value[0]&&(col-value[1])%stride==0)return true;
         }
-        for(var p:instance.path("execution").path("listProjections"))if(projectionSheet(instance,p).equals(sid))for(var key:List.of("labelRange","valueRange","unitRange"))if(contains(range(p.path(key).asText()),row,col))return true;
+        for(var p:instance.path("execution").path("listProjections"))if(projectionSheet(instance,p).equals(sid))for(var key:List.of("labelRange","materialNameRange","valueRange","unitRange"))if(contains(range(p.path(key).asText()),row,col))return true;
         for(var region:instance.path("model").path("staticRegions"))if(region.path("sheetId").asText().equals(sid)&&contains(range(region.path("address").asText()),row,col))return true;
         return false;
     }

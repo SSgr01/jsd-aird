@@ -54,7 +54,7 @@ public final class BlockAwareChunker {
             if (searchable.isEmpty()) continue;
             var parentKey = stableKey("parent", documentTitle, section.getKey(), parentOrdinal++);
             var fullContext = sectionContext(documentTitle, section.getKey(), section.getValue());
-            drafts.add(draft(parentKey, null, "PARENT", documentTitle, section.getKey(), fullContext,
+            drafts.add(draft(drafts.size(), parentKey, null, "PARENT", documentTitle, section.getKey(), fullContext,
                     section.getValue(), List.of(), null));
             var tableGroups = new LinkedHashMap<String, List<Piece>>();
             var prose = new ArrayList<Piece>();
@@ -66,13 +66,13 @@ public final class BlockAwareChunker {
             var contextTokens = estimateTokens(childPrefix(documentTitle, section.getKey(), prose));
             for (var batch : aggregate(prose, contextTokens)) {
                 var content = childContent(documentTitle, section.getKey(), batch);
-                drafts.add(draft(stableKey("child", documentTitle, section.getKey(), childOrdinal++), parentKey,
+                drafts.add(draft(drafts.size(), stableKey("child", documentTitle, section.getKey(), childOrdinal++), parentKey,
                         "CHILD", documentTitle, section.getKey(), content, batch, relations(batch), primary(batch)));
             }
             for (var table : tableGroups.values()) {
                 for (var batch : tableBatches(documentTitle, section.getKey(), table)) {
                     var content = childContent(documentTitle, section.getKey(), batch);
-                    drafts.add(draft(stableKey("child", documentTitle, section.getKey(), childOrdinal++), parentKey,
+                    drafts.add(draft(drafts.size(), stableKey("child", documentTitle, section.getKey(), childOrdinal++), parentKey,
                             "CHILD", documentTitle, section.getKey(), content, batch, relations(batch), primary(batch)));
                 }
             }
@@ -176,7 +176,10 @@ public final class BlockAwareChunker {
                 current = overlap(current);
                 currentTokens = current.stream().mapToInt(value -> estimateTokens(value.text())).sum();
                 hasNewContent = false;
-                if (discontinuous) { current.clear(); currentTokens = 0; }
+                if (discontinuous || contextTokens + currentTokens + tokens > HARD_LIMIT_TOKENS) {
+                    current.clear();
+                    currentTokens = 0;
+                }
             }
             current.add(piece);
             currentTokens += tokens;
@@ -216,7 +219,6 @@ public final class BlockAwareChunker {
         var tokenCount = prefixTokens;
         for (var row : normalized) {
             var rowTokens = estimateTokens(row.text());
-            enforceHardLimit(row.text(), row.nodeType());
             if (!current.isEmpty() && tokenCount + rowTokens > MAX_TOKENS) {
                 result.add(withTablePrefix(title, header, current));
                 current = new ArrayList<>();
@@ -271,7 +273,6 @@ public final class BlockAwareChunker {
         var tokens = estimateTokens(piece.text());
         if (tokens <= MAX_TOKENS) return List.of(piece);
         if ("codeBlock".equals(piece.nodeType()) || !hasSentenceBoundary(piece.text())) {
-            enforceHardLimit(piece.text(), piece.nodeType());
             return List.of(piece);
         }
         var result = new ArrayList<Piece>();
@@ -282,18 +283,17 @@ public final class BlockAwareChunker {
                 result.add(withText(piece, current.toString().strip()));
                 current.setLength(0);
             }
-            enforceHardLimit(sentence, piece.nodeType());
             current.append(sentence);
         }
         if (!current.isEmpty()) result.add(withText(piece, current.toString().strip()));
         return result;
     }
 
-    private void enforceHardLimit(String text, String type) {
-        var tokens = estimateTokens(text);
-        if (tokens > HARD_LIMIT_TOKENS) {
-            throw new ApiException(ApiErrorCode.VALIDATION_ERROR,
-                    "发布失败：" + type + " 单个结构块约 " + tokens + " Token，超过 8192 硬上限，请拆分后重试");
+    static final class ChunkLimitException extends ApiException {
+        ChunkLimitException(int chunkNo, int tokens, int bytes) {
+            super(ApiErrorCode.VALIDATION_ERROR,
+                    "发布失败：子分块（chunkNo=" + chunkNo + "，role=CHILD，contentBytes=" + bytes
+                            + "）含标题和表头约 " + tokens + " Token，超过 " + HARD_LIMIT_TOKENS + " 硬上限，请拆分后重试");
         }
     }
 
@@ -334,8 +334,12 @@ public final class BlockAwareChunker {
         return right.firstPage() - left.lastPage() <= 1;
     }
 
-    private ChunkDraft draft(String key, String parentKey, String role, String title, List<String> headingPath,
+    private ChunkDraft draft(int chunkNo, String key, String parentKey, String role, String title, List<String> headingPath,
                              String content, List<Piece> pieces, List<JsonNode> relations, JsonNode primary) {
+        int tokens = estimateTokens(content);
+        if ("CHILD".equals(role) && tokens > HARD_LIMIT_TOKENS) {
+            throw new ChunkLimitException(chunkNo, tokens, content.getBytes(StandardCharsets.UTF_8).length);
+        }
         var reviews = new LinkedHashSet<UUID>();
         var sources = new LinkedHashSet<UUID>();
         var anchors = new ArrayList<JsonNode>();
@@ -354,7 +358,7 @@ public final class BlockAwareChunker {
         if (primary != null && primary.has("page")) citationPage = primary.path("page").asInt();
         return new ChunkDraft(key, parentKey, role, title, headingPath, content, List.copyOf(reviews),
                 List.copyOf(sources), primary, List.copyOf(anchors), List.copyOf(relations), citationPage, lastPage,
-                String.join(",", types), estimateTokens(content));
+                String.join(",", types), tokens);
     }
 
     private String sectionContext(String title, List<String> path, List<Piece> pieces) {
@@ -363,7 +367,7 @@ public final class BlockAwareChunker {
 
     private String childContent(String title, List<String> path, List<Piece> pieces) {
         return childPrefix(title, path, pieces) + "\n\n" + pieces.stream().map(Piece::text)
-                .filter(StringUtils::hasText).reduce((left, right) -> left + "\n" + right).orElse("");
+                .filter(StringUtils::hasText).collect(java.util.stream.Collectors.joining("\n"));
     }
 
     private String childPrefix(String title, List<String> path, List<Piece> pieces) {

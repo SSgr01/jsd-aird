@@ -30,7 +30,10 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  flex-wrap: wrap;
 }
+.knowledge-translated-pages { width: 7em; max-width: 100%; margin-inline-end: 4px; }
+.knowledge-translation-result-actions { display: flex; align-items: center; flex-wrap: wrap; }
 .knowledge-translation-actions .ant-btn {
   min-width: 44px;
   height: 44px;

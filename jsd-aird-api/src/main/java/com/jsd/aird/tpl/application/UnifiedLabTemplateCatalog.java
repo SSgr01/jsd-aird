@@ -158,6 +158,9 @@ public final class UnifiedLabTemplateCatalog {
         var projection=(ObjectNode)config.path("listProjections").get(0);
         projection.put("displayName",test?"实验配方":"配方").put("unit","g");
         projection.putObject("labelField").put("name",def.has("formulaMaterialCodeColumn")?"物料编号":"物料编码");
+        if (materialCode != material) {
+            projection.put("materialNameRange", LabWorkbook.address(start, material) + ":" + LabWorkbook.address(end, material));
+        }
         projection.putObject("valueField").put("name","用量");
         var layout=(ObjectNode)physicalLayout.deepCopy();layout.set("initialSnapshot",prepared);
         var canon=new JsonCanonicalizer(json);var contract=new TemplateImportContractCompiler(json,canon).compile(layout,schema,mapping);

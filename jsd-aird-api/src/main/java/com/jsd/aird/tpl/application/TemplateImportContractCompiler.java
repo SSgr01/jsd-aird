@@ -543,6 +543,18 @@ public class TemplateImportContractCompiler {
                     .put("valueSemantic", valueSemantic)
                     .put("itemSourceKeyPattern", "MATRIX:" + projectionId + ":{relativeItemOrdinal}");
             if (!unitRangeText.isBlank()) projection.put("unitRange", unitRangeText);
+            var materialNameRangeText = source.path("materialNameRange").asText("").trim().toUpperCase(Locale.ROOT);
+            if (!materialNameRangeText.isBlank()) {
+                var names = parseA1Range(materialNameRangeText);
+                if (!"FORMULA".equals(domain) || !"ROW".equals(itemAxis) || names == null
+                        || !componentRange.contains(names) || names.columns() != 1
+                        || names.startRow() != labelRange.startRow() || names.rows() != labelRange.rows()
+                        || names.overlaps(labelRange) || names.overlaps(valueRange)
+                        || overlapsIdentity(names, component, experimentImport)) {
+                    throw experimentError("物料名称范围必须位于配方区域内，并与物料编号逐行对应");
+                }
+                projection.put("materialNameRange", materialNameRangeText);
+            }
             var fingerprintBasis = projection.deepCopy();
             projection.put("projectionFingerprint", canonicalizer.hash(fingerprintBasis));
             result.add(projection);

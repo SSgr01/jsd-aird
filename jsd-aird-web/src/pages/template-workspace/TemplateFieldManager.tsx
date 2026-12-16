@@ -27,7 +27,7 @@ import type {
 import { bindingForField } from '@/features/template-workspace/field-model';
 import {
   projectionFieldName, projectionGroup, projectionName, projectionUnit,
-  projectionFieldViews, updateProjectionField,
+  projectionFieldTargets, projectionFieldViews, updateProjectionField,
   type ProjectionFieldTarget, type ProjectionRangeTarget,
 } from '@/features/template-workspace/list-projection';
 import { useFieldDefinitionSelection } from '@/features/template-workspace/field-definition-selection';
@@ -227,7 +227,7 @@ export function TemplateFieldManager({
       ) : selectedProjection && projectionSelection && selectedProjectionView ? (
         <FieldProperties
           key={selectedProjectionView.field.id}
-          editable={fieldDefinitionEditable}
+          editable={fieldDefinitionEditable && projectionSelection.target !== 'materialNameRange'}
           format={format} groups={fieldModel.groups}
           field={selectedProjectionView.field} binding={selectedProjectionView.binding}
           onUpdateField={(_id, update) => onExperimentConfigurationChange({
@@ -302,7 +302,9 @@ export function FieldStructure({
   const fieldRefs = useRef(new Map<string, HTMLButtonElement>());
   const projections = experimentConfiguration?.listProjections ?? [];
   const regions = buildFieldRegionViews(fieldModel, recognitionReview, projections);
-  const realFieldCount = fieldModel.fields.filter((field) => !isRegionField(field)).length + projections.length * 2;
+  const projectionFieldCount = (items: ExperimentListProjection[]) =>
+    items.reduce((count, projection) => count + projectionFieldTargets(projection).length, 0);
+  const realFieldCount = fieldModel.fields.filter((field) => !isRegionField(field)).length + projectionFieldCount(projections);
   const pendingFieldCount = fieldModel.fields.filter(
     (field) => !isRegionField(field) && (field.candidate || field.reviewStatus !== 'CONFIRMED'),
   ).length + projections.reduce((count, projection) => count + Number(!projection.labelRange) + Number(!projection.valueRange), 0);
@@ -362,7 +364,7 @@ export function FieldStructure({
                 </small>
               </span>
               <span className="field-tree-group-meta">
-                <span>{region.fields.length + (region.projections?.length ?? 0) * 2}</span>
+                <span>{region.fields.length + projectionFieldCount(region.projections ?? [])}</span>
                 {editable && ['ROW_TABLE', 'COLUMN_TABLE'].includes(region.kind) && (
                   <Tooltip title={!region.root ? '结构区域尚未确认，请先确认结构' : '新增明细字段'}>
                     <button
@@ -384,7 +386,7 @@ export function FieldStructure({
               </span>
             </summary>
             <div className="field-tree-items">
-              {region.projections?.flatMap((projection) => (['labelRange', 'valueRange'] as const).map((target) => (
+              {region.projections?.flatMap((projection) => projectionFieldTargets(projection).map((target) => (
                 <button type="button" key={`${projection.listProjectionId}:${target}`}
                   aria-current={selectedFieldId === `list:${projection.listProjectionId}:${target}`}
                   ref={(node) => { if (node) fieldRefs.current.set(`list:${projection.listProjectionId}:${target}`, node); else fieldRefs.current.delete(`list:${projection.listProjectionId}:${target}`); }}

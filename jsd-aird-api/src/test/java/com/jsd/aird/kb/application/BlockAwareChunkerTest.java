@@ -175,6 +175,28 @@ class BlockAwareChunkerTest {
     }
 
     @Test
+    void checksCompletedChildrenIncludingRepeatedPrefixesButKeepsLargeParent() {
+        var source = source(1, List.of());
+        var key = source.sourceNodeKey();
+        var code = node("树".repeat(8100), "codeBlock", List.of(), key, Map.of());
+        var header = node("字段".repeat(100), "tableRow", List.of(), key,
+                Map.of("tableGroup", "t", "tableRowIndex", 0));
+        var row = node("数".repeat(8100), "tableRow", List.of(), key,
+                Map.of("tableGroup", "t", "tableRowIndex", 1));
+        var handler = new KnowledgeIndexJobHandler(null, mapper);
+        assertThatThrownBy(() -> chunker.chunk("标题".repeat(100), List.of(code), List.of(source), List.of()))
+                .isInstanceOfSatisfying(BlockAwareChunker.ChunkLimitException.class, error -> {
+                    assertThat(handler.isRetryable(error)).isFalse();
+                    assertThat(error.getMessage()).contains("chunkNo=1", "role=CHILD", "contentBytes=").doesNotContain("树");
+                });
+        assertThatThrownBy(() -> chunker.chunk("表", List.of(header, row), List.of(source), List.of()))
+                .isInstanceOf(BlockAwareChunker.ChunkLimitException.class);
+        var drafts = chunker.chunk("文档", List.of(code, code), List.of(source), List.of());
+        assertThat(drafts.getFirst().modelTokenLength()).isGreaterThan(8192);
+        assertThat(drafts.getFirst().content()).endsWith(code.text() + "\n" + code.text());
+    }
+
+    @Test
     void keepsNormalChildrenWithinTheMaximumAndBoundsOverlap() {
         var source = source(1, List.of());
         var markers = List.of("甲", "乙", "丙", "丁");

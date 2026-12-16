@@ -989,7 +989,8 @@ public class DataImportService {
                             "calculationSource", "calculationStatus", "formulaTrustStatus", "formulaExpression",
                             "experimentField", "targetPath", "itemSourceKey", "listProjectionId", "itemLabel",
                             "labelPathSegments",
-                            "itemLabelField", "labelSource", "unitSource", "cellValueType", "rawNumericValue",
+                            "itemLabelField", "labelSource", "materialCode", "materialName", "materialNameSource",
+                            "unitSource", "cellValueType", "rawNumericValue",
                             "displayValue", "numberFormat", "fractionRepresentation", "materialId", "materialCode", "compositionBasis", "testMethod", "testStage")) {
                         if (cell.has(key)) value.set(key, cell.path(key).deepCopy());
                     }
@@ -1005,7 +1006,8 @@ public class DataImportService {
                         value.put("normalizedUnit","").put("valueStatus","WARNING").put("trainingEligible",false);
                         issues.add(issue(row,mapping,"WARNING","MATERIAL_QUANTITY_INVALID","用量需要使用非负数和 g，请核对原始填写内容"));
                     }
-                    if(value.path("itemLabel").asText().isBlank()&&!effectiveInput.isBlank())value.put("valueStatus","WARNING").put("trainingEligible",false);
+                    if(value.path("itemLabel").asText().isBlank() && value.path("materialName").asText().isBlank()
+                            && !effectiveInput.isBlank()) value.put("valueStatus","WARNING").put("trainingEligible",false);
                 }
                 var address=cell==null?"":cell.path("cellAddress").asText("");
                 for(var sheet:sourceSheets)if(sheet.sheetId().equals(row.sheetId()))for(var pending:sheet.structure().path("labParseIssues")) {

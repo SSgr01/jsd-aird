@@ -7,6 +7,8 @@ import { appEnv } from '@/app/config/env';
 import { triggerNativeDownload } from '@/services/files/file-api';
 import { defaultLanguages, pdfTranslationApi, type PageRange, type TranslationBatch } from '@/services/knowledge/pdf-translation-api';
 import { KnowledgeTranslationActions, TranslationLanguageField, TranslationOptions, languageName, translationViewLabels } from './KnowledgeTranslationToolbar';
+import { TranslatedPdfPages, useTranslatedPdfPages } from './TranslatedPdfPages';
+import { KnowledgeTranslationSummary } from './KnowledgeTranslationStates';
 const ready = (batch?: TranslationBatch | null) => Boolean(batch && !batch.processing &&
   !batch.failedPages && batch.translatedPages === batch.lastPage - batch.firstPage + 1);
 
@@ -17,7 +19,7 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
   const [scope, setScope] = useState('all');
   const [first, setFirst] = useState<number | null>(1);
   const [last, setLast] = useState<number | null>(1);
-  const [view, setView] = useState<DocumentReadingView>('source');
+  const [view, setView] = useState<DocumentReadingView>('compare');
   const [page, setPage] = useState(1);
   const [batch, setBatch] = useState<TranslationBatch | null>();
   const [pageStatus, setPageStatus] = useState<{ key: string; status: string }>();
@@ -27,6 +29,7 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
   const [pdfError, setPdfError] = useState('');
   const [files, setFiles] = useState<Record<string, Blob>>({});
   const api = useMemo(() => pdfTranslationApi(documentId, versionId, languages), [documentId, versionId, languages]);
+  const completedPages = useTranslatedPdfPages(api, refresh);
   const statusKey = `${languages.sourceLanguage}:${languages.targetLanguage}:${page}`;
   const status = pageStatus?.key === statusKey ? pageStatus.status : undefined;
 
@@ -55,7 +58,7 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
   const complete = ready(batch);
   const inRange = Boolean(batch && page >= batch.firstPage && page <= batch.lastPage);
   const whole = complete && inRange;
-  const available = whole || status === 'TRANSLATED';
+  const available = whole || status === 'TRANSLATED' || completedPages.includes(page);
   const contentPage = whole ? 'batch' : page;
   const fileKey = available ? `${languages.sourceLanguage}:${languages.targetLanguage}:${whole ? batch?.id : page}` : '';
   const file = files[fileKey];
@@ -126,6 +129,10 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
   const downloadLabel = view === 'compare' ? '下载对照' : '下载译文';
   const showOriginal = view !== 'result' || !available;
   const actions = <KnowledgeTranslationActions
+      navigation={<TranslatedPdfPages pages={completedPages} page={page} onChange={next => {
+        setPage(next);
+        if (view === 'source') setView('compare');
+      }} />}
       action={batch?.processing ? <span className="knowledge-translation-meter">
           <span aria-hidden="true">{batch.translatedPages} / {batch.lastPage - batch.firstPage + 1}</span>
           <progress aria-label="翻译进度" value={batch.translatedPages} max={batch.lastPage - batch.firstPage + 1} />
@@ -150,6 +157,9 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
         </TranslationOptions>}
       download={<Tooltip title={downloadLabel}><Button size="small" type="text" icon={<DownloadOutlined />} aria-label={downloadLabel} disabled={!file} onClick={download} /></Tooltip>} />;
   return <section className="knowledge-translation-view" aria-label="PDF 翻译">
+    <KnowledgeTranslationSummary versionId={versionId}
+      activity={`${refresh}:${batch?.translatedPages ?? ''}:${batch?.failedPages ?? ''}:${batch?.processing ?? ''}:${completedPages.length}`}
+      pdfProgress={{ ...languages, completed: completedPages.length }} />
     {batch && !batch.processing && batch.failedPages > 0 && <div className="knowledge-translation-status" role="status">
       {batch.failedPages} 页失败
       <Button type="link" size="small" aria-label="重试失败页" loading={submitting} onClick={() => void submit(languages, { firstPage: batch.firstPage, lastPage: batch.lastPage })}>重试</Button>

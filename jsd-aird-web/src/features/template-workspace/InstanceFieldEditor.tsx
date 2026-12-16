@@ -101,7 +101,7 @@ export function InstanceFieldEditor({
       {hiddenFieldIds?.has(selectedProjectionView.field.id) && <Alert type="info" message="本次结果未展示" description="切回填写页可查看完整表格。" />}
       <FieldProperties
         key={selectedProjectionView.field.id}
-        editable={editable} format="XLSX" groups={instance.model.groups}
+        editable={editable && projectionSelection.target !== 'materialNameRange'} format="XLSX" groups={instance.model.groups}
         field={selectedProjectionView.field} binding={selectedProjectionView.binding}
         onUpdateField={(_id, update) => onChange({ ...instance, execution: {
           ...execution,

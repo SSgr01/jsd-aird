@@ -1,15 +1,18 @@
-import { DownloadOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, DownloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Spin, Tooltip } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { appEnv } from '@/app/config/env';
 import { DocumentComparisonViewer, type DocumentReadingView } from '@/components/knowledge-document/DocumentComparisonViewer';
 import { OriginalDocumentViewer, PdfViewer } from '@/components/knowledge-document/OriginalDocumentViewer';
 import { httpClient } from '@/services/http/client';
 import { triggerNativeDownload } from '@/services/files/file-api';
+import { pdfTranslationApi } from '@/services/knowledge/pdf-translation-api';
 import { translationQuery } from './multi-file-translation.mjs';
 import { translationViewLabels } from './KnowledgeTranslationToolbar';
+import { TranslatedPdfPages, useTranslatedPdfPages } from './TranslatedPdfPages';
+import { KnowledgeTranslationSummary } from './KnowledgeTranslationStates';
 import './knowledge-pdf-translation.css';
 
 const endpoint = '/api/v1/translations';
@@ -22,6 +25,8 @@ function download(url: string) {
 
 export function TranslationResultPage({ embedded = false }: { embedded?: boolean }) {
   const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const { state } = useLocation();
   const name = params.get('name') || '文件';
   const pdf = params.get('pdf') === 'true';
   const documentId = params.get('documentId');
@@ -29,25 +34,42 @@ export function TranslationResultPage({ embedded = false }: { embedded?: boolean
   const uploadId = params.get('uploadId');
   const first = Math.max(Number(params.get('firstPage')) || 1, 1);
   const last = Number(params.get('lastPage')) || Number.MAX_SAFE_INTEGER;
-  const languages = {
-    sourceLanguage: params.get('sourceLanguage') || 'en',
-    targetLanguage: params.get('targetLanguage') || 'zh-CN',
-  };
-  const query = translationQuery({
+  const sourceLanguage = params.get('sourceLanguage') || 'en';
+  const targetLanguage = params.get('targetLanguage') || 'zh-CN';
+  const languages = { sourceLanguage, targetLanguage };
+  const item = {
     documentId, versionId, uploadId, pdf, name, batchId: params.get('batchId'),
     firstPage: params.get('firstPage'), lastPage: params.get('lastPage'),
     ...languages,
-  });
-  const originalUrl = `${endpoint}/original?${query}`;
-  const resultUrl = `${endpoint}/content?${query}`;
-  const compareUrl = `${endpoint}/comparison?${query}`;
+  };
+  const query = translationQuery(item);
   const [view, setView] = useState<DocumentReadingView>('result');
   const [page, setPage] = useState(first);
+  const pdfApi = useMemo(() => (!embedded && pdf && documentId && versionId)
+    ? pdfTranslationApi(documentId, versionId, { sourceLanguage, targetLanguage }) : undefined,
+  [embedded, pdf, documentId, versionId, sourceLanguage, targetLanguage]);
+  const completedPages = useTranslatedPdfPages(pdfApi);
+  const singlePage = Boolean(pdfApi && (page < first || page > last));
+  const selectedQuery = singlePage ? translationQuery({ ...item, batchId: null, firstPage: page, lastPage: page }) : query;
+  const originalUrl = `${endpoint}/original?${query}`;
+  const resultUrl = `${endpoint}/content?${selectedQuery}`;
+  const compareUrl = `${endpoint}/comparison?${selectedQuery}`;
   const [translated, setTranslated] = useState<Blob>();
   const [error, setError] = useState('');
   const watch = params.get('watch') === '1';
   const [job, setJob] = useState<{ status: string; progress: number }>();
   const ready = !watch || job?.status === 'SUCCEEDED';
+  const header = !embedded && <header className="knowledge-document-header">
+    <Button type="text" className="knowledge-document-back" icon={<ArrowLeftOutlined />}
+      aria-label="返回知识库" title="返回知识库" onClick={() => {
+        if (state?.knowledgeList) navigate(-1);
+        else navigate('/knowledge/view');
+      }} />
+    <h1>{name}</h1>
+  </header>;
+  const translationSummary = !embedded && documentId && versionId && <KnowledgeTranslationSummary versionId={versionId}
+    activity={pdf ? completedPages.length : job?.status}
+    pdfProgress={pdf ? { ...languages, completed: completedPages.length } : undefined} />;
   const transcript = Boolean(documentId && versionId && !pdf && sound.test(name));
   const loadOriginal = useCallback(async () => {
     if (transcript) {
@@ -98,23 +120,21 @@ export function TranslationResultPage({ embedded = false }: { embedded?: boolean
   }, [pdf, ready, resultUrl]);
 
   if (!ready) {
-    if (error) return <Alert type="error" message={error} />;
-    if (job && !['READY', 'QUEUED', 'RUNNING', 'RETRY_WAIT'].includes(job.status)) {
-      return <Alert type="error" message="翻译失败" />;
-    }
-    return <Spin tip={job?.status === 'RUNNING' ? `翻译中 ${job.progress}%` : '等待翻译'}><div style={{minHeight: 96}} /></Spin>;
+    return <>{header}{translationSummary}{error ? <Alert type="error" message={error} />
+      : job && !['READY', 'QUEUED', 'RUNNING', 'RETRY_WAIT'].includes(job.status) ? <Alert type="error" message="翻译失败" />
+      : <Spin tip={job?.status === 'RUNNING' ? `翻译中 ${job.progress}%` : '等待翻译'}><div style={{minHeight: 96}} /></Spin>}</>;
   }
 
   const resultType = translated?.type || '';
   const resultName = resultType.startsWith('image/') ? '译文.png'
     : transcript ? '译文.txt' : name.replace(/\.doc$/i, '.docx');
   const original = pdf ? <PdfViewer source={appEnv.apiBaseUrl + originalUrl} sourceNodes={[]} followPage={page}
-    onPageChange={(next) => { if (next >= first && next <= last) setPage(next); }} />
+    onPageChange={(next) => { if ((next >= first && next <= last) || completedPages.includes(next)) setPage(next); }} />
     : presentation.test(name) || /\.doc$/i.test(name)
       ? <div className="knowledge-viewer-state">此格式暂不支持预览</div>
       : <OriginalDocumentViewer fileName={transcript ? '转写.txt' : name} contentType="" load={loadOriginal} fitWidth={embedded} sourceNodes={[]} />;
-  const result = pdf ? <PdfViewer source={appEnv.apiBaseUrl + resultUrl} sourceNodes={[]} followPage={page - first + 1}
-    onPageChange={view === 'result' ? (next) => setPage(next + first - 1) : undefined} />
+  const result = pdf ? <PdfViewer source={appEnv.apiBaseUrl + resultUrl} sourceNodes={[]} followPage={singlePage ? 1 : page - first + 1}
+    onPageChange={!singlePage && view === 'result' ? (next) => setPage(next + first - 1) : undefined} />
     : translated ? presentation.test(name) || resultType === 'application/zip'
       ? <div className="knowledge-viewer-state">此格式暂不支持预览</div>
       : <OriginalDocumentViewer fileName={resultName} contentType={resultType} load={loadResult} fitWidth={embedded} sourceNodes={[]} />
@@ -123,15 +143,21 @@ export function TranslationResultPage({ embedded = false }: { embedded?: boolean
   const labels = embedded ? translationViewLabels(languages) : undefined;
   return <div className={embedded ? 'translation-embedded-reader' : 'business-page knowledge-document-view'}
     style={embedded ? undefined : { height: '100%' }}>
-    {!embedded && <header className="knowledge-document-header"><h1>{name}</h1></header>}
+    {header}
+    {translationSummary}
     <DocumentComparisonViewer preferOriginal originalTitle={labels?.source ?? '原文'}
       resultTitle={labels?.result ?? '译文'} resultTabLabel={labels?.result ?? '译文'}
       original={original} result={result}
-      reader={{hasResult: true, view, onViewChange: setView, compact: embedded,
+      reader={{hasResult: true, view, onViewChange: setView, compact: embedded, context: pdf && !embedded ? `PDF 第 ${page} 页` : undefined,
         labels, actions:
+        <div className="knowledge-translation-result-actions">
+        <TranslatedPdfPages pages={completedPages} page={page} onChange={next => {
+          setPage(next);
+          if (view === 'source') setView('compare');
+        }} />
         <Tooltip title={downloadLabel}>
           <Button type="text" icon={<DownloadOutlined />} aria-label={downloadLabel} onClick={() =>
             download(view === 'compare' ? compareUrl : view === 'source' ? originalUrl : resultUrl)} />
-        </Tooltip>}} />
+        </Tooltip></div>}} />
   </div>;
 }

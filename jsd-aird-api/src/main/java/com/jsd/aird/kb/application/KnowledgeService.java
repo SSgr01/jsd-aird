@@ -1224,8 +1224,14 @@ public class KnowledgeService implements KnowledgeSearchFacade {
                                        String title, JsonNode confirmedDocument, List<UUID> excludedReviewNodeIds,
                                        List<KnowledgeGovernanceRepository.SourceNodeView> sourceNodes) {
         var projection = documents.project(confirmedDocument, excludedReviewNodeIds);
-        var chunks = blockAwareChunker.chunk(title, projection.nodes(), sourceNodes,
-                governance.largeTableRows(organizationId, reviewRevisionId));
+        List<BlockAwareChunker.ChunkDraft> chunks;
+        try {
+            chunks = blockAwareChunker.chunk(title, projection.nodes(), sourceNodes,
+                    governance.largeTableRows(organizationId, reviewRevisionId));
+        } catch (BlockAwareChunker.ChunkLimitException error) {
+            log.warn("Knowledge chunk limit documentId={} versionId={} {}", documentId, versionId, error.getMessage());
+            throw error;
+        }
         if (chunks.stream().noneMatch(chunk -> "CHILD".equals(chunk.role()))) {
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "确认文本没有可检索内容");
         }
@@ -1353,6 +1359,9 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     }
 
     private String indexFailureReason(Exception exception) {
+        if (ResourceFailures.isProgramLimitExceeded(exception)) {
+            return "发布索引超出 PostgreSQL 程序限制（SQLSTATE 54000），请检查 Worker 日志中的分块大小后重试。";
+        }
         var original = exception instanceof org.springframework.transaction.TransactionSystemException transaction
                 ? transaction.getOriginalException() : exception;
         for (Throwable cause = original; cause != null; cause = cause.getCause()) {

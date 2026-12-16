@@ -34,6 +34,7 @@ export interface ExperimentListProjection {
   recordAxis: 'ROW' | 'COLUMN';
   itemAxis: 'ROW' | 'COLUMN';
   labelRange: string;
+  materialNameRange?: string;
   valueRange: string;
   unitRange?: string;
   totalRange?: string;
@@ -198,7 +199,7 @@ export interface BusinessField {
   experimentSemanticIssue?: string;
   listProjections?: ExperimentListProjection[];
   /** View of an existing list definition; never persisted as a separate scalar binding. */
-  projectionField?: { projectionId: string; target: 'labelRange' | 'valueRange' };
+  projectionField?: { projectionId: string; target: 'labelRange' | 'materialNameRange' | 'valueRange' };
   columns?: Array<{
     code: string;
     bindingId?: string;

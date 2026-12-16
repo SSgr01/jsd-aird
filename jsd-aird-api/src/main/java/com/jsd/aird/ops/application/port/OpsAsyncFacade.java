@@ -1,5 +1,6 @@
 package com.jsd.aird.ops.application.port;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.Optional;
 import java.time.Instant;
@@ -59,6 +60,10 @@ public interface OpsAsyncFacade {
 
     default int countSucceededJobs(UUID organizationId, String jobType, String idempotencyKeyPrefix) {
         return 0;
+    }
+
+    default List<Integer> findSucceededJobPages(UUID organizationId, String jobType, String idempotencyKeyPrefix) {
+        return List.of();
     }
 
     default QueueCapacityView queueCapacity(UUID organizationId) {

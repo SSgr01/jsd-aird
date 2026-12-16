@@ -106,6 +106,38 @@ class PostgresWorkerTest {
     }
 
     @Test
+    void wrappedProgramLimitTerminatesKnowledgePublicationOnFirstAttempt() {
+        var repository = mock(WorkRepository.class);
+        var service = mock(com.jsd.aird.kb.application.KnowledgeService.class);
+        var mapper = new ObjectMapper();
+        var handler = new com.jsd.aird.kb.application.KnowledgeIndexJobHandler(service, mapper);
+        var org = UUID.randomUUID();
+        var doc = UUID.randomUUID();
+        var version = UUID.randomUUID();
+        var revision = UUID.randomUUID();
+        var payload = mapper.createObjectNode().put("organizationId", org.toString()).put("documentId", doc.toString())
+                .put("versionId", version.toString()).put("reviewRevisionId", revision.toString())
+                .put("actorId", org.toString()).put("lockVersion", 1);
+        var job = new WorkRepository.AsyncJob(UUID.randomUUID(), "KB_BUILD_KNOWLEDGE_INDEX", payload, 1, 5);
+        var failure = new org.springframework.dao.DataAccessResourceFailureException("write failed",
+                new java.sql.SQLException("program limit", "54000"));
+        when(service.buildAndPublish(org, org, doc, version, revision, 1, false)).thenThrow(failure);
+        when(repository.claimOutbox(any(), any())).thenReturn(Optional.empty());
+        when(repository.claimJob(any(), any())).thenReturn(Optional.of(job), Optional.empty());
+        var worker = new PostgresWorker(repository, mock(FileObjectRepository.class), mapper,
+                List.of(handler), "knowledge-test", Duration.ofSeconds(30));
+        try {
+            worker.poll();
+            verify(repository).failJobTerminal(job, failure);
+            verify(service).failIndex(org, doc, version, revision, failure);
+            verify(repository, never()).deferClaimedJob(any());
+            verify(repository, never()).failJob(any(), any());
+        } finally {
+            worker.shutdownExecutors();
+        }
+    }
+
+    @Test
     void sendsDeterministicDatabaseConflictDirectlyToTerminalFailure() {
         var repository = mock(WorkRepository.class);
         var files = mock(FileObjectRepository.class);

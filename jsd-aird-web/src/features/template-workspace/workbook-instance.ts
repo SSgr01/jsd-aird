@@ -288,14 +288,14 @@ export function migrateWorkbookInstance(
         1,
         1,
       );
-    for (const key of ['labelRange', 'valueRange', 'unitRange', 'totalRange'] as const) {
+    for (const key of ['labelRange', 'materialNameRange', 'valueRange', 'unitRange', 'totalRange'] as const) {
       const value = original[key];
       if (!value) continue;
       const moved = migrateRange(value, operation);
       projection[key] = moved.value;
       const previous = parseRange(value), current = parseRange(moved.value);
       if (insert && previous && current && index === (rows ? previous.startRow : previous.startColumn)
-        && (projection.itemAxis === axis && ['labelRange', 'valueRange', 'unitRange'].includes(key)
+        && (projection.itemAxis === axis && key !== 'totalRange'
           || projection.recordAxis === axis && ['valueRange', 'totalRange'].includes(key))) {
         projection[key] = formatRange({ ...current, ...(rows ? { startRow: index } : { startColumn: index }) });
       }
@@ -305,7 +305,7 @@ export function migrateWorkbookInstance(
         range &&
         projection.itemAxis === axis &&
         index === (rows ? range.endRow : range.endColumn) + 1 &&
-        ['labelRange', 'valueRange', 'unitRange'].includes(key)
+        key !== 'totalRange'
       ) {
         const parsed = parseRange(moved.value);
         if (parsed)
@@ -570,7 +570,8 @@ export function recordUnboundCell(
         ['valueRange', 'address', 'labelRange', 'labelAddress'].some((k) => includes(b.locator[k])),
     ) ||
     (source.execution?.listProjections ?? []).some(
-      (p) => projectionSheet(source, p) === selection.sheetId && (includes(p.labelRange) || includes(p.valueRange) || includes(p.unitRange)),
+      (p) => projectionSheet(source, p) === selection.sheetId
+        && [p.labelRange, p.materialNameRange, p.valueRange, p.unitRange].some(includes),
     );
   const existing = source.issues.some(
     (i) =>

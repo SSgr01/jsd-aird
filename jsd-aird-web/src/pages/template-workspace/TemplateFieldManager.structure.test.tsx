@@ -145,6 +145,19 @@ describe('field structure for configured templates', () => {
     expect(model.fields).toHaveLength(3);
   });
 
+  it('shows and selects the distinct material name range', () => {
+    const [recipe] = configuration.listProjections;
+    const projection = { ...recipe!, materialNameRange: 'C52:C59', valueRange: 'D52:I59' };
+    const onSelectProjection = vi.fn();
+    render(<FieldStructure editable={false} fieldModel={model} {...handlers}
+      experimentConfiguration={{ ...configuration, listProjections: [projection] }} onSelectProjection={onSelectProjection} />);
+    expect(screen.getByText(/区域 3 · 字段 6/)).toBeInTheDocument();
+    const name = screen.getByRole('button', { name: /物料名称/ });
+    expect(name).toHaveTextContent('C52:C59');
+    fireEvent.click(name);
+    expect(onSelectProjection).toHaveBeenCalledWith(projection, 'materialNameRange');
+  });
+
   it('does not attach unrelated fields to a root with no block ID', () => {
     const root: BusinessField = { ...field('root', '对照组区域', 'conditions'), kind: 'COLUMN_TABLE', displayRole: 'REGION' };
     const { container } = render(<FieldStructure editable={false} fieldModel={{ ...model, fields: [root, ...model.fields] }} {...handlers} />);

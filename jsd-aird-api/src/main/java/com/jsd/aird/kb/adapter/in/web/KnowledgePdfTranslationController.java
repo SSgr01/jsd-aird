@@ -3,6 +3,7 @@ package com.jsd.aird.kb.adapter.in.web;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.List;
 import java.util.UUID;
 
 import com.jsd.aird.kb.application.KnowledgePdfTranslationBatchService;
@@ -64,6 +65,14 @@ public class KnowledgePdfTranslationController {
                 confirmed));
     }
 
+    @GetMapping("/pages")
+    public ApiResponse<List<Integer>> completedPages(@PathVariable UUID documentId, @PathVariable UUID versionId,
+            @RequestParam(required = false) String sourceLanguage, @RequestParam(required = false) String targetLanguage,
+            HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "private, no-store");
+        return success(translations.completedPages(documentId, versionId, new Languages(sourceLanguage, targetLanguage)));
+    }
+
     @GetMapping("/batch/content")
     public void batchContent(@PathVariable UUID documentId, @PathVariable UUID versionId,
             @RequestParam(required = false) String sourceLanguage,
@@ -71,7 +80,7 @@ public class KnowledgePdfTranslationController {
         var languages = new Languages(sourceLanguage, targetLanguage);
         var batch = completedBatch(documentId, versionId, languages);
         var merger = new PDFMergerUtility();
-        try (var merged = new PDDocument()) {
+        try (var merged = new PDDocument(IOUtils.createTempFileOnlyStreamCache())) {
             for (long page = batch.firstPage(); page <= batch.lastPage(); page++) {
                 try (var file = translations.open(documentId, versionId, (int) page, languages);
                         var pdf = Loader.loadPDF(file.stream().readAllBytes())) {

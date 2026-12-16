@@ -11,6 +11,7 @@ import type {
   ExperimentImportConfiguration,
   ExperimentDomain,
 } from '@/features/template-workspace/types';
+import { parseRange } from '@/features/template-workspace/structure-migration';
 import { labSheet, labFieldPosition, labAddress, labLastColumn, labValueType, type LabSheet } from './lab-template';
 
 function sampleLabelAddress(sheet: LabSheet, row: number, firstSampleColumn: number, label: string) {
@@ -32,12 +33,27 @@ function sampleLabelAddress(sheet: LabSheet, row: number, firstSampleColumn: num
 /** Compatibility boundary for the previously published packages; editor knows only generic geometry. */
 export function labWorkbookInstance(
   snapshot: Record<string, unknown>,
+  saved = readWorkbookInstance(snapshot),
 ): WorkbookTemplateInstance | undefined {
-  const saved = readWorkbookInstance(snapshot);
-  if (saved) return saved;
   const sheet = labSheet(snapshot),
     def = sheet?.custom?.labTemplate;
-  if (!sheet || !def) return undefined;
+  if (!sheet || !def) return saved;
+  const material = def.formulaMaterialColumn ?? 1;
+  const materialCode = def.formulaMaterialCodeColumn ?? material;
+  if (saved) {
+    const execution = saved.execution;
+    if (!execution || materialCode === material) return saved;
+    const listProjections = execution.listProjections.map(projection => {
+      if (projection.listProjectionId !== 'formula-materials' || projection.materialNameRange) return projection;
+      const range = parseRange(projection.labelRange);
+      if (!range) return projection;
+      return {
+        ...projection,
+        materialNameRange: `${labAddress(range.startRow - 1, material)}:${labAddress(range.endRow - 1, material)}`,
+      };
+    });
+    return { ...saved, execution: { ...execution, listProjections } };
+  }
   const last = labLastColumn(sheet),
     fields: BusinessField[] = [],
     mapping: TemplateBinding[] = [];
@@ -46,8 +62,6 @@ export function labWorkbookInstance(
   const lastRow = Math.max(...Object.keys(sheet.cellData ?? {}).map(Number));
   if (!firstIdentity || !total) return undefined;
   const first = def.firstSampleColumn;
-  const material = def.formulaMaterialColumn ?? 1;
-  const materialCode = def.formulaMaterialCodeColumn ?? material;
   const formulaStart = def.formulaStartRow ?? firstIdentity.row + 1;
   const parent: TemplateBinding = {
     bindingId: 'comparison',
@@ -184,6 +198,9 @@ export function labWorkbookInstance(
         recordAxis: 'COLUMN',
         itemAxis: 'ROW',
         labelRange: `${labAddress(formulaStart, materialCode)}:${labAddress(total.row - 1, materialCode)}`,
+        ...(materialCode !== material
+          ? { materialNameRange: `${labAddress(formulaStart, material)}:${labAddress(total.row - 1, material)}` }
+          : {}),
         valueRange: `${labAddress(formulaStart, first)}:${labAddress(total.row - 1, last)}`,
         totalRange: `${labAddress(total.row, first)}:${labAddress(total.row, last)}`,
         labelSemantic: 'MATERIAL_CODE',

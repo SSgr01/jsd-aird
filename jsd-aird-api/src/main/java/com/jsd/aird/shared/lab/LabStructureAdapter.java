@@ -88,6 +88,9 @@ final class LabStructureAdapter {
             if (projection.path("listProjectionId").asText().equals("formula-materials")
                     && definition.has("formulaMaterialCodeColumn")) {
                 labelColumn = definition.path("formulaMaterialCodeColumn").asInt();
+                if (labelColumn != materialColumn) {
+                    object.put("materialNameRange", LabWorkbook.address(start, materialColumn) + ":" + LabWorkbook.address(end, materialColumn));
+                }
                 if (!object.path("labelField").hasNonNull("name")
                         || object.path("labelField").path("name").asText().equals("物料名称")) {
                     object.withObject("/labelField").put("name", "物料编号");

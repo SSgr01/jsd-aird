@@ -21,6 +21,30 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
             AND status IN ('STAGING', 'CHECKING', 'SUBMITTING')
             """;
 
+    private static final String READY_MESSAGE = """
+            CASE
+                WHEN v.review_status = 'REJECTED' THEN
+                    CASE WHEN p.id IS NULL THEN '已驳回' ELSE '已发布，修订已驳回' END
+                WHEN v.review_status = 'SUPERSEDED' AND p.id IS NULL THEN '已被新版本替代'
+                ELSE CASE (
+                    SELECT r.status FROM kb.document_review_revision r
+                     WHERE r.organization_id = d.organization_id AND r.document_version_id = v.id
+                     ORDER BY r.revision_no DESC LIMIT 1
+                )
+                    WHEN 'BUILDING' THEN CASE WHEN p.id IS NULL THEN '发布中' ELSE '已发布，修订发布中' END
+                    WHEN 'FAILED' THEN CASE WHEN p.id IS NULL THEN '发布失败' ELSE '已发布，修订发布失败' END
+                    WHEN 'DRAFT' THEN CASE WHEN p.id IS NULL THEN '解析完成，等待人工校对' ELSE '已发布，有修订草稿' END
+                    ELSE CASE WHEN p.id IS NULL THEN '解析完成，等待人工校对' ELSE '已发布' END
+                END
+            END
+            """;
+
+    private static final String CURRENT_PUBLICATION = """
+              LEFT JOIN kb.publication p ON p.id = d.current_publication_id
+                  AND p.organization_id = d.organization_id AND p.document_id = d.id
+                  AND p.document_version_id = v.id AND p.status = 'CURRENT'
+            """;
+
     private static final String SELECT_TASKS = """
             SELECT t.id, t.actor_id, t.file_name, t.size_bytes,
                    CASE
@@ -32,7 +56,7 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
                    CASE WHEN v.status = 'READY' THEN 100 ELSE t.progress END AS display_progress,
                    t.document_id, t.document_version_id,
                    CASE
-                       WHEN v.status = 'READY' THEN '解析完成，等待人工校对'
+                       WHEN v.status = 'READY' THEN %s
                        WHEN v.status IN ('FAILED', 'REJECTED', 'PENDING_PROVIDER')
                            THEN coalesce(v.error_message, d.parse_error, t.message)
                        ELSE coalesce(d.parse_error, t.message)
@@ -43,8 +67,9 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
               FROM kb.upload_task t
               LEFT JOIN kb.document_version v ON v.id = t.document_version_id
               LEFT JOIN kb.document d ON d.id = t.document_id AND d.organization_id = t.organization_id
+              %s
              WHERE t.organization_id = ? AND t.hidden_at IS NULL
-            """;
+            """.formatted(READY_MESSAGE, CURRENT_PUBLICATION);
 
     private static final String SELECT_UNTRACKED_VERSIONS = """
             SELECT v.id, NULL::uuid AS actor_id, v.original_name AS file_name, v.size_bytes,
@@ -53,17 +78,18 @@ public class JdbcKnowledgeUploadTaskRepository implements KnowledgeUploadTaskRep
                         ELSE 'QUEUED' END AS display_status,
                    CASE WHEN v.status = 'READY' THEN 100 ELSE 0 END AS display_progress,
                    d.id AS document_id, v.id AS document_version_id,
-                   CASE WHEN v.status = 'READY' THEN '解析完成，等待人工校对'
+                   CASE WHEN v.status = 'READY' THEN %s
                         ELSE coalesce(v.error_message, d.parse_error) END AS display_message,
                    v.file_object_id AS source_file_id, '{}' AS upload_context_json,
                    v.created_at, v.updated_at
               FROM kb.document_version v
               JOIN kb.document d ON d.id = v.document_id
+              %s
              WHERE d.organization_id = ?
                AND NOT EXISTS (SELECT 1 FROM kb.upload_task t
                                 WHERE t.organization_id = d.organization_id
                                   AND t.document_version_id = v.id)
-            """;
+            """.formatted(READY_MESSAGE, CURRENT_PUBLICATION);
 
     private static final String HISTORY = "(" + SELECT_TASKS + " UNION ALL " + SELECT_UNTRACKED_VERSIONS + ") history";
 

@@ -52,8 +52,8 @@
   color: var(--app-on-action);
 }
 
-.knowledge-translation-chip--ready:hover,
-.knowledge-translation-chip--ready:focus-visible {
+a.knowledge-translation-chip--ready:hover,
+a.knowledge-translation-chip--ready:focus-visible {
   background: var(--app-action-hover);
   color: var(--app-on-action);
 }
@@ -68,6 +68,9 @@
 .knowledge-translation-chip--failed {
   background: var(--app-danger-soft);
   color: var(--app-danger);
+}
+
+button.knowledge-translation-chip--failed {
   cursor: pointer;
 }
 
@@ -85,4 +88,19 @@
   gap: 6px;
   max-height: min(40vh, 240px);
   overflow-y: auto;
+}
+
+.knowledge-translation-summary {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.knowledge-translation-summary-count {
+  color: var(--app-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }

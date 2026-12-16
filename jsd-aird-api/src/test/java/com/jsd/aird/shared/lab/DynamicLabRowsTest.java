@@ -3,15 +3,59 @@ package com.jsd.aird.shared.lab;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jsd.aird.shared.office.SnapshotWorkbookExporter;
 import com.jsd.aird.tpl.application.UnifiedLabTemplateCatalog;
 import com.jsd.aird.tpl.infrastructure.XlsxStructureParser;
 import java.util.*;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class DynamicLabRowsTest {
     private final ObjectMapper json=new ObjectMapper();
+
+    @Test void synthesisMaterialNamesStayWithTheirQuantitiesAcrossFormulaEditsAndRoundTrip() throws Exception {
+        var code = "EXP_ACRYLIC_OIL";
+        var parser = new XlsxStructureParser(json);
+        try (var input = getClass().getResourceAsStream("/templates/unified/" + code + ".xlsx")) {
+            var base = new UnifiedLabTemplateCatalog(json).compile(code, parser.parseInstance(input)).payload().path("snapshot");
+            var draft = base.deepCopy();
+            var sheet = LabWorkbook.sheet(draft);
+            var def = LabWorkbook.definition(draft);
+            int first = def.path("formulaStartRow").asInt();
+            int total = def.path("formulaTotalRow").asInt();
+            var rows = (ObjectNode) sheet.path("cellData");
+            for (int row = def.path("lastRow").asInt(); row >= total; row--) {
+                if (rows.has(String.valueOf(row))) rows.set(String.valueOf(row + 2), rows.remove(String.valueOf(row)));
+            }
+            rows.remove(String.valueOf(first));
+            writeMaterial(sheet, first, "RM-002", "丙烯酸树脂", 30, 40);
+            writeMaterial(sheet, first + 1, "RM-001", "丙烯酸树脂", 10, 20);
+            writeMaterial(sheet, total + 1, "RM-003", "", 50, 60);
+
+            var exported = new SnapshotWorkbookExporter(json)
+                    .export(draft, json.createArrayNode(), json.createObjectNode(), null).content();
+            for (var source : List.of(draft, parser.parseSnapshot(new java.io.ByteArrayInputStream(exported)))) {
+                var prepared = LabWorkbook.prepare(json, source, base, "material-mapping");
+                var pack = new UnifiedLabTemplateCatalog(json).describe(code, prepared, json.createObjectNode()).payload();
+                var projection = pack.path("contract").path("listProjections").get(0);
+                assertThat(projection.path("materialNameRange").asText()).isEqualTo("C11:C25");
+                var model = LabWorkbook.extract(json, prepared, json.createObjectNode(), "material-mapping");
+                var items = model.path("formulaItems");
+                assertThat(items.findValuesAsText("materialCode")).containsExactly("RM-002", "RM-002", "RM-001", "RM-001", "RM-003", "RM-003");
+                assertThat(items.findValuesAsText("materialName")).containsExactly("丙烯酸树脂", "丙烯酸树脂", "丙烯酸树脂", "丙烯酸树脂", "RM-003", "RM-003");
+                assertThat(items.findValues("actualQty")).extracting(JsonNode::asInt).containsExactly(30, 40, 10, 20, 50, 60);
+            }
+        }
+    }
+
+    private void writeMaterial(ObjectNode sheet, int row, String code, String name, int firstQty, int secondQty) {
+        LabWorkbook.cell(sheet, row, 1).put("v", code);
+        LabWorkbook.cell(sheet, row, 2).put("v", name);
+        LabWorkbook.cell(sheet, row, 3).put("v", firstQty);
+        LabWorkbook.cell(sheet, row, 4).put("v", secondQty);
+    }
 
     @TestFactory List<DynamicTest> edits() throws Exception {
         var cases=new ArrayList<DynamicTest>();

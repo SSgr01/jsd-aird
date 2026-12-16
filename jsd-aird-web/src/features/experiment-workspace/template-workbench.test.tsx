@@ -92,7 +92,7 @@ describe('existing data workbench contract for experiment templates', () => {
     }));
   });
 
-  it('locates the V2 synthesis material number and amount in distinct columns', () => {
+  it('locates the synthesis material number, name and amount in distinct columns', () => {
     const source = snapshot(1);
     const sheet = labSheet(source)!;
     sheet.custom!.labTemplate = {
@@ -114,8 +114,9 @@ describe('existing data workbench contract for experiment templates', () => {
     const instance = labWorkbookInstance(source)!;
     const fields = projectionFieldViews(instance.execution!.listProjections, instance.model, instance.mapping);
     expect(fields.map(({ field, binding }) => [field.name, binding.locator.valueRange])).toEqual([
-      ['物料编号', 'B11:B23'], ['用量', 'D11:I23'],
+      ['物料编号', 'B11:B23'], ['物料名称', 'C11:C23'], ['用量', 'D11:I23'],
     ]);
+    expect(fields[1]?.field).toMatchObject({ fieldCode: 'FORMULA.MATERIAL_NAME', valueType: 'string' });
   });
 
   it('uses the displayed labels for A and B column fields in old synthesis snapshots', () => {

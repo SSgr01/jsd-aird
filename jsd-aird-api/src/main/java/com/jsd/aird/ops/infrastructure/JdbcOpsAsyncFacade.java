@@ -3,6 +3,7 @@ package com.jsd.aird.ops.infrastructure;
 import java.util.UUID;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -179,6 +180,20 @@ public class JdbcOpsAsyncFacade implements OpsAsyncFacade {
                 SELECT count(*) FROM ops.async_job
                 WHERE organization_id = ? AND job_type = ? AND status = 'SUCCEEDED'
                   AND idempotency_key LIKE ?
+                """, Integer.class, organizationId, jobType, idempotencyKeyPrefix + "%");
+    }
+
+    @Override
+    public List<Integer> findSucceededJobPages(UUID organizationId, String jobType, String idempotencyKeyPrefix) {
+        return jdbc.queryForList("""
+                SELECT page FROM (
+                    SELECT DISTINCT ON (page) (payload_jsonb->>'page')::integer AS page, status
+                    FROM ops.async_job
+                    WHERE organization_id = ? AND job_type = ? AND idempotency_key LIKE ?
+                    ORDER BY page, created_at DESC, id DESC
+                ) latest
+                WHERE status = 'SUCCEEDED' AND page > 0
+                ORDER BY page
                 """, Integer.class, organizationId, jobType, idempotencyKeyPrefix + "%");
     }
 

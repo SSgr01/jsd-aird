@@ -38,6 +38,14 @@ export type ResearchRun = {
   rejectionSummary?: Record<string,number>; actionHints?: string[]; simulation?: boolean; predictionMode?: 'FORMAL'|'SIMULATION'
 }
 export type RunAccepted = { runId: string; asyncJobId?: string; executionStatus: string; modelBindings: Record<string,string>; pollAfterMs: number }
+export type ValidationReading = { itemId: string; name: string; value: number | string | boolean; unit: string; method: string; stage: string; exact: boolean }
+export type ValidationSource = { experimentId: string; versionId: string; title: string; samples: Array<{ key: string; label: string; readings: ValidationReading[] }> }
+export type FormulaValidation = {
+  candidateId: string; experimentId: string; versionId: string; sampleKey: string; sampleLabel: string; title: string; current: boolean
+  results: Array<{ targetId: string; targetName: string; itemName: string; actual: unknown; predicted: unknown; unit: string; predictionUnit: string; method: string; stage: string; residual?: number;
+    comparisonStatus: 'COMPARABLE' | 'EXCLUDED'; reason?: string; goalMet?: boolean }>
+}
+const validationPath = (runId: string) => `${root}/research-runs/${runId}/formula-validations`
 
 export const formulaDesignApi = {
   async context(targetIds: string[] = []) {
@@ -57,4 +65,13 @@ export const formulaDesignApi = {
     return { runId: value.id, executionStatus: value.executionStatus, modelBindings: value.modelBindings, pollAfterMs: 1000 }
   },
   async run(id: string) { return unwrap(await httpClient.get<ApiResponse<ResearchRun>>(`${root}/research-runs/${id}`)) },
+  async validationSource(runId: string, experimentId: string) {
+    return unwrap(await httpClient.get<ApiResponse<ValidationSource>>(`${validationPath(runId)}/source`, { params: { experimentId } }))
+  },
+  async validations(runId: string) {
+    return unwrap(await httpClient.get<ApiResponse<FormulaValidation[]>>(validationPath(runId)))
+  },
+  async recordValidation(runId: string, candidateId: string, review: { experimentId: string; versionId: string; sampleKey: string; targetItems: Record<string, string>; inputsVerified: boolean }) {
+    return unwrap(await httpClient.post<ApiResponse<boolean>>(`${validationPath(runId)}/${candidateId}`, review))
+  },
 }

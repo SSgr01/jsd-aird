@@ -6,6 +6,32 @@ const root = '/api/v1/ai/rnd/modeling-workbench'
 const unwrap = <T>(response: { data: ApiResponse<T> }) => response.data.data
 
 export type WorkbenchMetric = number | string | Record<string, unknown> | Array<unknown>
+export type EvaluationSettings = {
+  splitRule?: 'RELATED_RECORDS' | 'INDEPENDENT_ROWS' | 'GROUP_FIELD' | 'FIXED_FOLDS'
+  groupField?: string
+  foldField?: string
+  orderField?: string
+  seed?: number
+  testPercent?: number
+  cvFolds?: number
+}
+export type ExtraTreesSettings = { nEstimators?: number; maxDepth?: number; minSamplesLeaf?: number; maxFeatures?: number; seed?: number; logWeight?: number }
+export type RecipeTemplate = { version: 1; definitions: Record<string, unknown>; outputs: string[] }
+export type AutomaticTrainingPlan = {
+  invalidRows: 'EXCLUDE' | 'BLOCK'
+  featurePolicy: 'KEEP' | 'CORRELATION'
+  compareLongTail?: boolean
+  targetTransform: 'ORIGINAL' | 'LOG1P' | 'DUAL_LOG'
+  recipeTemplate?: 'NICKEL_PASTE_V1' | RecipeTemplate
+  extraTrees?: ExtraTreesSettings
+  algorithmParameters?: Record<string, Record<string, number | string>>
+  sampleWeight?: 'EQUAL' | 'EQUAL_GROUPS'
+  selectionMetric?: string
+  algorithms?: string[]
+  budgetMinutes?: number
+  maxCandidates?: number
+  patience?: number
+}
 export type ModelingExperiment = { id: string; versionId: string; label: string; title: string; owner: string; date: string }
 export type WorkbenchRegistration = { modelVersionId: string; targetId: string; version: number; status: string; registeredAt: string }
 export type ModelingWorkbenchRun = {
@@ -51,7 +77,7 @@ export const modelingWorkbenchApi = {
   async pairedSelection(datasetIds: string[], selectedExperimentIdsByDataset: Record<string, string[]>, normalizeMaterialAmounts: boolean) {
     return unwrap(await httpClient.post<ApiResponse<HistoryDataset>>(`${root}/paired-selection`, { datasetIds, selectedExperimentIdsByDataset, normalizeMaterialAmounts }, { timeout: 125_000 }))
   },
-  async train(command: { datasetIds: string[]; selectedRowIdsByDataset: Record<string, string[]>; selectedExperimentIdsByDataset?: Record<string, string[]>; xColumns: string[]; yColumn: string; pairedSamples?: boolean; normalizeMaterialAmounts?: boolean }, idempotencyKey: string) {
+  async train(command: { datasetIds: string[]; selectedRowIdsByDataset: Record<string, string[]>; selectedExperimentIdsByDataset?: Record<string, string[]>; xColumns: string[]; yColumn: string; pairedSamples?: boolean; normalizeMaterialAmounts?: boolean; evaluationProtocol?: 'CROSS_VALIDATION' | 'GROUP_HOLDOUT'; evaluationSettings?: EvaluationSettings; trainingPlan?: AutomaticTrainingPlan }, idempotencyKey: string) {
     return unwrap(await httpClient.post<ApiResponse<{ runId: string; status: string; pollAfterMs: number }>>(
       `${root}/runs`, command, { headers: { 'Idempotency-Key': idempotencyKey }, timeout: 125_000 },
     ))

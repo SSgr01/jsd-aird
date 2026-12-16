@@ -100,6 +100,17 @@ async function render(element: ReactElement) {
   return result
 }
 
+async function openQualityCheck() {
+  fireEvent.click(await screen.findByRole('button', { name: '确认样本与变量' }))
+  fireEvent.click(await screen.findByRole('button', { name: /运行质量检查/ }))
+}
+
+async function openTrainingConfig() {
+  if (!screen.queryByRole('heading', { name: '数据检查与清洗' })) await openQualityCheck()
+  fireEvent.click(await screen.findByRole('button', { name: '确认数据质量' }))
+  fireEvent.click(await screen.findByRole('button', { name: '确认特征方案' }))
+}
+
 describe('ModelingWorkbenchPage', () => {
   beforeEach(() => {
     window.localStorage.clear()
@@ -153,12 +164,13 @@ describe('ModelingWorkbenchPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /下一步：选择字段/ }))
     fireEvent.click(await screen.findByRole('checkbox', { name: /温度/ }))
     fireEvent.click(screen.getByRole('radio', { name: /60°光泽度/ }))
+    await openTrainingConfig()
     fireEvent.click(screen.getByRole('button', { name: /开始训练/ }))
 
     expect(await screen.findByText('训练完成')).toBeInTheDocument()
     expect(modelingWorkbenchApi.train).toHaveBeenCalledWith({
       datasetIds: [source.id], selectedRowIdsByDataset: { [source.id]: selectedIds },
-      xColumns: ['temperature'], yColumn: 'gloss',
+      xColumns: ['temperature'], yColumn: 'gloss', trainingPlan: expect.objectContaining({ invalidRows: 'EXCLUDE', featurePolicy: 'KEEP' }),
     }, expect.any(String))
     expect(modelingWorkbenchApi.selection).not.toHaveBeenCalled()
     expect(screen.getByText(source.name)).toBeInTheDocument()
@@ -171,7 +183,7 @@ describe('ModelingWorkbenchPage', () => {
     await loadChosenExperiments()
     fireEvent.click(await screen.findByRole('button', { name: /下一步：选择字段/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /温度/ }))
-    expect(screen.getByRole('button', { name: /开始训练/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '确认样本与变量' })).toBeDisabled()
     expect(modelingWorkbenchApi.train).not.toHaveBeenCalled()
   })
 
@@ -185,6 +197,7 @@ describe('ModelingWorkbenchPage', () => {
     await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
 
     await screen.findByRole('checkbox', { name: /树脂比例/ }, { timeout: 10_000 })
+    await openTrainingConfig()
     const train = screen.getByRole('button', { name: /开始训练/ })
     await waitFor(() => expect(train).toBeEnabled())
     expect(screen.queryByText('材料比例不完整')).not.toBeInTheDocument()
@@ -201,13 +214,14 @@ describe('ModelingWorkbenchPage', () => {
     vi.mocked(modelingWorkbenchApi.dataset).mockResolvedValue({ ...dataset, rows })
     window.localStorage.setItem(workbenchDraftKey, JSON.stringify({ datasetId: dataset.id, xColumns: ['temperature'], yColumn: 'gloss', activeStep: 1 }))
     await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
+    await openQualityCheck()
     expect(await screen.findByText('数据检查')).toBeInTheDocument()
     expect(screen.getByText(/1 条记录因所选字段缺失或无效/)).toBeInTheDocument()
     expect(screen.getByText('X · 温度')).toBeInTheDocument()
     expect(screen.getByText(/1 组相同 X 对应不同 Y，涉及 2 条记录/)).toBeInTheDocument()
     fireEvent.click(screen.getByText('查看相关记录'))
     expect(await screen.findByText(/EXP-1.*EXP-2/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /开始训练/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '确认数据质量' })).toBeEnabled()
   })
 
   it('selects data, previews the table, freely assigns X/Y, trains, and shows all selected metrics', async () => {
@@ -230,14 +244,16 @@ describe('ModelingWorkbenchPage', () => {
     expect(screen.getByRole('radio', { name: /60°光泽度/ }).closest('.ant-radio-wrapper')).toHaveClass('ant-radio-wrapper-checked')
     expect(container.querySelector('.workbench-y-detail')).toHaveClass('workbench-selection-summary')
     expect(screen.queryByRole('button', { name: '清空 X' })).not.toBeInTheDocument()
+    await openQualityCheck()
     expect(screen.getByText('8 条完整记录')).toBeInTheDocument()
 
+    await openTrainingConfig()
     fireEvent.click(screen.getByRole('button', { name: /开始训练/ }))
     await waitFor(() => expect(modelingWorkbenchApi.train).toHaveBeenCalledWith({
       datasetIds: [dataset.id],
       selectedExperimentIdsByDataset: expect.any(Object) as Record<string, string[]>,
       selectedRowIdsByDataset: { [dataset.id]: dataset.rows.map(row => row.id) },
-      xColumns: ['temperature', 'substrate'], yColumn: 'gloss',
+      xColumns: ['temperature', 'substrate'], yColumn: 'gloss', trainingPlan: expect.objectContaining({ invalidRows: 'EXCLUDE', featurePolicy: 'KEEP' }),
     }, expect.any(String)))
     expect(await screen.findByText('训练完成')).toBeInTheDocument()
     expect(screen.getAllByText('平均绝对误差（MAE）').length).toBeGreaterThan(0)
@@ -268,13 +284,14 @@ describe('ModelingWorkbenchPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /下一步：选择字段/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /温度/ }))
     fireEvent.click(await screen.findByRole('radio', { name: /60°光泽度/ }))
+    await openTrainingConfig()
     fireEvent.click(screen.getByRole('button', { name: /开始训练/ }))
 
     await waitFor(() => expect(modelingWorkbenchApi.train).toHaveBeenCalledWith({
       datasetIds: [dataset.id],
       selectedExperimentIdsByDataset: expect.any(Object) as Record<string, string[]>,
       selectedRowIdsByDataset: { [dataset.id]: dataset.rows.slice(1).map(row => row.id) },
-      xColumns: ['temperature'], yColumn: 'gloss',
+      xColumns: ['temperature'], yColumn: 'gloss', trainingPlan: expect.objectContaining({ invalidRows: 'EXCLUDE', featurePolicy: 'KEEP' }),
     }, expect.any(String)))
   })
 
@@ -325,12 +342,13 @@ describe('ModelingWorkbenchPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /下一步：选择字段/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /温度/ }))
     fireEvent.click(await screen.findByRole('radio', { name: /60°光泽度/ }))
+    await openTrainingConfig()
     fireEvent.click(screen.getByRole('button', { name: /开始训练/ }))
     await waitFor(() => expect(modelingWorkbenchApi.train).toHaveBeenCalledWith({
       datasetIds: [dataset.id, second.id],
       selectedExperimentIdsByDataset: expect.any(Object) as Record<string, string[]>,
       selectedRowIdsByDataset: { [dataset.id]: dataset.rows.map(row => row.id), [second.id]: second.rows.map(row => row.id) },
-      xColumns: ['temperature'], yColumn: 'gloss',
+      xColumns: ['temperature'], yColumn: 'gloss', trainingPlan: expect.objectContaining({ invalidRows: 'EXCLUDE', featurePolicy: 'KEEP' }),
     }, expect.any(String)))
   })
 
@@ -385,11 +403,41 @@ describe('ModelingWorkbenchPage', () => {
     await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
     expect(await screen.findByText('训练完成')).toBeInTheDocument()
     await waitFor(() => expect(modelingWorkbenchApi.run).toHaveBeenCalled())
-    fireEvent.click(screen.getByRole('button', { name: '训练结果' }))
+    fireEvent.click(screen.getByRole('button', { name: '验证结果' }))
     expect(await screen.findByText('训练完成')).toBeInTheDocument()
     expect(screen.getAllByText('平均绝对误差（MAE）').length).toBeGreaterThan(0)
     expect(screen.getAllByText('0.84').length).toBeGreaterThan(0)
     expect(screen.queryByText('概率损失')).not.toBeInTheDocument()
+  })
+
+  it('allows reviewing a completed run after refresh and only reuses confirmation for the same snapshot and feature plan', async () => {
+    window.localStorage.setItem(workbenchDraftKey, JSON.stringify({ datasetId: dataset.id, runId: 'run-1' }))
+    const page = await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
+    expect(await screen.findByText('训练完成')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '数据分析' }))
+    expect(screen.getByRole('heading', { name: '数据探索与特征工程' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认特征方案' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '建模配置' }))
+    expect(screen.getByRole('heading', { name: '建模配置' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /开始训练/ })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '去确认数据质量' }))
+    fireEvent.click(screen.getByRole('button', { name: /运行质量检查/ }))
+    await openTrainingConfig()
+    expect(screen.getByRole('button', { name: /开始训练/ })).toBeEnabled()
+    page.unmount()
+
+    await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
+    expect(await screen.findByText('训练完成')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '建模配置' }))
+    expect(screen.getByRole('button', { name: /开始训练/ })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '数据分析' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /自动识别长尾/ }))
+    fireEvent.click(screen.getByRole('button', { name: '建模配置' }))
+    expect(screen.getByRole('button', { name: /开始训练/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '去确认特征方案' })).toBeInTheDocument()
+    expect(modelingWorkbenchApi.train).not.toHaveBeenCalled()
   })
 
   it('restores a registered model after refresh without registering or training again', async () => {
@@ -462,7 +510,8 @@ describe('ModelingWorkbenchPage', () => {
     expect(await screen.findByRole('heading', { name: '选择输入 X 和预测结果 Y' })).toBeInTheDocument()
     expect(document.querySelectorAll('.workbench-column-choice-list')).toHaveLength(2)
     expect(screen.getAllByRole('checkbox')).toHaveLength(manyColumnDataset.columns.length)
-    expect(screen.getAllByRole('radio')).toHaveLength(manyColumnDataset.columns.length)
+    expect(screen.getAllByRole('radio', { name: /种结果/ })).toHaveLength(manyColumnDataset.columns.length)
+    expect(screen.getByRole('radio', { name: '分组独立测试' })).toBeInTheDocument()
   })
 
   it('respects navigation performed before the training submission returns', async () => {
@@ -475,10 +524,11 @@ describe('ModelingWorkbenchPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /下一步：选择字段/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /温度/ }))
     fireEvent.click(await screen.findByRole('radio', { name: /60°光泽度/ }))
+    await openTrainingConfig()
     const train = await screen.findByRole('button', { name: /开始训练/ })
     await waitFor(() => expect(train).toBeEnabled())
     fireEvent.click(train)
-    fireEvent.click(screen.getByRole('button', { name: /返回原表/ }))
+    fireEvent.click(screen.getByRole('button', { name: '数据选择' }))
     expect(await screen.findByRole('button', { name: dataset.name })).toBeDisabled()
     await act(async () => { finish?.(); await Promise.resolve() })
     expect(screen.getByRole('region', { name: '选择数据' })).toBeInTheDocument()

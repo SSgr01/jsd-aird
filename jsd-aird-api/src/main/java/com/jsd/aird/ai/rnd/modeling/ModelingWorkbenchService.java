@@ -213,7 +213,7 @@ public class ModelingWorkbenchService {
         var modelKey = "ai/rnd/modeling-workbench/" + organizationId + "/" + runId + "/model-bundle.zip";
         var write = artifacts.writeRef(modelKey, "application/zip");
         var computePayload = json.createObjectNode();
-        for (var field : List.of("seed", "xColumns", "yColumn", "rows", "selectedRows")) {
+        for (var field : List.of("seed", "xColumns", "yColumn", "rows", "selectedRows", "evaluationProtocol", "evaluationSettings", "trainingPlan")) {
             if (request.has(field)) computePayload.set(field, request.get(field));
         }
         var computeRequest = computePayload.put("requestId", runId.toString())
@@ -224,6 +224,19 @@ public class ModelingWorkbenchService {
         var response = compute.trainWorkbench(computeRequest);
         if (!"SUCCEEDED".equals(response.path("status").asText()))
             throw new ApiException(ApiErrorCode.INVALID_SCHEMA, "模型训练没有返回有效结果，请检查数据后重试");
+        if ("GROUP_HOLDOUT".equals(request.path("evaluationProtocol").asText())
+                && !response.path("metrics").path("independentTest").path("rows").isArray())
+            throw new ApiException(ApiErrorCode.INVALID_SCHEMA, "计算服务没有返回独立测试结果，请检查服务版本后重试");
+        var settings = request.path("evaluationSettings");
+        var metrics = response.path("metrics");
+        if (settings.isObject() && (!settings.path("splitRule").equals(metrics.path("splitRule"))
+                || settings.hasNonNull("seed") && settings.path("seed").asLong() != metrics.path("evaluationSeed").asLong(-1)
+                || settings.hasNonNull("cvFolds") && !settings.path("cvFolds").equals(metrics.path("validationFolds"))
+                || "GROUP_HOLDOUT".equals(request.path("evaluationProtocol").asText()) && settings.hasNonNull("testPercent")
+                    && !settings.path("testPercent").equals(metrics.path("requestedTestPercent"))))
+            throw new ApiException(ApiErrorCode.INVALID_SCHEMA, "计算服务返回的划分或评估设置与提交值不一致");
+        if (request.has("trainingPlan") && !request.path("trainingPlan").equals(metrics.path("trainingPlan")))
+            throw new ApiException(ApiErrorCode.INVALID_SCHEMA, "计算服务未使用当前自动训练方案");
 
         var expectedHash = response.path("modelBundle").path("sha256").asText();
         if (expectedHash.isBlank()) throw new ApiException(ApiErrorCode.AI_MODEL_ARTIFACT_INVALID, "模型文件校验信息缺失");
@@ -306,10 +319,20 @@ public class ModelingWorkbenchService {
             throw validation("所选记录超过单次建模上限（20,000 条），请减少勾选记录");
         var rows = json.createArrayNode();
         var selectedRows = json.createArrayNode();
+        var evaluation = evaluationSettings(command.evaluationSettings(), columns, uniqueX, command.yColumn());
+        var groupField = evaluation.path("groupField").asText();
+        var foldField = evaluation.path("foldField").asText();
+        var orderField = evaluation.path("orderField").asText();
+        if (!foldField.isBlank() && !"GROUP_HOLDOUT".equals(command.evaluationProtocol()))
+            throw validation("固定评估划分需要保留独立留出集");
+        List<JsonNode> orderedSources = new java.util.ArrayList<>();
+        rowSources.forEach(orderedSources::add);
+        if (!orderField.isBlank()) orderedSources.sort(java.util.Comparator.comparing(
+                source -> source.path("values").path(orderField).asText("")));
         var distinct = new LinkedHashMap<String, LinkedHashSet<String>>();
         uniqueX.forEach(code -> distinct.put(code, new LinkedHashSet<>()));
         var targetValues = new LinkedHashMap<String, Integer>();
-        for (var source : rowSources) {
+        for (var source : orderedSources) {
             var sourceDatasetId = source.path("sourceDatasetId").asText(datasetIds.getFirst().toString());
             var sourceRowId = source.path("id").asText();
             if (!selectedIds.getOrDefault(sourceDatasetId, Set.of()).contains(sourceRowId)) continue;
@@ -317,6 +340,8 @@ public class ModelingWorkbenchService {
             var selectedRow = selectedRows.addObject().put("id", sourceDatasetId + ":" + sourceRowId);
             for (var metadata : List.of("label", "title", "versionId", "sourceTableId", "sourceRowNumber", "sourceDatasetName", "sourceExperimentId", "sampleKey", "sampleNo", "sourceContextKey", "synthesisExperimentId", "synthesisVersionId", "resinSampleNo"))
                 if (source.has(metadata)) selectedRow.set(metadata, source.get(metadata));
+            if (!orderField.isBlank() && !sourceValues.path(orderField).asText("").isBlank())
+                selectedRow.put("label", sourceValues.path(orderField).asText());
             var checkedValues = selectedRow.putObject("values");
             for (var code : uniqueX) checkedValues.set(code, sourceValues.has(code) ? sourceValues.get(code).deepCopy() : json.nullNode());
             checkedValues.set(command.yColumn(), sourceValues.has(command.yColumn()) ? sourceValues.get(command.yColumn()).deepCopy() : json.nullNode());
@@ -330,6 +355,26 @@ public class ModelingWorkbenchService {
             }
             var targetValue = sourceValues.path(command.yColumn());
             if (!complete || !validValue(targetValue, y.path("kind").asText())) continue;
+            if (!groupField.isBlank()) {
+                var group = switch (groupField) {
+                    case "@batch" -> source.path("sampleBatchNo");
+                    case "@sample" -> source.path("sampleNo");
+                    default -> sourceValues.path(groupField);
+                };
+                if ((!group.isTextual() && !group.isNumber()) || group.asText().isBlank())
+                    throw validation("分组字段在有效记录中有空值，请补齐或选择其他字段");
+                selectedRow.put("evaluationGroup", group.asText().strip());
+            }
+            if (!foldField.isBlank()) {
+                var fold = sourceValues.path(foldField).asText("").strip();
+                try {
+                    int number = new java.math.BigDecimal(fold).intValueExact();
+                    if (number < -1 || number > 19) throw new ArithmeticException();
+                    selectedRow.put("evaluationFold", number);
+                } catch (NumberFormatException | ArithmeticException exception) {
+                    throw validation("固定验证折字段的有效记录须填 -1（留出）或 0 至 19：" + selectedRow.path("label").asText());
+                }
+            }
             selectedValues.set(command.yColumn(), normalizedValue(targetValue, y.path("kind").asText()));
             var row = rows.addObject();
             row.setAll(selectedRow);
@@ -352,6 +397,55 @@ public class ModelingWorkbenchService {
         var request = json.createObjectNode().put("datasetId", datasetIds.getFirst().toString())
                 .put("datasetName", dataset.path("name").asText("实验数据"))
                 .put("seed", 17).put("rowCount", rows.size()).put("selectedRowCount", selectedCount);
+        if (command.evaluationProtocol() != null) {
+            if (!Set.of("CROSS_VALIDATION", "GROUP_HOLDOUT").contains(command.evaluationProtocol()))
+                throw validation("请选择有效的建模评估方式");
+            request.put("evaluationProtocol", command.evaluationProtocol());
+        }
+        if (evaluation.isObject()) request.set("evaluationSettings", evaluation);
+        if (command.trainingPlan() != null) {
+            var plan = command.trainingPlan();
+            var numeric = "NUMERIC".equals(y.path("kind").asText());
+            var algorithms = numeric ? Set.of("LINEAR_REGRESSION", "RIDGE", "GAUSSIAN_PROCESS", "RANDOM_FOREST", "LIGHTGBM",
+                    "EXTRA_TREES", "LASSO", "ELASTIC_NET", "SVR", "KNN", "PLS", "HIST_GRADIENT_BOOSTING", "CATBOOST")
+                    : Set.of("LOGISTIC_REGRESSION", "RANDOM_FOREST", "LIGHTGBM", "CATBOOST");
+            var metrics = numeric ? Set.of("mae", "rmse", "r2") : Set.of("logLoss", "macroF1", "accuracy");
+            if (!Set.of("EXCLUDE", "BLOCK").contains(Objects.toString(plan.invalidRows(), ""))
+                    || !Set.of("KEEP", "CORRELATION").contains(Objects.toString(plan.featurePolicy(), ""))
+                    || plan.sampleWeight() != null && !Set.of("EQUAL", "EQUAL_GROUPS").contains(plan.sampleWeight())
+                    || !(numeric ? Set.of("ORIGINAL", "LOG1P", "DUAL_LOG") : Set.of("ORIGINAL")).contains(Objects.toString(plan.targetTransform(), ""))
+                    || plan.selectionMetric() != null && !metrics.contains(plan.selectionMetric())
+                    || plan.algorithms() != null && (plan.algorithms().isEmpty() || !algorithms.containsAll(plan.algorithms()))
+                    || plan.maxCandidates() != null && (plan.maxCandidates() < 1 || plan.maxCandidates() > 20)
+                    || plan.budgetMinutes() != null && (plan.budgetMinutes() < 1 || plan.budgetMinutes() > 240)
+                    || plan.patience() != null && (plan.patience() < 1 || plan.patience() > 20))
+                throw validation("自动训练方案与任务类型或预算范围不匹配");
+            if ("DUAL_LOG".equals(plan.targetTransform()) && !List.of("EXTRA_TREES").equals(plan.algorithms()))
+                throw validation("原值和对数融合需要单独选择 ExtraTrees");
+            if (plan.extraTrees() != null && (!numeric || !plan.extraTrees().isObject()))
+                throw validation("ExtraTrees 固定参数无效");
+            if (plan.algorithmParameters() != null) {
+                var parameters = plan.algorithmParameters();
+                if (!parameters.isObject() || parameters.size() > algorithms.size() || parameters.toString().length() > 12000)
+                    throw validation("算法固定参数格式无效");
+                for (var entry : parameters.properties()) {
+                    var key = entry.getKey();
+                    if (!algorithms.contains(key) || Set.of("EXTRA_TREES", "LINEAR_REGRESSION").contains(key)
+                            || plan.algorithms() == null || !plan.algorithms().contains(key) || !entry.getValue().isObject())
+                        throw validation("固定参数必须属于已选且可配置的算法");
+                }
+            }
+            if (plan.recipeTemplate() != null && (!"KEEP".equals(plan.featurePolicy()) || Boolean.TRUE.equals(plan.compareLongTail())
+                    || !(plan.recipeTemplate().isTextual() || plan.recipeTemplate().isObject())
+                    || plan.recipeTemplate().toString().length() > 32000
+                    || uniqueX.stream().anyMatch(code -> !"NUMERIC".equals(columns.get(code).path("kind").asText()))))
+                throw validation("配方模板需要使用原始数值 X，且模板大小需在允许范围内");
+            if ("BLOCK".equals(plan.invalidRows()) && rows.size() != selectedRows.size())
+                throw validation("存在缺失或无效记录，请在数据检查与清洗阶段处理");
+            if (Boolean.TRUE.equals(plan.compareLongTail()) && Integer.valueOf(1).equals(plan.maxCandidates()))
+                throw validation("比较长尾变换至少需要 2 个候选模型");
+            request.set("trainingPlan", json.valueToTree(plan));
+        }
         request.set("datasetIds", json.valueToTree(datasetIds));
         request.set("selectedRowIdsByDataset", json.valueToTree(selectedIds));
         request.set("xColumns", xColumns);
@@ -366,6 +460,55 @@ public class ModelingWorkbenchService {
         request.set("projectionVersion",dataset.path("projectionVersion"));
         request.set("dataIssues",dataset.path("issues"));
         return request;
+    }
+
+    private JsonNode evaluationSettings(EvaluationSettings settings, Map<String, JsonNode> columns,
+                                        Set<String> xColumns, String yColumn) {
+        if (settings == null) return json.nullNode();
+        var split = settings.splitRule() == null ? "RELATED_RECORDS" : settings.splitRule();
+        if (!Set.of("RELATED_RECORDS", "INDEPENDENT_ROWS", "GROUP_FIELD", "FIXED_FOLDS").contains(split))
+            throw validation("请选择有效的数据划分规则");
+        var result = json.createObjectNode().put("splitRule", split);
+        if ("GROUP_FIELD".equals(split) || "FIXED_FOLDS".equals(split)) {
+            var code = settings.groupField();
+            if (code == null || xColumns.contains(code) || code.equals(yColumn))
+                throw validation("请选择未用作 X 或 Y 的批次或样品分组字段");
+            var label = switch (code) {
+                case "@batch" -> "实验批次";
+                case "@sample" -> "样品编号";
+                default -> {
+                    if (!columns.containsKey(code)) throw validation("分组字段已不存在，请重新选择");
+                    yield columns.get(code).path("name").asText(code);
+                }
+            };
+            result.put("groupField", code).put("groupFieldName", label);
+        }
+        if ("FIXED_FOLDS".equals(split)) {
+            var fold = settings.foldField();
+            var order = settings.orderField();
+            if (fold == null || !columns.containsKey(fold) || xColumns.contains(fold)
+                    || fold.equals(yColumn) || fold.equals(settings.groupField()))
+                throw validation("请选择未用作 X、Y 或分组字段的固定验证折列");
+            result.put("foldField", fold).put("foldFieldName", columns.get(fold).path("name").asText(fold));
+            if (order != null) {
+                if (!columns.containsKey(order) || xColumns.contains(order) || order.equals(yColumn) || order.equals(fold))
+                    throw validation("请选择有效的样本排序字段");
+                result.put("orderField", order);
+            }
+        }
+        if (settings.seed() != null) {
+            if (settings.seed() < 0 || settings.seed() > 4294967295L) throw validation("随机种子需在 0 至 4294967295 之间");
+            result.put("seed", settings.seed());
+        }
+        if (settings.testPercent() != null) {
+            if (settings.testPercent() < 10 || settings.testPercent() > 50) throw validation("测试集比例需在 10% 至 50% 之间");
+            result.put("testPercent", settings.testPercent());
+        }
+        if (settings.cvFolds() != null) {
+            if (settings.cvFolds() < 2 || settings.cvFolds() > 20) throw validation("CV 折数需在 2 至 20 之间");
+            result.put("cvFolds", settings.cvFolds());
+        }
+        return result;
     }
 
     private void normalizeMaterialAmounts(ObjectNode dataset) {
@@ -565,13 +708,32 @@ public class ModelingWorkbenchService {
 
     private ApiException validation(String message) { return new ApiException(ApiErrorCode.VALIDATION_ERROR, message); }
 
+    public record EvaluationSettings(String splitRule, String groupField, Long seed, Integer testPercent, Integer cvFolds,
+                                     String foldField, String orderField) {}
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public record TrainingPlan(String invalidRows, String featurePolicy, String targetTransform, String sampleWeight,
+                               String selectionMetric, List<String> algorithms, Integer budgetMinutes,
+                               Integer maxCandidates, Integer patience, Boolean compareLongTail,
+                               JsonNode recipeTemplate, JsonNode extraTrees, JsonNode algorithmParameters) {}
     public record TrainCommand(UUID datasetId, List<UUID> datasetIds, List<String> xColumns, String yColumn,
                                Map<String, List<String>> selectedRowIdsByDataset,Map<String,List<UUID>> selectedExperimentIdsByDataset,
                                boolean normalizeMaterialAmounts,
                                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
                                boolean pairedSamples,
                                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-                               boolean confirmedBlankSynthesisAmountsAreZero) {
+                               boolean confirmedBlankSynthesisAmountsAreZero,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               String evaluationProtocol,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               EvaluationSettings evaluationSettings,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               TrainingPlan trainingPlan) {
+        public TrainCommand(UUID datasetId, List<UUID> datasetIds, List<String> xColumns, String yColumn,
+                            Map<String, List<String>> rows, Map<String, List<UUID>> experiments,
+                            boolean normalizeMaterialAmounts, boolean pairedSamples, boolean confirmedBlankSynthesisAmountsAreZero) {
+            this(datasetId, datasetIds, xColumns, yColumn, rows, experiments, normalizeMaterialAmounts, pairedSamples,
+                    confirmedBlankSynthesisAmountsAreZero, null, null, null);
+        }
         public TrainCommand(UUID datasetId, List<UUID> datasetIds, List<String> xColumns, String yColumn,
                             Map<String, List<String>> rows, Map<String, List<UUID>> experiments,
                             boolean normalizeMaterialAmounts, boolean pairedSamples) {

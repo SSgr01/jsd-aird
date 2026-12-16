@@ -12,7 +12,7 @@ export interface WorkbenchDataChecks {
   conflictingExamples: Array<{ inputs: Record<string, unknown>; results: unknown[]; rowCount: number; records: Array<{ label: string; source: string; result: unknown }> }>
 }
 
-function checkedValue(value: unknown, numeric: boolean): { value?: string | number; problem?: 'missing' | 'invalid' } {
+export function checkedValue(value: unknown, numeric: boolean): { value?: string | number; problem?: 'missing' | 'invalid' } {
   if (value === undefined || value === null || typeof value === 'string' && !value.trim()) return { problem: 'missing' }
   if (numeric) {
     if ((typeof value !== 'number' && typeof value !== 'string') || !Number.isFinite(Number(value))) return { problem: 'invalid' }

@@ -28,6 +28,7 @@ export function FormulaPredictionPage() {
   return <FormulaPredictionWorkbench key={storageKey ?? 'anonymous'} storageKey={storageKey} permission={permission} />
 }
 function FormulaPredictionWorkbench({ storageKey, permission }: { storageKey?: string; permission: boolean }) {
+  const canCreateExperiment = useAuthStore(state => Boolean(state.user?.permissions?.includes('eln.create.create')))
   const [draft, setDraft] = useState<FormulaDraft>(() => readFormulaDraft(storageKey))
   const [recordId, setRecordId] = useState(() => {
     const id = new URLSearchParams(window.location.search).get('runId') ?? (!draft.completed && !draft.pending ? sessionStorage.getItem('r08.formulaRunId') : null)
@@ -198,7 +199,7 @@ function FormulaPredictionWorkbench({ storageKey, permission }: { storageKey?: s
       </section>}
       {(completed || pending) && <section className="formula-results-panel" aria-label="配方方案"><div className="formula-panel-heading"><h3>配方方案{completed && !pending ? ` · ${completed.run.actualCandidateCount} 个` : ''}</h3>{completed && <Tag color={changed || completed.run.outcomeStatus === 'PARTIAL' ? 'gold' : completed.run.executionStatus === 'FAILED' ? 'red' : 'default'}>{resultStatus}</Tag>}</div>
         {pending && <div className="formula-loading" role="status"><Spin /><span>{runError || stageText}{running ? ` · ${running.progress}%` : ''}</span></div>}
-        {completed && <>{formulaRunNotice(completed.run) && <Alert className="formula-result-notice" type={completed.run.executionStatus === 'FAILED' ? 'error' : 'warning'} showIcon message={formulaRunNotice(completed.run)} />}{completed.run.candidates.length > 0 && <FormulaCandidateTable completed={completed} stale={changed} />}</>}
+        {completed && <>{formulaRunNotice(completed.run) && <Alert className="formula-result-notice" type={completed.run.executionStatus === 'FAILED' ? 'error' : 'warning'} showIcon message={formulaRunNotice(completed.run)} />}{completed.run.candidates.length > 0 && <FormulaCandidateTable key={completed.run.id} completed={completed} stale={changed || busy} canVerify={permission} canCreateExperiment={canCreateExperiment} />}</>}
       </section>}
     </>}
   </main>

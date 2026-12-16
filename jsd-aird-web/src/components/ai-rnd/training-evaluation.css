@@ -1,7 +1,58 @@
-.training-selection-rule { margin: 0 0 14px; color: var(--app-text-secondary); font-size: 13px; line-height: 1.7; }
-.training-selection-rule strong { color: var(--app-text); font-weight: 600; }
-.training-evaluation-note { display: block; margin-top: 10px; font-size: 12px; }
-.training-baseline { margin: 12px 0 0; color: var(--app-text-secondary); font-size: 12px; line-height: 1.7; }
+.evaluation-context { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 18px; }
+.evaluation-context > span {
+  padding: 4px 9px;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  background: var(--app-surface-subtle);
+  color: var(--app-text-secondary);
+  font-size: 12px;
+}
+.evaluation-context strong { color: var(--app-accent); }
+.evaluation-section { margin-block: 18px; }
+.evaluation-section h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 15px; font-weight: 650; }
+.evaluation-section h4 .anticon { color: var(--app-accent); }
+.evaluation-section-note { margin: 0 0 10px; color: var(--app-text-secondary); font-size: 12px; line-height: 1.65; }
+.evaluation-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 242px), 1fr)); gap: 10px; }
+.evaluation-table-scroll { overflow-x: auto; border: 1px solid var(--app-border); border-radius: 8px; }
+.evaluation-summary-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.evaluation-summary-table th, .evaluation-summary-table td { padding: 8px 12px; }
+.evaluation-summary-table thead { background: var(--app-surface-subtle); }
+.evaluation-summary-table th:first-child { text-align: start; }
+.evaluation-summary-table th:not(:first-child), .evaluation-summary-table td { text-align: end; white-space: nowrap; }
+.evaluation-summary-table tbody tr { border-top: 1px solid var(--app-border); }
+.evaluation-summary-table tbody th { font-weight: 500; }
+.evaluation-summary-table tr[data-primary="true"] td { font-weight: 650; color: var(--app-accent); }
+.evaluation-summary-table .ant-tag { margin-inline-start: 8px; }
+.evaluation-table-scroll + .evaluation-section-note { margin-top: 8px; }
+.evaluation-score-card {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 8px;
+  padding: 13px;
+  border: 1px solid var(--app-border);
+  border-radius: 9px;
+  background: var(--app-surface-subtle);
+}
+.evaluation-score-card h5 { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; font-size: 13px; font-weight: 650; }
+.evaluation-score-card h5 .ant-tag { margin-inline-end: 0; }
+.evaluation-score-card small { color: var(--app-text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.evaluation-bars {
+  display: grid;
+  grid-template-columns: minmax(64px, max-content) minmax(24px, 1fr) max-content;
+  grid-auto-rows: minmax(21px, auto);
+  align-items: center;
+  gap: 5px 7px;
+  font-size: 12px;
+}
+.evaluation-bar-row { display: contents; }
+.evaluation-bar-row > span { color: var(--app-text-secondary); }
+.evaluation-bar-row > b { font-variant-numeric: tabular-nums; text-align: end; }
+.evaluation-bar-track { position: relative; height: 7px; border-radius: 6px; background: var(--app-border); }
+.evaluation-bar-fill { position: absolute; inset-block: 0; border-radius: inherit; background: var(--app-primary); }
+.evaluation-bar-fill[data-tone="test"] { background: var(--app-success); }
+.evaluation-bar-fill[data-tone="reference"] { background: var(--app-text-muted); }
+.evaluation-bar-zero { position: absolute; inset-block: -3px; width: 1px; background: var(--app-text-muted); z-index: 1; }
 .training-method-comparison { margin-top: 10px; }
 .training-method-comparison > .ant-collapse-item > .ant-collapse-header { padding-inline: 0; font-weight: 600; }
 .training-method-comparison .ant-tag { margin-left: 6px; }

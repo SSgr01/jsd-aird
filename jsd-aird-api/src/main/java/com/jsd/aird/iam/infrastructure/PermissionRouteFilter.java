@@ -849,6 +849,8 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             return permission("ai.performance.predict", "AI_PERFORMANCE", "USE");
         if (path.equals("/api/v1/ai/rnd/formula-designs") && method.equals("POST"))
             return permission("ai.formula.predict", "AI_FORMULA", "USE");
+        if (path.matches("/api/v1/ai/rnd/research-runs/[0-9a-f-]{36}/formula-validations/[0-9a-f-]{36}") && method.equals("POST"))
+            return permission("ai.formula.predict", "AI_FORMULA", "USE");
         if (path.equals("/api/v1/ai/rnd/experiment-optimizations") && method.equals("POST"))
             return permission("ai.experiment.optimize", "AI_EXPERIMENT", "USE");
         if (path.matches("/api/v1/ai/rnd/source-tables/optimization/(upload|manual)") && method.equals("POST"))

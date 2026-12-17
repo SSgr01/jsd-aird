@@ -241,13 +241,15 @@ body[data-jsd-workbench] {
   --dsh-font-family-text-default: 'Noto Sans SC Variable', 'Microsoft YaHei UI', 'PingFang SC', 'Segoe UI', sans-serif;
   --dsw-font-family-brand: var(--dsw-font-family);
   --dsw-radius-panel: 20px;
-  --jsd-focus: #262626;
-  --jsd-action: #171717;
-  --jsd-action-hover: #303030;
-  --jsd-action-active: #0a0a0a;
-  --jsd-on-action: #ffffff;
-  --jsd-composer-shadow: rgb(0 0 0 / 4%);
-  --jsd-workspace-wash: none;
+  --jsd-focus: var(--dsw-alias-brand-primary);
+  --jsd-action: var(--dsw-alias-button-primary-fill);
+  --jsd-action-hover: var(--dsw-alias-button-primary-hover);
+  --jsd-action-active: #472ea6;
+  --jsd-on-action: var(--dsw-alias-label-primary-foreground);
+  --jsd-composer-shadow: rgb(70 46 119 / 5%);
+  --jsd-workspace-wash:
+    linear-gradient(180deg, transparent 0%, rgb(249 250 255 / 8%) 22%, rgb(249 250 255 / 50%) 58%, #f9faff 86%),
+    linear-gradient(90deg, #cfd6fd 0%, #cfd6fd 18%, #ddd0ff 84%, #ddd0ff 100%);
 }
 
 body[data-jsd-workbench][data-ds-dark-theme] {
@@ -262,6 +264,7 @@ body[data-jsd-workbench][data-ds-dark-theme] {
 
 body[data-jsd-workbench] [data-conversation-content] {
   background-image: var(--jsd-workspace-wash);
+  background-attachment: fixed;
 }
 
 body[data-jsd-workbench] [data-conversation-content]:has([data-chat-flow-kind]) {

@@ -81,7 +81,8 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
   }
   function BrandMark({size,className = ''}) {
     return h('span',{className:'jsd-brand-mark '+className,'aria-hidden':true},
-      h('img',{src:base+'favicon.svg',width:size,height:size,alt:'',draggable:false}));
+      h('img',{src:'/brand-icon.png',width:size,height:size,alt:'',draggable:false,
+        onError:event=>{if (!event.currentTarget.src.endsWith('/favicon.svg')) event.currentTarget.src=base+'favicon.svg';}}));
   }
   function HeroMark({size,className = ''}) {
     return h(BrandMark,{size,className:'jsd-hero-mark '+className});

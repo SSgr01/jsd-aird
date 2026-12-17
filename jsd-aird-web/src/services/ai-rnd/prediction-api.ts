@@ -16,6 +16,7 @@ export const predictionApi = {
   async predict(input: PredictionRequest, idempotencyKey: string) {
     const response = await httpClient.post<PredictionResponse | PredictionRunning>(`${root}/predictions`, input, {
       headers: { 'Idempotency-Key': idempotencyKey },
+      timeout: 145_000,
       validateStatus: (status) => [200, 202, 422, 503].includes(status),
     })
     const payload = response.data

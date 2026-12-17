@@ -53,7 +53,9 @@ function PerformancePredictionWorkbench({ storageKey }: { storageKey?: string })
   const [storageError, setStorageError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [touched, setTouched] = useState<Record<string, boolean>>({})
-  const { form, pending, completed } = draft
+  const { form, pending } = draft
+  const completed = Array.isArray(draft.completed?.response?.results) ? draft.completed : undefined
+  const resultError = runError || (!pending && draft.completed && !completed ? '上次预测未完成，请重新预测。' : '')
   const busy = Boolean(pending)
   const patchForm = (patch: Partial<PredictionForm>) => setDraft(current => ({ ...current, form: { ...current.form, ...patch } }))
   useEffect(() => {
@@ -91,6 +93,11 @@ function PerformancePredictionWorkbench({ storageKey }: { storageKey?: string })
         if (isRunning(response)) {
           if (!pending.id) setDraft(current => current.pending?.key === pending.key ? { ...current, pending: { ...pending, id: response.predictionRecordId } } : current)
           else timer = window.setTimeout(() => { void poll() }, Math.max(response.pollAfterMs, 500))
+          return
+        }
+        if (!Array.isArray(response?.results)) {
+          setRunError('本次预测未完成，请重新预测。')
+          setDraft(current => current.pending?.key === pending.key ? { ...current, pending: undefined } : current)
           return
         }
         setDraft(current => current.pending?.key === pending.key ? { ...current, pending: undefined, completed: { response, submission: pending.submission } } : current)
@@ -149,7 +156,7 @@ function PerformancePredictionWorkbench({ storageKey }: { storageKey?: string })
       {!catalogLoading && !catalogError && !availableCount && !form.targets.length && <div className="performance-catalog-note">当前没有可预测的指标。请在模型中心检查对应模型的状态和使用设置。</div>}
       {catalogError && <Alert type="error" showIcon message={catalogError} action={<Button size="small" onClick={() => setRefresh(value => value + 1)}>重试</Button>} />}
     </section>
-    {storageError && <Alert className="performance-page-notice" type="warning" showIcon message={storageError} />}{runError && <Alert className="performance-page-notice" type={pending ? 'info' : 'error'} showIcon message={runError} />}
+    {storageError && <Alert className="performance-page-notice" type="warning" showIcon message={storageError} />}{resultError && <Alert className="performance-page-notice" type={pending ? 'info' : 'error'} showIcon message={resultError} />}
     {!form.targets.length && !completed ? <section className="performance-start"><AimOutlined /><strong>选择预测指标后填写实验输入</strong></section> : <div className={`performance-workspace${form.targets.length > 1 || (completed?.response.results.length ?? 0) > 1 ? ' performance-workspace-multiple' : ''}`}>
       <section className="performance-input-panel" aria-label="实验输入"><div className="performance-panel-heading"><h3>实验输入</h3><Button type="text" icon={<ReloadOutlined />} disabled={busy || contextLoading} onClick={() => setRefresh(value => value + 1)}>刷新模型信息</Button></div>
         {contextError && <Alert type="error" showIcon message={contextError} />}

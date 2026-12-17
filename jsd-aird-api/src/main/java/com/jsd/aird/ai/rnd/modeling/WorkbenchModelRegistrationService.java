@@ -55,6 +55,20 @@ public class WorkbenchModelRegistrationService {
                 ((ObjectNode)request.path("yColumn")).set("testConditions",column.path("testConditions").deepCopy());
         var result=jdbc.queryForObject("SELECT result_jsonb FROM ai.modeling_workbench_run WHERE organization_id=? AND id=?",
                 (rs,n)->parse(rs.getString(1)),org,runId);
+        var testRows = result.path("metrics").path("independentTest").path("rows");
+        var modelMetrics = (ObjectNode) result.path("metrics").deepCopy();
+        if (testRows.isArray()) {
+            var testIds = new java.util.HashSet<String>();
+            testRows.forEach(row -> testIds.add(row.path("rowId").asText()));
+            var developmentRows = json.createArrayNode();
+            request.path("rows").forEach(row -> {
+                if (!testIds.contains(row.path("id").asText())) developmentRows.add(row);
+            });
+            if (developmentRows.size() != result.path("rowCount").asInt())
+                throw invalid("独立测试划分与参与训练的样本数不一致");
+            request.set("rows", developmentRows);
+            ((ObjectNode) modelMetrics.path("independentTest")).remove("rows");
+        }
         var identity=familyIdentity(request); var familyHash=hashing.hash(identity);
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",(rs,n)->rs.getObject(1),org+":workbench-model:"+familyHash);
         var targetCode="WB_"+familyHash;
@@ -127,7 +141,7 @@ public class WorkbenchModelRegistrationService {
                     model_hash,created_by,version_no,data_nature,production_eligible)
                 VALUES(?,?,?,?,?,?,?,?,'ACTIVE',?,?,?,'modeling-workbench.v1',?,?,?,?,?)
                 """,modelId,org,targetId,targetVersionId,schemeId,runId,artifactId,result.path("metrics").path("selectedAlgorithm").asText(),
-                pg(result.path("metrics")),pg(domain),pg(card),hashing.hash(List.of(runId,artifact.sha256())),actor.userId(),version,dataNature,"REAL".equals(dataNature));
+                pg(modelMetrics),pg(domain),pg(card),hashing.hash(List.of(runId,artifact.sha256())),actor.userId(),version,dataNature,"REAL".equals(dataNature));
         jdbc.update("INSERT INTO ai.model_release(id,organization_id,target_id,model_version_id,previous_model_version_id,action,reason,actor_id,request_id,idempotency_key) VALUES(?,?,?,?,?,?,'建模结果注册',?,?,?)",
                 UUID.randomUUID(),org,targetId,modelId,previous,previous==null?"ACTIVATE":"REPLACE",actor.userId(),RequestIdHolder.currentOrUnknown(),"WB_REGISTER:"+runId);
         audit.append(org,actor.userId(),"AI_WORKBENCH_MODEL_REGISTERED","AI_MODEL_VERSION",modelId,card);

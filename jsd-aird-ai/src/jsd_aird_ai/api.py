@@ -137,6 +137,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 
+    @app.post("/internal/v2/modeling/workbench/explore", dependencies=secured)
+    def explore_modeling_workbench(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+        with computation(request):
+            return service_v2.explore_workbench(payload)
+
     @app.post("/internal/v2/modeling/workbench/train", dependencies=secured)
     def train_modeling_workbench(payload: dict[str, Any], request: Request) -> dict[str, Any]:
         with computation(request):
@@ -150,6 +155,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def score_v2(payload: ScoreRequestV2, request: Request) -> ScoreResponseV2:
         with computation(request):
             return service_v2.score(payload)
+
+    @app.post("/internal/v2/models/score-recipe-candidates", dependencies=secured)
+    def score_recipe_candidates(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+        with computation(request):
+            return service_v2.score_recipe_candidates(payload)
 
     @app.post(
         "/internal/v2/models/recommend",

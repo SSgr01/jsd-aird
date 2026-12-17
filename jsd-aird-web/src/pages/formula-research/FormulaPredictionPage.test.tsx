@@ -7,8 +7,10 @@ import { formulaContext, formulaRun } from '@/test/formula-prediction-fixtures'
 import { FormulaPredictionPage } from './FormulaPredictionPage'
 import { buildFormulaRequest, emptyFormulaForm, syncFormulaForm } from './formula-prediction-utils'
 
-const api = vi.hoisted(() => ({ context: vi.fn(), submit: vi.fn(), run: vi.fn() }))
+const api = vi.hoisted(() => ({ context: vi.fn(), submit: vi.fn(), run: vi.fn(), validations: vi.fn(), validationSource: vi.fn(), recordValidation: vi.fn() }))
+const experimentsApi = vi.hoisted(() => ({ listExperiments: vi.fn() }))
 vi.mock('@/services/ai-rnd/formula-design-api', () => ({ formulaDesignApi: api }))
+vi.mock('@/services/experiments/experiment-api', () => experimentsApi)
 vi.mock('@/stores/auth-store', () => ({ useAuthStore: (selector: (state: { user: { organizationId: string; userId: string }; can: () => boolean }) => unknown) => selector({ user: { organizationId: 'org-1', userId: 'user-1' }, can: () => true }) }))
 const storageKey = 'formula-prediction:v3:org-1:user-1'
 let submitted: FormulaRequest | undefined
@@ -69,6 +71,36 @@ describe('FormulaPredictionPage', () => {
     fireEvent.click(screen.getByText(/^材料用量范围/))
     expect(screen.getByRole('spinbutton', { name: '丙烯酸树脂最大用量' })).toHaveValue('90')
     expect(screen.getByText('85.123')).toBeInTheDocument(); expect(screen.getByText('需重新生成')).toBeInTheDocument()
+  })
+  it('links an actual reading from the selected experiment version after input review', async () => {
+    const request = frozenRequest()
+    const run = { ...formulaRun(request), simulation: false }
+    api.run.mockResolvedValue(run)
+    api.validations.mockResolvedValue([])
+    experimentsApi.listExperiments.mockResolvedValue({ items: [{ id: 'experiment', title: '确认实验', experimentNo: 'EXP-1' }] })
+    api.validationSource.mockResolvedValue({
+      experimentId: 'experiment', versionId: 'published-version', title: '确认实验',
+      samples: [{ key: 'sample-1', label: '复测样品', readings: [{ itemId: 'reading-1', name: '光泽实测', value: 84, unit: 'GU', method: '方法 A' }] }],
+    })
+    api.recordValidation.mockResolvedValue(true)
+    window.history.replaceState({}, '', '/assistant/formula-prediction?runId=run-1')
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: '实验验证' }))
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '已完成实验' }))
+    fireEvent.click(await screen.findByText('EXP-1 · 确认实验'))
+    await screen.findByText('打开实验核对执行记录')
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '验证样品' }))
+    fireEvent.click(await screen.findByText('1. 复测样品'))
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: /的实测结果/ }))
+    fireEvent.click(await screen.findByText('光泽实测 · 84 GU · 方法 A'))
+    const save = screen.getByRole('button', { name: '保存验证记录' })
+    expect(save).toBeDisabled()
+    fireEvent.click(screen.getByRole('checkbox', { name: /我已核对该样品/ }))
+    fireEvent.click(save)
+    await waitFor(() => expect(api.recordValidation).toHaveBeenCalledWith('run-1', run.candidates[0]?.id, {
+      experimentId: 'experiment', versionId: 'published-version', sampleKey: 'sample-1',
+      targetItems: { 'dry-gloss': 'reading-1' }, inputsVerified: true,
+    }))
   })
   it('restores fixed conditions from a linked old run instead of replacing them with default ranges', async () => {
     const request = frozenRequest(); request.fixedInputs = { TEMPERATURE_C: 40 }; request.searchSpace.variableInputs = {}

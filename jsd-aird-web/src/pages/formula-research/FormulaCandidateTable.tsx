@@ -1,10 +1,15 @@
-import { Table } from 'antd'
+import { Button, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
+import { useState } from 'react'
 import { conditionFieldLabels, targetLabels } from '../performance-prediction/performance-prediction-utils'
 import { candidateNote, conditionText, fieldName, formatPredictionNumber, formulaMaterialName, goalMet, resultPrediction, resultText, type FormulaCompleted } from './formula-prediction-utils'
 import type { FormulaCandidate, FormulaMaterial } from '@/services/ai-rnd/formula-design-api'
+import { FormulaExperimentValidation } from './FormulaExperimentValidation'
 
-export function FormulaCandidateTable({ completed, stale = false }: { completed: FormulaCompleted; stale?: boolean }) {
+export function FormulaCandidateTable({ completed, stale = false, canVerify = false, canCreateExperiment = false }: {
+  completed: FormulaCompleted; stale?: boolean; canVerify?: boolean; canCreateExperiment?: boolean
+}) {
+  const [selected, setSelected] = useState<FormulaCandidate>()
   const { run, context, form } = completed
   const formulaUnit = (run.frozenEvidence?.formulaBasis ?? context.formulaBasis) === 'MASS_PERCENT' ? '%' : 'g'
   const materials = new Map<string, FormulaMaterial>(context.materialIntersection.map(material => [material.materialId, material]))
@@ -27,6 +32,14 @@ export function FormulaCandidateTable({ completed, stale = false }: { completed:
       return <div className="formula-predicted-value"><strong>{resultText(result)}</strong>{value?.resultType === 'BINARY' && <small>{value.positiveClass}概率 {(value.probability * 100).toFixed(1)}%</small>}{!stale && met !== undefined && <small className={met ? 'formula-goal-met' : 'formula-field-error'}>{met ? '达到目标' : '未达到目标'}</small>}</div>
     } })),
     ...(hasNotes ? [{ title: '说明', width: 170, render: (_: unknown, candidate: FormulaCandidate) => <span className="formula-range-notice">{candidateNote(candidate)}</span> }] : []),
+    ...(canVerify && !run.simulation && run.executionStatus === 'SUCCEEDED' ? [{
+      title: '验证', width: 110, fixed: 'right' as const,
+      render: (_: unknown, candidate: FormulaCandidate) => <Button type="link" onClick={() => setSelected(candidate)}>实验验证</Button>,
+    }] : []),
   ]
-  return <>{sharedNote && <div className="formula-shared-note formula-range-notice">{sharedNote}</div>}<Table rowKey="id" size="middle" pagination={false} columns={columns} dataSource={run.candidates} scroll={{ x: 'max-content' }} /></>
+  return <>{sharedNote && <div className="formula-shared-note formula-range-notice">{sharedNote}</div>}
+    <Table rowKey="id" size="middle" pagination={false} columns={columns} dataSource={run.candidates} scroll={{ x: 'max-content' }} />
+    {selected && <FormulaExperimentValidation runId={run.id} candidate={selected} targets={context.selected}
+      canCreateExperiment={canCreateExperiment} onClose={() => setSelected(undefined)} />}
+  </>
 }

@@ -36,9 +36,21 @@ public class ModelRegistryRepository {
     private Instant instant(ResultSet rs,String column)throws java.sql.SQLException{var t=rs.getTimestamp(column);return t==null?null:t.toInstant();}
     public ModelDetail modelDetail(UUID org,UUID id){
         var model=model(org,id).orElseThrow(()->new com.jsd.aird.shared.error.ApiException(com.jsd.aird.shared.error.ApiErrorCode.NOT_FOUND,"模型版本不存在"));
-        var payload=jdbc.query("SELECT m.applicability_domain_jsonb,m.model_card_jsonb,w.request_jsonb FROM ai.model_version m JOIN ai.modeling_workbench_run w ON w.organization_id=m.organization_id AND w.id=m.workbench_run_id WHERE m.organization_id=? AND m.id=?",
-            (rs,n)->new JsonNode[]{node(rs,"applicability_domain_jsonb"),node(rs,"model_card_jsonb"),node(rs,"request_jsonb")},org,id).getFirst();
-        ((com.fasterxml.jackson.databind.node.ObjectNode)payload[1]).set("trainingRows",payload[2].path("rows"));
+        var payload=jdbc.query("""
+            SELECT m.applicability_domain_jsonb, m.model_card_jsonb, w.request_jsonb->'rows' AS rows,
+                   w.result_jsonb#>'{metrics,independentTest,rows}' AS held_out
+            FROM ai.model_version m JOIN ai.modeling_workbench_run w
+              ON w.organization_id=m.organization_id AND w.id=m.workbench_run_id
+            WHERE m.organization_id=? AND m.id=?
+            """, (rs,n)->new JsonNode[]{node(rs,"applicability_domain_jsonb"),node(rs,"model_card_jsonb"),
+            node(rs,"rows"),node(rs,"held_out")},org,id).getFirst();
+        var heldOutIds = new java.util.HashSet<String>();
+        payload[3].forEach(row -> heldOutIds.add(row.path("rowId").asText()));
+        var trainingRows = json.createArrayNode();
+        payload[2].forEach(row -> {
+            if (!heldOutIds.contains(row.path("id").asText())) trainingRows.add(row);
+        });
+        ((com.fasterxml.jackson.databind.node.ObjectNode)payload[1]).set("trainingRows",trainingRows);
         var releases=jdbc.query("SELECT * FROM ai.model_release WHERE organization_id=? AND target_id=? ORDER BY created_at DESC",
             (rs,n)->new ReleaseView(rs.getObject("id",UUID.class),rs.getString("action"),rs.getObject("model_version_id",UUID.class),rs.getObject("previous_model_version_id",UUID.class),rs.getString("reason"),instant(rs,"created_at")),org,model.targetId());
         return new ModelDetail(model,payload[0],payload[1],releases);

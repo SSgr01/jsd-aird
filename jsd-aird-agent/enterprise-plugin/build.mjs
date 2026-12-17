@@ -19,11 +19,13 @@ const [client, css, sourceLinks, memoryUI, briefingEntry, expertsUI, spectrumUI,
   readFile(new URL('../../jsd-aird-web/src/pages/knowledge/multi-file-translation.css', import.meta.url), 'utf8'),
 ]).then(sources=>sources.map(source=>source.replace(/\r\n/g,'\n')));
 const marker = '/* @enterprise-theme */ null';
+const originalPreview = await readFile(new URL('./src/original-preview.mjs', import.meta.url), 'utf8');
 const usageUI=await readFile(new URL('./src/expert-usage.mjs', import.meta.url),'utf8');
 if (client.split(marker).length !== 2) throw new Error('Expected one enterprise theme insertion point');
 await mkdir(new URL('./lib/', import.meta.url), {recursive:true});
 await writeFile(new URL('./lib/client.js', import.meta.url),
   client.replace(marker, () => JSON.stringify({tokens:themeTokens, css:css + '\n' + translationStyles}))
+    .replace('/* @original-preview */ null', () => '(()=>{'+originalPreview.replace('export function ', 'function ')+';return {createOriginalPreviewCache};})()')
     .replace('/* @expert-usage */ null',()=> '(()=>{'+usageUI.replaceAll('export ','')+';return addUsage;})()')
     .replace('/* @multi-file-translation */ null', () =>
       '(()=>{'+multiTranslation.replaceAll('export function ', 'function ')+';return {MultiFileTranslation:createMultiFileTranslation(React),createTranslationSession};})()')

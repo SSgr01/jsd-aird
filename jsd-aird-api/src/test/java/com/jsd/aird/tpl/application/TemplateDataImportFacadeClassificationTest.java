@@ -1,6 +1,7 @@
 package com.jsd.aird.tpl.application;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jsd.aird.shared.lab.UnifiedLabTemplateCodes;
 import com.jsd.aird.tpl.application.port.TemplateRepository;
 import com.jsd.aird.tpl.api.TemplateFormat;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,24 @@ class TemplateDataImportFacadeClassificationTest {
                 oldId, experimentContract, testId, experimentContract, synthesisId, experimentContract));
         assertThat(service.listPublished(org)).extracting(item -> item.templateCode())
                 .containsExactly("GENERAL_DATA", "EXP_TEST_UNIFIED", "EXP_SYNTHESIS_UNIFIED");
+
+        var published = new java.util.ArrayList<>(List.of(old, general, test, synthesis));
+        var contracts = new java.util.HashMap<>(java.util.Map.of(
+                oldId, experimentContract, testId, experimentContract, synthesisId, experimentContract));
+        for (String code : UnifiedLabTemplateCodes.INITIAL_CODES) {
+            var specialized = template(code);
+            published.add(specialized);
+            contracts.put(specialized.versionId(), experimentContract);
+        }
+        when(repository.findPublishedDataTemplates(org)).thenReturn(published);
+        when(repository.findImportContracts(eq(org), anyList())).thenReturn(contracts);
+
+        assertThat(service.listPublished(org)).extracting(item -> item.templateCode())
+                .contains("EXP_SYNTHESIS_UNIFIED")
+                .containsAll(UnifiedLabTemplateCodes.INITIAL_CODES)
+                .doesNotContain("OLD_EXPERIMENT");
+        assertThat(service.listPublishedForProject(org)).extracting(item -> item.templateCode())
+                .contains("EXP_SYNTHESIS_UNIFIED");
     }
 
     private TemplateRepository.TemplateListItem template(String code) {

@@ -14,6 +14,7 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
   const experimentUI = /* @experiment-ui */ null;
   const businessPicker = /* @business-picker */ null;
   const translationUI = /* @multi-file-translation */ null;
+  const originalPreview = /* @original-preview */ null;
   const base = '/agent/';
   async function api(action, body, signal) {
     const response = await fetch(base + 'business/' + action, { method: 'POST',
@@ -148,34 +149,16 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
   const marker = (label, value) => '[' + label.replace(/[\[\]\n]/g, ' ').slice(0, 240) + '](jsd-resource:' + encode(value) + ')';
   const addressFor = value => 'dsh-resource://enterprise/' + encode(value);
   const refOnly = value => {const {only, ...ref} = value; return ref;};
-  async function readOriginal(address, signal, allowRange) {
+  async function readOriginal(address, signal, version) {
+    // The deployed native preview consumes complete bytes, not a range transport.
     const options = {signal, cache:'no-cache', credentials:'same-origin'};
-    const chunk = 64 * 1024;
-    const response = await fetch(address, allowRange
-      ? {...options, headers:{Range:'bytes=0-'+(chunk-1)}} : options);
-    if (response.status !== 206) return {response};
-    const version = response.headers.get('etag');
-    const match = /^bytes 0-(\d+)\/(\d+)$/.exec(response.headers.get('content-range'));
-    const length = Number(match?.[2]);
-    if (match && Number(match[1])+1 === length) return {response};
-    if (!version || !Number.isSafeInteger(length) || Number(match[1])+1 !== chunk ||
-        length <= chunk || response.headers.get('content-type')?.split(';')[0] !== 'application/pdf') {
+    if (version) options.headers = {'If-None-Match':version};
+    const response = await fetch(address, options);
+    if (response.status === 206) {
       await response.body?.cancel();
-      return {response:await fetch(address, options)};
+      throw new Error('原文响应不完整，请重新打开或联系管理员。');
     }
-    return {response, ranges:{length, chunk, async read(begin, end, lifetime) {
-      const span = begin+'-'+(end-1);
-      const part = await fetch(address, {...options, signal:AbortSignal.any([signal,lifetime]),
-        headers:{Range:'bytes='+span}});
-      if (part.status !== 206 || part.headers.get('etag') !== version ||
-          part.headers.get('content-range') !== 'bytes '+span+'/'+length) {
-        await part.body?.cancel();
-        throw new Error('原文版本或权限已变化，请重新打开。');
-      }
-      const bytes = new Uint8Array(await part.arrayBuffer());
-      if (bytes.length !== end-begin) throw new Error('原文分段不完整。');
-      return bytes;
-    }}};
+    return {response};
   }
 
   const originalPdfSlot = '@jsd-aird/original.pdf';
@@ -438,7 +421,7 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
         h('button',{type:'button',onClick:confirm},'翻译整篇')));
   }
 
-  function OriginalBody({useTabInfo, renderSlot}) {
+  function OriginalBody({useTabInfo, renderSlot, previewCache}) {
     const {IconDownloadOutlineRegular, Tooltip} = require('@deepseek-ai/dsh-client-ui-primitives');
     const {tab} = useTabInfo(), root = useRef(null);
     const url = originalUrl(decode(tab.navigation.address.split('/').at(-1)));
@@ -527,8 +510,12 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
     useEffect(() => {
       const controller = new AbortController(); let imageUrl; setContent(null); setError('');
       if (!readingAddress) {setError('原文地址无效。'); return;}
-      readOriginal(readingAddress, controller.signal, knowledgePdf)
-        .then(async ({response,ranges}) => {
+      previewCache.load(readingAddress, controller.signal)
+        .then(async ({response,content:pdfContent}) => {
+          if (pdfContent) {
+            if (!controller.signal.aborted) setContent(pdfContent);
+            return;
+          }
           if (!response.ok) throw new Error('无法读取原文，请检查当前权限和版本。');
           const mime = response.headers.get('content-type')?.split(';')[0];
           if (mime !== 'application/pdf' && knowledgePdf) {
@@ -547,12 +534,10 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
             return;
           }
           if (mime !== 'application/pdf') throw new Error('此原文格式请使用原文件入口打开。');
-          const data = new Uint8Array(await response.arrayBuffer());
-          if (ranges && data.length !== ranges.chunk) throw new Error('原文分段不完整。');
-          if (!controller.signal.aborted) setContent({kind:'bytes',data,ranges});
+          throw new Error('原文内容无法读取，请重新打开。');
         }).catch(e => {if (!controller.signal.aborted) setError(e.message);});
       return () => {controller.abort(); if (imageUrl) URL.revokeObjectURL(imageUrl);};
-    }, [readingAddress]);
+    }, [readingAddress, previewCache]);
     useEffect(() => {
       setLocation(null);
       setTranslationView(initialEndpoint ? {endpoint:initialEndpoint, mode:'translated'} : null);
@@ -912,13 +897,16 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
     }
   }
   function registerOriginals(scope) {
+    const previewCache = originalPreview.createOriginalPreviewCache(readOriginal);
+    scope.effect(() => () => previewCache.dispose());
+    function CachedOriginalBody(props) { return h(OriginalBody, {...props, previewCache}); }
     scope.effect(() => scope.sidebarRightTabs.register({id:'@jsd-aird/original',kind:'enterprise-original',
       patterns:['dsh-resource://enterprise-original/**'],title:()=> '原文'}));
     scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({
       name:'sidebar.right.pane.tab',key:'@jsd-aird/original',children:{
         [originalPdfSlot]:{kind:'keyed',scope:'session',inject:{hooks:{tabInfo:(_standard,info)=>info}}},
       },
-    },OriginalBody));
+    },CachedOriginalBody));
     registerNativePdfSlot(scope, originalPdfSlot);
     scope.effect(() => {
       const open = event => {

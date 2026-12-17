@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HttpError } from '@/services/http/errors'
 import type { FormulaRequest, ResearchRun } from '@/services/ai-rnd/formula-design-api'
 import { formulaContext, formulaRun } from '@/test/formula-prediction-fixtures'
+import { renderWithoutAntdStyles } from '@/test/render-without-antd-styles'
 import { FormulaPredictionPage } from './FormulaPredictionPage'
 import { buildFormulaRequest, emptyFormulaForm, syncFormulaForm } from './formula-prediction-utils'
 
@@ -14,7 +15,7 @@ vi.mock('@/services/experiments/experiment-api', () => experimentsApi)
 vi.mock('@/stores/auth-store', () => ({ useAuthStore: (selector: (state: { user: { organizationId: string; userId: string }; can: () => boolean }) => unknown) => selector({ user: { organizationId: 'org-1', userId: 'user-1' }, can: () => true }) }))
 const storageKey = 'formula-prediction:v3:org-1:user-1'
 let submitted: FormulaRequest | undefined
-function mount() { return render(<MemoryRouter><FormulaPredictionPage /></MemoryRouter>) }
+function mount() { return renderWithoutAntdStyles(<MemoryRouter><FormulaPredictionPage /></MemoryRouter>) }
 async function select(kind = '干膜') {
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '目标性能' }))
   fireEvent.click(await screen.findByText(`60°光泽（GU） · ${kind} · 膜性能`))

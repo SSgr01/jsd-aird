@@ -1,20 +1,37 @@
 .app-sidebar-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
   min-width: 0;
   width: 100%;
 }
+.app-shell .ant-pro-sider .app-sidebar-brand { gap: 10px; }
+.app-shell .ant-pro-sider .ant-pro-sider-logo:has(.app-sidebar-brand) { height: 76px; }
+.app-brand-wordmark { display: block; flex: none; width: 84px; height: auto; object-fit: contain; }
+.app-sidebar-brand > .app-brand-mark { display: none; }
+.ant-pro-sider-collapsed .app-brand-wordmark { width: 54px; }
+.ant-pro-sider-collapsed .app-sidebar-brand { justify-content: center; }
+.app-shell .ant-pro-sider-collapsed .ant-pro-sider-logo:has(.app-sidebar-brand) { height: 68px; }
 .app-sidebar-brand-copy {
   display: grid;
   gap: 2px;
   flex: 1;
   min-width: 0;
+  max-width: 100%;
+}
+.app-shell .app-sidebar-brand .app-brand-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 18px;
+  line-height: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .app-sidebar-brand-subtitle {
   display: block;
+  flex: none;
   color: var(--app-text-secondary);
-  font-size: 12px;
+  font-size: 11px;
   line-height: 18px;
 }
 .app-sidebar-caption,
@@ -37,15 +54,11 @@
     background: var(--sidebar-ground) !important;
   }
 
-  .app-shell .ant-pro-sider .ant-pro-sider-logo {
+  .app-shell .ant-pro-sider .ant-pro-sider-logo:has(.app-sidebar-brand) {
     height: 76px;
     margin-inline: 22px;
     padding: 0;
     justify-content: flex-start;
-  }
-  .app-sidebar-brand .app-brand-mark {
-    width: 28px;
-    height: 28px;
   }
   .app-sidebar-brand-copy {
     display: grid;
@@ -54,15 +67,15 @@
   .app-shell .ant-pro-sider .app-brand-title {
     margin: 0;
     color: var(--sidebar-ink);
-    font-size: 15px;
-    line-height: 22px;
+    font-size: 18px;
+    line-height: 26px;
     font-weight: 650;
     white-space: nowrap;
   }
   .app-sidebar-brand-subtitle {
     display: block;
     color: var(--sidebar-meta);
-    font-size: 12px;
+    font-size: 11px;
     line-height: 18px;
   }
   .app-sidebar-caption {
@@ -73,7 +86,7 @@
     line-height: 18px;
   }
   .app-shell:has(.dashboard-page) .app-sidebar-caption { display: none; }
-  .app-shell:has(.dashboard-page) .ant-pro-sider .ant-pro-sider-logo { height: 64px; }
+  .app-shell:has(.dashboard-page) .ant-pro-sider .ant-pro-sider-logo:has(.app-sidebar-brand) { height: 76px; }
 
   .app-shell .ant-pro-sider .ant-menu-root {
     padding-inline: 12px;
@@ -212,7 +225,8 @@
     background: var(--sidebar-hover);
   }
 
-  .app-shell .ant-pro-sider-collapsed .ant-pro-sider-logo {
+  .app-shell .ant-pro-sider-collapsed .ant-pro-sider-logo:has(.app-sidebar-brand) {
+    height: 68px;
     justify-content: center;
     margin-inline: 0;
   }

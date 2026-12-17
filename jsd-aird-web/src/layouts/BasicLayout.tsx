@@ -394,7 +394,7 @@ export function BasicLayout() {
       <ProLayout
         title={appEnv.title || 'AI 研发平台'}
         logo={<BrandMark />}
-        menuHeaderRender={(logo) => <div className="app-sidebar-brand">{logo}<span className="app-sidebar-brand-copy"><span className="app-brand-title">{appEnv.title || 'AI 研发平台'}</span>{appEnv.version && <span className="app-sidebar-brand-subtitle" title={`系统版本 ${appEnv.version}`} aria-label={`系统版本 ${appEnv.version}`}>{appEnv.version}</span>}</span></div>}
+        menuHeaderRender={() => <div className="app-sidebar-brand"><img className="app-brand-wordmark" src="/brand-logo.png" alt="杰事达" /><span className="app-sidebar-brand-copy"><span className="app-brand-title">{appEnv.title || 'AI 研发平台'}</span>{appEnv.version && <span className="app-sidebar-brand-subtitle" title={`系统版本 ${appEnv.version}`} aria-label={`系统版本 ${appEnv.version}`}>{appEnv.version}</span>}</span></div>}
         menuFooterRender={() => <div className="app-sidebar-profile"><UserMenu profile /></div>}
         route={visibleRoute}
         location={{ pathname: location.pathname }}

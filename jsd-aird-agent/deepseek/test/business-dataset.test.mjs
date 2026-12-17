@@ -134,13 +134,20 @@ test('a spectrum page read passes the verified image to vision without making th
   assert.equal(result.citation_links,response.citation_links);
   assert.equal(result.business_file.content_base64,undefined);
   assert.equal(result.business_file.path,undefined);
+  const evidence={...response,evidence_id:'e1',image_analysis_hint:'legacy'};
+  const paper=await attachSpectrumPage(ctx,execution,'evidence_image_read',{evidence_id:'e1'},evidence);
+  assert.equal(paper.spectrum_page_image,attachment);
+  assert.equal(paper.image_analysis_hint,undefined);
+  assert.equal(paper.business_file.path,undefined);
+  assert.equal(paper.business_file.content_base64,undefined);
+  assert.equal(await attachSpectrumPage(ctx,execution,'evidence_image_read',{evidence_id:'different'},evidence),evidence);
   inputModalities=['text'];
   const unsupported=await attachSpectrumPage(ctx,execution,'business_read',args,response);
   assert.equal(unsupported.spectrum_page_image,undefined);
   assert.match(unsupported.file_analysis_hint,/不支持图像输入/);
   await assert.rejects(attachSpectrumPage(ctx,execution,'business_read',args,
     {business_file:{...file,sha256:'0'.repeat(64)}}),/HASH_MISMATCH/);
-  assert.equal(saves,1);
+  assert.equal(saves,2);
 });
 
 test('cancellation while native working directory resolves prevents publication',async()=>{

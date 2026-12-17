@@ -40,7 +40,7 @@ public class BusinessExistingData {
     }
     public Set<String> filters(String type) {
         return switch (type) {
-            case "PROJECT" -> Set.of("query", "customer_id");
+            case "PROJECT" -> Set.of("query", "customer_id", "status", "owner", "due_from", "due_to", "sort");
             case "EXPERIMENT" -> Set.of("query", "project_id");
             case "STRUCTURED_DATA" -> Set.of("query", "file_name", "record_terms", "field_terms", "mode");
             default -> Set.of("project_id", "query");

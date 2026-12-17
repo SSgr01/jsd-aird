@@ -5,6 +5,70 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import {expertTools,preferExactIdentifiers,reuseExpertRead,reviewFirstPage} from '../../enterprise-plugin/src/research-delegation.mjs';
+
+test('repeat authorized reads share a copy within the same turn, including empty results', async () => {
+  const bound={dsh_turn:1};
+  const args={type:'QUALITY_RECORD',query:'A-12',limit:4};
+  let calls=0;
+  const load=() => { calls++; return {candidates:[]}; };
+  const first=await reuseExpertRead(bound,'business_search',args,load);
+  first.candidates.push({});
+  assert.deepEqual(await reuseExpertRead(bound,'business_search',{...args,type:undefined,types:['QUALITY_RECORD']},load),{candidates:[]});
+  assert.equal(calls,1);
+  await reuseExpertRead(bound,'business_search',{...args,query:'A-124'},load);
+  bound.dsh_turn++;
+  await reuseExpertRead(bound,'business_search',args,load);
+  assert.equal(calls,3);
+});
+
+test('expert catalog narrows shared schemas without leaking another role or adding grants',()=>{
+  const types={type:'string',enum:['QUALITY_RECORD','INVENTORY_BALANCE']};
+  const tools=[{name:'business_search',parameters:{properties:{type:types,types:{items:types}}}},
+    {name:'business_read',parameters:{properties:{ref:{properties:{type:types}}}}},
+    {name:'skill',parameters:{properties:{name:{type:'string'}}}}];
+  const result=expertTools({recordTypes:new Set(['QUALITY_RECORD','UNKNOWN']),skills:['quality-review']},tools);
+  assert.deepEqual(result[0].parameters.properties.type.enum,['QUALITY_RECORD']);
+  assert.deepEqual(result[0].parameters.properties.types.items.enum,['QUALITY_RECORD']);
+  assert.deepEqual(result[1].parameters.properties.ref.properties.type.enum,['QUALITY_RECORD']);
+  assert.deepEqual(result[2].parameters.properties.name.enum,['quality-review']);
+  assert.equal(types.enum.length,2);
+});
+
+test('exact identifiers retain every matching subject without inventing results for ordinary terms',()=>{
+  const records=['A-12 记录甲','A-12B 记录','A-124 记录','乙 A-12','其他'].map(title=>({title}));
+  assert.deepEqual(preferExactIdentifiers(records,'A-12'),[records[0],records[3],records[4]]);
+  const nested=records.map(source=>({source}));
+  assert.deepEqual(preferExactIdentifiers(nested,'A-12'),[nested[0],nested[3],nested[4]]);
+  assert.deepEqual(preferExactIdentifiers(records,'A-1'),records);
+  assert.equal(preferExactIdentifiers(records,'记录'),records);
+});
+
+test('Qwen expert selection keeps the definition stable across different records',()=>{
+  function prepare(prefix,text){
+    const child={review:{offered:false,subject:text},initialPages:new Map([['e1',{clipped:false}]]),receipts:new Map(),
+      quotable:new Map([['e1',{prefix,text}]])};
+    return reviewFirstPage(child,{provider:'qwen-anthropic',messages:[],tools:[
+      {name:'report_research_finding',parameters:{properties:{sources:{},gap:{},complete:{}}}}]});
+  }
+  const first=prepare('p1.','old record'),second=prepare('p3.','new record');
+  assert.deepEqual(first.tools,second.tools);
+  assert.deepEqual(first.messages[0],second.messages[0]);
+  assert.doesNotMatch(JSON.stringify(second),/old record/);
+  assert.equal(JSON.parse(second.messages[1].content[0].text).records[0].source,'p3');
+});
+
+test('first-page expert review uses complete records once and allows a missing result to continue',()=>{
+  const child={review:{offered:false},initialPages:new Map([['e1',{clipped:false}]]),receipts:new Map(),
+    quotable:new Map([['e1',{prefix:'p1.',text:'record'}]])};
+  const options={messages:[],tools:[{name:'report_research_finding',parameters:{properties:{sources:{},gap:{},complete:{}}}}]};
+  const first=reviewFirstPage(child,options);
+  assert.deepEqual(first.tools[0].parameters.properties.sources.items.enum,['p1']);
+  assert.equal(reviewFirstPage(child,options),undefined);
+  child.review.offered=false;
+  child.initialPages.get('e1').clipped=true;
+  assert.equal(reviewFirstPage(child,options),undefined);
+});
 import { installResearchDelegation, isResearchChild } from '../../enterprise-plugin/src/research-delegation.mjs';
 import { installNativeToolGuard } from '../../enterprise-plugin/src/native-runtime.mjs';
 import { checkRpc, checkStream, checkUpload } from '../src/rpc-policy.mjs';
@@ -84,6 +148,76 @@ function fixture(llm, beforeBusiness = () => {}) {
     automatic: definitions.get('collaborate_experts'),report:definitions.get('report_research_finding').definition };
 }
 
+test('experts reuse indexed search reads and preserve delivered pages on an incomplete handoff',async()=>{
+  const ref={type:'QUALITY_RECORD',id:'quality-1'};
+  const f=fixture(undefined,action=>action==='tool'?{
+    reads:[{ref,candidate_indexes:[0]}],citation_links:{known:{url:'/known'},other:{url:'/other'}},
+    candidates:[{ref,evidence_id:'known',text:'Actual result 25'},{ref,evidence_id:'other',text:'Metadata only'}],
+  }:undefined);
+  delete f.bound.expert_id;
+  const signal=new AbortController().signal;
+  const pending=f.automatic.definition.execute({mode:'delegate',tasks:[{expert_id:'quality-assistant',task:'核对原文'}]},
+    {agent:f.parent,signal,callId:'one'});
+  await new Promise(resolve=>setImmediate(resolve));
+  const unit=f.activations[0],exec={agent:unit.agent,signal,callId:'hit'};
+  const result=await f.delegation.read('business_search',{type:ref.type},exec);
+  assert.match(result.candidates[0].model_text,/\[p1.1\] Actual result/);
+  assert.equal(result.candidates[1].model_text,undefined);
+  await assert.rejects(f.report.execute({evidence_id:'other',quote:'Metadata only',gap:''},exec));
+  unit.result.resolve({stopReason:'error',output:[]});
+  const page=(await pending).tasks[0].read_pages;
+  assert.deepEqual(page,[{ref,evidence_id:'known',page:{ref},excerpt:'Actual result 25',clipped:false}]);
+});
+
+test('parallel workers see only their question and reuse only identical authorized page requests',async()=>{
+  const ref={type:'QUALITY_RECORD',id:'qa'};
+  const f=fixture(undefined,action=>action==='tool'?{
+    reads:[{ref,candidate_indexes:[0]}],citation_links:{known:{url:'/known'}},
+    candidates:[{ref,evidence_id:'known',text:'Original 25'}],
+  }:undefined);
+  delete f.bound.expert_id;
+  const signal=new AbortController().signal;
+  const pending=f.automatic.definition.execute({mode:'parallel',subject:'A201合格没，库存还够吗',tasks:[
+    {expert_id:'quality-assistant',task:'核对质量',request:'合格没',lookup:{type:ref.type,query:'A201'}},
+    {expert_id:'spectrum-assistant',task:'查另一项',request:'库存还够吗',lookup:{type:'SPECTRUM',query:'A201'}},
+  ]},{agent:f.parent,signal,callId:'one'});
+  await new Promise(resolve=>setImmediate(resolve));
+  const unit=f.activations.find(u=>u.spec.label==='quality-assistant');
+  assert.match(unit.spec.prompt[0].text,/合格没/);
+  assert.doesNotMatch(unit.spec.prompt[0].text,/库存还够吗/);
+  const exec={agent:unit.agent,signal,callId:'hit'};
+  const search=args=>f.delegation.read('business_search',{query:'A201',read_records:true,...args},exec);
+  await search({type:ref.type});
+  assert.deepEqual((await search({types:[ref.type]})).sources,['p1']);
+  assert.equal(f.calls.filter(c=>c.action==='tool').length,1);
+  for(const change of [{offset:3},{limit:8},{filters:{field:1}},{refresh:true}])
+    assert.equal((await search({type:ref.type,...change})).already_retrieved,undefined);
+  assert.equal(f.calls.filter(c=>c.action==='tool').length,5);
+  for (const u of f.activations) u.result.resolve({stopReason:'completed',output:[]});
+  await pending;
+});
+
+test('multiple short records are delivered together from actual pages, invalid selections do not partly publish',async()=>{
+  const records=['r1','r2'].map(id=>({ref:{type:'QUALITY_RECORD',id},evidence_id:id,text:'Reading of '+id}));
+  const f=fixture(undefined,action=>action==='tool'?{
+    reads:records.map(({ref},i)=>({ref,candidate_indexes:[i]})),citation_links:{r1:{url:'/1'},r2:{url:'/2'}},
+    candidates:records,
+  }:undefined);
+  delete f.bound.expert_id;
+  const signal=new AbortController().signal;
+  const pending=f.automatic.definition.execute({mode:'delegate',tasks:[{expert_id:'quality-assistant',task:'核对原文'}]},
+    {agent:f.parent,signal,callId:'one'});
+  await new Promise(resolve=>setImmediate(resolve));
+  const unit=f.activations[0],exec={agent:unit.agent,signal,callId:'hit',concludeTurn:()=>{}};
+  await f.delegation.read('business_search',{type:'QUALITY_RECORD'},exec);
+  await assert.rejects(f.report.execute({sources:['p1','p9'],gap:'',complete:true},exec));
+  assert.equal(f.events.length,0);
+  await f.report.execute({sources:['p1','r2'],gap:'',complete:true},exec);
+  assert.deepEqual(f.events.map(event=>event.data.quote),['Reading of r1','Reading of r2']);
+  unit.result.resolve({stopReason:'completed',output:[]});
+  assert.equal((await pending).tasks[0].reported_findings.length,2);
+});
+
 test('a worker publishes its own literal source before either worker finishes', async () => {
   const ref={type:'EXPERIMENT',id:'sample'};
   const f=fixture(undefined,(action,body) => action === 'tool' ? {
@@ -102,6 +236,7 @@ test('a worker publishes its own literal source before either worker finishes', 
   await assert.rejects(f.report.execute({...args,quote:'Baseline 95'},exec));
   await assert.rejects(f.report.execute(args,{...exec,agent:literature.agent}));
   await f.report.execute(args,exec);
+  assert.deepEqual(await f.report.execute({...args,complete:undefined},exec),{delivered:true,complete:false});
   assert.equal(concluded,false);
   assert.equal(f.events.at(-1).data.callId,'delegate');
   await f.report.execute({passages:['p1.1'],gap:'No repeat.',complete:true},exec);
@@ -110,6 +245,16 @@ test('a worker publishes its own literal source before either worker finishes', 
   await assert.rejects(f.report.execute({...args,passages:['p1.1','p9.3']},exec));
   await f.report.execute({passages:['p1.3','p1.1'],gap:'',complete:false},exec);
   assert.equal(f.events.at(-1).data.quote,'Baseline 25 at 20 C.\n…\nThird row');
+  await f.report.execute({...args,quote:'[p1.1] Baseline 25 at 20 C. [p1.2] Second row'},exec);
+  assert.equal(f.events.at(-1).data.quote,'Baseline 25 at 20 C.\nSecond row');
+  await f.report.execute({...args,passages:['[p1.1] copied text','[p1.2]']},exec);
+  assert.equal(f.events.at(-1).data.quote,'Baseline 25 at 20 C.\nSecond row');
+  await f.report.execute({...args,passages:['p1.1-p1.2']},exec);
+  assert.equal(f.events.at(-1).data.quote,'Baseline 25 at 20 C.\nSecond row');
+  await assert.rejects(f.report.execute({...args,passages:['p1.1-p2.2']},exec));
+  await assert.rejects(f.report.execute({...args,passages:['p1.3-p1.1']},exec));
+  await assert.rejects(f.report.execute({...args,quote:'[p1.1] Baseline [p2.1] Second row'},exec));
+  await assert.rejects(f.report.execute({...args,evidence_id:'other',quote:'[p1.2] Second row'},exec));
   for(const row of f.activations) row.result.resolve({stopReason:'completed',output:[]});
   const result=await done;
   assert.deepEqual(result,JSON.parse(JSON.stringify(result)));
@@ -237,6 +382,17 @@ test('delegation is unavailable for unbound, background or differently scoped ru
   assert.equal(await f.when(signal), false);
 });
 
+test('method-only turns do not launch an independent record review', async () => {
+  const f=fixture();
+  delete f.bound.expert_id;
+  f.events.push({type:'plugin:jsd-aird/turn-focus',data:{turn:f.bound.dsh_turn,focus:{intent:'design'}}});
+  const result=await f.automatic.definition.execute({mode:'delegate',
+    tasks:[{expert_id:'experiment-assistant',task:'安排对照'}]},
+    {agent:f.parent,signal:new AbortController().signal,callId:'method'});
+  assert.deepEqual(result.tasks,[]);
+  assert.equal(f.activations.length,0);
+});
+
 test('automatic mode loads one role without spawning, and a separate turn can use another role', async () => {
   const f = fixture();
   f.bound.expert_id = null;
@@ -310,6 +466,23 @@ test('sequential collaboration waits for the first worker and passes its finding
   assert.doesNotMatch(second.spec.prompt[0].text, /已核对 \[E:fact\]/);
   second.result.resolve({ stopReason: 'completed', output: [{ type: 'text', text: '图谱结果' }] });
   assert.deepEqual((await result).tasks.map(item => item.status), ['completed', 'no_evidence']);
+});
+
+test('parallel workers can execute their scoped initial read once, never another role’s query', async () => {
+  const f=fixture();
+  f.bound.expert_id=null;
+  const tasks=['quality-assistant','spectrum-assistant'].map(expert_id=>({
+    expert_id,task:'核对资料',lookup:{type:'QUALITY_RECORD',query:'P-401'}
+  }));
+  const pending=f.automatic.definition.execute({mode:'parallel',subject:'P-401 情况如何',tasks,answer_question:false},
+    {agent:f.parent,signal:new AbortController().signal,callId:'two'});
+  await new Promise(resolve=>setImmediate(resolve));
+  const take=role=>f.delegation.takeFirstSearch(f.activations.find(a=>a.spec.label===role).agent.id,[{name:'business_search'}]);
+  assert.deepEqual(take('quality-assistant'),{types:['QUALITY_RECORD'],query:'P-401',limit:4,read_records:true});
+  assert.equal(take('quality-assistant'),undefined);
+  assert.equal(take('spectrum-assistant'),undefined);
+  for (const a of f.activations) a.result.resolve({stopReason:'completed',output:[]});
+  assert.equal((await pending).answer_question,undefined);
 });
 
 test('a slow or unavailable parallel profile leaves the independent expert free to finish', async () => {
@@ -413,12 +586,59 @@ test('three independent questions run at most two at a time and preserve input o
   assert.deepEqual((await pending).tasks.map(t=>t.task),tasks.map(t=>t.task));
 });
 
-test('a plain review question selects only a catalog expert and consults before dispatch', async () => {
+test('queued expert gets a fresh deadline after an earlier worker times out', async t => {
+  const timers=[];
+  t.mock.method(AbortSignal,'timeout', ms=>{
+    const controller=new AbortController();
+    timers.push({ms,controller});
+    return controller.signal;
+  });
+  const f=fixture();
+  delete f.bound.expert_id;
+  const signal=new AbortController().signal;
+  const tasks=['first','second','third'].map(task=>({expert_id:'quality-assistant',task}));
+  const pending=f.automatic.definition.execute({mode:'parallel',tasks},{agent:f.parent,signal,callId:'parallel'});
+  await new Promise(resolve=>setImmediate(resolve));
+  const work=()=>timers.filter(timer=>timer.ms===120000);
+  assert.equal(work().length,2);
+  work()[0].controller.abort(new DOMException('work expired','TimeoutError'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(work().length,3);
+  assert.equal(f.activations[2].spec.signal.aborted,false);
+  for(const worker of f.activations.slice(1))worker.result.resolve({stopReason:'completed',output:[]});
+  const result=await pending;
+  assert.deepEqual(result.tasks.map(task=>task.status),['stopped','no_evidence','no_evidence']);
+});
+
+test('an expert can conclude a lookup before any quotable source exists', async () => {
+  const f=fixture();
+  const signal=new AbortController().signal;
+  const pending=f.execute(signal);
+  await new Promise(resolve=>setImmediate(resolve));
+  const worker=f.activations[0];
+  const execution={agent:worker.agent,signal,callId:'empty',concludeTurn:()=>
+    worker.result.resolve({stopReason:'completed',output:[]})};
+  assert.equal(f.delegation.child(worker.agent.id).quotable.size,0);
+  const result=await f.report.execute({sources:[],gap:'未找到对应批次',complete:true},execution);
+  assert.equal(result.complete,true);
+  f.activations[1].result.resolve({stopReason:'completed',output:[]});
+  assert.equal((await pending).tasks[0].status,'no_evidence');
+});
+
+test('expert routing provides a suggestion, never an executable task', async () => {
   const {parseExpertPlan}=await import('../../enterprise-plugin/src/collaboration-routing.mjs');
-  const catalog=[{id:'quality-assistant'}], question='这个检测记录有哪些风险？';
-  assert.equal(parseExpertPlan('{"kind":"direct"}',catalog,question),undefined);
-  assert.equal(parseExpertPlan('{"kind":"review","expert_id":"unknown"}',catalog,question),undefined);
-  const plan=parseExpertPlan('```json\n{"kind":"review","expert_id":"quality-assistant"}\n```',catalog,question);
+  const catalog=[{id:'quality-assistant'}];
+  assert.deepEqual(parseExpertPlan('{"kind":"consult","expert_id":"quality-assistant"}',catalog),
+    {kind:'consult',expert_id:'quality-assistant'});
+  assert.equal(parseExpertPlan('{"kind":"direct"}',catalog),undefined);
+  assert.equal(parseExpertPlan('{"kind":"review","expert_id":"unknown"}',catalog),undefined);
+  assert.deepEqual(parseExpertPlan('```json\n{"kind":"review","expert_id":"quality-assistant","task":"额外要求"}\n```',catalog),
+    {kind:'review',expert_id:'quality-assistant'});
+});
+
+test('a natural question can select a matching expert without naming one', async () => {
+  const question='这批又有几个点超了，之前处理的那次有什么隐患？';
+  const plan={mode:'consult_then_delegate',answer_question:true,tasks:[{expert_id:'quality-assistant',task:question}]};
   const f=fixture();
   delete f.bound.expert_id;
   const signal=new AbortController().signal;
@@ -528,9 +748,8 @@ test('native DSH resolves the parent tool, runs two fresh child loops and return
     const names = row.tools.map(tool => tool.name);
     assert.equal(names.includes('delegate_research'), false);
     assert.equal(names.includes('collaborate_experts'), false);
-    const previous = childRequests.find(item => item.sessionId === row.sessionId) !== row;
-    assert.equal(names.includes('report_research_finding'), previous);
-    assert.equal(names.length, previous ? 3 : 2);
+    assert.equal(names.includes('report_research_finding'), true);
+    assert.equal(names.length, 3);
   }
   assert.deepEqual(readCalls.map(call => call.name).sort(), ['business_read', 'document_read']);
   assert.ok(readCalls.every(call => call.session_id === parentId && call.run_id === 'rnd-run' && call.epoch === 3));

@@ -16,15 +16,21 @@ import { recoverControlRead } from './control-recovery.mjs';
 import { bindingCursor, mergeBinding, hasBindingInput } from './binding-state.mjs';
 import { EventProjection, StreamProjection } from './event-projection.mjs';
 import { updateNativeInbox } from './inbox-actions.mjs';
+import { expertUsage } from './expert-usage.mjs';
+import { lastAssistantStreamChunk } from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 import { citationStream } from './citation-stream.mjs';
 import { researchWordingStream } from './research-wording.mjs';
-import { modelResult, renderModelResult, presentation, recordExportResult } from './model-view.mjs';
+import { modelResult, renderModelResult, presentation, recordExportResult, serviceRef } from './model-view.mjs';
 import { repairInstruction } from './citation-repair.mjs';
 import { nativeArgumentsStream } from './native-arguments.mjs';
 import { StageTiming } from './stage-timing.mjs';
 import { readExecutionPolicy } from './read-policy.mjs';
-import { prepareCompactionRequest } from './compaction-request.mjs';
+import { checkedCheckpoint } from './compaction-request.mjs';
+import { turnEvidence, restoreRead, evidenceReminder, visibleComparisons,focusEvent } from './evidence-progress.mjs';
+import { appendPluginRecord } from '../../../vendor/deepseek-harness/packages/core/session/lib/index.js';
 import { prepareLookupAnswer, lookupAnswerStream } from './lookup-answer.mjs';
+import { progressMessages,orderedTools,prefixDiagnostic } from './turn-prefix.mjs';
+import { focusedLookup,missedLookupMessages } from './evidence-progress.mjs';
 import { recoverDeepSeekThinking } from './deepseek-thinking-recovery.mjs';
 import { compactFileReads } from './file-context.mjs';
 import { attachSpectrumPage, materializeBusinessDataset, spectrumPageReadArgs } from './business-dataset.mjs';
@@ -36,7 +42,8 @@ import { installExperts } from './experts.mjs';
 import { ensureDefaultWorkspace, reconcileDefaultWorkspace } from './default-workspace.mjs';
 import { installAdmission, inputSignature, previewTurnInput } from './admission.mjs';
 import { serveTranslationPreview } from './translation-preview.mjs';
-import { installResearchDelegation, isResearchChild } from './research-delegation.mjs';
+import { expertTools, installResearchDelegation, isResearchChild, reuseExpertRead, reviewFirstPage } from './research-delegation.mjs';
+import {localDate,parallelReview,collaborationTool} from './collaboration-routing.mjs';
 import { assistantRoutingPurpose, routeAssistant, takeAssistantLookup } from './assistant-routing.mjs';
 import { createUserMessage, createAssistantMessage, BlockAssembler } from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 
@@ -132,7 +139,7 @@ export async function apply(ctx) {
       // Output is a read of an accepted command, not a new execution. A short
       // read deadline can cancel healthy work during transient broker latency.
           : ['admission-renew','conversion-status'].includes(action) ? 5000 : action==='native-output' ? 30000 : action==='native-cancel' ? 7000 : 120000;
-    const encoded=JSON.stringify(body), encodedAt=performance.now();
+    const encoded=JSON.stringify(body,action==='tool' ? serviceRef : undefined), encodedAt=performance.now();
     let response, headersAt, responseBytes, completed=false;
     try {
     return await recoverControlRead(action,body,async()=>{
@@ -283,6 +290,7 @@ export async function apply(ctx) {
     }});
   const catalog = await readCatalog();
   const delegation = installResearchDelegation(ctx, {runs, business, prepareBinding});
+  const reading = new WeakMap();
   const native = installNativeRuntime(ctx,{business,runs,profileOf,delegation,searchAvailable:catalog.web_search_available === true});
   function registerBusinessTool(scope, spec) {
     scope.effect(() => scope.tools.register({
@@ -310,6 +318,8 @@ export async function apply(ctx) {
         }
         const bound = runs.get(execution.agent?.id);
         if (!bound || !bound.tools.some(tool => tool.name === spec.name)) throw new Error('CAPABILITY_NOT_AUTHORIZED');
+        const progress=reading.get(execution.agent.session);
+        if (progress?.run===bound.id) args=restoreRead(progress.state,spec.name,args);
         if (spec.name === 'business_search' && bound.profile === 'agent' && !bound.automation
             && (args.type || args.types) && args.limit === undefined) {
           args = { ...args, limit: 6 };
@@ -318,10 +328,10 @@ export async function apply(ctx) {
           kind: 'tool', tool_name: spec.name, call_id: execution.callId }, execution.signal);
         if(spec.name==='folder_conversion' && args.action==='export')return folders.export(execution,args,bound);
         if(spec.name==='artifact_save')return native.register(execution,args.path,0,args.source_quotes||[]);
-        let result = await business('tool', { run_id: bound.id, epoch:bound.epoch, session_id: execution.agent.id,
+        let result = await reuseExpertRead(bound,spec.name,args,()=>business('tool', { run_id: bound.id, epoch:bound.epoch, session_id: execution.agent.id,
           turn: bound.dsh_turn, call_id: execution.callId, name: spec.name, arguments: args,
           ...(spec.name === 'knowledge_search' && bound.profile === 'agent' && !bound.automation
-            ? {skip_neighbor_preview:true} : {}) }, execution.signal);
+            ? {skip_neighbor_preview:true} : {}) }, execution.signal));
         // The business ledger already records the refusal. Keep native error
         // presentation useful without exposing the host's internal diagnosis.
         if (result.error && result.access_denied) throw new Error(modelResult(result).error);
@@ -436,14 +446,16 @@ export async function apply(ctx) {
   }
   const pendingExpertQuestions=new WeakMap();
   async function bindInput(agent, signal, input) {
-    await executionDirectory(executionRoot, ctx.fs.hostPath(await ctx.workingDirectory.ensure(agent, signal)));
+    const fields={session_id:agent.id,turn:input.turn};
+    await timing.time('bind.workspace',fields,async()=>
+      executionDirectory(executionRoot, ctx.fs.hostPath(await ctx.workingDirectory.ensure(agent, signal))));
     const profile = profileOf(agent);
     await timing.time('bind.queue_wait',{session_id:agent.id,turn:input.turn},()=>drainProjection(agent.id));
-    const automation = await briefings.delivery(agent.id,input);
+    const automation = await timing.time('bind.briefing',fields,()=>briefings.delivery(agent.id,input));
     sessionAuthorities.set(agent.id,{background:Boolean(automation),turn:input.turn});
     if(automation)await ensureTaskDirectory(ctx,agent,signal);
     const text = requestText(input.messages);
-    const {attachments, files} = await inputFiles(input.messages, signal);
+    const {attachments, files} = await timing.time('bind.input_files',fields,()=>inputFiles(input.messages, signal));
     if (files.length && profile === 'agent') await exposeFiles(agent, files, signal);
     const previous = runs.get(agent.id);
     const grant = admission?.grants.get(agent.id);
@@ -474,7 +486,7 @@ export async function apply(ctx) {
     const waiting = pendingEvents.get(agent.id) || [];
     pendingEvents.delete(agent.id);
     for (const event of waiting)projection.push(agent.id,event);
-    await drainProjection(agent.id);
+    await timing.time('bind.flush_events',fields,()=>drainProjection(agent.id));
     if (profile === 'assistant' && !bound.assistant_route) {
       const search = bound.active_tools?.includes('business_search')
         && bound.tools.find(tool => tool.name === 'business_search');
@@ -521,25 +533,42 @@ export async function apply(ctx) {
     for (const {ref,bytes} of files)
       await ctx.fs.exposeAttachment(ref,bytes,cwd,ctx.attachments.fileHostPath(ref));
   }
+  const firstStepStarts=new WeakMap();
+  if(timing.enabled) ctx.on('session/event',(session,event)=>{
+    if(event.type==='turn/start') firstStepStarts.set(session,event);
+    if(event.type==='step/start' && event.data.step===1) {
+      const start=firstStepStarts.get(session);
+      if(start?.data.turn===event.data.turn)
+        timing.emit('pre_step.total',{session_id:session.id,turn:event.data.turn,step:1,
+          started_at_ms:start.time,elapsed_ms:event.time-start.time});
+      firstStepStarts.delete(session);
+    }
+    if(event.type==='turn/end') firstStepStarts.delete(session);
+  });
   ctx.on('agent/pre-step', async (payload, next) => {
     if (isResearchChild(payload.agent.session)) {
       const child = delegation.requireChild(payload.agent.id);
       await business('gate', { ...child.cursor, kind: 'step' }, AbortSignal.any([payload.signal, child.signal]));
       return next();
     }
+    const fields={session_id:payload.agent.id,turn:payload.turn,step:payload.step};
+    const start=firstStepStarts.get(payload.agent.session);
+    if(start?.data.turn===payload.turn)
+      timing.emit('pre_step.before_plugin',{...fields,started_at_ms:start.time,elapsed_ms:Date.now()-start.time});
     try {
       const bound = await prepareBinding(payload.agent, payload.signal, payload);
       if (!bound || bound.dsh_turn !== payload.turn) throw new Error('TURN_BINDING_CONFLICT');
       await business('gate', { run_id: bound.id, epoch:bound.epoch, session_id: payload.agent.id, turn: payload.turn, kind: 'step' }, payload.signal);
-      const decision = await next();
+      const decision = await timing.time('pre_step.native_decision',fields,next);
       return isAssistantSessionId(payload.agent.id) || isFolderSession(payload.agent.id)
-        ? decision : await memory.prepare(payload,decision,bound);
+        ? decision : await timing.time('pre_step.memory',fields,()=>memory.prepare(payload,decision,bound));
     } finally { preparedBindings.delete(payload.agent.id); }
   });
   // Workbench conversations share enterprise admission and metering. Spectrum
   // jobs use Java's separate authorization, queue and result/usage persistence.
   // Title requests can precede the first Run and use their own session-bound budget.
   const admittedRequests = new WeakSet();
+  const checkpointRequests = new WeakSet();
   ctx.on('llm/stream', async function* (options, next) {
     if (admittedRequests.has(options)) {
       // This dispatch shares the original request's admission and metering.
@@ -549,7 +578,13 @@ export async function apply(ctx) {
     // An auxiliary checkpoint must summarize, never resume tool execution.
     // Some compatible routes otherwise return a tool call with no summary,
     // repeatedly charging the same history while leaving it uncompressed.
-    prepareCompactionRequest(options);
+    if (options.purpose==='compaction' && !checkpointRequests.has(options)) {
+      yield* checkedCheckpoint(options, request=>{
+        checkpointRequests.add(request);
+        return ctx.llm.stream(request);
+      }, (attempt,finish)=>timing.emit('invalid_checkpoint',{session_id:options.sessionId,attempt,finish}));
+      return;
+    }
     const callId = randomUUID();
     const agent = ctx.agents.get(options.sessionId);
     const child = isResearchChildSessionId(options.sessionId) || isResearchChild(agent?.session)
@@ -561,23 +596,82 @@ export async function apply(ctx) {
     const assistant = bound?.profile === 'assistant';
     if (title) await sessionProfile(options.sessionId, options.signal);
     const conversation = !options.purpose || options.purpose === 'conversation';
+    const firstSearch = conversation && child && delegation.takeFirstSearch(options.sessionId,options.tools);
+    if (firstSearch) {
+      const calls=[{id:callId,name:'business_search',arguments:JSON.stringify(firstSearch)}];
+      const primary=child.skills[0];
+      if (primary && child.tools.includes('skill') && options.tools?.some(t=>t.name==='skill'))
+        calls.push({id:randomUUID(),name:'skill',arguments:JSON.stringify({name:primary})});
+      for(const [index,call] of calls.entries()){
+        yield {type:'block-start',index,blockType:'tool-call'};
+        yield {type:'tool-call-delta',index,id:call.id,name:call.name,argumentsDelta:call.arguments};
+        yield {type:'block-end',index,block:{type:'tool-call',...call}};
+      }
+      yield {type:'finish',reason:{kind:'tool-calls'}};
+      return;
+    }
+    let suggestion;
     const pending=conversation && !child && !assistant && pendingExpertQuestions.get(agent);
     if (pending && pending.id===bound.id && pending.turn===bound.dsh_turn) {
       pendingExpertQuestions.delete(agent);
       timing.emit('expert_selection',{run_id:bound.id,tool_available:options.tools?.some(t=>t.name==='collaborate_experts')});
-      const plan=await delegation.plan(agent,options,bound,pending.text);
-      if (plan) {
-        options.signal?.throwIfAborted();
-        const name='collaborate_experts',args=JSON.stringify(plan);
+      reading.delete(agent.session);
+      suggestion=await delegation.plan(agent,options,bound,pending.text,focus=>{
+        reading.set(agent.session,{run:bound.id,focus});
+        appendPluginRecord(agent.session,focusEvent,{turn:bound.dsh_turn,focus});
+      },fields=>timing.emit('expert_route',{run_id:bound.id,...fields}));
+      options.signal?.throwIfAborted();
+      // Only a complete pair of independent, catalog-scoped reads is executable.
+      // Single-role recommendations stay advisory for the main assistant.
+      const parallel=parallelReview(suggestion,pending.text);
+      timing.emit('expert_plan',{run_id:bound.id,kind:suggestion?.kind??'direct',parallel:Boolean(parallel)});
+      const {knowledgeQuery,recordQuery,countQuery,skill,intent,continuation}=reading.get(agent.session)?.focus||{};
+      const methodVisible=intent==='design' && continuation && options.messages.some(message=>
+        message.role==='tool' && !message.isError && message.content?.some(block=>
+          block.type==='text' && block.text?.startsWith('<skill_content name="research-design">')));
+      if(methodVisible && suggestion?.kind==='consult')suggestion=undefined;
+      const consult=suggestion?.kind==='consult' && pending.text.length<=600 && options.tools?.some(t=>t.name===collaborationTool)
+        ? {mode:'consult',tasks:[{expert_id:suggestion.expert_id,task:pending.text}]} : undefined;
+      const loadSkill=skill && !methodVisible && options.tools?.some(t=>t.name==='skill') && bound.pack_ids?.includes('files');
+      const count=countQuery && options.tools?.some(t=>t.name==='business_query') && bound.tools?.some(t=>t.name==='business_query');
+      const onlySkill=loadSkill && (intent==='design'||intent==='papers') && !consult;
+      const name=parallel||consult?collaborationTool:onlySkill?'skill':count?'business_query':recordQuery?'business_search':'knowledge_search';
+      if(parallel || consult || onlySkill || ((knowledgeQuery || recordQuery) && options.tools?.some(t=>t.name===name)
+          && bound.tools?.some(t=>t.name===name))){
+        const args=JSON.stringify(parallel || consult || (onlySkill && {name:skill}) || (count && countQuery) || recordQuery || {query:knowledgeQuery});
+        yield {type:'block-start',index:0,blockType:'tool-call'};
+        yield {type:'tool-call-delta',index:0,id:callId,name,argumentsDelta:args};
+        yield {type:'block-end',index:0,block:{type:'tool-call',id:callId,name,arguments:args}};
+        if(loadSkill && !parallel && !onlySkill){
+          const id=randomUUID(),argumentsDelta=JSON.stringify({name:skill});
+          yield {type:'block-start',index:1,blockType:'tool-call'};
+          yield {type:'tool-call-delta',index:1,id,name:'skill',argumentsDelta};
+          yield {type:'block-end',index:1,block:{type:'tool-call',id,name:'skill',arguments:argumentsDelta}};
+        }
+        yield {type:'finish',reason:{kind:'tool-calls'}};
+        return;
+      }
+      if(suggestion?.kind==='parallel')suggestion=undefined;
+    }
+    let progress;
+    if(conversation && agent && !child && bound?.profile==='agent' && !bound.automation
+        && !bound.research_requirements?.require_report && !bound.dsh_file_work && !isFolderSession(agent.id)) {
+      const prior=reading.get(agent.session);
+      const focus=prior?.run===bound.id ? prior.focus : undefined;
+      const events=agent.session.snapshotEvents();
+      const locate=focusedLookup(events,bound.dsh_turn,focus);
+      if(locate && options.tools?.some(t=>t.name==='knowledge_search') && bound.tools?.some(t=>t.name==='knowledge_search')){
+        const name='knowledge_search',args=JSON.stringify(locate);
         yield {type:'block-start',index:0,blockType:'tool-call'};
         yield {type:'tool-call-delta',index:0,id:callId,name,argumentsDelta:args};
         yield {type:'block-end',index:0,block:{type:'tool-call',id:callId,name,arguments:args}};
         yield {type:'finish',reason:{kind:'tool-calls'}};
         return;
       }
+      const state=turnEvidence(events,bound.dsh_turn,focus,bound.citation_links);
+      progress={run:bound.id,focus:state.focus,state};
+      reading.set(agent.session,progress);
     }
-    const lookupAnswer = conversation && bound?.profile === 'agent' && !child && !bound.automation
-      && !bound.research_requirements?.require_report && prepareLookupAnswer(options, bound.citation_links);
     if (assistant && conversation) {
       if (!bound.assistant_route) throw new Error('ASSISTANT_ROUTE_REQUIRED');
       if (bound.assistant_route.route !== 'answer') {
@@ -601,8 +695,64 @@ export async function apply(ctx) {
       ...(!title ? { run_id: bound.id, epoch:bound.epoch, turn: bound.dsh_turn, kind: 'model' } : {}),
       purpose: child ? 'subagent' : options.purpose || 'conversation', provider: options.provider, model: options.model };
     const signal = child ? AbortSignal.any([options.signal, child.signal].filter(Boolean)) : options.signal;
-    await business(title ? 'auxiliary-admit' : 'gate', request, signal);
+    const admitted = await business(title ? 'auxiliary-admit' : 'gate', request, signal);
+    let finalAnswer;
+    const finish=admitted.finalize_answer || progress?.state.exhausted;
+    const today=progress && localDate();
+    const missed=progress && missedLookupMessages(progress.state,options.messages,today);
+    const note=progress && evidenceReminder(progress.state,progress.focus,bound.citation_links,finish,today);
+    const cachePrefix=Boolean(progress && options.provider==='qwen-anthropic');
+    const comparisons=progress && visibleComparisons(options.messages);
+    const comparisonNote=comparisons?.length
+      ? '已读记录的同一行算术结果。相关时沿用下列计算，更正前文误算。只说明数据能支持的结论。异常现象、原因记录和责任认定分别说明，不推测责任方。\n'+comparisons.join('\n')
+      : '';
+    let lookupAnswer = conversation && bound?.profile === 'agent' && !child && !bound.automation
+      && !bound.research_requirements?.require_report && !finish && prepareLookupAnswer(options, bound.citation_links,note,cachePrefix);
+    if (finish || lookupAnswer?.native || (!lookupAnswer && (note || suggestion))) {
+      const messages=[...options.messages];
+      let guidance='';
+      if (finish || suggestion) {
+        const instruction={type:'text',text:finish
+          ? '本轮已进入最终作答。逐项回答原问题，依据已读原文给出结论和引用，说明具体条件、尚未核实的数据和判断边界。不要反问是否继续。'
+          : '协作建议可根据完整对话调整。'+(suggestion.kind==='consult' ? '可用 consult 参考专业规则。' : '需要业务判断时主动调用 collaborate_experts 委派核查，可按领域分工。')
+            +'候选专家 '+JSON.stringify(suggestion.expert_id)+'，选择适合该任务的人，无需询问用户选谁。追溯技术说法的出处时优先查资料原文。'};
+        if(cachePrefix && !finish)guidance=instruction.text;
+        else if(messages[0]?.role==='system')messages[0]={...messages[0],content:[...messages[0].content,instruction]};
+        else messages.unshift({role:'system',content:[instruction]});
+      }
+      const history=cachePrefix && !finish
+        ? progressMessages(agent.session,bound.id,bound.dsh_turn,messages,
+          [guidance,note,lookupAnswer?.instruction,comparisonNote].filter(Boolean).join('\n'),true)
+        : note ? [...messages,{role:'user',content:[{type:'text',text:note}]}] : messages;
+      if(lookupAnswer?.native && !cachePrefix)history.push({role:'user',content:[{type:'text',text:lookupAnswer.instruction}]});
+      finalAnswer = {...options, messages:missed||history, ...(finish?{tools:[],toolHistory:undefined}:{})};
+    }
     const guardMemory = !child && !title && !isAssistantSessionId(options.sessionId) && !isFolderSession(options.sessionId);
+    let rewrittenRequest = finalAnswer || lookupAnswer?.request || (conversation && child && reviewFirstPage(child,options));
+    if(!missed && (cachePrefix || progress?.state.documents.length)) {
+      const base=rewrittenRequest || options;
+      const messages=[...base.messages];
+      const method={type:'text',text:'针对原文核实问题，逐项区分观察现象、定量测量与应用判断。未测不等于零。没有对应数据或经确认的模型时，缺测点保持未知，不作插值或估算范围。用途、等待时间和允许载荷需要对应工况与判据，不能从单个恢复比例、演示或另一配方推出。若缺直接依据，明确答复无法据此判断，给出需要核实的条件即可。'};
+      if(messages[0]?.role==='system')messages[0]={...messages[0],content:[...messages[0].content,method]};
+      else messages.unshift({role:'system',content:[method]});
+      rewrittenRequest={...base,messages};
+    }
+    if (comparisonNote && (!cachePrefix || finish || !finalAnswer)) {
+      const base=rewrittenRequest || options;
+      const messages=[...base.messages];
+      const fact={type:'text',text:comparisonNote};
+      if(cachePrefix) messages.push({role:'user',content:[fact]});
+      else if(messages[0]?.role==='system')messages[0]={...messages[0],content:[...messages[0].content,fact]};
+      else messages.unshift({role:'system',content:[fact]});
+      rewrittenRequest={...base,messages};
+    }
+    if ((cachePrefix || (child && conversation && options.provider==='qwen-anthropic'))
+        && !finish && (!lookupAnswer || lookupAnswer.native)) {
+      const base=rewrittenRequest || options;
+      const tools=orderedTools(agent.session,bound.id,bound.dsh_turn,expertTools(child,base.tools));
+      if(tools!==base.tools)rewrittenRequest={...base,tools};
+    }
+    const modelOptions = rewrittenRequest || options;
     if (guardMemory) await memory.guardRequest(options);
     const assembler = new BlockAssembler();
     let contextTokens;
@@ -610,6 +760,8 @@ export async function apply(ctx) {
       try {
         const session=ctx.agents.get(options.sessionId)?.session;
         if(session)contextTokens=ctx.tokenMeter.measure(session).totalTokens;
+        if(session && conversation && options.provider==='qwen-anthropic')
+          timing.emit('prefix',{session_id:options.sessionId,turn:bound?.dsh_turn,...prefixDiagnostic(session,modelOptions)});
       } catch {} // Diagnostics must not change admission or model execution.
     }
     const modelStarted=performance.now(), modelStartedAt=Date.now();
@@ -617,10 +769,9 @@ export async function apply(ctx) {
     let completed = false;
     try {
       const scopeAttachments = stream => agent ? ctx.fs.scopedAttachments(ctx.workingDirectory.get(agent.session), stream) : stream;
-      if (lookupAnswer) admittedRequests.add(lookupAnswer.request);
-      const modelOptions = lookupAnswer?.request || options;
+      if (rewrittenRequest) admittedRequests.add(rewrittenRequest);
       const downstream = recoverDeepSeekThinking(modelOptions,
-        scopeAttachments(lookupAnswer ? ctx.llm.stream(modelOptions) : next()), async function* (retry) {
+        scopeAttachments(rewrittenRequest ? ctx.llm.stream(modelOptions) : next()), async function* (retry) {
         const retryRequest = { ...retry, signal };
         signal?.throwIfAborted();
         if (guardMemory) await memory.guardRequest(retryRequest);
@@ -629,10 +780,12 @@ export async function apply(ctx) {
         // Native prepared calls are single-use and fix their reasoning effort at preparation.
         yield* scopeAttachments(ctx.llm.stream(retryRequest));
       });
-      const answerStream = lookupAnswer ? lookupAnswerStream(downstream,bound.citation_links,randomUUID,
-        fields => timing.emit('lookup_answer_validation',{run_id:bound.id,...fields}),lookupAnswer.excerpt,lookupAnswer.receipts) : downstream;
+      const answerStream = lookupAnswer && !lookupAnswer.direct ? lookupAnswerStream(downstream,bound.citation_links,randomUUID,
+        fields => timing.emit('lookup_answer_validation',{run_id:bound.id,...fields}),lookupAnswer.excerpt,lookupAnswer.receipts,
+        lookupAnswer.allowed,lookupAnswer.recoverSummary) : downstream;
       const stream = assistant || child || ['report-review', 'evidence-score', 'compaction', 'expert-routing', assistantRoutingPurpose].includes(options.purpose) || title
-        ? downstream : nativeArgumentsStream(citationStream(researchWordingStream(answerStream), bound.citation_links || {}));
+        ? (child ? nativeArgumentsStream(downstream) : downstream)
+        : nativeArgumentsStream(citationStream(researchWordingStream(answerStream), bound.citation_links || {}),progress?.state.images);
       for await (const chunk of stream) {
         firstChunkMs ??= performance.now()-modelStarted;
         assembler.push(chunk); yield chunk;
@@ -911,7 +1064,7 @@ export async function apply(ctx) {
     const denied = ctx.connection.requestRejection({ method: req.method, headers: req.headers });
     if (denied) { res.writeHead(denied); res.end(); return; }
     const action = new URL(req.url, 'http://local').pathname.slice('/business/'.length);
-    if (!['context','resource','citation-original','inbox','run-state','run-diagnostics','run-translations','run-cancel','run-retry','memory','briefing-open','experts','conversion-start'].includes(action)) {res.writeHead(404);res.end();return;}
+    if (!['context','resource','citation-original','inbox','expert-usage','run-state','run-diagnostics','run-translations','run-cancel','run-retry','memory','briefing-open','experts','conversion-start'].includes(action)) {res.writeHead(404);res.end();return;}
     try {
       const body = await readBody(req);
       let value;
@@ -930,13 +1083,19 @@ export async function apply(ctx) {
           if (!state.run) throw new Error('RUN_NOT_FOUND');
           value = await business(action, {...body,run_id:state.run.run_id});
         } else value = await business(action,body);
-      } else if (action === 'inbox') {
+      } else if (action === 'inbox' || action === 'expert-usage') {
+        if(isResearchChildSessionId(body.session_id)) throw new Error('INTERNAL_SESSION');
         const profile = await sessionProfile(body.session_id, new AbortController().signal);
         await business('ownership', {session_id:body.session_id,profile});
         // Restore the native durable Inbox without starting a model turn.
         const found = await ctx.sessionController.resolveAgent(body.session_id);
         if ('error' in found) throw found.error;
-        value = updateNativeInbox(found.agent,body);
+        if (action==='expert-usage') {
+          const signal=AbortSignal.timeout(15000);
+          value=await expertUsage(found.agent.session.snapshotEvents(),
+            sessionId=>ctx.sessionController.projections({sessionId},signal),
+            stream=>lastAssistantStreamChunk(stream,'usage')?.usage);
+        } else value = updateNativeInbox(found.agent,body);
       } else value = await business(action, body);
       res.writeHead(200, {'content-type':'application/json','cache-control':'no-store'});
       res.end(JSON.stringify(value));

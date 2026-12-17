@@ -17,6 +17,7 @@ const {Context} = await import(pathToFileURL(require.resolve('@deepseek-ai/cordi
 test('native tool resolution binds the claimed batch before the first prompt and each new turn', async t => {
   const previous = {...process.env}, calls = [], events = new Map(), definitions = [], exposed = [];
   const modelRequests = [];
+  let finalizeAnswer = false;
   const sharedRules = (await readFile(new URL('../../control/src/aird_agent/capabilities/answer_guidelines.txt',import.meta.url),'utf8')).trim();
   const repairs = new Map();
   const repairFor = body => {
@@ -51,7 +52,7 @@ test('native tool resolution binds the claimed batch before the first prompt and
     }
     const action=url.split('/').at(-1); calls.push({action,body});
     const repair=repairFor(body);
-    if(action==='gate' && body.kind==='model') {
+    if(action==='gate' && body.kind==='model' && !finalizeAnswer) {
       assert.ok(repair.model_calls < repair.max_model_calls);
       repair.model_calls++;
     }
@@ -72,7 +73,7 @@ test('native tool resolution binds the claimed batch before the first prompt and
       : action==='output-repair' ? {repair:{...repair,
         diagnostics:{issues:[{code:'UNKNOWN_EVIDENCE_ID',citation:repair.model_calls?'[E:still-wrong]':'[E:missing]',line:repair.model_calls?1:3}],
           available_evidence:[{evidence_id:'actual',excerpt:'A measured fact'}]}}}
-      : {allowed:true}};
+      : {allowed:true, ...(action==='gate' && body.kind==='model' && finalizeAnswer ? {finalize_answer:true} : {})}};
   });
   let section, context, enterpriseRoute;
   const ctx={tools:{register:(definition,options)=>{definitions.push({definition,options});return ()=>{};},
@@ -175,12 +176,15 @@ test('native tool resolution binds the claimed batch before the first prompt and
       {role:'user',content:[{type:'text',text:'Native coding summary directive'}]}]};
   const checkpointText='阶段摘要 [E:unmodified]';
   const checkpointChunks=[];
-  for await(const chunk of events.get('llm/stream')(checkpoint,async function*(){
-    assert.deepEqual(checkpoint.tools,[]);
-    assert.equal(checkpoint.toolHistory,undefined);
+  ctx.llm.stream=request=>events.get('llm/stream')(request,async function*(){
+    assert.deepEqual(request.tools,[]);
+    assert.equal(request.toolHistory,undefined);
+    yield {type:'block-start',index:0,blockType:'text'};
     yield {type:'block-end',index:0,block:{type:'text',text:checkpointText}};
-  }))checkpointChunks.push(chunk);
-  assert.equal(checkpointChunks[0].block.text,checkpointText,'auxiliary summaries bypass conversational citation/argument rewriting');
+    yield {type:'finish',reason:{kind:'stop'}};
+  });
+  for await(const chunk of ctx.llm.stream(checkpoint))checkpointChunks.push(chunk);
+  assert.equal(checkpointChunks[1].block.text,checkpointText,'auxiliary summaries bypass conversational citation/argument rewriting');
   const modelContext = new Context();
   t.after(() => modelContext.fiber.dispose());
   await modelContext.plugin(LlmRuntime);
@@ -214,6 +218,16 @@ test('native tool resolution binds the claimed batch before the first prompt and
   const metered = calls.slice(before).filter(call => call.action === 'model-result');
   assert.equal(metered.length, 1);
   assert.equal(metered[0].body.usage.outputTokens, 4);
+  finalizeAnswer = true;
+  const final = await ctx.llm.prepareCall({provider,model,reasoningEffort:'max'}, signal);
+  const finalRequest = Object.freeze({...final.config,sessionId:agent.id,signal,messages:history,tools});
+  const finalChunks = await Array.fromAsync(final.stream(finalRequest));
+  assert.deepEqual(finalChunks.at(-1).reason, {kind:'stop'});
+  assert.equal(modelRequests.at(-1).tools?.length ?? 0, 0);
+  assert.match(JSON.stringify(modelRequests.at(-1).system), /本轮已进入最终作答/);
+  assert.match(JSON.stringify(modelRequests.at(-1).messages), /record-01/);
+  assert.deepEqual(finalRequest.tools, tools);
+  finalizeAnswer = false;
   events.get('agent/assistant-stream')({agent,frame:{type:'chunk',chunk:{type:'finish',reason:{kind:'max-tokens'}}}});
   await events.get('agent/turn-stopping')({agent,turn:1,signal});
   assert.equal(calls.filter(c=>c.action==='complete').at(-1).body.stop_reason,'max-tokens');

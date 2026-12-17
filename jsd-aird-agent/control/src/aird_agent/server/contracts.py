@@ -163,10 +163,10 @@ class HarnessSettings(BaseSettings):
     conversion_roots_file: Path | None = None
     model_context_window: int = Field(default=128000, ge=16000)
     model_output_tokens: int = Field(default=8192, ge=512)
-    max_steps: int = Field(default=32, ge=1, le=128)
+    max_steps: int = Field(default=96, ge=1, le=128)
     max_model_calls: int = Field(default=128, ge=1, le=512)
     max_tool_calls: int = Field(default=128, ge=1, le=512)
-    max_total_tokens: int = Field(default=2000000, ge=1024)
+    max_total_tokens: int = Field(default=12_000_000, ge=1024)
     max_active_seconds: int = Field(default=1800, ge=10)
     stage_timing: bool = False
     memory_enabled: bool = False

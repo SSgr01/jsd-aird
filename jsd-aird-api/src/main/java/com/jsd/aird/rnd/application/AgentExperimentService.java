@@ -217,7 +217,7 @@ public class AgentExperimentService implements AgentExperimentFacade {
             + "\n" + projection.modelText(content));
         var reading = result.putObject("reading").put("section", content.path("section").asText()).put("offset", content.path("offset").asInt());
         for (var key : List.of("section_counts", "next_offset", "total", "returned", "complete", "content_notice", "sheet", "cell_range",
-                "content_scope", "focus_terms"))
+                "content_scope", "focus_terms", "sample_count"))
             if (content.has(key)) reading.set(key, content.get(key));
         result.set("source", source);
         JsonNode summaryFields = json.valueToTree(summary);

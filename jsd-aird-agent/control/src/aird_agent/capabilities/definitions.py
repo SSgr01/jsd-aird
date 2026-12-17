@@ -43,7 +43,7 @@ TOOLS = [
     ),
     tool(
         "evidence_image_read",
-        "读取已检索证据对应的原图，缺少独立原图时取该证据的PDF页面。返回会话图片文件后必须调用原生read_image查看，URL或文本不代表已看图。view=page用于页面概览；细小结构、公式或表格看不清时用view=detail读取高清PDF页。大原图自动生成受预算约束的预览，尺寸和降采样信息见image字段。不将视觉推断当作已验证SMILES。",
+        "用 evidence_id 读取证据原图或 PDF 页面。支持视觉时图像随结果返回，结合图注、页码核对。仅有文字时说明限制。view=page 用于页面概览；细节不清时用 view=detail 读取高清页。视觉推断不能充当已验证的 SMILES。",
         {"evidence_id": EVIDENCE_ID, "view": {"type": "string", "enum": ["auto", "page", "detail"]}},
         ["evidence_id"],
     ),
@@ -220,15 +220,21 @@ TOOLS = [
     ),
     tool(
         "literature_acquire",
-        "获取指定OpenAlex论文的许可明确开放全文并解析到当前会话；不会发布知识库。返回ACQUIRING/PARSING时用literature_acquire_status检查，不重复获取；READY后通过私有文献工具读取并采用真实原文。",
+        "获取指定OpenAlex论文的许可明确开放全文并解析到当前会话；不会发布知识库。获取和解析在后台进行。等待期间继续核对其他已就绪资料，必要时批量检查状态。READY后通过私有文献工具读取原文。",
         {"work_id": {"type": "string", "pattern": "^W[1-9][0-9]{0,20}$"}},
         ["work_id"],
     ),
     tool(
         "literature_acquire_status",
-        "检查已提交论文的获取和解析结果，不发起下载或重试。READY后自动加入本次获准资料，可通过private_document_outline/search/read读取。UNKNOWN时保留结果未知，不重新提交。",
-        {"work_id": {"type": "string", "pattern": "^W[1-9][0-9]{0,20}$"}},
-        ["work_id"],
+        "检查已提交论文的获取和解析结果。多个待查项用work_ids集中检查。READY后自动加入本次获准资料，可通过private_document_outline/search/read读取。UNKNOWN时保留结果未知。",
+        {
+            "work_id": {"type": "string", "pattern": "^W[1-9][0-9]{0,20}$"},
+            "work_ids": {
+                "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": True,
+                "items": {"type": "string", "pattern": "^W[1-9][0-9]{0,20}$"},
+            },
+        },
+        [],
     ),
 ]
 

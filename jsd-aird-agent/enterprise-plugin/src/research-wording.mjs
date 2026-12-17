@@ -1,3 +1,5 @@
+import { normalizeAnswerMarkdownLine } from './source-links.mjs';
+
 const terms=new Map([['验收','交付检查'],['测试','测定'],['模拟','研发参考'],['验证','评估']]);
 
 function lineText(line,state) {
@@ -8,7 +10,9 @@ function lineText(line,state) {
     else if(state.fence===marker)state.fence=undefined;
     return line;
   }
-  if(state.fence||/^\s*>/.test(line))return line;
+  if(state.fence)return line;
+  line=normalizeAnswerMarkdownLine(line);
+  if(/^\s*>/.test(line))return line;
   // Source links, quoted evidence and code retain their original spelling.
   return line.replace(/`+[^`]*`+|\[[^\]\n]*\]\([^\)\n]*\)|https?:\/\/[^\s<>]+|测试实验|验收|测试|模拟|验证/g,
     value=>terms.get(value)||value);

@@ -4,6 +4,7 @@ The caller owns authorization, schema validation, leases and the call ledger.
 This adapter owns source reading, research quality and Java research objects.
 """
 
+import asyncio
 import hashlib
 import json
 from uuid import uuid4
@@ -34,7 +35,7 @@ from aird_agent.core.workspace import Workspace
 from aird_agent.evidence.citations import normalize_citations, validate_report
 from aird_agent.evidence.models import SourceRef
 from aird_agent.evidence.navigation import cached_host, context_for, preview_context
-from aird_agent.evidence.quotes import table_headers
+from aird_agent.evidence.quotes import body_start, table_headers
 from aird_agent.hosts.jsd.task_state import bound_document_page, record_read
 
 
@@ -69,7 +70,7 @@ class LiteratureTools:
                 "source": candidate["source"], "view": args.get("view", "auto"),
             }, run["id"])
             return {**result, "evidence_id": candidate["evidence_id"],
-                    "image_analysis_hint": "调用原生read_image(file_path=business_file.path)才会把原图传给视觉模型。结合此证据正文、图注及页码核对；预览看不清时以view=detail重新读取高清PDF页，再调用read_image。注意image中的实际尺寸及降采样信息；仍无法辨认时说明限制，不猜测键型、立体构型或公式符号。"}
+                    "image_analysis_hint": "结合返回的图像、正文、图注及页码核对，细节不清时以 view=detail 重取。未收到图像时说明限制。"}
         if name in {"knowledge_search", "document_read", "document_outline", "table_read"}:
             context = self.context_request(run)
             if name == "knowledge_search" and "documents" in args:
@@ -204,7 +205,10 @@ class LiteratureTools:
                     "requires_context_read": bool(missing),
                     "instruction": "Read columns in order with these exact headers; left and right sample groups and their units are independent. Do not replace an unusual source unit with a guessed correction.",
                 }
-            for span in spans[offset : offset + 6]:
+            # Keep the original quote indices. A knowledge-node preamble can
+            # otherwise leave room for only two sentences of the passage.
+            has_header = offset == 0 and body_start(spans) > 0
+            for span in spans[offset : offset + (12 if has_header else 6)]:
                 proposed = {**result, "quotes": [*result["quotes"], span]}
                 if len(json.dumps(proposed, ensure_ascii=False)) > self.tool_character_budget - 256:
                     break
@@ -519,10 +523,30 @@ class LiteratureTools:
                 run["id"],
             )
         if name == "literature_acquire_status":
-            result = await self.java(
-                principal, name, {**args, "conversation_id": run["conversation_id"]}, run["id"]
-            )
-            return await acquired_source(self.runtime, principal, run, result, args["work_id"])
+            async def status(work_id):
+                return await self.java(
+                    principal, name, {"work_id": work_id, "conversation_id": run["conversation_id"]}, run["id"]
+                )
+
+            if ("work_id" in args) == ("work_ids" in args):
+                raise HTTPException(422, "SPECIFY_WORK_ID_OR_WORK_IDS")
+            if "work_id" in args:
+                work_id = args["work_id"]
+                return await acquired_source(self.runtime, principal, run, await status(work_id), work_id)
+
+            work_ids = args["work_ids"]
+            replies = await asyncio.gather(*(status(work_id) for work_id in work_ids), return_exceptions=True)
+            results = []
+            for work_id, reply in zip(work_ids, replies, strict=True):
+                try:
+                    if isinstance(reply, BaseException):
+                        raise reply
+                    result = await acquired_source(self.runtime, principal, run, reply, work_id)
+                except HTTPException:
+                    result = {"work_id": work_id, "status": "STATUS_UNAVAILABLE"}
+                results.append(result)
+            readers = next((row["activate_tools"] for row in results if row.get("activate_tools")), None)
+            return {"results": results, **({"activate_tools": readers} if readers else {})}
         if name in {"bibliography_lookup", "literature_search", "literature_expand", "literature_acquire"}:
             if run.get("automation"):
                 raise HTTPException(403, "BACKGROUND_READ_ONLY")
@@ -573,6 +597,13 @@ class LiteratureTools:
                 review_ledger.screen(ledger, args["decisions"], current.get("evidence", {}))
                 await self.store.update(principal, "run", current, conn)
             result = review_ledger.review_view(ledger, offset=args.get("offset", 0))
+            if action == "start":
+                result["review_guidance"] = (
+                    "按纳排计划用等价公开检索词分别查 OpenAlex 和 Crossref，同一检索翻页保留库与条件。"
+                    "read 取得真实 record_id，确认 DOI、版本和共用数据。缺少工作编号时用 bibliography_lookup 查同 DOI。"
+                    "screen 分批记录筛选、排除和全文缺口，已读相关方法与结果并取得原文证据后才标 included。"
+                    "核对更正及撤稿，报告实际库、时点、检索式、筛选数量、未覆盖范围与局限。需要文件时 export 后用 present 交付。"
+                )
             if action == "export":
                 return {"summary": result["summary"], "dataset": review_ledger.export(ledger)}
             return result

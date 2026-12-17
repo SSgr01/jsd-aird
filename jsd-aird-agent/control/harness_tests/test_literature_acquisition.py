@@ -4,11 +4,13 @@ import copy
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
 
 from aird_agent.capabilities.literature.acquisition import READERS, acquired_source
+from aird_agent.capabilities.literature.handler import LiteratureTools
 from aird_agent.capabilities.registry import default_registry
 from aird_agent.hosts.jsd.task_state import scope_digest
 
@@ -101,3 +103,30 @@ def test_new_tools_are_discovered_from_literature_and_acquisition_is_a_mutation(
     assert "literature_acquire" in registry.mutations(["literature"])
     assert "literature_acquire" not in registry.initial_tools(["literature"])
     assert not {"literature_search", "literature_acquire"} & {item["name"] for item in registry.tools(["core", "retrieval"])}
+
+
+async def test_batched_status_attaches_ready_source_and_keeps_other_outcomes(acquisition, settings, principal):
+    runtime, run, current, conversation, result, scope, _ = acquisition
+    run["id"] = current["id"] = conversation["active_run"] = str(uuid4())
+
+    async def host_call(actor, name, args, run_id):
+        if name == "runtime_context":
+            return scope
+        work_id = args["work_id"]
+        if work_id == "W456":
+            return {**result, "work_id": work_id, "status": "PARSING"}
+        if work_id == "W789":
+            raise HTTPException(503, "TEST_UNAVAILABLE")
+        return result
+
+    runtime.java = host_call
+    tools = LiteratureTools(settings, runtime.store, host_call=host_call, active_run=runtime.active,
+                            context_request=runtime.context_request, character_budget=lambda: 16000)
+    tools.runtime = runtime
+    reply = await tools.dispatch(principal, run, {}, "literature_acquire_status",
+                                 {"work_ids": ["W123", "W456", "W789"]}, "batch")
+    assert [(item["work_id"], item["status"]) for item in reply["results"]] == [
+        ("W123", "READY"), ("W456", "PARSING"), ("W789", "STATUS_UNAVAILABLE"),
+    ]
+    assert reply["activate_tools"] == READERS
+    assert run["private_source_ids"] == ["source"]

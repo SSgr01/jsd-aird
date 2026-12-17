@@ -1,4 +1,33 @@
 /** Presentation only: retain immutable destinations and use the native Markdown renderer. */
+const paperField = /^([ \t]{0,3}(?:>[ \t]*)?(?:[-*][ \t]+)?)(?:\\\*\\\*|\*\*)(题名|标题|作者|期刊|年份|DOI|限制)([：:])(?:\\\*\\\*|\*\*)[ \t]*(\S.*)$/i;
+
+export function normalizeAnswerMarkdownLine(line) {
+  const heading = line.replace(/^([ \t]{0,3}#{1,6}[ \t]+\d+)\\\.(?=[ \t])/, '$1.');
+  const bibliography = heading.replace(paperField, (_, prefix, field, punctuation, value) => {
+    const body = value.replace(/\\$/, '  ').replace(/^&#(?:x([0-9a-f]{4})|(\d{4,5}));(?=[^\s])/i, (entity, hex, decimal) => {
+      const point = hex ? parseInt(hex, 16) : Number(decimal);
+      return point >= 0x3400 && point <= 0x9fff ? String.fromCodePoint(point) : entity;
+    });
+    return prefix + '**' + field + punctuation + '** ' + body;
+  });
+  if (/^[ \t]*>/.test(bibliography)) return bibliography;
+  return bibliography.replace(/\x60+[^`\n]*\x60+|\[[^\]\n]*\]\([^\n]*?\)|(?<=[\p{L}\p{N}])\*\*"([^"*\n]+)"\*\*/gu,
+    (match, quoted) => quoted === undefined ? match : '"**' + quoted + '**"');
+}
+
+function normalizeAnswerMarkdown(text) {
+  let fence;
+  return text.split('\n').map(line => {
+    const marker = /^[ \t]{0,3}(?:>[ \t]*)?(\x60{3,}|~{3,})(.*)$/.exec(line);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
+      return line;
+    }
+    return fence ? line : normalizeAnswerMarkdownLine(line);
+  }).join('\n');
+}
+
 export function shortSourceTitle(value = '') {
   return String(value).replace(/\.pdf$/i,'').replace(/^(?:PMC\d+|W\d+)[_\s-]+/i,'')
     .replace(/_?sub_?(\d+)_?sub_?/gi,'$1').replace(/[_\s]+/g,' ').trim().slice(0,64) || '论文';
@@ -127,6 +156,14 @@ export function normalizeOriginalLinks(text, origin='http://localhost', renderLi
   }).join('\n');
 }
 
+export function internalRecord(target,origin='http://localhost') {
+  if(!target)return false;
+  try {
+    const url=new URL(target,origin);
+    return /^\/api\/v1\/agents\/business\/(?:records|query|compute)(?:\/|$)/.test(url.pathname);
+  } catch {return false;}
+}
+
 function businessDestination(target,origin) {
   if(!target.startsWith('/') || !(originalAddress(target,origin)||describeSourceLink('',target,origin)))return target;
   return new URL(origin).origin+target;
@@ -193,7 +230,14 @@ export function projectSourceBlocks(blocks, origin='http://localhost', names=new
   const projected=blocks.map(block=>{
     if(block.kind!=='text') return block;
     const labels={endDate:'截止日期',startDate:'开始日期',owner:'负责人'};
-    const display=block.text.replace(/^(>\s*[-*]\s*)(endDate|startDate|owner)(?=[:：])/gm,
+    const prose=block.text.includes('/api/v1/agents/business/') && !block.text.includes('```')
+      ? block.text.replace(/^《[^\n]+》(?:原文|的 [^\n]+ 原表摘录) \[[^\n]*?\]\(([^\s]+)\)\r?\n\r?\n(?:> [^\n]*\n)+\r?\n/g,
+          (preview,target)=>internalRecord(target,origin) && target.includes('#evidence=')?'':preview)
+        .replace(/`?\bquantity\\?_semantics\b`?/g,'数量说明')
+        .replace(/\bPRODUCTION\s+库存域/g,'生产库存范围')
+        .replace(/\bPRODUCTION\s*(?:库存)?域/g,'生产库存范围')
+      : block.text;
+    const display=normalizeAnswerMarkdown(prose).replace(/^(>\s*[-*]\s*)(endDate|startDate|owner)(?=[:：])/gm,
       (_,prefix,key)=>prefix+labels[key]).replace(/(\*\*待核对\*\*\s*1\) [^\n]+)/g,
         list=>list.replace(/；\s*(?=\d+\) )/g,'\n'));
     const text=normalizeOriginalLinks(display,origin,(label,url,linkTitle)=>{
@@ -217,6 +261,7 @@ export function projectSourceBlocks(blocks, origin='http://localhost', names=new
       const token='\u0000CITE'+citations.length+'\u0000';
       citations.push({source,url:url.href,topic,tag});return token;
     },(label,target,title)=>{
+      if(internalRecord(target,origin))return '';
       const link=describeSourceLink(label,target,origin,title,names);
       if(!link)return null;
       if(!links.some(item=>item.url===link.url))links.push(link);
@@ -291,6 +336,7 @@ export function withVerifiedCitations(text, citations, origin) {
   return text.replace(/\[E:([a-zA-Z0-9_-]+)\]/g, (_, id) => {
     const citation = authorized.get(id);
     if (!citation) return '';
+    if(internalRecord(citation.url,origin))return '';
     const source = originalAddress(citation.url, origin)
       || describeSourceLink(citation.title, citation.url, origin);
     const url = source instanceof URL ? source : source?.url && new URL(source.url, origin);
@@ -353,6 +399,11 @@ export function createCitedAnswer(React) {
     const annotate = node => {
       const selector = compact ? 'a[href]:not([download])' : 'a[data-dsh-markdown-link][href]:not([download])';
       node?.querySelectorAll(selector).forEach(link => {
+        if(internalRecord(link.href,origin)){
+          link.hidden=true;
+          link.removeAttribute('href');
+          return;
+        }
         if (link.closest('code,pre,[data-markdown-variant="compact"],.operation-assistant-sources') || link.querySelector('img')) return;
         if (legacyCitationId(link.href, origin)) {
           link.setAttribute('data-jsd-citation', 'paper');
@@ -384,7 +435,7 @@ export function createCitedAnswer(React) {
     };
     const locations = compact ? [...new Map([
       ...sources.flatMap(source => source.locations.map(location => [location.url, source.title])),
-      ...additionalSources.map(source => [source.url, source.title]),
+      ...additionalSources.filter(source=>!internalRecord(source.url,origin)).map(source => [source.url, source.title]),
     ])] : [];
     return h('div', {className: 'jsd-cited-answer', ref: annotate,
       onPointerOverCapture: showSourceTitle, onFocusCapture: showSourceTitle},

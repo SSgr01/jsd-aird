@@ -17,13 +17,14 @@ from aird_agent.core.budgets import (
     budget_usage,
     check_limit,
     file_run,
+    latest_attempt_tokens,
     limits,
     requests_file,
+    should_finalize_answer,
     token_count,
     tool_limit,
     tool_phase,
     totals,
-    usage_records,
 )
 from aird_agent.core.capabilities import ExecutionContext
 from aird_agent.core.contracts import digest
@@ -720,8 +721,7 @@ class BusinessService:
         context = {"task_state": self.bindings.gate_state(run),
                    "evidence": self.bindings.evidence_summaries(run)}
         used, maximum = budget_usage(run), limits(self.settings)
-        last_usage = next((usage for usage in reversed(usage_records(run)) if usage), {})
-        final_reserve = 2 * (token_count(last_usage) + self.settings.model_output_tokens)
+        final_reserve = 2 * (latest_attempt_tokens(run) + self.settings.model_output_tokens)
         if (any(amount * 5 >= maximum[key] * 4 for key, amount in used.items())
                 or used["tokens"] and maximum["tokens"] - used["tokens"] <= final_reserve):
             context["budget_notice"] = "本轮已接近执行预算。请用已取得的证据完成原问题的结论、适用边界和资料缺口；停止扩展全库检索或重读已有正文。未取得的事实明确标为未确认，不补造结果。"
@@ -857,12 +857,15 @@ class BusinessService:
                 if kind == "model" and body.get("purpose") != "assistant-routing" and route != "answer":
                     raise HTTPException(409, "ASSISTANT_ROUTE_REQUIRED")
             name = body.get("native_name") or body.get("tool_name")
+            purpose = body.get("purpose", "conversation")
             delivery = file_run(run) and kind == "tool" and name in {"present", "artifact_save", "artifact_checkpoint"}
             phase = kind if kind in {"step", "model"} else tool_phase(name)
             used = budget_usage(run)
+            maximums = limits(self.settings)
             check_limit("active_seconds", used["active_seconds"], self.settings.max_active_seconds, phase)
             if not delivery:
-                check_limit("tokens", used["tokens"], self.settings.max_total_tokens, phase)
+                check_limit("tokens", used["tokens"], maximums["tokens"], phase)
+            finalize = should_finalize_answer(self.settings, run, used, maximums, kind, purpose)
             if run.get("output_repair"):
                 repair = run["output_repair"]
                 if body.get("native_name") and body["native_name"] not in {"present", "artifact_checkpoint"}:
@@ -871,8 +874,8 @@ class BusinessService:
                     if repair["model_calls"] >= repair["max_model_calls"]:
                         raise HTTPException(409, "CITATION_REPAIR_BUDGET_EXCEEDED")
                     repair["model_calls"] += 1
-            counter, maximum = {"step": ("steps", self.settings.max_steps),
-                "model": ("model_calls", self.settings.max_model_calls), "tool": ("tool_calls", self.settings.max_tool_calls), "native-tool": ("tool_calls", self.settings.max_tool_calls)}[kind]
+            counter = {"step": "steps", "model": "model_calls", "tool": "tool_calls", "native-tool": "tool_calls"}[kind]
+            maximum = maximums[counter]
             if counter == "tool_calls":
                 maximum = tool_limit(run, maximum, delivery)
             check_limit(counter, used[counter], maximum, phase)
@@ -885,11 +888,11 @@ class BusinessService:
                 if not run.get("dsh_model_attempts") and run.get("dsh_usage"):
                     run["dsh_legacy_usage_tokens"] = sum(map(token_count, run["dsh_usage"]))
                 run.setdefault("dsh_model_attempts", []).append({
-                    "call_id": body["call_id"], "purpose": body.get("purpose", "conversation"),
+                    "call_id": body["call_id"], "purpose": purpose,
                     "provider": body.get("provider"), "model": body.get("model"), "status": "PENDING",
                 })
             await self.store.update(principal, "run", run, conn)
-        return {"allowed": True}
+        return {"allowed": True, "finalize_answer": True} if finalize else {"allowed": True}
 
     async def model_result(self, principal, body, *, auxiliary=False):
         if auxiliary:

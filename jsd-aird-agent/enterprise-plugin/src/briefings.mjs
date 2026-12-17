@@ -1,6 +1,7 @@
 import { createUserMessage } from '../../../vendor/deepseek-harness/packages/llm/llm/lib/index.js';
 import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
+import { installingBriefing } from './session-lifecycle.mjs';
 
 /** Continue only while durable coverage advances; refusals cannot spin a loop. */
 export function briefingCoverageContinuation(coverage, events, turn, runId) {
@@ -119,7 +120,7 @@ export class NativeBriefings {
       catch(error) {if(error.code!=='session/not-found')throw error;}
       const definition=briefingDefaults.find(item=>item.id===task.builtin_id);
       if(!state) {
-        await this.ctx.sessionController.create({sessionId:task.session_id,workspaceId:this.workspace.id,agentPreset:'enterprise'});
+        await this.ctx.sessionController.create({[installingBriefing]:true,sessionId:task.session_id,workspaceId:this.workspace.id,agentPreset:'enterprise'});
         await this.ctx.sessionController.rename({sessionId:task.session_id,title:definition.title});
       }
       const attempt=await this.business('builtin-start',{builtin_id:task.builtin_id,session_id:task.session_id});

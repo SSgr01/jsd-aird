@@ -113,7 +113,7 @@ async def expert_action(service, principal, body):
         return await resolve(service, principal, {"id": body.get("expert_id")})
     if action == "collaboration":
         catalog = await service.java(principal, "expert_catalog", {"action": "list"})
-        return {"experts": [{key: row.get(key) for key in ("id", "name", "summary", "capabilities")} | delegation_scope(row)
+        return {"experts": [{key: row.get(key) for key in ("id", "name", "summary", "capabilities", "skills")} | delegation_scope(row)
                             for row in catalog["experts"] if row.get("enabled")]}
     if action in {"collaboration-profile", "collaboration-consult"}:
         run = await service.session_run(principal, body)

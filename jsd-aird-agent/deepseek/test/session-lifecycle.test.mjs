@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {installSessionLifecycle} from '../../enterprise-plugin/src/session-lifecycle.mjs';
+import {installSessionLifecycle,installingBriefing} from '../../enterprise-plugin/src/session-lifecycle.mjs';
+
+test('creating ordinary chat cannot adopt a blank scheduled briefing',async()=>{
+  const sessionController={create:async request=>({sessionId:request.sessionId||'session-new',workspaceId:request.workspaceId})};
+  installSessionLifecycle({sessionController,effect:fn=>fn(),on:()=>{}},{});
+  const request={sessionId:'briefing-pending',workspaceId:'default'};
+  assert.deepEqual(await sessionController.create(request),{sessionId:'session-new',workspaceId:'default'});
+  assert.deepEqual(await sessionController.create({...request,[installingBriefing]:true}),request);
+});
 import {checkPluginRequest} from '../src/plugin-policy.mjs';
 import {checkRpc} from '../src/rpc-policy.mjs';
 import {readFileSync} from 'node:fs';

@@ -80,17 +80,10 @@ export function standardPlugins(config) {
       includeDefaultRoots: false, bundledSkillDir: resolve(config.plugin, 'skills'), watch: false,
     } };
     if (row.id === 'compaction' && config.model?.provider && config.model?.id) return {...row,
+      // DSH resolves trigger and retained history from the active model's window.
       config:row.config.map(child=>child.id==='compaction-basic' ? {...child,config:{...child.config,
-        modelPolicies:[{provider:config.model.provider,model:config.model.id,
-          // Leave room for the fixed system/tool header and one whole fresh
-          // business batch. A smaller threshold with a large retained tail
-          // repeatedly summarizes only the old summary without freeing space.
-          // The fixed header and a whole fresh receipt may themselves exceed
-          // the early threshold. Do not immediately summarize the new tiny
-          // checkpoint again; reconsider after the next real step advances.
-          // Keep a recent coordinate mapping and its validation error together.
-          // A 1k tail discarded the plan and made conversion restart discovery.
-          thresholdRatio:0.06,retainTokens:8000,maxTokens:4096,compactionRetries:0}],
+        // Reserve a bounded business page in addition to the model's output budget.
+        headroomTokens:16384,maxTokens:8192,
       }} : child.id==='tool-result-pruner' ? {...child,config:{...child.config,
         // Business bodies are bounded to 45k characters before delivery. The
         // coding preset's 8k pruner would cut a newly returned body before its

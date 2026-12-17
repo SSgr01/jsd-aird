@@ -21,6 +21,70 @@ from aird_agent.server.contracts import Principal, digest
 pytestmark = pytest.mark.integration
 
 
+@pytest.mark.asyncio
+async def test_interactive_compare_and_project_cursor():
+    from types import SimpleNamespace
+    from aird_agent.capabilities.business_data import handler
+    calls = []
+
+    async def host(principal, name, payload, run_id):
+        calls.append(payload)
+        if name == "business_read":
+            return {"candidates": [{"ref": payload["ref"], "text": "metric"}]}
+        return {"next_offset": 12, "candidates": [
+            {"ref": {"type": "EXPERIMENT", "id": str(i), "version_id": "v"}, "reading": {"sample_count": i},
+             "text": "x" * 9000}
+            for i in range(6)]}
+
+    ctx = SimpleNamespace(run={"id": "r", "profile": "agent"}, runtime=None, principal=None, host=host)
+    search = handler("business_search")
+    project = await search(ctx, {"types": ["PROJECT"], "filters": {"sort": "due_asc"}, "limit": 12})
+    assert not project["records_complete"] and project["next_offset"] == 12
+    assert calls[0]["limit"] == 12 and calls[0]["filters"]["sort"] == "due_asc"
+    result = await search(ctx, {"type": "EXPERIMENT", "query": "a", "metric_terms": ["metric"]})
+    assert result["compared_count"] == 5 and not result["records_complete"]
+    assert len(result["candidates"]) == 5 and result["page_candidate_count"] == 6
+    assert result["unread_refs"][0]["id"] == "0" and "x" * 9000 not in str(result)
+    for item in result["reads"]:
+        assert result["candidates"][item["candidate_indexes"][0]]["ref"] == item["ref"]
+    assert [c["ref"]["id"] for c in calls[2:]] == ["1", "2", "3", "4", "5"]
+    assert all(c["focus_terms"] == ["metric"] for c in calls[2:])
+    followup = await search(ctx, {"type": "EXPERIMENT", "limit": 40, "read_records": False})
+    assert calls[-1]["limit"] == 16 and followup["next_offset"] == 12
+    filters = {"status": "IN_PROGRESS", "owner": "王", "due_to": "2026-11-30"}
+    await handler("business_query")(ctx, {"type": "PROJECT", "filters": filters,
+                                         "metrics": [{"op": "count", "field": "id"}]})
+    assert calls[-1]["filters"] == filters and calls[-1]["metrics"] == [{"op": "count"}]
+
+
+@pytest.mark.asyncio
+async def test_interactive_search_reads_a_page_without_counting_all_records():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from aird_agent.capabilities.business_data import handler
+
+    host = AsyncMock(return_value={"candidates": [], "next_offset": 3})
+    context = SimpleNamespace(run={"profile": "agent", "id": "r"}, host=host, principal=None)
+    args = {"type": "QUALITY_DEFECT", "query": "P-401", "limit": 3, "read_records": True}
+    result = await handler("business_search")(context, args)
+    assert host.await_args.args[2]["_page_only"] is True
+    assert result["next_offset"] == 3
+    await handler("business_query")(context, {"type": "QUALITY_DEFECT"})
+    assert "_page_only" not in host.await_args.args[2]
+
+
+@pytest.mark.asyncio
+async def test_query_by_display_code_guides_back_to_scoped_search():
+    from types import SimpleNamespace
+    from aird_agent.capabilities.business_data import handler
+
+    context = SimpleNamespace(run={"profile": "agent"})
+    for action in ("business_search", "business_query"):
+        result = await handler(action)(context, {"type": "INVENTORY_BALANCE", "filters": {"product_id": "P-401"}})
+        assert result["query_executed"] is False
+        assert result["suggested_search"] == {"type": "INVENTORY_BALANCE", "query": "P-401"}
+
+
 class Host:
     def __init__(self):
         self.document = {"document_id": str(uuid4()), "publication_id": str(uuid4())}
@@ -849,16 +913,53 @@ async def test_native_budget_notice_leaves_room_to_answer_without_loosening_hard
     await record_usage([{"totalTokens": 100000}])
     assert "budget_notice" not in json.loads((await service.register_step(principal, body))["context"])
 
-    await record_usage([{"totalTokens": 100000}] * 17 + [{"totalTokens": 120000}])
+    maximum = service.settings.max_total_tokens
+    await record_usage([{"totalTokens": maximum - 300_000}, {"totalTokens": 120_000}])
     context = json.loads((await service.register_step(principal, body))["context"])
     assert "已取得的证据" in context["budget_notice"]
     assert "资料缺口" in context["budget_notice"]
     await service.gate_dsh(principal, {**body, "run_id": run["id"], "kind": "model", "call_id": "final-answer"})
 
-    await record_usage([{"totalTokens": 100000}] * 20)
+    await record_usage([{"totalTokens": maximum}])
     with pytest.raises(HTTPException, match="TOKEN_BUDGET_EXCEEDED"):
         await service.gate_dsh(principal, {**body, "run_id": run["id"], "kind": "model", "call_id": "over-limit"})
-    assert service.settings.max_total_tokens == 2000000
+
+
+@pytest.mark.parametrize("search_literature", [False, True])
+async def test_workbench_budget_uses_reported_tokens_and_reserves_last_step(setup, principal, store, search_literature):
+    from aird_agent.core.budgets import budget_usage
+
+    service, _, run, _ = setup
+    assert service.settings.max_total_tokens == 12_000_000
+    assert service.settings.max_steps == 96
+    rid = run["id"]
+    body = {"session_id": run["dsh_session_id"], "run_id": rid, "turn": 1}
+    model = {**body, "kind": "model", "provider": "test", "model": "flash"}
+    await service.gate_dsh(principal, {**model, "call_id": "initial"})
+    await service.model_result(principal, {**model, "call_id": "initial", "completed": True, "usage": {"totalTokens": 25}})
+    if search_literature:
+        await invoke(service, principal, run, "tool_search", {"query": "literature_search"})
+        await invoke(service, principal, run, "literature_search", {"query": "sol gel"})
+    assert (await service.gate_dsh(principal, {**model, "call_id": "searching"})) == {"allowed": True}
+    usage = {"totalTokens": 120_000, "cacheReadTokens": 117_600, "inputTokens": 2_000, "outputTokens": 400}
+    await service.model_result(principal, {**model, "call_id": "searching", "completed": True, "usage": usage})
+    async with store.transaction(principal, rid) as conn:
+        current = await store.get(principal, "run", rid, conn)
+        assert current["dsh_model_attempts"][-1]["usage"] == usage
+        current["dsh_model_attempts"].extend(
+            {"purpose": "conversation", "call_id": f"prior-{index}", "usage": usage} for index in range(74)
+        )
+        current.update(steps=75, model_calls=76)
+        assert budget_usage(current)["tokens"] == 9_000_025
+        await store.update(principal, "run", current, conn)
+    assert (await service.gate_dsh(principal, {**model, "call_id": "past-nine-million"})) == {"allowed": True}
+    async with store.transaction(principal, rid) as conn:
+        current = await store.get(principal, "run", rid, conn)
+        current["steps"] = service.settings.max_steps - 1
+        await store.update(principal, "run", current, conn)
+    await service.gate_dsh(principal, {**body, "kind": "step"})
+    result = await service.gate_dsh(principal, {**model, "call_id": "final"})
+    assert result == {"allowed": True, "finalize_answer": True}
 
 
 async def test_file_registration_uses_reserved_tool_slots_without_admitting_more_inference(setup, principal, store):

@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
   const memoryUI = /* @memory-ui */ null;
   const briefingEntry = /* @briefing-entry */ null;
   const expertsUI = /* @experts-ui */ null;
+  const addUsage = /* @expert-usage */ null;
   const tasks = /* @workbench-tasks */ null;
   const spectrumUI = /* @spectrum-ui */ null;
   const experimentUI = /* @experiment-ui */ null;
@@ -780,6 +781,83 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
       return () => {unsubscribe();dispose?.();};
     });
   }
+  function registerExpertUsage(scope) {
+    const requests=new Map();
+    function useExpertUsage(props) {
+      const id=props.useSession(s=>s.sessionId);
+      const running=props.useSession(s=>s.running);
+      const count=props.useProjection('subagentCatalog')?.length || 0;
+      const [snapshot,setSnapshot]=useState();
+      useEffect(()=>{
+        if (!count || !id || running) return;
+        const key=id+'#'+count;
+        let request=requests.get(key);
+        if (!request) {
+          request=api('expert-usage',{session_id:id}).catch(()=>undefined);
+          requests.set(key,request);
+          if (requests.size>12) requests.delete(requests.keys().next().value);
+        }
+        let alive=true;
+        request.then(value=>{
+          if (!value || value.total.partial) requests.delete(key);
+          if (alive) setSnapshot({id,value});
+        });
+        return ()=>{alive=false;};
+      },[id,count,running]);
+      return snapshot?.id===id && count ? snapshot?.value : undefined;
+    }
+    const label=(t,row)=>(key,...args)=>{
+      const title=t(key,...args);
+      return row && (key==='message.turnUsage.title' || key==='stats.dialog.usageTitle')
+        ? title+(row.partial?'（专家用量不全）':'（含专家）') : title;
+    };
+    const seats={'conversation.chat.turnTail':'enterprise.usage.tail',
+      'conversation.chat.assistant-actions':'enterprise.usage.actions'};
+    for (const [native,seat] of Object.entries(seats)) {
+      scope.slots.inject(seat,()=>{
+        let entries=[],clean=[];
+        function sync(){
+          const next=scope.slots.entriesOfSlot(native);
+          if (entries.length===next.length && entries.every((e,i)=>next[i]===e)) return;
+          entries=next;
+          clean.forEach(fn=>fn());
+          clean=entries.map(e=>scope.slots.register({name:seat,id:e.options.id,order:e.options.order,
+            inject:e.inject,locale:e.locale,store:e.store},e.component));
+        }
+        const off=scope.slots.subscribe(native,sync);
+        sync();return ()=>{off();clean.forEach(fn=>fn());};
+      });
+    }
+    for(const dock of [true,false]){
+      const name=dock?'conversation.composer.dock':'conversation.chat.node';
+      scope.slots.inject(name,()=>{
+        let current,dispose;
+        function sync(){
+          const entry=scope.slots.entries(name).find(e=>!e.options.priority &&
+            (dock?e.options.id==='usage':e.options.key==='turn-tail'));
+          if (!entry || entry===current) return;
+          current=entry;dispose?.();
+          function Usage(props) {
+            const stats=useExpertUsage(props);
+            if (dock) {
+              const row=stats?.total;
+              return h(entry.component,{...props,t:label(props.t,row),
+                useProjection:key=>addUsage(props.useProjection(key),key==='tokenUsage'?row?.usage:undefined)});
+            }
+            const data=props.node.data,row=stats?.turns[data.turn];
+            const renderSlot=(slot,...args)=>props.renderSlot(seats[slot]||slot,...args);
+            return h(entry.component,{...props,renderSlot,t:label(props.t,row),
+              node:{...props.node,data:{...data,tokenUsage:addUsage(data.tokenUsage??row?.main,row?.usage)}}});
+          }
+          dispose=scope.slots.register({name,priority:-100,inject:entry.inject,locale:entry.locale,store:entry.store,
+            ...(dock?{id:'usage',order:entry.options.order}:{key:'turn-tail',
+              children:Object.fromEntries(Object.values(seats).map(key=>[key,{kind:'list',scope:'session'}]))})},Usage);
+        }
+        const off=scope.slots.subscribe(name,sync);
+        sync();return ()=>{off();dispose?.();};
+      });
+    }
+  }
   function registerSourceMarkdown(scope) {
     const {MarkdownDelegateProvider,useMarkdownDelegate}=require('@deepseek-ai/dsh-client-ui-primitives');
     const CitedAnswer=sourceLinks.createCitedAnswer(React);
@@ -1232,7 +1310,8 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
   }
   function registerBusinessToolViews(scope) {
     const {DisclosureRow,IconSearchOutlineRegular} = require('@deepseek-ai/dsh-client-ui-primitives');
-    const titles = {memory_search:'查找个人记忆',memory_manage:'管理个人记忆',tool_search:'查找企业能力',retrieve_context:'检索研发资料',knowledge_search:'检索文献',
+    const titles = {business_search:'查找业务记录',business_links:'查找关联记录',business_query:'查询业务数据',business_read:'读取业务记录',business_read_many:'读取业务记录',lookup_evidence:'核对资料',
+      memory_search:'查找个人记忆',memory_manage:'管理个人记忆',tool_search:'查找企业能力',retrieve_context:'检索研发资料',knowledge_search:'检索文献',
       document_outline:'查看文献目录',document_read:'阅读文献',table_read:'读取表格',evidence_read:'核对原文',
       private_document_outline:'查看附件目录',private_document_read:'阅读附件',private_document_search:'检索附件',
       bibliography_lookup:'查询书目信息',literature_search:'检索论文',literature_expand:'查找相关论文',
@@ -1271,7 +1350,7 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
         toolName==='memory_manage' ? value.summary || '结果待核对' : toolName==='memory_search' ? rows.length+' 条记忆' :
         taskList && Array.isArray(value.items) ? value.items.length+' 项任务' :
         meta.count !== undefined ? meta.count+' 条结果' : businessText(meta.summary) || '已完成';
-      const content = rows.slice(0,8).map((row,index)=>h('section',{key:index},
+      const content = rows.filter(row=>!sourceLinks.internalRecord(row.url) && !row.ref?.type).slice(0,8).map((row,index)=>h('section',{key:index},
         h('strong',null,row.title || row.name || row.source?.title || '结果 '+(index+1)),
         h('p',{style:{whiteSpace:'pre-wrap'}},String(row.text || row.snippet || row.quote?.text || '').slice(0,1800)),
         toolName==='memory_search' && row.source?.session_id && button('查看原始会话'+(row.source.turn?' · 第 '+row.source.turn+' 轮':''),async()=>{
@@ -1295,7 +1374,7 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
             optimizationLink(value.path,value.title || '打开原任务')) : content.length ? content : h('p',null,
             toolName.startsWith('memory_') ? value.summary || meta.summary || '业务结果已返回' : businessText(value.summary || meta.summary) || '业务结果已返回'),
           sourceError && h('p',{role:'alert'},sourceError),
-          (meta.sources || []).map((source,index)=>h('p',{key:'source-'+index},h('a',{href:source.url,className:'jsd-source-link',title:source.label},
+          (meta.sources || []).filter(source=>!sourceLinks.internalRecord(source.url)).map((source,index)=>h('p',{key:'source-'+index},h('a',{href:source.url,className:'jsd-source-link',title:source.label},
             sourceLinks.sourceLinkLabel(source.label,new URL(source.url,location.origin)))))));
     }
     scope.slots.inject('tool.call.toolview',function* () {
@@ -1586,6 +1665,7 @@ window.__ModuleLoader__.load({ id: '@jsd-aird/enterprise-plugin', factory: requi
     });
     registerCollaborationHistory(ctx);
     registerSourceMarkdown(ctx);
+    registerExpertUsage(ctx);
     ctx.inject(['uiWorkspace'],registerBusinessToolViews);
   }};
 }});

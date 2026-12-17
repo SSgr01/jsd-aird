@@ -1,3 +1,5 @@
+import {internalRecord} from './source-links.mjs';
+
 /** WorkBuddy-style discovery on native main/menu/modal seats; execution stays native. */
 export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,DisclosureRow,tasks,icons={}}) {
   const h=React.createElement,{useState,useEffect,useSyncExternalStore}=React;
@@ -267,7 +269,7 @@ export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,Dis
       action('取消',onClose,{disabled:busy}),
       (failure || error) && h('span',{role:'alert'},failure || error));
   }
-  const statuses={selected:'已应用规则',completed:'分析完成',no_evidence:'缺少正文依据',incomplete:'未完成',stopped:'已停止',blocked:'前置依据不足'};
+  const statuses={selected:'已参考专家规则',completed:'核对结束',no_evidence:'未取得原文依据',incomplete:'专家核对未完成',stopped:'专家核对未完成',blocked:'前置依据不足',running:'核对中'};
   function displayQuote(text) {
     const labels={endDate:'截止日期',startDate:'开始日期',owner:'负责人'};
     return (text || '').replace(/^([-*]\s*)(endDate|startDate|owner)(?=[:：])/gm,(_,prefix,key)=>prefix+labels[key]);
@@ -281,33 +283,42 @@ export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,Dis
     // Consultation and delivery can arrive together or as separate calls in one turn.
     function group(name,role) {
       const key=role || name;
-      if (!experts.has(key)) experts.set(key,{name:name===role?null:name,role,steps:[],sources:new Map(),gaps:new Set()});
+      if (!experts.has(key)) experts.set(key,{name:name===role?null:name,role,steps:[],sources:new Map(),gaps:new Set(),records:false});
       return experts.get(key);
     }
     for (const call of calls.values()) {
       const rows=call.meta?.collaboration ? call.meta.tasks || [] : [];
       for (const row of rows) {
-        group(row.name,row.role).steps.push({status:row.status,sourceCount:row.sourceCount,mode:call.meta.mode});
+        group(row.name,row.role).steps.push({status:row.status,reason:row.stop_reason,task:row.task});
       }
-      for (const item of call.findings) {
+      const excerpts=rows.flatMap(row=>(row.sources||[]).map(src=>({...src,expert:row.name})));
+      for (const item of [...call.findings,...excerpts]) {
         const expert=group(item.expert,rows.find(row=>row.name===item.expert)?.role);
-        const key=item.evidence_id || item.url || item.title;
-        if (!expert.sources.has(key)) expert.sources.set(key,{title:item.title,url:item.url,quotes:new Set()});
-        if (item.quote) expert.sources.get(key).quotes.add(item.quote);
+        if (internalRecord(item.url)) {
+          expert.records=true;
+          if(!rows.length && !expert.steps.length)expert.steps.push({status:call.finished?'incomplete':'running'});
+          continue;
+        }
         if (item.gap?.trim()) expert.gaps.add(item.gap.trim());
+        const key=item.url || item.evidence_id;
+        if (!key || !item.quote?.trim()) continue;
+        if (!expert.sources.has(key)) expert.sources.set(key,{title:item.title,url:item.url,quotes:new Set()});
+        expert.sources.get(key).quotes.add(item.quote);
         if (!rows.length && !expert.steps.length) expert.steps.push({status:call.finished?'incomplete':'running'});
       }
     }
     return experts;
   }
-  function CollaborationStep({step,showCount}) {
-    const {status,mode,sourceCount}=step;
-    const action=status==='selected'?'咨询':mode==='parallel' || mode==='sequence'?'专家协作':'委派';
-    const state=status==='running'?'clock':['completed','selected'].includes(status)?'done':'warning';
-    const label=status==='selected'?'已匹配专家':status==='running'?'核对中':statuses[status] || '未完成';
-    const detail=action+' · '+(statuses[status] || label);
-    return h('span',{className:'jsd-collab-step','data-state':state,title:detail},
-      collabIcon(state,15),label,showCount && status!=='selected' && sourceCount!=null && ' · '+sourceCount+' 个来源');
+  function outcome(steps,count,pending,records) {
+    const checks=steps.filter(step=>step.status!=='selected');
+    if (!checks.length) return statuses.selected;
+    if (checks.some(s=>s.status==='running'))return statuses.running;
+    const unfinished=checks.find(s=>!['completed','no_evidence'].includes(s.status));
+    if(unfinished) return (unfinished.reason==='timeout'?'核对超时':statuses[unfinished.status]||statuses.incomplete)
+      +(count?' · 已取得 '+count+' 个来源':'');
+    if(count)return '已核对 · '+count+' 个来源'+(pending || checks.some(s=>s.status==='no_evidence')?'，仍有待确认项':'');
+    if(records)return '已核对业务记录';
+    return checks.some(s=>s.status==='no_evidence')?statuses.no_evidence:'核对结束，暂无可展示原文';
   }
   function CollaborationQuote({quote}) {
     const text=displayQuote(quote);
@@ -317,19 +328,12 @@ export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,Dis
     return h('dl',null,fields.map(([,label,value],i)=>h(React.Fragment,{key:i},
       h('dt',null,label),h('dd',null,value))));
   }
-  function CollaborationSources({sources,count}) {
-    const label=h('span',{className:'jsd-collab-count'},collabIcon('sources'),count+' 个来源');
-    if (!sources.size) return count==null?null:h('div',{className:'jsd-collab-empty'},label);
+  function CollaborationSources({sources}) {
+    if (!sources.size) return null;
     const items=[...sources.values()];
-    return h('details',{className:'jsd-collab-sources','data-multiple':items.length>1,onToggle:event=>{
-      const panel=event.currentTarget;
-      if (panel.open) panel.scrollIntoView({block:'nearest',inline:'nearest'});
-    }},
-      h('summary',null,label,
-        h('span',{className:'jsd-collab-title'},items.map(item=>item.title || '原文摘录').join('、')),
-        h('span',{className:'jsd-collab-chevron'},collabIcon('expand'))),
+    return h('div',{className:'jsd-collab-sources'},
       items.map(({title,url,quotes},i)=>h('div',{key:i,className:'jsd-collab-excerpt'},
-        items.length>1 && h('strong',null,title || '原文摘录'),
+        h('strong',null,title || '原文摘录'),
         [...quotes].map((quote,j)=>h(CollaborationQuote,{key:j,quote})),
         /^(?:https?:\/\/|\/(?!\/))/.test(url) && h('a',{href:url,target:'_blank',rel:'noreferrer'},
           collabIcon('link',14),'打开原件'))));
@@ -341,7 +345,7 @@ export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,Dis
       return list.length>1 && /^1[)）]/.test(text)?list.map(line=>line.replace(/^\d+[)）]\s*/,'')):[text];
     });
     return pending.length>0 && h('div',{className:'jsd-collab-gap'},
-      h('strong',null,collabIcon('warning'),'待核对'),
+      h('strong',null,'待核对'),
       pending.length===1?h('p',null,pending[0]):h('ol',null,pending.map((text,i)=>h('li',{key:i},text))));
   }
   function CollaborationSummary({turn,events}) {
@@ -365,21 +369,28 @@ export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,Dis
     const groups=collaborationGroups(calls);
     if (!groups.size) return null;
     return h('section',{className:'jsd-collab-summary','aria-label':'专家协作'},
-      [...groups].map(([id,{name,role,steps,sources,gaps}])=>{
-        const tasks=steps.filter(step=>step.status!=='selected');
-        const count=tasks.length===1?Math.max(tasks[0].sourceCount ?? 0,sources.size):sources.size || null;
-        const matched=name && tasks.length===steps.length;
-        return h('div',{key:id,className:'jsd-collab-group'},
-          h('div',{className:'jsd-collab-line'},
-            h('div',{className:'jsd-collab-identity'},
+      [...groups].map(([id,{name,role,steps,sources,gaps,records}])=>{
+        const pending=[...gaps].some(gap=>!answers.some(text=>text.includes(gap)));
+        const label=outcome(steps,sources.size,pending,records);
+        if(records && !sources.size && !pending && steps.every(step=>!step.reason))
+          return h('div',{key:id,className:'jsd-collab-line'},
+            h('span',{className:'jsd-collab-identity'},
               role?.endsWith('-assistant') || role==='materials-advisor'?h(Avatar,{expert:{id:role},small:true}):collabIcon('team',20),
-              h('strong',null,name || '协作专家'),
-              h('span',null,'专家协作')),
-            h('div',{className:'jsd-collab-steps'},
-              matched && h('span',{className:'jsd-collab-step','data-state':'done'},collabIcon('done',15),'已匹配专家'),
-              steps.map((step,i)=>
-              h(CollaborationStep,{key:i,step,showCount:tasks.length>1})))),
-          h(CollaborationSources,{sources,count}),
+              h('strong',null,name || '协作专家')),
+            h('span',{className:'jsd-collab-result'},label));
+        return h('details',{key:id,className:'jsd-collab-group'},
+          h('summary',{className:'jsd-collab-line'},
+            h('span',{className:'jsd-collab-identity'},
+              role?.endsWith('-assistant') || role==='materials-advisor'?h(Avatar,{expert:{id:role},small:true}):collabIcon('team',20),
+              h('strong',null,name || '协作专家')),
+            h('span',{className:'jsd-collab-result'},label),
+            h('span',{className:'jsd-collab-chevron'},collabIcon('expand'))),
+          h('div',{className:'jsd-collab-process'},steps.map((step,index)=>{
+            const reason=step.reason==='timeout'?'超时':step.reason==='cancelled'?'已取消':'';
+            return h('div',{key:index},statuses[step.status]||statuses.incomplete,
+              reason?'（'+reason+'）':'',step.status!=='selected' && step.task?.trim() ? h('p',null,displayGap(step.task)) : null);
+          })),
+          h(CollaborationSources,{sources}),
           h(CollaborationGaps,{gaps,answers}));
       }));
   }
@@ -406,11 +417,11 @@ export function registerExpertsUI(scope,{React,api,Modal,Menu,MenuItemButton,Dis
         ['completed','selected'].includes(row.status)?row.name:row.name+'（'+(status[row.status] || '未完成')+'）').join('、'):
         phase==='result'?' · 未完成':' · 处理中')},
       h('div',{className:'jsd-tool-content'},rows.map((row,index)=>h('section',{key:index},
-        h('strong',null,row.name+' · '+(status[row.status] || '未完成')+(row.sourceCount?' · '+row.sourceCount+' 个来源':'')),
+        h('strong',null,row.name+' · '+(status[row.status] || '未完成')),
         !/[a-z]+_[a-z]+/i.test(row.task || '') && h('p',null,row.task))),
         block.meta?.retryable && (choosing?h(RetryWithExpert,{sessionId,callId,onClose:()=>setChoosing(false)}):
           action('换专家在新会话重试',()=>setChoosing(true),{disabled:!sessionId})))),
-      findings.map(item=>h('blockquote',{key:item.evidence_id+item.quote},
+      findings.filter(item=>!internalRecord(item.url)).map(item=>h('blockquote',{key:item.evidence_id+item.quote},
         h('strong',null,item.expert+' · 原文摘录'),
         h('p',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},displayQuote(item.quote)),
         item.gap && h('p',null,'待核对 · '+displayGap(item.gap)),

@@ -120,7 +120,7 @@ test('business pages converge through native compaction without losing the fresh
   }
   class BusinessModel extends LlmAdapter {
     calls=0;
-    async resolveModel(provider,model){return {provider,id:model,name:model,context:{contextWindow:1000000}};}
+    async resolveModel(provider,model){return {provider,id:model,name:model,context:{contextWindow:96000}};}
     async *stream(options) {
       const step=this.calls++;
       if(step)assert.ok(options.messages.some(message=>message.role==='tool'

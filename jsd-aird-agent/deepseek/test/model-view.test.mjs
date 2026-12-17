@@ -1,6 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { presentation, modelResult, renderModelResult, recordExportResult } from '../../enterprise-plugin/src/model-view.mjs';
+import { presentation, modelResult, renderModelResult, recordExportResult, serviceRef } from '../../enterprise-plugin/src/model-view.mjs';
+
+test('matched measurement columns keep original rows, formats and worksheet boundaries',()=>{
+  const text=['a!B3 {"value":"x"}','a!C3 {"value":1}','a!B4 {"value":"y"}',
+    'a!C4 {"value":0.42,"number_format":"0%"}','b!C3 {"value":99}'].join('\n');
+  const candidate={text,ref:{type:'EXPERIMENT'},reading:{focus_terms:['x','y']}};
+  const result=modelResult({compared_count:1,candidates:[candidate]});
+  assert.deepEqual(result.aligned_cells,[{index:0,columns:[['a!C',[['B3 x','C3',1,''],['B4 y','C4',0.42,'0%']]]]}]);
+  assert.equal(result.candidates[0].text,text);
+});
+
+test('record locator metadata is separate from client-supplied fields and is preserved for later reads',()=>{
+  const ref={id:'file',type:'QUALITY_MANUAL',revision:'0'};
+  const result=modelResult({candidates:[{ref, text:'revision: B'}]});
+  assert.deepEqual(result.candidates[0].ref,ref);
+  assert.equal(result.candidates[0].text,'revision: B');
+  assert.match(result.field_definitions['ref.revision'],/记录定位标识/);
+  assert.equal(modelResult({candidates:[{text:'revision: B'}]}).field_definitions,undefined);
+  const rows=['0','document-id'].map(version_id=>({ref,text:'revision: B',source:{version_id,resource_type:ref.type},evidence_id:'e'+version_id}));
+  const text=renderModelResult({candidates:rows})[0].text;
+  assert.equal(JSON.parse(text).candidates[0].version_id,undefined);
+  assert.equal(JSON.parse(text).candidates[1].version_id,'document-id');
+  const wireRef=JSON.parse(text).candidates[0].ref;
+  assert.match(wireRef.revision,/^loc_/);
+  const body=JSON.stringify({arguments:{reads:[{ref:wireRef}]},revision:'B'},serviceRef);
+  assert.deepEqual(JSON.parse(body),{arguments:{reads:[{ref}]},revision:'B'});
+  assert.equal(ref.revision,'0');
+  assert.equal(serviceRef('ref',ref),ref);
+});
 
 test('balance definitions accompany inventory evidence without adding a numeric available quantity', () => {
   const row = {ref:{type:'INVENTORY_BALANCE',id:'product'},text:'- quantityKg: 0',evidence_id:'e1'};

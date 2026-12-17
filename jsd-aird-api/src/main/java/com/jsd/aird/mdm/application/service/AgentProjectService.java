@@ -94,8 +94,9 @@ public class AgentProjectService implements AgentProjectFacade {
                 sql.append(" AND partner_id=:customer");
                 parameters.addValue("customer", UUID.fromString(args.path("customer_id").asText()));
             }
+            projectFilters(args, parameters, sql);
             sql.append("""
-                 ORDER BY (lower(project_code)=lower(:query) OR lower(name)=lower(:query)) DESC,
+                          (lower(project_code)=lower(:query) OR lower(name)=lower(:query)) DESC,
                           (name ILIKE :pattern OR project_code ILIKE :pattern) DESC,
                           (SELECT count(*) FROM unnest(ARRAY[:keywords]) word WHERE name ILIKE word) DESC,
                           updated_at DESC,id
@@ -163,6 +164,42 @@ public class AgentProjectService implements AgentProjectFacade {
         }
         result.putObject("trace").put("kind", "AUTHORIZED_PROJECT_RECORDS").put("read_at", Instant.now().toString());
         return result;
+    }
+
+    static void projectFilters(ObjectNode args, MapSqlParameterSource parameters, StringBuilder sql) {
+        for (var key : List.of("status","owner","due_from","due_to","sort")) {
+            if (!args.has(key)) continue;
+            if (!args.path(key).isTextual() || args.path(key).asText().isBlank() || args.path(key).asText().length()>160)
+                throw new ApiException(ApiErrorCode.BAD_REQUEST, "项目筛选条件无效：" + key);
+            var value = args.path(key).asText().strip();
+            if (key.equals("owner")) {
+                sql.append(" AND owner=:owner");
+                parameters.addValue(key, value);
+            } else if (key.equals("status")) {
+                sql.append(" AND status=:status");
+                parameters.addValue(key, AgentProjectFacade.projectStatusCode(value).orElseThrow(
+                    () -> new ApiException(ApiErrorCode.BAD_REQUEST, "无法识别该项目状态")));
+            } else if (key.startsWith("due_")) {
+                try {
+                    parameters.addValue(key, java.time.LocalDate.parse(value));
+                } catch (java.time.DateTimeException error) {
+                    throw new ApiException(ApiErrorCode.BAD_REQUEST, "截止日期须为 YYYY-MM-DD");
+                }
+                sql.append(key.equals("due_from") ? " AND end_date>=:due_from" : " AND end_date<=:due_to");
+            }
+        }
+        if (args.has("due_from") && args.has("due_to") &&
+                ((java.time.LocalDate)parameters.getValue("due_from")).isAfter((java.time.LocalDate)parameters.getValue("due_to")))
+            throw new ApiException(ApiErrorCode.BAD_REQUEST, "截止日期范围倒置");
+        sql.append(" ORDER BY ").append(switch (args.path("sort").asText("relevance")) {
+            case "relevance" -> "";
+            case "due_asc" -> "end_date ASC NULLS LAST,";
+            case "due_desc" -> "end_date DESC NULLS LAST,";
+            case "owner" -> "owner ASC NULLS LAST,";
+            case "status" -> "status ASC,";
+            case "updated_desc" -> "updated_at DESC,";
+            default -> throw new ApiException(ApiErrorCode.BAD_REQUEST, "项目排序无效");
+        });
     }
 
     private ObjectNode briefingRecords(ObjectNode args) {

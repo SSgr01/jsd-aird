@@ -21,10 +21,22 @@ test('turn summary shows one expert, both steps and a visible gap without requir
       {name:'项目助理',status:'selected'},{name:'项目助理',status:'completed',sourceCount:1,task:'business_search'}]}}},
   ];
   const html=turnSummary(entries);
-  assert.match(html,/咨询.*已应用规则.*已匹配专家.*委派.*分析完成.*<summary>.*1 个来源.*<\/details>.*交期待确认/);
+  assert.match(html,/已核对 · 1 个来源，仍有待确认项.*<\/summary>.*已参考专家规则.*交期待确认/);
   assert.equal(html.match(/项目助理/g).length,1);
   assert.doesNotMatch(html,/business_search/);
   assert.equal(turnSummary(entries,1),'');
+});
+
+test('record findings display a result without exposing internal record fields or snapshot actions',()=>{
+  const item={turn:2,callId:'r',expert:'库存助理',url:'/api/v1/agents/business/records/INVENTORY_BALANCE/id?ref=r',
+    title:'商品 · PRODUCTION',evidence_id:'e',quote:'## 商品\n- productId: abc'};
+  const html=turnSummary([
+    {type:'tool/call',data:{turn:2,callId:'r',name:'collaborate_experts'}},
+    {type:'plugin:jsd-aird/research-finding',data:item},
+    {type:'tool/result',data:{message:{toolCallId:'r'},meta:{collaboration:true,tasks:[{name:item.expert,status:'completed',sources:[item]}]}}},
+  ]);
+  assert.match(html,/已核对业务记录/);
+  assert.doesNotMatch(html,/打开原件|productId|PRODUCTION|href=|<details/);
 });
 
 test('separate calls merge by expert and one source keeps all quotes and unique pending items',()=>{
@@ -39,7 +51,7 @@ test('separate calls merge by expert and one source keeps all quotes and unique 
   ];
   const html=turnSummary(entries);
   assert.equal(html.match(/项目助理/g).length,1);
-  assert.match(html,/已匹配专家.*分析完成.*1 个来源.*项目原文.*负责人.*小王 ….*截止日期.*2026-12-25.*交付安排.*href="\/projects\/1"/);
+  assert.match(html,/已核对 · 1 个来源.*<\/summary>.*已参考专家规则.*项目原文.*负责人.*小王 ….*截止日期.*2026-12-25.*交付安排.*href="\/projects\/1"/);
   assert.equal(html.match(/<li>/g).length,2);
   assert.doesNotMatch(turnSummary([...entries,{type:'assistant/message',data:{turn:2,message:{content:[{type:'text',text:finding.gap}]}}}]),/待核对/);
 });
@@ -52,10 +64,26 @@ for (const mode of ['parallel','sequence']) test(mode+' experts show matching in
       {role:'experiment-assistant',name:'实验助理',status:'completed',sourceCount:2},
       {role:'project-assistant',name:'项目助理',status:'no_evidence',sourceCount:0}]}}},
   ]);
-  assert.match(html,/实验助理.*专家协作.*已匹配专家.*分析完成.*2 个来源.*实验原文.*项目助理.*专家协作.*已匹配专家.*缺少正文依据.*0 个来源/);
+  assert.match(html,/实验助理.*已核对 · 1 个来源.*实验原文.*项目助理.*未取得原文依据/);
+  assert.doesNotMatch(html,/已匹配专家|0 个来源|2 个来源/);
   assert.doesNotMatch(html,/并行核对|依次核对/);
-  assert.equal(html.match(/<details/g).length,1);
+  assert.equal(html.match(/<details/g).length,2);
   assert.doesNotMatch(html,/href=/);
+});
+
+test('expert summaries never promise invisible sources or infer cancellation',()=>{
+  const show=task=>turnSummary([
+    {type:'tool/call',data:{turn:2,name:'collaborate_experts',callId:'id'}},
+    {type:'tool/result',data:{message:{toolCallId:'id'},meta:{collaboration:true,tasks:[{name:'项目助理',...task}]}}},
+  ]);
+  assert.match(show({status:'selected'}),/已参考专家规则.*<\/summary>/);
+  const stopped=show({status:'stopped',sourceCount:0});
+  assert.match(stopped,/专家核对未完成/);
+  assert.doesNotMatch(stopped,/超时|已取消|个来源|collab-sources/);
+  assert.match(show({status:'stopped',stop_reason:'timeout',task:'核对同批次签样凭证'}),/核对超时.*<\/summary>.*核对同批次签样凭证/);
+  const item={url:'/original',title:'资料',quote:'原文',evidence_id:'e1'};
+  const html=show({status:'completed',sources:[item,{...item,evidence_id:'e2',quote:'另一段'}]});
+  assert.match(html,/已核对 · 1 个来源.*原文.*另一段.*href="\/original"/);
 });
 
 test('a running collapsed collaboration displays only its own sourced findings',()=>{
@@ -97,8 +125,8 @@ test('composer and current list row clear the expert independently without neste
     const MenuItemButton=({children,onSelect,disabled})=>h('button',{role:'menuitem',disabled,onClick:onSelect},children);
     registerExpertsUI(scope,{React,api,Menu,MenuItemButton,Modal:()=>null});
     const Selector=entries.find(e=>e.options.id==='enterprise-expert-selector').component;
-    const view=testing.render(h(Selector,{sessionId:'expert-session'}));
-    await testing.waitFor(()=>assert.ok(view.getByRole('button',{name:'取消专家选择'})));
+    let view;
+    await testing.act(async()=>{view=testing.render(h(Selector,{sessionId:'expert-session'}));});
     assert.equal(view.getByRole('button',{name:'取消专家选择'}).hasAttribute('aria-busy'),false,'clear must not match the native send/stop styling contract');
     assert.equal(view.container.querySelector('button button'),null);
     await testing.act(async()=>testing.fireEvent.click(view.getByRole('button',{name:'取消专家选择'})));

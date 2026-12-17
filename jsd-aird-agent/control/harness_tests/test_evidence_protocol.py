@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 from pathlib import Path
 
@@ -6,8 +7,20 @@ import pytest
 from fastapi import HTTPException
 
 from aird_agent.evidence.citations import validate_generated
+from aird_agent.evidence.navigation import quote_window
 from aird_agent.evidence.quotes import quotes, resolve_quote
 from aird_agent.evidence.registry import canonical_candidate, register_candidates
+
+
+def test_preview_uses_original_body_offsets_when_query_only_matches_title():
+    text = "文档：弹性体\n章节：Results\n页码：8\n来源类型：paragraph\nFirst observation. Second observation."
+    candidate = {"text": text, "evidence_id": "e1",
+                 "source": {"content_sha256": hashlib.sha256(text.encode()).hexdigest()}}
+    index, spans, window = quote_window(candidate, "弹性体")
+    assert index == 4
+    assert window == quotes(candidate)[4:]
+    assert text[spans[index]["start"]:spans[index]["end"]] == "First observation."
+    assert quote_window(candidate, "Second")[0] == 5
 
 
 def test_generated_references_validate_canonical_ids_without_guessing():

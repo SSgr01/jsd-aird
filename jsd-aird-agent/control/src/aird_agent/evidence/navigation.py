@@ -283,13 +283,14 @@ def quote_window(candidate, query=""):
     """Keep an exact sentence with its same-node context, never a rewritten fact."""
     import re
 
-    from aird_agent.evidence.quotes import quotes
+    from aird_agent.evidence.quotes import body_start, quotes
 
     spans = quotes(candidate)
     terms = re.findall(r"\w+", query.casefold())
-    index = max(range(len(spans)),
+    start = body_start(spans)
+    index = max(range(start, len(spans)),
                 key=lambda i: sum(term in spans[i]["text"].casefold() for term in terms), default=0)
-    return index, spans, spans[max(0, index - 2):index + 3]
+    return index, spans, spans[max(start, index - 2):index + 3]
 
 
 def unseen_search_spans(result, query, run):

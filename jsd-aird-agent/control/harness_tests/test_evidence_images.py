@@ -33,7 +33,8 @@ async def test_image_read_uses_only_registered_source_and_keeps_scope(settings, 
     args = host.call_args.args
     assert args[1] == "source_image" and args[2]["source"] == run["evidence"][eid]["source"]
     assert args[2]["view"] == view and args[2]["retrieval_scope"]["knowledge_documents"]
-    assert result["evidence_id"] == eid and "read_image" in result["image_analysis_hint"]
+    assert result["evidence_id"] == eid and "未收到图像" in result["image_analysis_hint"]
+    assert "file_path" not in result["image_analysis_hint"]
     assert "content_base64" not in model_result(result)["business_file"]
     assert run == before  # Viewing a figure does not mark text as read or create invented quotes.
 
@@ -60,6 +61,6 @@ async def test_permission_is_rechecked_on_every_image_read(settings, principal):
 def test_image_capability_is_discoverable_and_native_instructions_require_actual_pixels():
     literature = default_registry().select(["literature"])[0]
     assert "evidence_image_read" in literature.initial_tools
-    assert "read_image" in CORE_INSTRUCTIONS
+    assert "evidence_image_read" in CORE_INSTRUCTIONS and "图像附件" in CORE_INSTRUCTIONS
     spec = next(tool for tool in literature.tools if tool["name"] == "evidence_image_read")
     assert spec["parameters"]["required"] == ["evidence_id"]

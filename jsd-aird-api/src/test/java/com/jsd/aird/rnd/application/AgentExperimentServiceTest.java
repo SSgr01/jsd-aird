@@ -240,7 +240,7 @@ class AgentExperimentServiceTest {
               "other":{"name":"无关表","cellData":{"23":{"2":{"v":"DSP-612A"}}}},
               "target":{"name":"综合","cellData":{
                 "7":{"2":{"v":"样品"},"6":{"v":"SJ-244检"},"7":{"v":"其他组"}},
-                "9":{"2":{"v":"固含"},"6":{"v":0.743,"s":{"n":{"pattern":"0.0%"}}}},
+                "9":{"2":{"v":"固含"},"6":{"v":0.743,"s":{"n":{"pattern":"0.0%"}}},"7":{"v":0.632}},
                 "14":{"2":{"v":"涂料方案"},"6":{"v":"G-6653"}},
                 "23":{"2":{"v":"DSP-612A/1%"},"6":{"v":2}},
                 "24":{"2":{"v":"SS059/碳酸丙烯酯=1/1"},"6":{"v":1.23}}
@@ -253,7 +253,10 @@ class AgentExperimentServiceTest {
         var result = projection.page(experiment, version(model), request);
         assertThat(result.path("content_scope").asText()).isEqualTo("MATCHED_CELLS");
         assertThat(projection.modelText(result)).contains("综合!G8", "综合!G10", "综合!G15", "G-6653",
-            "综合!G24", "综合!G25", "1.23").doesNotContain("无关表", "其他组");
+            "综合!G24", "综合!G25", "1.23").doesNotContain("无关表", "其他组", "综合!H10");
+        request.putArray("focus_terms").add("固含");
+        assertThat(projection.modelText(projection.page(experiment, version(model), request)))
+            .contains("综合!G10", "综合!H10", "0.743", "0.632").doesNotContain("无关表", "综合!G25");
     }
 
     @Test void manualWordBodyPagesUnicodeWithoutARequiredTemplateAndMissingBodyIsExplicit() {

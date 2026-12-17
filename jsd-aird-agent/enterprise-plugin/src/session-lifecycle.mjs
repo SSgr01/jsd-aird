@@ -7,6 +7,8 @@ import { isInternalSessionId } from '../../deepseek/src/session-policy.mjs';
 
 const raw = service => service?.[symbols.original] ?? service;
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(value);
+// A named scheduled session may still be blank. Only its installer may create it by ID.
+export const installingBriefing=Symbol('installingBriefing');
 
 /** Only enterprise boundaries; the installed plugins own deletion and rewind. */
 export function installSessionLifecycle(ctx, {business, drain, clear, executionRoot}) {
@@ -25,6 +27,10 @@ export function installSessionLifecycle(ctx, {business, drain, clear, executionR
     });
   }
   wrap(raw(ctx.sessionController), 'create', original => async function (request) {
+    if (request?.sessionId?.startsWith('briefing-') && !request[installingBriefing]) {
+      const {sessionId,...location}=request;
+      return Reflect.apply(original,this,[location]);
+    }
     try {
       return await Reflect.apply(original, this, [request]);
     } catch (error) {

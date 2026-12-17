@@ -8,7 +8,7 @@ export const resourceNames = {
   CUSTOMER_REQUIREMENT:'客户需求', INVENTORY_BALANCE:'库存余额', INVENTORY_TRANSACTION:'库存流水',
   SAMPLE_DISPATCH:'发样单', SHIPMENT:'出货单', PRODUCTION_ORDER:'生产单', PRODUCTION_UPLOAD:'上传生产单',
   QUALITY_STANDARD:'品管标准', QUALITY_RECORD:'品管检验记录', QUALITY_COA:'COA 证书', QUALITY_DEFECT:'不良记录',
-  QUALITY_MANUAL:'产品说明书', QUALITY_MSDS:'安全说明书', QUALITY_LABEL:'产品标签',
+  QUALITY_MANUAL:'产品技术说明书 (TDS)', QUALITY_MSDS:'安全说明书 (MSDS/SDS)', QUALITY_LABEL:'产品标签',
   SPECTRUM:'谱图', RAW_MATERIAL:'原材料', RAW_MATERIAL_SOURCE:'原材料来源资料',
 };
 const reportErrors = {
@@ -64,8 +64,43 @@ function sourceLabel(source = {}) {
     section: anchor.section_title || anchor.section, sheet: anchor.sheetName, cell: anchor.cellAddress,
   }).filter(([,value]) => value !== undefined && value !== null));
 }
+// Index only cells present in this receipt. Keep formats and exact source
+// coordinates so a column can be checked against the original worksheet.
+function measurementColumns(candidate) {
+  if(candidate?.ref?.type!=='EXPERIMENT' || !candidate.reading?.focus_terms?.length ||
+    !candidate.text || candidate.already_retrieved)return [];
+  const rows=new Map(),columns=new Map();
+  for(const line of candidate.text.split('\n')){
+    const match=/^(.+)!([A-Z]{1,3})(\d+) (\{.*\})$/.exec(line);
+    if(!match)continue;
+    const [,sheet,col,row,raw]=match;
+    let cell;
+    try {cell=JSON.parse(raw);} catch {continue;}
+    const key=sheet+'!'+row;
+    if(typeof cell?.value==='string' && candidate.reading.focus_terms.some(term=>cell.value.includes(term)))
+      rows.set(key,col+row+' '+cell.value);
+    if(typeof cell?.value!=='number' || !rows.has(key))continue;
+    const id=sheet+'!'+col;
+    if(!columns.has(id))columns.set(id,[]);
+    columns.get(id).push([rows.get(key),col+row,cell.value,cell.number_format||'']);
+  }
+  return [...columns].filter(([,cells])=>cells.length>=2).slice(0,16);
+}
 export function modelResult(value) {
   const projected = compactDocumentSources(projectResult(value));
+  if(projected?.compared_count){
+    const aligned=projected.candidates.flatMap((candidate,index)=>{
+      const columns=measurementColumns(candidate);
+      return columns.length?[{index,columns}]:[];
+    });
+    if(aligned.length && JSON.stringify(aligned).length<=10000)
+      projected.aligned_cells=aligned;
+  }
+  const hasRevision = row => row?.ref?.id && row.ref.type && row.ref.revision != null;
+  if (hasRevision(projected) || projected?.candidates?.some?.(hasRevision) || projected?.reads?.some?.(hasRevision)) {
+    projected.field_definitions = {...projected.field_definitions,
+      'ref.revision': '系统内部的记录定位标识，仅供后续读取时原样传回。该值不代表文件版号、历史版本数量或发放情况。'};
+  }
   if (projected?.type === 'INVENTORY_BALANCE' || projected?.candidates?.some?.(row => row?.ref?.type === 'INVENTORY_BALANCE')) {
     projected.field_definitions = {...projected.field_definitions, INVENTORY_BALANCE: {
       quantityKg: '余额记录中的“数量（kg）”是账面余额。以 quantity_semantics 标注的口径展示该值。',
@@ -74,8 +109,37 @@ export function modelResult(value) {
   }
   return projected;
 }
+// ref.revision is a service locator. Keep it opaque in model messages and
+// preserve the exact server value (including the type) on the return trip.
+function recordRef(key, value) {
+  return key === 'ref' && value?.id && Object.hasOwn(resourceNames, value.type) && value.revision != null;
+}
+function modelRef(key, value) {
+  if (value?.evidence_id && value.resource_type && recordRef('ref',value.ref)
+      && value.resource_type===value.ref.type && value.version_id===value.ref.revision) {
+    const {version_id, ...record}=value;
+    return record;
+  }
+  if (!recordRef(key,value)) return value;
+  const token=Buffer.from(JSON.stringify(value.revision)).toString('base64url');
+  return {...value,revision:'loc_'+token};
+}
+export function serviceRef(key, value) {
+  if (!recordRef(key,value) || typeof value.revision!=='string' || !value.revision.startsWith('loc_')) return value;
+  try {
+    const revision=JSON.parse(Buffer.from(value.revision.slice(4),'base64url').toString('utf8'));
+    if (!['string','number'].includes(typeof revision)) return value;
+    const ref={...value,revision};
+    return modelRef(key,ref).revision===value.revision ? ref : value;
+  } catch { return value; }
+}
 export function renderModelResult(value, maxCharacters) {
-  const text=JSON.stringify(modelResult(value));
+  const result=modelResult(value);
+  let text=JSON.stringify(result,modelRef);
+  if(maxCharacters!==undefined && result?.aligned_cells && text.length>maxCharacters){
+    delete result.aligned_cells;
+    text=JSON.stringify(result,modelRef);
+  }
   if (maxCharacters !== undefined && Array.from(text).length > maxCharacters)
     throw new Error('工具结果超出本次读取预算，请缩小分页或读取范围。');
   return [{type:'text',text}];

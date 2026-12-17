@@ -13,20 +13,22 @@ export function spectrumPageReadArgs(name, args) {
 /** Pass the authorized page to vision with its original evidence metadata. */
 export async function attachSpectrumPage(ctx, execution, name, args, result) {
   const file = result.business_file;
-  if (result.error || name !== 'business_read' || args.ref?.type !== 'SPECTRUM'
-    || args.section !== 'page' || !file?.content_type?.startsWith('image/')) return result;
+  const page = name === 'business_read' && args.ref?.type === 'SPECTRUM' && args.section === 'page';
+  const evidence = name === 'evidence_image_read' && args.evidence_id && args.evidence_id === result.evidence_id;
+  if (result.error || (!page && !evidence) || !file?.content_type?.startsWith('image/')) return result;
   const bytes = verifiedBusinessFileBytes(file);
   const { content_base64, text_projection, ...metadata } = file;
   const { agent, signal } = execution;
   const { provider, model } = agent.session.requestHeader()?.config ?? agent.options;
   const route = await ctx.llm.resolveModelInfo(provider, model, signal);
   signal.throwIfAborted();
+  const {image_analysis_hint, ...rest}=result;
   if (!route.inputModalities?.includes('image')) return {
-    ...result, business_file: metadata,
+    ...rest, business_file: metadata,
     file_analysis_hint: '当前模型不支持图像输入。仅可核对登记信息，请说明原始页无法判读。',
   };
   const attachment = await ctx.attachments.saveImage({ data: bytes, mediaType: file.content_type, name: file.name });
-  return { ...result, business_file: metadata, spectrum_page_image: attachment,
+  return { ...rest, business_file: metadata, spectrum_page_image: attachment,
     file_analysis_hint: '原始页图像已随工具结果返回。请查看图像，并在回复中用本页证据句柄提供可点开的原图引用。图片名称仅用于显示，不能作为 Markdown 图片路径。' };
 }
 

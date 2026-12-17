@@ -63,6 +63,6 @@ async def acquired_source(runtime, principal, run, result, work_id):
         "instruction": (
             "结果还在确认，请先不要重复提交。"
             if result.get("status") == "UNKNOWN"
-            else "尚未取得可读全文；获取和解析中只检查结果，不重复执行或声称已读原文。"
+            else "获取或解析在后台进行。先使用已就绪资料，有必要时批量检查；待解析全文只能标为待核验。"
         ),
     }

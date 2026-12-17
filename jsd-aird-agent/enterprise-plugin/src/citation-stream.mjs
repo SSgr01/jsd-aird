@@ -1,7 +1,6 @@
 export function citationText(text, links) {
-  text=text.replace(/\[\s*E:\s*([^\]\n]*)\]|〔\s*E:\s*([^〕\n]*)〕/g,(original,ascii,localized)=>{
-    const body=ascii ?? localized;
-    const handles=body.split(/\s*[,，、;；]\s*E:\s*/).map(id=>id.trim());
+  text=text.replace(/[\[〔［【]\s*E[:：]\s*([^\]〕］】\n]*)[\]〕］】]/g,(original,body)=>{
+    const handles=body.split(/\s*[,，、;；]\s*E[:：]\s*/).map(id=>id.trim());
     if(handles.length>1 && handles.every(id=>/^[eq][0-9a-f]{24}$/.test(id) && links[id]))
       return handles.map(id=>'[E:'+id+']').join('');
     const annotated=/^([eq][0-9a-f]{24})\s+(所在段落)$/.exec(body.trim());
@@ -23,8 +22,8 @@ export async function* citationStream(stream,links) {
   for await(const chunk of stream) {
     if(chunk.type==='text-delta') {
       let text=(pending.get(chunk.index)||'')+chunk.text;
-      const start=Math.max(text.lastIndexOf('['),text.lastIndexOf('〔')), tail=start<0?'':text.slice(start);
-      const hold=tail.length<=1024 && (/^[\[〔]\s*(?:E:?)?$/.test(tail)||/^[\[〔]\s*E:[^\]〕\n]*$/.test(tail)
+      const start=Math.max(...['[','〔','［','【'].map(bracket=>text.lastIndexOf(bracket))), tail=start<0?'':text.slice(start);
+      const hold=tail.length<=1024 && (/^[\[〔［【]\s*(?:E[:：]?)?$/.test(tail)||/^[\[〔［【]\s*E[:：][^\]〕］】\n]*$/.test(tail)
         || /^[\[〔][eq][0-9a-f]{0,24}$/.test(tail)
         || /^\[E:[eq][0-9a-f]{24}\](?:\([^\s)]*)?$/.test(tail)
         || /^\[[eq][0-9a-f]{24}\]$/.test(tail));

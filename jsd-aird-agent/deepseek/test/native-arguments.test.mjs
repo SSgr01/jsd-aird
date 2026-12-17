@@ -4,6 +4,29 @@ import {normalizePresentArguments,nativeArgumentsStream} from '../../enterprise-
 const files=[{path:'业务记录.xlsx',description:'原值与出处'}];
 const raw=JSON.stringify({files:JSON.stringify(files)}), normalized=JSON.stringify({files});
 
+test('search repairs encoded limits and explicit booleans without changing the query',async()=>{
+  const input=JSON.stringify({limit:'4',query:'0001',read_records:'false',types:'["PROJECT"]'});
+  const name='business_search';
+  const chunks=await Array.fromAsync(nativeArgumentsStream([
+    {type:'tool-call-delta',index:0,id:'a',name,argumentsDelta:input},
+    {type:'block-end',index:0,block:{type:'tool-call',id:'a',name,arguments:input}},
+  ]));
+  assert.deepEqual(JSON.parse(chunks.at(-1).block.arguments),{limit:4,query:'0001',read_records:false,types:['PROJECT']});
+});
+
+test('repair a single encoded read or collaboration array, leaving tool validation in place',async()=>{
+  for (const [name,key,items] of [['business_search','types',['CUSTOMER']],['lookup_evidence','types',['PROJECT']],
+    ['collaborate_experts','tasks',[{expert_id:'p',task:'review'}]]]){
+    const input=JSON.stringify({[key]:JSON.stringify(items)});
+    const chunks=await Array.fromAsync(nativeArgumentsStream([
+      {type:'tool-call-delta',index:0,id:'a',name,argumentsDelta:input},
+      {type:'block-end',index:0,block:{type:'tool-call',name,id:'a',arguments:input}},
+    ]));
+    assert.deepEqual(JSON.parse(chunks[0].argumentsDelta),{[key]:items});
+    assert.equal(chunks[1].block.arguments,chunks[0].argumentsDelta);
+  }
+});
+
 test('one exact JSON collection decode preserves paths, descriptions and other arguments',()=>{
   assert.equal(normalizePresentArguments(raw),normalized);
   for(const value of ['{',JSON.stringify({files}),JSON.stringify({files:'"[]"'}),

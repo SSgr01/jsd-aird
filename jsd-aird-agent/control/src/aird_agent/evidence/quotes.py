@@ -8,6 +8,13 @@ from fastapi import HTTPException
 from aird_agent.core.contracts import digest
 
 
+def body_start(spans):
+    labels = ("文档：", "章节：", "页码：", "来源类型：")
+    if len(spans) > len(labels) and all(span["text"].startswith(label) for span, label in zip(spans, labels)):
+        return len(labels)
+    return 0
+
+
 def quotes(candidate):
     """Deterministic contiguous source spans, with no punctuation/unit rewriting."""
     text = candidate["text"]

@@ -31,6 +31,16 @@ def token_count(usage):
     return sum(usage.get(key) or 0 for key in ("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"))
 
 
+def latest_attempt_tokens(run, purpose=None):
+    attempts = run.get("dsh_model_attempts") or []
+    for attempt in reversed(attempts):
+        if attempt.get("usage") and (purpose is None or attempt.get("purpose") == purpose):
+            return token_count(attempt["usage"])
+    if not attempts and purpose is None:
+        return token_count(next((usage for usage in reversed(usage_records(run)) if usage), {}))
+    return 0
+
+
 def totals(run):
     started = run.get("started_at")
     return {
@@ -51,6 +61,23 @@ def limits(settings):
         "model_calls": settings.max_model_calls, "tool_calls": settings.max_tool_calls,
         "active_seconds": settings.max_active_seconds,
     }
+
+
+def should_finalize_answer(settings, run, used, maximum, kind, purpose):
+    requirements = run.get("research_requirements") or {}
+    if (run.get("profile") != "agent" or run.get("automation")
+            or str(run.get("dsh_session_id", "")).startswith(("session-conversion-", "folder-"))
+            or run.get("dsh_file_work") or run.get("output_repair")
+            or requirements.get("require_report") or requirements.get("fulltext_documents")
+            or kind != "model" or purpose != "conversation"):
+        return False
+    last = latest_attempt_tokens(run, "conversation")
+    return (
+        maximum["tokens"] - used["tokens"] <= 2 * last + settings.model_output_tokens
+        or used["steps"] >= maximum["steps"]
+        or maximum["model_calls"] - used["model_calls"] <= 1
+        or used["tool_calls"] >= maximum["tool_calls"]
+    )
 
 
 def file_run(run):

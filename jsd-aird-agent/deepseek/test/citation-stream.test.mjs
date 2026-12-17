@@ -1,6 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {citationText,citationStream} from '../../enterprise-plugin/src/citation-stream.mjs';
+
+test('full-width evidence labels stream as a single verified document link',async()=>{
+  const id='e'+('b'.repeat(24));
+  const urls={[id]:{url:'/original#page=6',label:'原文'}};
+  for (const value of ['［E:'+id+'］','【E：'+id+'】']) {
+    async function* input(){
+      for(const text of value)yield {type:'text-delta',index:0,text};
+      yield {type:'block-end',index:0,block:{type:'text',text:value}};
+    }
+    const out=await Array.fromAsync(citationStream(input(),urls));
+    const expected='[原文](/original#page=6&evidence='+id+')';
+    assert.equal(out.slice(0,-1).map(c=>c.text).join(''),expected);
+    assert.equal(out.at(-1).block.text,expected);
+    assert.equal(citationText(value,{}),value);
+  }
+});
 const id='e'+'a'.repeat(24), links={[id]:{label:'原文·第3页',url:'https://example.test/api/original#page=3'}};
 const original='事实 [E:'+id+']。';
 

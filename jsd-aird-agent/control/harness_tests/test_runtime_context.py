@@ -50,7 +50,8 @@ async def test_register_reuses_authorized_runtime_context_without_caching_across
             evidence_summaries=lambda _: [], runtime_topic=AsyncMock(return_value=topic), initial_tools=lambda _: []),
         authorized_topic=AsyncMock(return_value=topic), host_call=AsyncMock(return_value=topic),
         context_request=lambda _: {}, tools_for=lambda _: [], instructions_for=lambda _: '',
-        settings=SimpleNamespace(max_total_tokens=100000,model_output_tokens=8192,public_url='https://example.test'),
+        settings=SimpleNamespace(max_total_tokens=100000,model_output_tokens=8192,public_url='https://example.test',
+                                 max_steps=96,max_model_calls=100,max_tool_calls=200,max_active_seconds=3600),
     )
     body={'session_id':'session', 'turn':1, 'profile':'agent', 'binding_protocol':2}
     for _ in range(2):

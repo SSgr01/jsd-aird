@@ -149,11 +149,14 @@ test('one enterprise preset composes the native standard tools, skills and compa
   assert.equal(patch.find(row=>row.id==='workspace-controller').config.documentsDirectory,tmpdir());
 });
 
-test('configured model compacts source-heavy context before cumulative requests exhaust the run',()=>{
+test('enterprise compaction inherits native pressure and retention ratios',()=>{
   const patch=enterprisePatch({plugin:tmpdir(),executionRoot:tmpdir(),model:{provider:'enterprise-provider',id:'configured-model'}});
   const preset=patch.find(row=>row.insert).insert.find(row=>row.config?.id==='enterprise');
-  const policy=preset.config.plugins.find(row=>row.id==='compaction').config.find(row=>row.id==='compaction-basic').config.modelPolicies[0];
-  assert.deepEqual(policy,{provider:'enterprise-provider',model:'configured-model',thresholdRatio:0.06,retainTokens:8000,maxTokens:4096,compactionRetries:0});
+  const policy=preset.config.plugins.find(row=>row.id==='compaction').config.find(row=>row.id==='compaction-basic').config;
+  assert.equal(policy?.modelPolicies?.find(p=>p.provider==='enterprise-provider'),undefined);
+  assert.equal(policy.thresholdRatio,undefined);
+  assert.equal(policy.retainTokens,undefined);
+  assert.equal(policy.headroomTokens,16384);
 });
 
 

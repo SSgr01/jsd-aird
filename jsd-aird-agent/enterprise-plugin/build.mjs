@@ -19,18 +19,20 @@ const [client, css, sourceLinks, memoryUI, briefingEntry, expertsUI, spectrumUI,
   readFile(new URL('../../jsd-aird-web/src/pages/knowledge/multi-file-translation.css', import.meta.url), 'utf8'),
 ]).then(sources=>sources.map(source=>source.replace(/\r\n/g,'\n')));
 const marker = '/* @enterprise-theme */ null';
+const usageUI=await readFile(new URL('./src/expert-usage.mjs', import.meta.url),'utf8');
 if (client.split(marker).length !== 2) throw new Error('Expected one enterprise theme insertion point');
 await mkdir(new URL('./lib/', import.meta.url), {recursive:true});
 await writeFile(new URL('./lib/client.js', import.meta.url),
   client.replace(marker, () => JSON.stringify({tokens:themeTokens, css:css + '\n' + translationStyles}))
+    .replace('/* @expert-usage */ null',()=> '(()=>{'+usageUI.replaceAll('export ','')+';return addUsage;})()')
     .replace('/* @multi-file-translation */ null', () =>
       '(()=>{'+multiTranslation.replaceAll('export function ', 'function ')+';return {MultiFileTranslation:createMultiFileTranslation(React),createTranslationSession};})()')
     .replace('/* @onboarding-ui */ null', () => '(()=>{'+onboardingUI.replace('export function ','function ')+';return {registerEnterpriseOnboarding};})()')
-    .replace('/* @source-links */ null', () => '(()=>{'+sourceLinks.replaceAll('export function ', 'function ')+';return {normalizeOriginalLinks,sourceLinkLabel,originalAddress,legacyCitationId,workspaceFileDestination,createCitedAnswer};})()')
+    .replace('/* @source-links */ null', () => '(()=>{'+sourceLinks.replaceAll('export function ', 'function ')+';return {internalRecord,normalizeOriginalLinks,sourceLinkLabel,originalAddress,legacyCitationId,workspaceFileDestination,createCitedAnswer};})()')
     .replace('/* @browser-crypto */ null', () => '(()=>{'+browserCrypto.replaceAll('export function ','function ')+';return {sha256Hex,generateBrowserUUID};})()')
     .replace('/* @memory-ui */ null', () => '(()=>{'+memoryUI.replace("import {generateBrowserUUID} from './browser-crypto.mjs';", 'const {generateBrowserUUID}=browserCrypto;').replace('export function ','function ')+';return {registerMemoryUI};})()')
     .replace('/* @briefing-entry */ null', () => '(()=>{'+briefingEntry.replace('export function ','function ')+';return {readBriefingEntry};})()')
-    .replace('/* @experts-ui */ null', () => '(()=>{'+expertsUI.replace('export function ','function ')+';return {registerExpertsUI};})()')
+    .replace('/* @experts-ui */ null', () => '(()=>{'+expertsUI.replace("import {internalRecord} from './source-links.mjs';","const {internalRecord}=sourceLinks;").replace('export function ','function ')+';return {registerExpertsUI};})()')
     .replace('/* @workbench-tasks */ null', () => '(()=>{'+workbenchTasks.replace('export const ','const ').replaceAll('export function ','function ')+';return {workbenchTasks,startWorkbenchTask,tasksForExpert};})()')
     .replace('/* @spectrum-ui */ null', () => '(()=>{'+spectrumUI.replace("import {sha256Hex} from './browser-crypto.mjs';", 'const {sha256Hex}=browserCrypto;').replaceAll('export function ','function ')+';return {spectrumPickerSource,SpectrumResourceBody,replaceBusinessReferences,ResourceSelectionDialog};})()')
     .replace('/* @experiment-ui */ null', () => '(()=>{'+experimentUI.replace('export function ','function ')+';return {experimentPickerSource};})()')

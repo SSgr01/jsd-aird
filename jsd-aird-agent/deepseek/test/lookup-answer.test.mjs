@@ -4,6 +4,34 @@ import {prepareLookupAnswer,lookupAnswerStream} from '../../enterprise-plugin/sr
 
 const tools = [{name:'lookup_evidence'}, {name:'tool_search', parameters:{type:'object'}}];
 const links = {e1:{url:'/source'}};
+test('a broken expert summary returns to discovery rather than closing with a single excerpt',async()=>{
+  async function* malformed(){
+    yield {type:'block-end',block:{type:'text',text:'invalid'}};
+    yield {type:'finish',reason:{kind:'stop'}};
+  }
+  const output=await Array.fromAsync(lookupAnswerStream(malformed(),links,()=> 'next',undefined,
+    'verified excerpt',[{gap:'not a complete answer'}],undefined,true));
+  assert.equal(output.find(item=>item.block?.type==='tool-call').block.name,'tool_search');
+  assert.equal(output.at(-1).reason.kind,'tool-calls');
+});
+test('native lookup keeps the conversation and cannot execute out-of-scope calls',async()=>{
+  const options=request({hits:[],knowledge:{hits:[{evidence_id:'e1',text:'read'}]}});
+  options.messages.unshift({role:'user',content:[{type:'text',text:'original correction'}]});
+  options.tools=[...tools,{name:'web_search'},{name:'bash'}];
+  const snapshot=structuredClone(options);
+  const lookup=prepareLookupAnswer(options,links,'context note',true);
+  assert.equal(lookup.native,true);
+  assert.match(lookup.instruction,/JSON/);
+  assert.doesNotMatch(lookup.instruction,/context note/);
+  assert.deepEqual(options,snapshot);
+  assert.deepEqual([...lookup.allowed],['tool_search','web_search']);
+  async function* stream() {
+    for(const name of ['bash','web_search'])yield {type:'block-end',block:{type:'tool-call',name,id:name,arguments:'{}'}};
+    yield {type:'finish',reason:{kind:'tool-calls'}};
+  }
+  const result=await Array.fromAsync(lookupAnswerStream(stream(),links,()=> 'id',undefined,'',undefined,lookup.allowed));
+  assert.deepEqual(result.filter(c=>c.block).map(c=>c.block.name),['web_search']);
+});
 test('grounded synthesis retains active research readers and can continue external retrieval', async () => {
   const options = request({candidates:[{ref:{type:'PROJECT',id:'p'},evidence_id:'e1',text:'## Project\n- result: recorded'}]});
   options.messages[0].content[0].arguments = JSON.stringify({types:['PROJECT']});
@@ -20,6 +48,26 @@ test('grounded synthesis retains active research readers and can continue extern
   assert.deepEqual(output.find(chunk => chunk.type === 'block-end').block, call);
   assert.deepEqual(output.at(-1), {type:'finish',reason:{kind:'tool-calls'}});
   assert.equal(output.some(chunk => chunk.type === 'text-delta'),false);
+});
+
+test('parallel receipts keep corrections, skip raw record previews and require both verified handoffs', () => {
+  const tasks=['e1','e2'].map(evidence_id=>({name:evidence_id,status:'completed',
+    reported_findings:[{evidence_id,quote:'Reported '+evidence_id,whole_record:true}]}));
+  const options=request({mode:'parallel',tasks,answer_question:true});
+  options.messages[0].content[0].name='collaborate_experts';
+  options.messages.unshift(...['改成按上周那批','现在还够吗'].map(text=>({role:'user',content:[{type:'text',text}]})));
+  const prepared=prepareLookupAnswer(options,{...links,e2:{url:'/two'}});
+  assert.equal(prepared.receipts.length,2);
+  assert.equal(prepared.excerpt,'');
+  const data=JSON.parse(prepared.request.messages.at(-1).content[0].text);
+  assert.equal(data.recent[0].text,'改成按上周那批');
+  assert.equal(data.question,'现在还够吗');
+  const direct=prepareLookupAnswer(options,{...links,e2:{url:'/two'}},undefined,true);
+  assert.equal(direct.direct,true);
+  assert.deepEqual(direct.request.tools.map(t=>t.name),['tool_search']);
+  assert.doesNotMatch(direct.request.messages[0].content[0].text,/JSON/);
+  assert.equal(prepareLookupAnswer(options,links,undefined,true).direct,undefined);
+  assert.equal(prepareLookupAnswer(options,links).receipts,undefined);
 });
 
 test('a delegated answer requires a sourced receipt and an explicit question-only handoff', () => {

@@ -268,10 +268,14 @@ final class AgentExperimentProjection {
                 columns.add(cell.column());
             }
             int first = Math.max(0, rows.getFirst() - 2), last = rows.getLast() + 2;
+            // A hit in a sample column pins the lookup to that sample. Only
+            // label-only requests need all samples on the matching rows.
+            boolean labelsOnly = columns.size() == 3;
             for (var cell : cellsBySheet.get(sheet.getKey())) {
                 boolean near = last - first <= 32 ? cell.row() >= first && cell.row() <= last
                     : !rows.subSet(cell.row() - 2, true, cell.row() + 2, true).isEmpty();
-                if (near && columns.contains(cell.column())) selected.add(cell.data());
+                if (labelsOnly ? rows.contains(cell.row()) : near && columns.contains(cell.column()))
+                    selected.add(cell.data());
             }
             covered.addAll(sheet.getValue().keySet());
         }

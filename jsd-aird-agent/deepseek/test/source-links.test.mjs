@@ -44,7 +44,7 @@ test('business citations share the PDF chip projection and collapse only adjacen
  assert.equal(projectSourceBlocks([{kind:'text',text:'`[记录]('+target+')`'}],origin).links.length,0);
 });
 
-test('record, query, compute and experiment citations retain every immutable locator',()=>{
+test('raw record and snapshot URLs stay out of answers while real experiment pages remain available',()=>{
  const ref=encodeURIComponent(JSON.stringify({type:'EXPERIMENT',id,revision:1}));
  const targets=[
   '/api/v1/agents/business/records/EXPERIMENT/'+id+'?ref='+ref+'&section=testResults&offset=20',
@@ -55,6 +55,14 @@ test('record, query, compute and experiment citations retain every immutable loc
  const title='水性丙烯酸树脂合成研究完整实验记录与性能结果';
  for(const target of targets){
   const result=projectSourceBlocks([{kind:'text',text:'['+title+']('+target+')'}],origin);
+  if(target.startsWith('/api/')){
+    assert.deepEqual(result.links,[]);
+    assert.equal(result.blocks[0].text,'');
+    const previous={kind:'text',text:'账面数量 36 kg [记录]('+origin+target+'#evidence=e1)'};
+    assert.equal(projectSourceBlocks([previous],origin).blocks[0].text.trim(),'账面数量 36 kg');
+    assert.ok(previous.text.includes(target));
+    continue;
+  }
   assert.equal(result.links[0].kind,'business');
   assert.equal(result.links[0].title,title);
   assert.equal(result.links[0].url,new URL(target,origin).href);
@@ -63,6 +71,12 @@ test('record, query, compute and experiment citations retain every immutable loc
  assert.equal(describeSourceLink('记录',origin+'/api/v1/agents/business/records/EXPERIMENT/'+id,origin),null);
  assert.equal(describeSourceLink('记录',origin+'/api/v1/files/'+id,origin),null);
  assert.equal(describeSourceLink('记录',origin+'/experiments/new',origin),null);
+});
+
+test('historical generated record previews are omitted without dropping answer text',()=>{
+ const url=origin+'/api/v1/agents/business/records/INVENTORY_BALANCE/'+id+'?ref=x#evidence=e1';
+ const text='《出入库》原文 [余额]('+url+')\n\n> - 数量 36\n> - quantity\\_semantics: value\n\n尚欠 4 kg。';
+ assert.equal(projectSourceBlocks([{kind:'text',text}],origin).blocks[0].text,'尚欠 4 kg。');
 });
 
 test('all website source chips use compact labels with full titles retained',()=>{

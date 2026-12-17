@@ -37,6 +37,21 @@ class AgentProjectRecordsTest {
     }
     @AfterEach void clear() { ActorContext.clear(); }
 
+    @Test void projectSearchBindsScopeAndOrdersBeforePagination() {
+        var args = json.createObjectNode().put("owner","O'Brien").put("status","进行中")
+            .put("due_from","2026-12-17").put("due_to","2026-12-17").put("sort","due_asc");
+        var params = new org.springframework.jdbc.core.namedparam.MapSqlParameterSource();
+        var sql = new StringBuilder();
+        AgentProjectService.projectFilters(args, params, sql);
+        assertThat(sql.toString()).contains("owner=:owner","status=:status","end_date>=:due_from","end_date<=:due_to")
+            .endsWith("ORDER BY end_date ASC NULLS LAST,").doesNotContain("O'Brien");
+        assertThat(params.getValue("owner")).isEqualTo("O'Brien");
+        assertThatThrownBy(() -> AgentProjectService.projectFilters(args.put("sort","bad"),params,sql))
+            .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> AgentProjectService.projectFilters(args.put("sort","owner").put("due_to","2026-12-01"),params,sql))
+            .isInstanceOf(ApiException.class);
+    }
+
     CustomerRequirement record(long version) {
         return new CustomerRequirement(requirement, "TEST-REQ", null, "隔离验收需求", "25 °C 下测试；目标值保留单位", "HIGH",
             null, null, CustomerRequirement.RequirementStatus.CONFIRMED, null, project, List.of(project),

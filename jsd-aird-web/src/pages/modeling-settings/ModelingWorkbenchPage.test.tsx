@@ -14,6 +14,8 @@ const workbenchDraftKey = 'ai-modeling-workbench:v2:anonymous:draft'
 
 vi.mock('@/services/ai-rnd/modeling-workbench-api', () => ({
   modelingWorkbenchApi: {
+    explore: vi.fn().mockResolvedValue({ rowIds: [], foldSizes: [] }),
+    diagnose: vi.fn().mockResolvedValue({ status: 'DISABLED' }),
     datasets: vi.fn(),
     dataset: vi.fn(),
     selection: vi.fn(),
@@ -84,6 +86,7 @@ async function loadChosenExperiments() {
 async function render(element: ReactElement) {
   const saved = JSON.parse(window.localStorage.getItem(workbenchDraftKey) ?? '{}') as { datasetId?: string; runId?: string; xColumns?: string[]; yColumn?: string; activeStep?: number }
   const result = rawRender(element)
+  if (saved.runId) await act(async () => { await Promise.resolve() })
   if (saved.datasetId && !saved.runId) {
     await loadChosenExperiments()
     if (saved.activeStep === 1) {
@@ -256,8 +259,8 @@ describe('ModelingWorkbenchPage', () => {
       xColumns: ['temperature', 'substrate'], yColumn: 'gloss', trainingPlan: expect.objectContaining({ invalidRows: 'EXCLUDE', featurePolicy: 'KEEP' }),
     }, expect.any(String)))
     expect(await screen.findByText('训练完成')).toBeInTheDocument()
-    expect(screen.getAllByText('平均绝对误差（MAE）').length).toBeGreaterThan(0)
-    expect(screen.getByText(/预测方法对比/)).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /MAE/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /验证排行榜/ })).toBeInTheDocument()
     expect(window.localStorage.getItem(workbenchDraftKey)).toContain('run-1')
     expect(screen.queryByText(/按正式配置重新训练/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '注册模型' }))
@@ -405,15 +408,28 @@ describe('ModelingWorkbenchPage', () => {
     await waitFor(() => expect(modelingWorkbenchApi.run).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: '验证结果' }))
     expect(await screen.findByText('训练完成')).toBeInTheDocument()
-    expect(screen.getAllByText('平均绝对误差（MAE）').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('0.84').length).toBeGreaterThan(0)
+    expect(screen.getByRole('columnheader', { name: /MAE/ })).toBeInTheDocument()
+    expect(screen.getByText('CV 0.8400')).toBeInTheDocument()
     expect(screen.queryByText('概率损失')).not.toBeInTheDocument()
+  })
+
+  it('restores the diagnosis and distinguishes a disabled AI model from computed evidence', async () => {
+    window.localStorage.setItem(workbenchDraftKey, JSON.stringify({
+      datasetIds: [dataset.id], xColumns: ['temperature'], yColumn: trainedRun.yColumn.code, runId: 'run-1', activeStep: 6,
+    }))
+    await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
+    expect(await screen.findByText('模型诊断与优化建议报告', {}, { timeout: 15000 })).toBeInTheDocument()
+    fireEvent.click(screen.getByText('生成 AI 解读'))
+    expect(await screen.findByText(/研发解读模型未启用/, {}, { timeout: 15000 })).toBeInTheDocument()
+    expect(screen.queryByText(/AI 风险提示/)).not.toBeInTheDocument()
+    expect(screen.getByText('6 项证据与研发含义')).toBeInTheDocument()
+    expect(screen.getByText('下一轮研发行动')).toBeInTheDocument()
   })
 
   it('allows reviewing a completed run after refresh and only reuses confirmation for the same snapshot and feature plan', async () => {
     window.localStorage.setItem(workbenchDraftKey, JSON.stringify({ datasetId: dataset.id, runId: 'run-1' }))
     const page = await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
-    expect(await screen.findByText('训练完成')).toBeInTheDocument()
+    expect(await screen.findByText('训练完成', {}, { timeout: 15000 })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '数据分析' }))
     expect(screen.getByRole('heading', { name: '数据探索与特征工程' })).toBeInTheDocument()
@@ -429,10 +445,11 @@ describe('ModelingWorkbenchPage', () => {
     page.unmount()
 
     await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
-    expect(await screen.findByText('训练完成')).toBeInTheDocument()
+    expect(await screen.findByText('训练完成', {}, { timeout: 15000 })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '建模配置' }))
     expect(screen.getByRole('button', { name: /开始训练/ })).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: '数据分析' }))
+    fireEvent.click(screen.getByRole('button', { name: /训练折内处理步骤/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /自动识别长尾/ }))
     fireEvent.click(screen.getByRole('button', { name: '建模配置' }))
     expect(screen.getByRole('button', { name: /开始训练/ })).toBeDisabled()

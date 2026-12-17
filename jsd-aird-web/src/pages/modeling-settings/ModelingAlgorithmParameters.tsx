@@ -1,5 +1,6 @@
-import { Collapse, InputNumber, Radio, Select, Typography } from 'antd'
-import type { AutomaticTrainingPlan } from '@/services/ai-rnd/modeling-workbench-api'
+import { Button, InputNumber, Select } from 'antd'
+import { UndoOutlined } from '@ant-design/icons'
+import type { WorkbenchExploration } from '@/services/ai-rnd/modeling-workbench-api'
 
 type Value = number | string
 type NumberField = { key: string; label: string; value: number; min: number; max: number; step: number }
@@ -17,6 +18,8 @@ const depth = number('maxDepth', '最大深度（0 为不限）', 0, 0, 128)
 const leaf = number('minSamplesLeaf', '叶节点最少样本', 1, 1, 100)
 
 const fieldsByAlgorithm: Record<string, Field[]> = {
+  EXTRA_TREES: [{ ...trees, value: 180 }, depth, leaf, number('maxFeatures', '特征采样比例', .75, .01, 1, .01),
+    { ...seed, value: 20261206 }, number('logWeight', '对数分支权重', .5, .01, .99, .01)],
   RIDGE: [alpha],
   LASSO: [alpha, number('maxIter', '最大迭代次数', 5000, 100, 20000)],
   ELASTIC_NET: [alpha, number('l1Ratio', 'L1 权重', .5, 0, 1, .05), number('maxIter', '最大迭代次数', 5000, 100, 20000)],
@@ -43,47 +46,57 @@ const choiceLabels: Record<string, string> = {
   fixed: '固定数值', distance: '按距离加权', uniform: '等权',
 }
 
-export function ModelingAlgorithmParameters({ algorithms, plan, disabled, onChange }: {
-  algorithms: { value: string; label: string }[]
-  plan: AutomaticTrainingPlan
-  disabled: boolean
-  onChange: (parameters: AutomaticTrainingPlan['algorithmParameters']) => void
-}) {
-  const configurable = algorithms.filter(({ value }) => plan.algorithms?.includes(value) && fieldsByAlgorithm[value])
-  const fixed = plan.algorithmParameters ?? {}
-  const update = (key: string, parameters?: Record<string, Value>) => {
-    const next = { ...fixed }
-    if (parameters) next[key] = parameters
-    else delete next[key]
-    onChange(Object.keys(next).length ? next : undefined)
-  }
-  if (!configurable.length) return null
+type Values = Record<string, Value>
 
-  return <Collapse className="modeling-algorithm-parameters" items={configurable.map(({ value, label }) => {
-    const config = fixed[value]
-    const fields = fieldsByAlgorithm[value]!
-    const panelLabel = `${label} · ${config ? '固定参数' : '系统预设'}`
-    return { key: value, label: panelLabel, children: <>
-      <Radio.Group aria-label={`${label}参数方式`} disabled={disabled} value={config ? 'FIXED' : 'PRESET'}
-        onChange={event => update(value, event.target.value === 'FIXED' ? Object.fromEntries(fields.map(field => [field.key, field.value])) : undefined)}>
-        <Radio.Button value="PRESET">系统预设</Radio.Button>
-        <Radio.Button value="FIXED">固定参数</Radio.Button>
-      </Radio.Group>
-      {config ? <div className="modeling-config-fields">
-        {fields.filter(field => value !== 'SVR'
-          || (field.key !== 'gammaMode' || config.kernel !== 'linear')
-          && (field.key !== 'gamma' || config.kernel !== 'linear' && config.gammaMode === 'fixed')).map(field => {
-          const change = (next: Value) => update(value, { ...config, [field.key]: next })
-          const inputLabel = `${label} ${field.label}`
-          return <label key={field.key}>{field.label}{'options' in field
-            ? <Select aria-label={inputLabel} disabled={disabled} value={String(config[field.key] ?? field.value)}
-              onChange={change} options={field.options.map(option => ({ value: option, label: choiceLabels[option] ?? option }))} />
-            : <InputNumber aria-label={inputLabel} disabled={disabled} value={Number(config[field.key] ?? field.value)}
-              min={field.min} max={field.max} step={field.step} precision={field.step === 1 ? 0 : undefined}
-              onChange={next => change(next ?? field.value)} />}
-          </label>
-        })}
-      </div> : <Typography.Paragraph type="secondary">由系统提交该算法的预设候选。切换到固定参数后只提交填写的这一组。</Typography.Paragraph>}
-    </> }
-  })} />
+export function parameterLimits(preview: WorkbenchExploration | undefined, featureCount: number) {
+  const minTraining = Math.min(...(preview?.foldSizes.map(fold => fold.training) ?? []))
+  return { neighbors: Math.min(100, minTraining), components: Math.min(32, minTraining, featureCount) }
+}
+
+export function ModelingAlgorithmParameters({ name, label, preview, featureCount, edited, disabled, dual, onChange }: {
+  name: string
+  label: string
+  preview?: WorkbenchExploration
+  featureCount: number
+  edited?: Values
+  disabled: boolean
+  dual: boolean
+  onChange: (values?: Values) => void
+}) {
+  const fields = fieldsByAlgorithm[name] ?? []
+  const options = preview?.candidateOptions?.[name] ?? []
+  const limits = parameterLimits(preview, featureCount)
+  const defaults: Values = Object.fromEntries(fields.map(field => [field.key, field.value]))
+  if (name !== 'EXTRA_TREES' && 'seed' in defaults) defaults.seed = preview?.modelSeed ?? seed.value
+  if (name === 'KNN') defaults.neighbors = Math.min(5, limits.neighbors)
+  if (name === 'PLS') defaults.components = Math.min(2, limits.components)
+  Object.assign(defaults, options[0])
+  const config = { ...defaults, ...edited }
+  const alternatives = fields.flatMap(field => {
+    const values = [...new Set(options.map(option => option[field.key]))]
+    return values.length > 1 ? [field.label + ' ' + values.join('、')] : []
+  })
+  return <div className="wb-param-panel">
+    <div className="modeling-config-fields">
+      {fields.filter(field => {
+        if (field.key === 'logWeight') return dual
+        if (field.key === 'gammaMode') return config.kernel !== 'linear'
+        if (field.key === 'gamma') return config.kernel !== 'linear' && config.gammaMode === 'fixed'
+        return true
+      }).map(field => {
+        const change = (value: Value) => onChange({ ...config, [field.key]: value })
+        const inputLabel = label + ' ' + field.label
+        return <label key={field.key}>{field.label}{'options' in field
+          ? <Select aria-label={inputLabel} disabled={disabled} value={String(config[field.key])}
+            onChange={change} options={field.options.map(option => ({ value: option, label: choiceLabels[option] ?? option }))} />
+          : <InputNumber aria-label={inputLabel} disabled={disabled} value={Number(config[field.key])}
+            min={field.min} max={field.key === 'neighbors' || field.key === 'components' ? limits[field.key] : field.max} step={field.step} precision={field.step === 1 ? 0 : undefined}
+            onChange={next => change(next ?? defaults[field.key]!)} />}
+        </label>
+      })}
+    </div>
+    {edited ? <Button type="link" size="small" icon={<UndoOutlined />} disabled={disabled}
+      onClick={() => onChange()}>恢复推荐值</Button>
+      : alternatives.length > 0 && <small>交叉验证 · {alternatives.join('，')}</small>}
+  </div>
 }

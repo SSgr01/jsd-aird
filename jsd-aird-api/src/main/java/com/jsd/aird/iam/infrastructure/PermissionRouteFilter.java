@@ -847,6 +847,8 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             return permission("ai.modeling.read", "AI_MODELING", "READ");
         if (path.equals("/api/v1/ai/rnd/predictions") && method.equals("POST"))
             return permission("ai.performance.predict", "AI_PERFORMANCE", "USE");
+        if (path.equals("/api/v1/ai/rnd/formula-designs/model-inputs") && (read || method.equals("POST")))
+            return permission("ai.formula.predict", "AI_FORMULA", read ? "READ" : "WRITE");
         if (path.equals("/api/v1/ai/rnd/formula-designs") && method.equals("POST"))
             return permission("ai.formula.predict", "AI_FORMULA", "USE");
         if (path.matches("/api/v1/ai/rnd/research-runs/[0-9a-f-]{36}/formula-validations/[0-9a-f-]{36}") && method.equals("POST"))
@@ -863,6 +865,9 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             return permission("ai.modeling.read", "AI_MODELING", "READ");
         if (method.equals("POST") && (path.matches("/api/v1/ai/rnd/modeling-workbench/datasets/[0-9a-f-]{36}/selection")
                 || path.equals("/api/v1/ai/rnd/modeling-workbench/paired-selection")))
+            return permission("ai.modeling.read", "AI_MODELING", "READ");
+        if (method.equals("POST") && (path.equals("/api/v1/ai/rnd/modeling-workbench/explore")
+                || path.matches("/api/v1/ai/rnd/modeling-workbench/runs/[0-9a-f-]{36}/diagnosis")))
             return permission("ai.modeling.read", "AI_MODELING", "READ");
         if (path.matches("/api/v1/ai/rnd/modeling-workbench/runs/[0-9a-f-]{36}") && read)
             return permission("ai.modeling.read", "AI_MODELING", "READ");

@@ -285,6 +285,33 @@ def test_modeling_workbench_rejects_y_with_one_observed_class() -> None:
         })
 
 
+@pytest.mark.parametrize("fixed", [True, False])
+def test_exploration_uses_training_split_without_fitting_or_reading_test_values(tmp_path, fixed):
+    service = FormulaModelV2Service(Settings(local_artifact_root=tmp_path, model_threads=1))
+    rows = [dict(id=str(i), evaluationGroup=str(i), evaluationFold=-1 if i < 4 else i % 3,
+                 values={"a": i, "b": i * 2, "c": 1, "d": i ** 6, "y": 10 + i}) for i in range(30)]
+    request = dict(requestId="explore", rows=rows,
+                   xColumns=[dict(code=key, name=key, kind="NUMERIC") for key in "abcd"],
+                   yColumn=dict(code="y", kind="NUMERIC"), evaluationProtocol="GROUP_HOLDOUT",
+                   evaluationSettings=dict(splitRule="FIXED_FOLDS" if fixed else "GROUP_FIELD",
+                                           groupField="batch", seed=42, cvFolds=3))
+    profile = service.explore_workbench(request)
+    fields = {f["code"]: f for f in profile["fields"]}
+    assert fields["b"]["redundantWith"] == "a"
+    assert fields["a"]["strength"] == pytest.approx(1.)
+    assert fields["c"]["distinct"] == 1
+    assert fields["d"]["skew"] >= 1.5
+    assert not list(tmp_path.iterdir())
+    trained = service.train_workbench({**request, "output": (tmp_path / "model.zip").as_uri(),
+                                       "trainingPlan": {"algorithms": ["RIDGE"]}})
+    assert trained["metrics"]["foldSizes"] == profile["foldSizes"]
+    held = {r["rowId"] for r in trained["metrics"]["independentTest"]["rows"]}
+    assert held == set(str(i) for i in range(30)) - set(profile["rowIds"])
+    for i in held:
+        rows[int(i)]["values"]["y"] = -20000
+    assert service.explore_workbench(request) == profile
+
+
 def test_fixed_folds_and_recipe_dual_model_freeze_training_and_prediction(tmp_path: Path) -> None:
     service = FormulaModelV2Service(Settings(local_artifact_root=tmp_path, model_threads=1))
     output = tmp_path / "fixed-recipe.zip"

@@ -1,10 +1,11 @@
-import { Alert, Button, Card, Collapse, InputNumber, Select, Table, Tag, Typography } from 'antd'
-import { ApartmentOutlined, BarChartOutlined, BranchesOutlined, CheckCircleFilled, DownloadOutlined, ExperimentOutlined, ThunderboltOutlined } from '@ant-design/icons'
-import type { AutomaticTrainingPlan, ExtraTreesSettings, ModelingWorkbenchRun } from '@/services/ai-rnd/modeling-workbench-api'
+import { useState } from 'react'
+import { modelingWorkbenchApi, type DiagnosisResponse } from '@/services/ai-rnd/modeling-workbench-api'
+import { Alert, Input, Button, Card, Checkbox, Collapse, InputNumber, Select, Space, Table, Tag, Typography } from 'antd'
+import { BarChartOutlined, BranchesOutlined, DownOutlined, UndoOutlined, DownloadOutlined, ExperimentOutlined, ReloadOutlined } from '@ant-design/icons'
+import type { AutomaticTrainingPlan, WorkbenchExploration, ModelingWorkbenchRun } from '@/services/ai-rnd/modeling-workbench-api'
 import { EvaluationBars } from '@/components/ai-rnd/EvaluationBars'
 import { formatAnalysisNumber } from '@/utils/format-analysis-number'
-import { ModelingSplitBar } from './ModelingVisuals'
-import { ModelingAlgorithmParameters } from './ModelingAlgorithmParameters'
+import { ModelingAlgorithmParameters, parameterLimits } from './ModelingAlgorithmParameters'
 
 export const defaultTrainingPlan: AutomaticTrainingPlan = {
   invalidRows: 'EXCLUDE', featurePolicy: 'KEEP', targetTransform: 'ORIGINAL', budgetMinutes: 240, maxCandidates: 20, patience: 5,
@@ -32,40 +33,84 @@ const algorithmNotes: Record<string, string> = {
   LINEAR_REGRESSION: '固定 OLS 基线', RIDGE: 'L2 正则化', LASSO: 'L1 正则化', ELASTIC_NET: 'L1 与 L2 正则化',
   SVR: '核回归', KNN: '相近样本加权', PLS: '共线特征降维', GAUSSIAN_PROCESS: '小样本非线性',
   HIST_GRADIENT_BOOSTING: '直方图树提升',
-  RANDOM_FOREST: '树集成', LIGHTGBM: '梯度提升树', LOGISTIC_REGRESSION: '线性分类', CATBOOST: '梯度提升分类', EXTRA_TREES: '极端随机树 · 固定参数',
+  RANDOM_FOREST: '树集成', LIGHTGBM: '梯度提升树', LOGISTIC_REGRESSION: '线性分类', CATBOOST: '梯度提升树', EXTRA_TREES: '极端随机树',
 }
 const metricNames: Record<string, string> = { mae: 'MAE', rmse: 'RMSE', r2: 'R²', logLoss: '概率损失', accuracy: '准确率', macroF1: '宏平均 F1' }
 const stopLabels: Record<string, string> = { CANDIDATES_EXHAUSTED: '已完成可用候选', CANDIDATE_LIMIT: '达到候选上限', TIME_BUDGET: '达到训练预算', NO_IMPROVEMENT: '连续候选未提升' }
 const splitLabels: Record<string, string> = { INDEPENDENT_ROWS: '独立样本随机划分', RELATED_RECORDS: '同源实验及重复输入分组', GROUP_FIELD: '按指定字段分组', FIXED_FOLDS: '固定评估划分' }
-const extraTreesDefaults = { nEstimators: 180, maxDepth: 0, minSamplesLeaf: 1, maxFeatures: .75, seed: 20261206, logWeight: .5 }
-const treeFields: Array<{ key: keyof ExtraTreesSettings; label: string; min: number; max: number; precision: number }> = [
-  { key: 'nEstimators', label: '树数量', min: 1, max: 1000, precision: 0 },
-  { key: 'maxDepth', label: '最大深度（0 为不限）', min: 0, max: 128, precision: 0 },
-  { key: 'minSamplesLeaf', label: '叶节点最少样本', min: 1, max: 100, precision: 0 },
-  { key: 'maxFeatures', label: '特征采样比例', min: .01, max: 1, precision: 2 },
-  { key: 'seed', label: '模型随机种子', min: 0, max: 4294967295, precision: 0 },
-  { key: 'logWeight', label: '对数分支权重', min: .01, max: .99, precision: 2 },
-]
+function algorithmRestriction(key: string, plan: AutomaticTrainingPlan, development: number, width: number) {
+  if (key === 'GAUSSIAN_PROCESS' && (development > 200 || width > 60)) return '最多 200 条开发记录、60 个编码后特征'
+  if ((key === 'PLS' || key === 'KNN') && plan.sampleWeight === 'EQUAL_GROUPS') return '需要每条记录等权'
+  return ''
+}
+
+export function configurationError(plan: AutomaticTrainingPlan, preview: WorkbenchExploration, featureCount: number, numeric: boolean) {
+  if (plan.algorithms?.length === 0) return '请至少选择一种算法，或恢复推荐。'
+  const width = (preview.encodedFeatureCount ?? featureCount) + (plan.recipeTemplate?.outputs.length ?? 0)
+  const limits = parameterLimits(preview, width)
+  for (const key of plan.algorithms ?? []) {
+    const label = (numeric ? regression : classification).find(([name]) => name === key)?.[1]
+    if (!label) return '已选算法不适用于当前目标，请恢复推荐。'
+    const reason = algorithmRestriction(key, plan, preview.rowIds.length, width)
+    if (reason) return label + ' · ' + reason
+    const params = plan.algorithmParameters?.[key]
+    if (!params) continue
+    if (key === 'KNN' && Number(params.neighbors) > limits.neighbors) return 'K 近邻 · 邻居数量上限为 ' + limits.neighbors
+    if (key === 'PLS' && Number(params.components) > limits.components) return '偏最小二乘 · 成分数上限为 ' + limits.components
+    if (key === 'LIGHTGBM' && Number(params.maxDepth) > 0 && Number(params.numLeaves) > 2 ** Number(params.maxDepth))
+      return 'LightGBM · 当前深度最多支持 ' + 2 ** Number(params.maxDepth) + ' 个叶节点'
+  }
+  return ''
+}
 
 type PlanProps = {
+  preview?: WorkbenchExploration
   plan: AutomaticTrainingPlan; onChange: (plan: AutomaticTrainingPlan) => void
   numeric: boolean; disabled: boolean; datasetName?: string; completeRows: number; featureCount: number
   formal: boolean; splitRule: string; testPercent: number; folds?: number
   fixedCounts?: { development: number; test: number; folds: number }
 }
-export function AutomaticModelingPlan({ plan, onChange, numeric, disabled, datasetName, completeRows, featureCount, formal, splitRule, testPercent, folds, fixedCounts }: PlanProps) {
+export function AutomaticModelingPlan({ plan, onChange, numeric, disabled, completeRows, featureCount, formal, splitRule, testPercent, folds, fixedCounts, preview }: PlanProps) {
+  const [expanded, setExpanded] = useState<string>()
+  const [showAll, setShowAll] = useState(false)
   const patch = (update: Partial<AutomaticTrainingPlan>) => onChange({ ...plan, ...update })
   const dual = plan.targetTransform === 'DUAL_LOG'
-  const hasExtraTrees = numeric && plan.algorithms?.includes('EXTRA_TREES')
-  const trees = { ...extraTreesDefaults, ...plan.extraTrees }
-  const derived = plan.recipeTemplate === 'NICKEL_PASTE_V1' ? 40 : plan.recipeTemplate?.outputs.length ?? 0
-  const algorithms = (numeric ? regression : classification).map(([value, label]) => ({ value, label }))
-  const toggleAlgorithm = (key: string) => {
-    const selected = plan.algorithms ?? []
+  const minCandidates = (plan.compareRobust ? 2 : 1) * (plan.mrmrCount ? 2 : 1) + Number(!!plan.compareLongTail)
+  const derived = plan.recipeTemplate?.outputs.length ?? 0
+  const width = (preview?.encodedFeatureCount ?? featureCount) + derived
+  const development = preview?.rowIds.length ?? fixedCounts?.development ?? completeRows
+  const unavailable = (key: string) => algorithmRestriction(key, plan, development, width)
+  const algorithms = numeric ? regression : classification
+  const error = preview && configurationError(plan, preview, featureCount, numeric)
+  const defaults = algorithms.map(([key]) => key).filter(key => !unavailable(key) &&
+    (preview?.candidateOptions ? key in preview.candidateOptions :
+      ['LINEAR_REGRESSION', 'RIDGE', 'GAUSSIAN_PROCESS', 'RANDOM_FOREST', 'LIGHTGBM', 'LOGISTIC_REGRESSION', ...(!numeric ? ['CATBOOST'] : [])].includes(key)))
+  const selected = plan.algorithms ?? defaults
+  const reset = () => {
+    setExpanded(undefined)
+    setShowAll(false)
+    patch({ algorithms: undefined, algorithmParameters: undefined, extraTrees: undefined,
+      targetTransform: dual ? 'ORIGINAL' : plan.targetTransform, maxCandidates: defaultTrainingPlan.maxCandidates })
+  }
+  const toggle = (key: string) => {
     const next = selected.includes(key) ? selected.filter(value => value !== key) : [...selected, key]
     const parameters = Object.fromEntries(Object.entries(plan.algorithmParameters ?? {}).filter(([name]) => next.includes(name)))
-    patch({ algorithms: next.length ? next : undefined, extraTrees: next.includes('EXTRA_TREES') ? plan.extraTrees : undefined,
+    if (!next.includes(key)) setExpanded(undefined)
+    patch({ algorithms: next, extraTrees: next.includes('EXTRA_TREES') ? plan.extraTrees : undefined,
+      maxCandidates: Math.min(20, Math.max(plan.maxCandidates ?? 20, next.length * minCandidates)),
       algorithmParameters: Object.keys(parameters).length ? parameters : undefined })
+  }
+  const setParameters = (key: string, values?: Record<string, string | number>) => {
+    if (key === 'EXTRA_TREES') {
+      patch({ extraTrees: values })
+      return
+    }
+    const parameters = { ...plan.algorithmParameters }
+    if (values) parameters[key] = values
+    else delete parameters[key]
+    const hasEdits = Object.keys(parameters).length > 0
+    const useDefaults = !hasEdits && selected.length === defaults.length && defaults.every(name => selected.includes(name))
+    patch({ algorithms: useDefaults ? undefined : selected, algorithmParameters: hasEdits ? parameters : undefined })
   }
   const metrics = (numeric ? ['mae', 'rmse', 'r2'] : ['logLoss', 'accuracy', 'macroF1']).map(value => ({ value, label: metricNames[value] }))
   const conditions: Array<{ key: 'budgetMinutes' | 'maxCandidates' | 'patience'; label: string; maximum: number }> = [
@@ -75,84 +120,82 @@ export function AutomaticModelingPlan({ plan, onChange, numeric, disabled, datas
   ]
   return <>
     <div className="workbench-panel-heading">
-      <div><Typography.Title level={3}>建模配置</Typography.Title><Typography.Paragraph>选择算法后可沿用系统预设或配置一组固定参数。所有候选使用相同的开发集划分。</Typography.Paragraph></div>
-      <Tag>自动模式</Tag>
+      <div><Typography.Title level={3}>建模配置</Typography.Title></div>
     </div>
+    <section className="training-plan-overview">
+      <h4>本次建模摘要</h4>
+      <dl className="training-plan-counts">
+        <div><dt>任务类型</dt><dd>{numeric ? '回归' : '分类'}</dd></div>
+        <div><dt>训练集</dt><dd>{preview ? development + ' 条' : fixedCounts ? fixedCounts.development + ' 条' : formal ? '计划 ' + (100-testPercent) + '%' : completeRows + ' 条'}</dd></div>
+        <div><dt>独立测试集</dt><dd>{preview && formal ? (completeRows - development) + ' 条' : fixedCounts ? fixedCounts.test + ' 条' : formal ? '计划 ' + testPercent + '%' : '未留出'}</dd></div>
+        <div><dt>有效样本</dt><dd>{completeRows} 条</dd></div>
+        <div><dt>交叉验证</dt><dd>{preview ? preview.foldSizes.length + ' 折' : fixedCounts ? fixedCounts.folds + ' 折' : folds ? folds + ' 折' : '最多 5 折'}</dd></div>
+        <div><dt>原始特征</dt><dd>{featureCount} 个</dd></div>
+      </dl>
+    </section>
     <div className="modeling-config-grid">
-      <div className="modeling-config-controls">
-        <Card size="small" title="目标与主评估指标">
-          <div className="modeling-config-fields">
-            <label>目标值变换<Select aria-label="目标值变换" disabled={disabled || !numeric} value={numeric ? plan.targetTransform : 'ORIGINAL'}
-              options={[{ value: 'ORIGINAL', label: '原始目标值' }, ...(numeric ? [
-                { value: 'LOG1P', label: '对数 log(1 + Y)' }, { value: 'DUAL_LOG', label: '原值与对数融合（ExtraTrees）' },
-              ] : [])]}
-              onChange={targetTransform => patch(targetTransform === 'DUAL_LOG'
-                ? { targetTransform, algorithms: ['EXTRA_TREES'], algorithmParameters: undefined } : { targetTransform })} /></label>
-            <label>样本权重<Select aria-label="样本权重" disabled={disabled} value={plan.sampleWeight ?? 'EQUAL'}
-              options={[{ value: 'EQUAL', label: '每条记录等权' }, { value: 'EQUAL_GROUPS', label: '每个独立组等权' }]}
-              onChange={sampleWeight => patch({ sampleWeight })} /></label>
-            <label>主评估指标<Select aria-label="主评估指标" disabled={disabled} value={plan.selectionMetric ?? 'AUTO'}
-              options={[{ value: 'AUTO', label: `自动（${numeric ? 'MAE' : '概率损失'}）` }, ...metrics]}
-              onChange={selectionMetric => patch({ selectionMetric: selectionMetric === 'AUTO' ? undefined : selectionMetric })} /></label>
+      <section className="wb-algorithms" aria-label="候选算法">
+        <header className="wb-row">
+          <h4>算法范围 <small>已选 {selected.length} 种</small></h4>
+          <Button type="text" size="small" icon={<UndoOutlined />} disabled={disabled} onClick={reset}>恢复推荐</Button>
+        </header>
+        {algorithms.map(([key, label]) => {
+          const checked = selected.includes(key)
+          const reason = unavailable(key)
+          if (!checked && !showAll && !defaults.includes(key)) return null
+          const edited = key === 'EXTRA_TREES' ? plan.extraTrees : plan.algorithmParameters?.[key]
+          const opened = expanded === key
+          return <div key={key} className="wb-algorithm">
+            <div className="wb-algorithm-row">
+              <Checkbox checked={checked} disabled={disabled || dual || !!reason && !checked}
+                onChange={() => toggle(key)}>{label}</Checkbox>
+              <span>{reason || algorithmNotes[key]}</span>
+              {checked && key !== 'LINEAR_REGRESSION' && <Button type="text" size="small"
+                aria-label={label + '参数'} aria-expanded={opened} onClick={() => setExpanded(opened ? undefined : key)}>
+                {edited ? '已调整' : '参数'} <DownOutlined rotate={opened ? 180 : 0} />
+              </Button>}
+            </div>
+            {checked && opened && <ModelingAlgorithmParameters name={key} label={label} preview={preview}
+              featureCount={width} edited={edited} disabled={disabled} dual={dual}
+              onChange={values => setParameters(key, values)} />}
           </div>
-          <Typography.Text type="secondary">组权重按各训练折重新计算，评估仍按记录汇总。使用对数变换时，预测会转换回原始量纲后再计算误差。</Typography.Text>
-        </Card>
-        <Card size="small" title="算法范围" extra={<Button size="small" type="text" disabled={disabled || dual || !plan.algorithms}
-          onClick={() => patch({ algorithms: undefined, extraTrees: undefined, algorithmParameters: undefined })}>恢复自动选择</Button>}>
-          <div className="modeling-algorithm-options" role="group" aria-label="候选算法">
-            {algorithms.map(({ value, label }) => {
-              const selected = plan.algorithms?.includes(value) ?? false
-              return <button type="button" key={value} disabled={disabled || dual} aria-pressed={selected} onClick={() => toggleAlgorithm(value)}>
-                <span className="modeling-algorithm-icon"><BranchesOutlined aria-hidden="true" /></span>
-                <span><strong>{label}</strong><small>{algorithmNotes[value]}</small></span>
-                {selected && <CheckCircleFilled className="modeling-algorithm-check" aria-hidden="true" />}
-              </button>
-            })}
-          </div>
-          <Typography.Text type="secondary">{plan.algorithms ? `限定为 ${plan.algorithms.length} 种算法` : '由系统按样本条件筛选适用算法'}</Typography.Text>
-          {dual && <Typography.Paragraph type="secondary">原值与对数融合仅使用 ExtraTrees。本次按所填固定参数训练一个融合候选。</Typography.Paragraph>}
-          {plan.algorithms?.some(key => key === 'KNN' || key === 'PLS') && <Typography.Paragraph type="secondary">
-            K 近邻和偏最小二乘使用每条记录等权。
-          </Typography.Paragraph>}
-          <ModelingAlgorithmParameters algorithms={algorithms} plan={plan} disabled={disabled}
-            onChange={algorithmParameters => patch({ algorithmParameters })} />
-        </Card>
-        {hasExtraTrees && <Card size="small" title="ExtraTrees 固定参数">
-          <div className="modeling-config-fields">
-            {treeFields.filter(field => field.key !== 'logWeight' || dual).map(field => <label key={field.key}>{field.label}
-              <InputNumber aria-label={field.label} disabled={disabled} value={trees[field.key]}
-                min={field.min} max={field.max} precision={field.precision} step={field.precision ? .01 : 1}
-                onChange={value => patch({ extraTrees: { ...trees, [field.key]: value ?? extraTreesDefaults[field.key] } })} />
-            </label>)}
-          </div>
-          {dual && <Typography.Text type="secondary">两个分支使用同一训练折。对数分支还原到原始单位后，与原值分支按权重合并为一个候选。</Typography.Text>}
-        </Card>}
-        <Card size="small" title="搜索与终止">
+        })}
+        {!dual && numeric && <Button type="text" size="small" aria-expanded={showAll}
+          onClick={() => setShowAll(!showAll)}>{showAll ? '收起其他算法' : '其他算法'} <DownOutlined rotate={showAll ? 180 : 0} /></Button>}
+        {error && <Alert type="warning" message={error} />}
+        {selected.length * minCandidates > (plan.maxCandidates ?? 20) &&
+          <Alert type="warning" message="候选上限不足，部分算法可能无法参与比较。请减少算法或调整训练条件。" />}
+      </section>
+      <section className="wb-model-settings">
+        <h4>训练设置</h4>
+        <div className="modeling-config-fields">
+          <label>主评估指标<Select aria-label="主评估指标" disabled={disabled} value={plan.selectionMetric ?? 'AUTO'}
+            options={[{ value: 'AUTO', label: numeric ? 'MAE · 平均绝对误差（推荐）' : '概率损失（推荐）' },
+              ...metrics.filter(metric => metric.value !== (numeric ? 'mae' : 'logLoss') || metric.value === plan.selectionMetric)]}
+            onChange={selectionMetric => patch({ selectionMetric: selectionMetric === 'AUTO' ? undefined : selectionMetric })} /></label>
+          {numeric && <label>目标值变换<Select aria-label="目标值变换" disabled={disabled} value={plan.targetTransform}
+            options={[{ value: 'ORIGINAL', label: '原始目标值' }, { value: 'LOG1P', label: '对数 log(1 + Y)' },
+              { value: 'DUAL_LOG', label: '原值与对数融合（ExtraTrees）' }]}
+            onChange={targetTransform => {
+              if (targetTransform === 'DUAL_LOG') patch({ targetTransform, algorithms: ['EXTRA_TREES'], algorithmParameters: undefined })
+              else if (dual) patch({ targetTransform, algorithms: undefined, extraTrees: undefined, maxCandidates: 20 })
+              else patch({ targetTransform })
+            }} /></label>}
+          <label>样本权重<Select aria-label="样本权重" disabled={disabled} value={plan.sampleWeight ?? 'EQUAL'}
+            options={[{ value: 'EQUAL', label: '每条记录等权' }, { value: 'EQUAL_GROUPS', label: '每个独立组等权',
+              disabled: selected.includes('KNN') || selected.includes('PLS') }]}
+            onChange={sampleWeight => patch({ sampleWeight })} /></label>
+        </div>
+        <Collapse ghost size="small" items={[{ key: 'limits', label: '训练预算与早停', children:
           <div className="modeling-config-fields">
             {conditions.map(field => <label key={field.key}>{field.label}<InputNumber aria-label={field.label} disabled={disabled}
-              min={field.key === 'maxCandidates' && plan.compareLongTail ? 2 : 1}
+              min={field.key === 'maxCandidates' ? minCandidates : 1}
               max={field.maximum} precision={0} value={plan[field.key] ?? defaultTrainingPlan[field.key]}
-              onChange={value => patch({ [field.key]: field.key === 'maxCandidates' && plan.compareLongTail && value !== null
-                ? Math.max(value, 2) : value ?? defaultTrainingPlan[field.key] })} /></label>)}
-          </div>
-          <Typography.Text type="secondary">{plan.compareLongTail
-            ? '同一算法预设的原始输入和长尾变换各占 1 个候选名额。时间与提前停止在完成一对比较后检查。'
-            : '先比较各算法的首组预设，之后再尝试其他预设。时间预算在候选之间检查，已开始的候选会完成本次评估。'}</Typography.Text>
-        </Card>
-      </div>
-      <Card size="small" title="本次建模摘要" className="modeling-plan-summary">
-        <div className="modeling-plan-brief"><ApartmentOutlined /><div><strong>{datasetName ?? '未指定数据'}</strong><span>{numeric ? '回归' : '分类'} · {completeRows} 条记录 · {featureCount + derived} 个输入</span></div></div>
-        {fixedCounts ? <ModelingSplitBar development={fixedCounts.development} test={fixedCounts.test} />
-          : <ModelingSplitBar development={formal ? 100 - testPercent : 100} test={formal ? testPercent : 0} planned />}
-        {formal && !fixedCounts && <small className="modeling-chart-note">计划比例 · 实际行数受分组约束</small>}
-        <dl>
-          <div><dt>划分</dt><dd>{splitLabels[splitRule]}{fixedCounts ? ` · 留出 ${fixedCounts.test} 条` : formal ? ` · 计划留出 ${testPercent}%` : ' · 探索评估'}</dd></div>
-          <div><dt>验证</dt><dd>{fixedCounts ? `沿用 ${fixedCounts.folds} 个验证折` : folds ? `${folds} 折交叉验证` : '自动折数，最多 5 折'}</dd></div>
-          <div><dt>特征工程</dt><dd>{derived ? `追加 ${derived} 项配方特征` : plan.featurePolicy === 'CORRELATION' ? '训练折内去除高度相关的数值 X' : '保留 X，按候选执行标准预处理'}</dd></div>
-          {plan.compareLongTail && <div><dt>长尾输入</dt><dd>按训练折识别 · 同预设比较 log1p</dd></div>}
-          <div><dt>最终拟合</dt><dd>{formal ? '仅开发集 · 独立测试评估选定模型' : '全部有效记录 · 交叉验证估计'}</dd></div>
-        </dl>
-      </Card>
+              onChange={value => patch({ [field.key]: field.key === 'maxCandidates' && value !== null
+                ? Math.max(value, minCandidates) : value ?? defaultTrainingPlan[field.key] })} /></label>)}
+          </div> }]} />
+        <p>{splitLabels[splitRule]} · {formal ? '仅开发集拟合' : '全部有效记录拟合'}</p>
+      </section>
     </div>
   </>
 }
@@ -263,10 +306,92 @@ export function ModelingDiagnosis({ run }: { run: ModelingWorkbenchRun }) {
   const scoreText = (value: unknown) => ['accuracy', 'macroF1'].includes(primary) && typeof value === 'number' && Number.isFinite(value)
     ? `${(value * 100).toFixed(1)}%` : display(value, ['mae', 'rmse'].includes(primary) ? run.yColumn.unit : undefined)
   const residualLimit = Math.abs(worst?.residual ?? 0)
+  const [report, setReport] = useState<{ purpose: string; result: DiagnosisResponse } | undefined>(() => {
+    try { return JSON.parse(sessionStorage.getItem('modeling-diagnosis:' + run.id) || 'null') ?? undefined }
+    catch { return }
+  })
+  const [purpose, setPurpose] = useState(report?.purpose ?? '')
+  const [generating, setGenerating] = useState(false)
+  async function generate() {
+    setGenerating(true)
+    let result: DiagnosisResponse
+    try { result = await modelingWorkbenchApi.diagnose(run.id, purpose) }
+    catch { result = { status: 'UNAVAILABLE' } }
+    setGenerating(false)
+    const next = { purpose, result }
+    setReport(next)
+    try { sessionStorage.setItem('modeling-diagnosis:' + run.id, JSON.stringify(next)) } catch { /* Report remains available on this page. */ }
+  }
+  const ai = report?.purpose === purpose && report.result.status === 'GENERATED' ? report.result : undefined
+  const folds = metrics.validationFolds
+  const validation = (metrics.splitRule === 'FIXED_FOLDS' ? '固定分组 ' : metrics.validationGrouping === 'ROWS' ? '' : '分组 ') +
+    (typeof folds === 'number' ? `${folds} 折 CV` : '交叉验证')
+  const target = run.yColumn
+  const numeric = target.kind === 'NUMERIC'
+  const scores = (source: Record<string, unknown>) => numeric
+    ? `R² ${typeof source.r2 === 'number' ? source.r2.toFixed(4) : '未提供'}，MAE ${display(source.mae, target.unit)}`
+    : `准确率 ${display(source.accuracy)}，对数损失 ${display(source.logLoss)}`
+  const cv = `${validation} · ${scores(metrics)}`
+  const holdout = formal ? `独立测试 ${scoredCount ?? testCount} 条评分 · ${scores(evaluated)}` : '未留出独立测试集'
+  const conflicts = Number(checks.conflictingInputGroupCount ?? 0)
+  const duplicates = Number(checks.duplicateInputGroupCount ?? 0)
+  const excluded = run.result?.excludedRowCount ?? checks.excludedRowCount
+  const cvBase = record(metrics.baselineMetrics)[primary]
+  const cvScore = metrics[primary]
+  const cvImproved = typeof cvScore === 'number' && typeof cvBase === 'number' ?
+    (maximize ? cvScore > cvBase : cvScore < cvBase) : undefined
+  const incomplete = formal && scoredCount != null && scoredCount < (testCount ?? 0)
+  const cautious = improved !== true || cvImproved !== true || !formal || incomplete
+  const risk = ai?.risk ?? (cautious ? '高' : '中')
+  const recommendation = ai?.summary ?? [
+    cautious ? '仅供探索。' : '可辅助筛选，需实验确认。',
+    `预测目标为「${target.name}」。${cv}。 ${holdout}。`,
+    !formal ? '选模与评分使用了同一批开发样本。' : incomplete ? '部分留出记录无法评分。'
+      : cvImproved === false ? '交叉验证主指标未超过基线。' : improved === false ? '独立测试主指标未超过基线。'
+      : cvImproved === undefined || improved === undefined ? '缺少可比较的基线证据。' : '两组主指标均优于基线。',
+    '当前结果只覆盖现有数据划分，未确认新批次能否满足研发要求。',
+  ].join('')
+  const domain = run.result?.applicabilityDomain
+  const minima = Array.isArray(domain?.minimum) ? domain.minimum : []
+  const maxima = Array.isArray(domain?.maximum) ? domain.maximum : []
+  const ranges = Array.isArray(domain?.features) ? domain.features.map((code, i) => {
+    const column = run.xColumns.find(c => c.code === code)
+    return { code: String(code), name: column?.name ?? String(code), min: display(minima[i], column?.unit), max: display(maxima[i], column?.unit) }
+  }) : []
+  const evidence = [
+    [formal ? '独立测试只代表当前划分' : '尚无独立测试支持', `开发集 ${run.result?.rowCount} 条，${validation}。 ${holdout}。`,
+      formal ? '保留本次结果作参照。依据留出表现修改方案后，下一版需另选新批次验收。' : '先按实际应用场景留出整批样品，再评估定版模型。'],
+    ['模型与基线的差距', `${evaluation}的${label} 为 ${scoreText(score)}，基线为 ${scoreText(reference)}。`, outcome],
+    ['重复输入和实测差异', checks.duplicateInputGroupCount == null ? '未记录重复组统计。' : `完整数据中 ${duplicates} 组重复输入，其中 ${conflicts} 组实测结果不同。`,
+      conflicts ? '相同输入无法区分批次差异。核对测量方法、加料顺序及工艺记录。' : '重复测量应按样品成组划分，避免相同配方跨折。'],
+    ['输入条件与泛化范围', `${run.xColumns.length} 项原始输入，包括 ${run.xColumns.slice(0, 4).map(c => c.name).join('、')}。`,
+      '单个输入在范围内仍可能组成未见过的配方，边界条件需单独复测。'],
+    ['选模与最终评估的口径', `${cv}。 ${holdout}。`, formal ? '交叉验证用于选模。独立测试只评价选定模型，两组分数应结合样本量解读。' : '交叉验证的折间差异需要通过更多独立组复核。'],
+    [numeric ? '目标单位和验收要求' : '分类定义和验收要求', [numeric ? target.unit ? `单位为 ${target.unit}。` : '目标未标明单位。' : '', purpose.trim() || '尚未填写研发用途与验收要求。'].join(''),
+      '需先确定可接受的误差和适用场景，再判断模型是否满足研发要求。'],
+  ]
+  const bounds = [
+    ['适用条件', `当前数据集为「${run.datasetName}」，目标为「${target.name}」。`, '限于测定方法和原料体系一致的条件，换仪器或换体系需重新核实。'],
+    ['样本覆盖', `已排除 ${excluded ?? '未知数量的'} 条记录。${incomplete ? `另有 ${Number(testCount) - Number(scoredCount)} 条独立测试记录未评分。` : ''}`,
+      '未覆盖的类别、未来时段和超出训练范围的输入均需独立实验。'],
+  ]
+  const actions = [
+    ...(ai ? [['P0', ai.action, ai.benefit, ai.verification]] : []),
+    ['P0', numeric ? '先明确目标测量定义和筛选验收规则' : '明确类别定义和误判成本',
+      '让实验结果和研发决策使用同一口径。', numeric ? '记录单位、仪器与测定条件，预先约定允许误差，用新批次统计达标比例。' : '用独立样品统计各类别的误判和漏判。'],
+    ...(conflicts ? [['P0', `核查 ${conflicts} 组相同输入下的实测差异`, '区分测量波动和缺失的工艺信息。', '按样品对照工艺记录并平行复测，比较组内误差与允许误差。']] : []),
+    ...(worst ? [['P1', `优先复测 ${worst.label}`, `定位最大绝对残差 ${display(Math.abs(worst.residual), target.unit)} 的来源。`, '按原条件独立重复制样，比较复测均值、波动范围与模型预测。']] : []),
+    ['P1', '用新批次复核泛化能力', '判断历史结果能否用于下一轮筛选。', `先锁定模型，按批次记录新实测值，用相同的${label}对比模型与基线。`],
+  ]
+  const heading = `${ai ? 'AI ' : ''}风险提示 · ${risk}风险（需人工复核）`
+  const sequence = '先处理 P0，再安排 P1。将新实验结果与本次模型版本一起记录。'
   function downloadReport() {
     const content = [
       '# 模型诊断与优化建议报告', '', `训练运行 ${run.id}`, '', ...facts.map(fact => `- ${fact}`), '',
-      '## 诊断与复核建议', '', ...findings.map(finding => `- ${finding}`),
+      '## ' + heading, recommendation, ai ? '' : '按评估规则生成', '', '## 结果怎么理解',
+      ...evidence.map(item => '- ' + item.join(' · ')), '', '## 适用范围与限制', ...bounds.map(item => '- ' + item.join(' · ')),
+      '', '## 下一轮研发行动', ...actions.map(item => '- ' + item.join(' · ')), '', sequence,
+      '', '## 技术明细', ...findings.slice(1).map(finding => `- ${finding}`), ...ranges.map(r => `- ${r.name} · ${r.min} 至 ${r.max}`),
     ].join('\n')
     const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }))
     const link = document.createElement('a')
@@ -277,10 +402,38 @@ export function ModelingDiagnosis({ run }: { run: ModelingWorkbenchRun }) {
   }
   return <>
     <div className="workbench-panel-heading">
-      <div><Typography.Title level={3}>模型诊断与优化建议报告</Typography.Title><Typography.Paragraph>按当前训练运行的验证结果生成。</Typography.Paragraph></div>
-      <Button icon={<DownloadOutlined />} onClick={downloadReport}>下载报告</Button>
+      <div><Typography.Title level={3}>模型诊断与优化建议报告</Typography.Title></div>
+      <Space wrap><Button icon={<DownloadOutlined />} onClick={downloadReport}>下载报告</Button>
+        <Button type="primary" icon={<ReloadOutlined />} loading={generating} onClick={() => void generate()}>{report ? '重新生成' : '生成 AI 解读'}</Button></Space>
     </div>
-    <Alert showIcon type={improved === true ? 'success' : 'info'} message={outcome} />
+    <Collapse ghost className="modeling-stage-details" items={[{ key: 'purpose', label: '研发用途与验收要求（可选）',
+      children: <Input.TextArea aria-label="研发用途与验收要求" placeholder="填写预测场景、测定单位和可接受误差" rows={2} maxLength={500}
+        showCount disabled={generating} value={purpose} onChange={e => setPurpose(e.target.value)} /> }]} />
+    <dl className="wb-facts">
+      <div><dt>建模样本</dt><dd>{run.result?.rowCount} 条</dd></div>
+      <div><dt>输入特征</dt><dd>{run.xColumns.length} 项{record(metrics.recipeFeatures).count ? ` + ${record(metrics.recipeFeatures).count} 项派生` : ''}</dd></div>
+      <div><dt>验证方式</dt><dd>{validation}</dd></div>
+      <div><dt>质量检查</dt><dd>{checks.duplicateInputGroupCount == null ? '未记录' : duplicates || Number(excluded) ? '有警告' : '通过'}</dd></div>
+      <div><dt>探索分析</dt><dd>{metrics.explorationRequested ? '已完成' : associations.length ? '单变量分析' : '未记录'}</dd></div>
+    </dl>
+    <Alert showIcon type={risk === '高' ? 'error' : risk === '中' ? 'warning' : 'info'} message={heading}
+      description={<><strong>当前研发使用建议　</strong>{recommendation}
+        {!ai && <div className="wb-origin">{report?.result.status === 'DISABLED' ? '研发解读模型未启用，' :
+          report?.result.status === 'UNAVAILABLE' ? 'AI 解读暂不可用，' : ''}风险与建议依据本次评估规则生成。</div>}</>} />
+    <div className="wb-report">
+      <h4>结果怎么理解 <small>{evidence.length} 项证据与研发含义</small></h4>
+      {evidence.map(([title, fact, meaning], i) => <article key={title}>
+        <b>{i + 1}</b><div><h5>{title}</h5><p><span>依据</span>{fact}</p><p><span>研发含义</span>{meaning}</p></div>
+      </article>)}
+      <h4>适用范围与限制</h4>
+      {bounds.map(([title, fact, limit], i) => <article key={title}>
+        <b>{i + 1}</b><div><h5>{title}</h5><p><span>依据</span>{fact}</p><p><span>使用边界</span>{limit}</p></div>
+      </article>)}
+    </div>
+    <Collapse items={[{ key: 'technical', label: '技术指标与训练范围', children: <>
+      {ranges.length > 0 && <Table size="small" dataSource={ranges} rowKey="code" pagination={{ pageSize: 6, hideOnSinglePage: true, showSizeChanger: false }}
+        columns={[{ title: '特征', dataIndex: 'name' }, { title: '训练最小值', dataIndex: 'min' }, { title: '训练最大值', dataIndex: 'max' }]} />}
+      {dropped.length > 0 && <Typography.Paragraph>最终模型去除了相关特征 {dropped.join('、')}。</Typography.Paragraph>}
     <div className="evaluation-context modeling-stage-context-tags">
       <span>预测目标 <strong>{run.yColumn.name}</strong></span>
       <span>{evaluation}</span>
@@ -344,10 +497,6 @@ export function ModelingDiagnosis({ run }: { run: ModelingWorkbenchRun }) {
         }]} />
       </section>}
     </div>}
-    <Card size="small" className="workbench-metric-card modeling-diagnosis-actions" title={<span><ThunderboltOutlined /> 优化与复核建议</span>}>
-      {findings.length > 1 ? <ul>{findings.slice(1).map(item => <li key={item}>{item}</li>)}</ul>
-        : <Typography.Text>登记前核对实测容差和模型的适用条件。</Typography.Text>}
-      {dropped.length > 0 && <Typography.Paragraph>最终模型去除了相关特征 {dropped.join('、')}。</Typography.Paragraph>}
       {failed > 0 && <Collapse className="modeling-stage-details" ghost items={[{
         key: 'failed', label: `失败候选明细（${failed} 个）`,
         children: <Table size="small" rowKey={row => String(row.candidateId)} dataSource={failedCandidates}
@@ -355,6 +504,13 @@ export function ModelingDiagnosis({ run }: { run: ModelingWorkbenchRun }) {
             { title: '候选', dataIndex: 'candidateId' }, { title: '算法', dataIndex: 'algorithm' }, { title: '执行错误', dataIndex: 'errorType' },
           ]} />,
       }]} />}
-    </Card>
+    </> }]} />
+    <div className="wb-report">
+      <h4>下一轮研发行动 <small>按优先级安排实验、数据检查和模型验证</small></h4>
+      {actions.map(([level, title, gain, verify], i) => <article key={i}><b data-priority={level}>{level}</b>
+        <div><h5>{title}</h5><p><span>预期收益</span>{gain}</p><p><span>验证方法</span>{verify}</p></div>
+      </article>)}
+      <h4>建议执行顺序</h4><p>{sequence}</p>
+    </div>
   </>
 }

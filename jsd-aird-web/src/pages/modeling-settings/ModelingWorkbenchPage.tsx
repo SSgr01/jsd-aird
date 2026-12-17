@@ -1,5 +1,5 @@
 import { XYColumnPicker, SelectedDataIssues } from '@/components/ai-rnd/XYColumnPicker'
-import { ArrowLeftOutlined, BranchesOutlined, CheckCircleFilled, ExperimentOutlined, PieChartOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, BranchesOutlined, ExperimentOutlined, LoadingOutlined, PieChartOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Card, Checkbox, Empty, Input, InputNumber, Radio, Select, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -7,23 +7,22 @@ import type { Key } from 'react'
 import { generateUUID } from '@/utils/uuid'
 import { formatAnalysisNumber } from '@/utils/format-analysis-number'
 
-import { modelingWorkbenchApi, type AutomaticTrainingPlan, type EvaluationSettings, type ModelingWorkbenchRun } from '@/services/ai-rnd/modeling-workbench-api'
+import { modelingWorkbenchApi, type AutomaticTrainingPlan, type EvaluationSettings, type WorkbenchExploration, type ModelingWorkbenchRun } from '@/services/ai-rnd/modeling-workbench-api'
 import type { HistoryDataset, HistoryDatasetOption, HistoryDatasetRow } from '@/services/ai-rnd/optimization-api'
 import { HttpError } from '@/services/http/errors'
 import { useAuthStore } from '@/stores/auth-store'
-import { TrainingEvaluation } from '@/components/ai-rnd/TrainingEvaluation'
+import { ValidationResults } from './ValidationResults'
 import { WorkbenchDataChecks } from '@/components/ai-rnd/WorkbenchDataChecks'
 import { checkWorkbenchData, checkedValue } from '@/services/ai-rnd/workbench-data-checks'
 import { mergeHistoryDatasets, selectedRowIdsByDataset } from '@/services/ai-rnd/history-dataset-utils'
 import { ResearchSourceEntry } from '@/components/ai-rnd/ResearchSourceEntry'
-import { WorkbenchRunProgress } from '@/components/ai-rnd/WorkbenchRunProgress'
 import { WorkbenchSteps } from '@/components/ai-rnd/WorkbenchSteps'
 import { workbenchFailureMessage, workbenchRegistrationMessage, workbenchRequestMessage } from './modeling-workbench-feedback'
 import { TestMetricCatalogManager } from './TestMetricCatalogManager'
 import { ModelingExperimentSelector } from './ModelingExperimentSelector'
-import { AutomaticModelingPlan, LongTailComparison, ModelingDiagnosis, defaultTrainingPlan } from './AutomaticModelingStages'
-import { ModelingDataProfile, ModelingResultGraphics, ModelingSplitBar } from './ModelingVisuals'
-import { nickelInputs, RecipeTemplateCard } from './RecipeTemplateCard'
+import { AutomaticModelingPlan, LongTailComparison, ModelingDiagnosis, configurationError, defaultTrainingPlan } from './AutomaticModelingStages'
+import { ModelingExploration } from './ModelingExploration'
+import { ModelingSplitBar } from './ModelingVisuals'
 import './modeling-workbench.css'
 
 const { Paragraph, Text, Title } = Typography
@@ -49,7 +48,7 @@ const algorithmLabels: Record<string, string> = {
   LOGISTIC_REGRESSION: '逻辑回归 Logistic Regression',
 }
 type EvaluationProtocol = 'CROSS_VALIDATION' | 'GROUP_HOLDOUT'
-type SnapshotReview = { snapshotKey: string; qualityConfirmed?: boolean; analysisKey?: string }
+type SnapshotReview = { snapshotKey: string; qualityConfirmed?: boolean; analysisKey?: string; explored?: boolean }
 type SavedDraft = { selectedExperimentIdsByDataset?: Record<string, string[]>; datasetId?: string; datasetIds?: string[]; selectedRowIdsByDataset?: Record<string, string[]>; xColumns?: string[]; yColumn?: string; runId?: string; activeStep?: number; pairedSamples?: boolean; normalizeMaterialAmounts?: boolean; evaluationProtocol?: EvaluationProtocol; evaluationSettings?: EvaluationSettings; trainingPlan?: AutomaticTrainingPlan; review?: SnapshotReview }
 type PendingTraining = { key: string; request: Parameters<typeof modelingWorkbenchApi.train>[0]; runId?: string }
 
@@ -242,7 +241,9 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
           setYColumn(saved.yColumn ?? '')
           setEvaluationProtocol(saved.evaluationProtocol === 'GROUP_HOLDOUT' ? 'GROUP_HOLDOUT' : 'CROSS_VALIDATION')
           setEvaluationSettings(saved.evaluationSettings ?? {})
-          setTrainingPlan(saved.trainingPlan ?? defaultTrainingPlan)
+          const plan = saved.trainingPlan ?? defaultTrainingPlan
+          // Older drafts stored the preset identifier instead of explicit calculations.
+          setTrainingPlan(typeof plan.recipeTemplate === 'string' ? { ...plan, recipeTemplate: undefined } : plan)
           setSnapshotReview(saved.review)
           setPairedSamples(saved.pairedSamples ?? false)
           setNormalizeMaterialAmounts(saved.normalizeMaterialAmounts ?? true)
@@ -290,6 +291,8 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
           const draft = restoredDraft.current
           const sameDraft = draft?.runId === current.id && draft.datasetIds?.length === ids.length
             && ids.every((id, index) => id === draft.datasetIds?.[index])
+          if (sameDraft && !userNavigated.current && current.status === 'SUCCEEDED'
+            && (draft.activeStep === 3 || draft.activeStep === 6)) setActiveStep(draft.activeStep)
           if (!sameDraft) {
             setSelectedRowIds(current.selectedRowIdsByDataset ?? {})
             setXColumns(current.xColumns.map(column => column.code)); setYColumn(current.yColumn.code)
@@ -368,9 +371,6 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
   const completeRows = dataChecks?.usableRowCount ?? 0
   const allXConstant = Boolean(dataChecks && dataChecks.fields.filter(field => field.role === 'X').every(field => field.distinctCount < 2))
   const yConstant = Boolean(dataChecks && (dataChecks.fields.find(field => field.role === 'Y')?.distinctCount ?? 0) < 2)
-  const currentMetrics = run?.result?.metrics ?? {}
-  const selectedAlgorithm = typeof currentMetrics.selectedAlgorithm === 'string' ? currentMetrics.selectedAlgorithm : ''
-  const hasTest = currentMetrics.evaluationProtocol === 'GROUP_HOLDOUT'
   const minimumRows = evaluationProtocol === 'GROUP_HOLDOUT' ? 8 : 6
   const splitRule = evaluationSettings.splitRule ?? 'RELATED_RECORDS'
   const fixedSplit = splitRule === 'FIXED_FOLDS'
@@ -408,17 +408,9 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
     return { counts: { development, test, folds: folds.size }, sizes: Array.from({ length: folds.size }, (_, index) => folds.get(index)!) }
   }, [fixedSplit, selectedDatasetView, xColumns, yColumn, evaluationSettings.foldField, evaluationSettings.groupField])
   const splitInvalid = needsGroupField || fixedSplit && !fixedSummary?.counts
-  const analysisChecks = useMemo(() => {
-    if (!fixedSplit || !selectedDatasetView || !evaluationSettings.foldField) return dataChecks
-    const column = evaluationSettings.foldField
-    const developmentRows = selectedDatasetView.rows.filter(row => Number(row.values[column]) >= 0)
-    return checkWorkbenchData({ ...selectedDatasetView, rows: developmentRows }, xColumns, yColumn)
-  }, [dataChecks, fixedSplit, selectedDatasetView, evaluationSettings.foldField, xColumns, yColumn])
   const patchEvaluation = (patch: EvaluationSettings) => setEvaluationSettings(current => ({ ...current, ...patch }))
-  const nickelColumns = nickelInputs.map(name => dataset?.columns.find(column => column.kind === 'NUMERIC' && column.name === name)?.code)
-  const canSelectNickel = nickelColumns.every((code): code is string => Boolean(code) && code !== yColumn)
-  const canUseNickel = canSelectNickel && nickelColumns.every(code => xColumns.includes(code) && xColumns.length === nickelColumns.length)
-  const templateBlocked = trainingPlan.recipeTemplate === 'NICKEL_PASTE_V1' && !canUseNickel
+  const missingOutput = trainingPlan.recipeTemplate?.outputs.length === 0
+  const templateBlocked = missingOutput
     || Boolean(trainingPlan.recipeTemplate && xColumns.some(code => dataset?.columns.find(column => column.code === code)?.kind !== 'NUMERIC'))
   const applyRecipe = (recipeTemplate: AutomaticTrainingPlan['recipeTemplate']) => setTrainingPlan(current => ({
     ...current, recipeTemplate, ...(recipeTemplate ? { featurePolicy: 'KEEP', compareLongTail: false } as const : {}),
@@ -449,12 +441,15 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
     || trainingPlan.invalidRows === 'BLOCK' && Boolean(dataChecks?.excludedRowCount)
   const snapshotChecked = snapshotReview?.snapshotKey === snapshotKey
   const qualityConfirmed = snapshotChecked && snapshotReview?.qualityConfirmed === true && !qualityBlocked
-  const analysisKey = trainingPlan.recipeTemplate
+  const analysisKey = (trainingPlan.compareRobust || trainingPlan.mrmrCount
+    ? JSON.stringify([!!trainingPlan.compareRobust, trainingPlan.mrmrCount]) : '') + (trainingPlan.recipeTemplate
     ? JSON.stringify([trainingPlan.featurePolicy, trainingPlan.recipeTemplate])
-    : `${trainingPlan.featurePolicy}:${Boolean(trainingPlan.compareLongTail)}`
+    : `${trainingPlan.featurePolicy}:${Boolean(trainingPlan.compareLongTail)}`)
   const analysisConfirmed = qualityConfirmed && !templateBlocked && snapshotReview?.analysisKey === analysisKey
   const numericTarget = dataset?.columns.find(column => column.code === yColumn)?.kind === 'NUMERIC'
   const completedRun = run?.status === 'SUCCEEDED'
+  const showProgress = Boolean(runId) && (!run ? !runLoadError : run.status === 'QUEUED' || run.status === 'RUNNING')
+  const progress = run?.status === 'RUNNING' && run.progress ? run.progress : undefined
   const canReviewRun = completedRun && hasVariables
   const completedRunView = activeStep >= resultStep && canReviewRun
   const steps = stepTitles.map((label, key) => ({
@@ -499,9 +494,44 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
     return () => { cancelled = true; if (timer) clearTimeout(timer) }
   }, [operationKey, pendingTraining?.key, pendingTraining?.runId])
 
+  const makeRequest = useCallback((dataset: HistoryDataset) => ({
+    datasetIds: selectedDatasetIds,
+    selectedExperimentIdsByDataset: dataset.sourceType === 'RESEARCH_TABLE' ? undefined : dataset.pairedSamples
+      ? Object.fromEntries(selectedDatasetIds.map(id => [id, selectedExperimentIds[id] ?? []]))
+      : Object.fromEntries(selectedDatasetIds.map(id => [id, [...new Set(dataset.rows.filter(row => (row.sourceDatasetId ?? dataset.id) === id).map(row => row.sourceExperimentId).filter((value): value is string => Boolean(value)))]])),
+    ...(dataset.pairedSamples ? { pairedSamples: true, normalizeMaterialAmounts } : {}),
+    selectedRowIdsByDataset: selectedIdsByDataset,
+    xColumns,
+    yColumn,
+    ...(evaluationProtocol === 'GROUP_HOLDOUT' ? { evaluationProtocol } : {}),
+    ...(Object.values(evaluationSettings).some(value => value != null) ? { evaluationSettings } : {}),
+  }), [selectedDatasetIds, selectedExperimentIds, normalizeMaterialAmounts, selectedIdsByDataset, xColumns, yColumn, evaluationProtocol, evaluationSettings])
+
+  const [splitPreview, setSplitPreview] = useState<{ key: string; data: WorkbenchExploration }>()
+  const preview = splitPreview?.key === snapshotKey ? splitPreview.data : undefined
+  const planError = preview && configurationError(trainingPlan, preview, xColumns.length, numericTarget)
+  const rememberSplit = useCallback((data: WorkbenchExploration) => {
+    setSplitPreview({ key: snapshotKey, data })
+  }, [snapshotKey])
+  const [previewError, setPreviewError] = useState('')
+  useEffect(() => {
+    setPreviewError('')
+    if (activeStep !== 4 || !analysisConfirmed || preview || !dataset) return
+    const controller = new AbortController()
+    void modelingWorkbenchApi.explore(makeRequest(dataset), true, controller.signal)
+      .then(result => { if (!controller.signal.aborted) rememberSplit(result) })
+      .catch(error => { if (!controller.signal.aborted) setPreviewError(workbenchRequestMessage(error)) })
+    return () => controller.abort()
+  }, [activeStep, analysisConfirmed, dataset, preview, rememberSplit, makeRequest])
+
+  const markExplored = useCallback(() => {
+    setSnapshotReview(current => current?.snapshotKey === snapshotKey && !current.explored ? { ...current, explored: true } : current)
+  }, [snapshotKey])
+
   const startTraining = () => {
     if (submitting || trainingActive) return
     if (!analysisConfirmed) { setActiveStep(qualityConfirmed ? 3 : 2); return }
+    if (!preview || planError) { setActiveStep(4); return }
     if (!selectedDatasetIds.length || !dataset) { message.warning('先选择实验数据表。'); return }
     if (!selectedRows.length) { message.warning('请至少勾选一条实验记录。'); return }
     if (!yColumn || !xColumns.length) { message.warning('请分别选择要预测的 Y 和作为输入的 X 列。'); return }
@@ -515,19 +545,7 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
     userNavigated.current = false
     try {
       const key = generateUUID()
-      const request = {
-        datasetIds: selectedDatasetIds,
-        selectedExperimentIdsByDataset: dataset.sourceType === 'RESEARCH_TABLE' ? undefined : dataset.pairedSamples
-          ? Object.fromEntries(selectedDatasetIds.map(id => [id, selectedExperimentIds[id] ?? []]))
-          : Object.fromEntries(selectedDatasetIds.map(id => [id, [...new Set(dataset.rows.filter(row => (row.sourceDatasetId ?? dataset.id) === id).map(row => row.sourceExperimentId).filter((value): value is string => Boolean(value)))]])),
-        ...(dataset.pairedSamples ? { pairedSamples: true, normalizeMaterialAmounts } : {}),
-        selectedRowIdsByDataset: selectedIdsByDataset,
-        xColumns,
-        yColumn,
-        ...(evaluationProtocol === 'GROUP_HOLDOUT' ? { evaluationProtocol } : {}),
-        ...(Object.values(evaluationSettings).some(value => value != null) ? { evaluationSettings } : {}),
-        trainingPlan,
-      }
+      const request = { ...makeRequest(dataset), trainingPlan }
       const pending = { key, request }
       window.localStorage.setItem(operationKey, JSON.stringify(pending))
       setPendingTraining(pending); setSubmitting(true)
@@ -554,11 +572,9 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
   return <main className="modeling-workbench-page">
     <div className="modeling-stage-header" ref={stageHeader}>
       <div className="modeling-stage-context">
-        <div><div className="modeling-stage-kicker"><ExperimentOutlined /> 自动建模</div>
-          <strong>{(activeStep >= resultStep ? run?.datasetName : dataset?.name) ?? '新建建模任务'}</strong></div>
-        <span className="modeling-stage-position">第 <b>{activeStep + 1}</b> / {stepTitles.length} 阶段</span>
+        <div><strong>{(activeStep >= resultStep ? run?.datasetName : dataset?.name) ?? '新建建模任务'}</strong></div>
       </div>
-      <WorkbenchSteps label="建模阶段导航" current={activeStep} onChange={navigateToStep} steps={steps} />
+      <WorkbenchSteps numbered label="建模阶段导航" current={activeStep} onChange={navigateToStep} steps={steps} />
     </div>
 
     {loadError && <Alert className="modeling-workbench-error" type="error" showIcon message={loadError} closable onClose={() => setLoadError('')} />}
@@ -615,10 +631,6 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
       <div className="workbench-panel-heading">
         <div><Title level={3}>选择输入 X 和预测结果 Y</Title><Paragraph>同一列不能同时作为 X 和 Y。</Paragraph></div>
         <Space wrap>{dataset && <Tag>{dataset.name} · 已选 {selectedRows.length}/{dataset.rows.length} 条</Tag>}
-          {canSelectNickel && <Button disabled={trainingActive} onClick={() => {
-            setXColumns(nickelColumns)
-            applyRecipe('NICKEL_PASTE_V1')
-          }}>选用镍浆 26 项投料</Button>}
           <TestMetricCatalogManager canManage={canManageCatalog} /></Space>
       </div>
       {!dataset ? <Empty description="实验数据没有加载，请返回重新选择。"><Button onClick={() => navigateToStep(0)}>返回选择数据</Button></Empty> : <>
@@ -736,33 +748,15 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
 
     {activeStep === 3 && <section className="modeling-workbench-panel">
       <div className="workbench-panel-heading">
-        <div><Title level={3}>数据探索与特征工程</Title><Paragraph>先核对所选记录与字段的覆盖情况，再选择训练折内的特征处理方案。</Paragraph></div>
+        <div><Title level={3}>数据探索与特征工程</Title></div>
       </div>
       {!qualityConfirmed && <Alert showIcon type="info" message="确认当前数据质量后可修改特征方案。"
         action={<Button size="small" onClick={() => navigateToStep(hasVariables ? 2 : 1)}>{hasVariables ? '去确认数据质量' : '去选择样本与变量'}</Button>} />}
-      <div className="evaluation-context modeling-stage-context-tags">
-        <span>预测目标 <strong>{dataset?.columns.find(column => column.code === yColumn)?.name ?? '未选择'}</strong></span>
-        <span>{evaluationProtocol === 'GROUP_HOLDOUT' ? '分组独立测试' : '探索性交叉验证'}</span>
-      </div>
-      {analysisChecks && dataset && <ModelingDataProfile checks={analysisChecks} columns={dataset.columns} />}
-      <RecipeTemplateCard value={trainingPlan.recipeTemplate} canUseNickel={canUseNickel}
-        disabled={!qualityConfirmed || trainingActive} onChange={applyRecipe} />
-      {templateBlocked && <Alert type="warning" showIcon message="请核对配方模板所需的数值 X。" />}
-      <Radio.Group aria-label="特征工程方案" className="modeling-analysis-options" disabled={!qualityConfirmed || trainingActive || Boolean(trainingPlan.recipeTemplate)}
-        value={trainingPlan.featurePolicy} onChange={event => setTrainingPlan(current => ({ ...current, featurePolicy: event.target.value }))}>
-        <Radio value="KEEP"><strong>保留当前 X</strong><Text type="secondary">按候选算法执行默认编码和预处理。</Text></Radio>
-        <Radio value="CORRELATION"><strong>自动去除高度相关的数值特征</strong><Text type="secondary">在各训练折内去冗余，相关系数绝对值达到 0.98 时保留先选中的特征。验证折沿用处理结果。</Text></Radio>
-      </Radio.Group>
-      <Card size="small" className="workbench-metric-card" title="长尾输入变换">
-        <Checkbox checked={Boolean(trainingPlan.compareLongTail)} disabled={!qualityConfirmed || trainingActive || Boolean(trainingPlan.recipeTemplate)}
-          onChange={event => setTrainingPlan(current => ({
-            ...current, compareLongTail: event.target.checked,
-            maxCandidates: event.target.checked && current.maxCandidates === 1 ? 2 : current.maxCandidates,
-          }))}>
-          自动识别长尾 X，并比较原始输入与 log1p
-        </Checkbox>
-        <Paragraph type="secondary" className="modeling-long-tail-note">每个训练折检查非负数值 X。训练折至少 12 条、字段至少 10 个不同值且偏度 ≥ 1.5 时，生成 ln(1 + X) 候选。两种输入使用相同算法、参数和验证折评分。</Paragraph>
-      </Card>
+      {dataset && hasVariables && <ModelingExploration key={snapshotKey} dataset={dataset} request={makeRequest(dataset)}
+        plan={trainingPlan} disabled={!qualityConfirmed || trainingActive}
+        explored={snapshotChecked && !!snapshotReview?.explored} onExplored={markExplored} onPreview={rememberSplit} applyRecipe={applyRecipe}
+        onChange={patch => setTrainingPlan(current => ({ ...current, ...patch }))} />}
+      {templateBlocked && <Alert type="warning" showIcon message={missingOutput ? '至少选择一项计算作为模型输入。' : '请核对配方特征所需的数值 X。'} />}
       <footer className="workbench-step-footer"><Button onClick={() => navigateToStep(2)}>返回数据检查</Button>
         <Button type="primary" disabled={!qualityConfirmed || trainingActive || templateBlocked} onClick={() => {
           setSnapshotReview(current => current?.snapshotKey === snapshotKey ? { ...current, analysisKey } : current)
@@ -772,7 +766,8 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
     </section>}
 
     {activeStep === 4 && <section className="modeling-workbench-panel">
-      <AutomaticModelingPlan plan={trainingPlan} onChange={setTrainingPlan} numeric={numericTarget} disabled={!analysisConfirmed || trainingActive}
+      {previewError && <Alert type="error" showIcon message={previewError} action={<Button onClick={() => navigateToStep(3)}>返回数据分析</Button>} />}
+      <AutomaticModelingPlan preview={preview} plan={trainingPlan} onChange={setTrainingPlan} numeric={numericTarget} disabled={!analysisConfirmed || trainingActive || !preview}
         datasetName={dataset?.name} completeRows={completeRows} featureCount={xColumns.length}
         formal={evaluationProtocol === 'GROUP_HOLDOUT'} splitRule={splitRule} testPercent={evaluationSettings.testPercent ?? 20}
         folds={evaluationSettings.cvFolds} fixedCounts={fixedSummary?.counts} />
@@ -782,42 +777,44 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
           {qualityConfirmed ? '去确认特征方案' : hasVariables ? '去确认数据质量' : '去选择样本与变量'}
         </Button>} />}
       <footer className="workbench-step-footer"><Button onClick={() => navigateToStep(3)}>返回数据分析</Button>
-        {canTrain && <Button type="primary" icon={<ExperimentOutlined />} loading={submitting} disabled={!analysisConfirmed || trainingActive || trainingPlan.algorithms?.length === 0}
+        {canTrain && <Button type="primary" icon={<ExperimentOutlined />} loading={submitting} disabled={!analysisConfirmed || trainingActive || !preview || !!planError}
           onClick={startTraining}>{trainingActive ? '训练中' : '开始训练'}</Button>}
       </footer>
     </section>}
 
-    {activeStep === resultStep && <section className="modeling-workbench-panel">
-      <div className="workbench-panel-heading">
-        <div><Title level={3}>验证结果</Title></div>
-        <Button icon={<ReloadOutlined />} onClick={() => { if (runId) void modelingWorkbenchApi.run(runId).then(current => { setRun(current); setRunLoadError('') }).catch(error => setRunLoadError(workbenchRequestMessage(error))) }}>刷新结果</Button>
-      </div>
+    {activeStep === resultStep && <section className={completedRun ? undefined : showProgress ? 'wb-training-strip' : 'modeling-workbench-panel'}>
+      {(!completedRun || runLoadError) && <div className="workbench-panel-heading">
+        {showProgress ? <div className="wb-training-status" role="status">
+          <LoadingOutlined />
+          <strong>{!run ? '正在读取任务' : run.status === 'QUEUED' ? '等待训练' : '正在训练'}</strong>
+          <span>{run?.yColumn.name}</span>
+        </div> : <div><Title level={3}>验证结果</Title></div>}
+        {progress !== undefined && <div className="wb-training-meter">
+          <progress aria-label="训练进度" value={progress} max={100} />
+          <strong>{progress}%</strong>
+        </div>}
+        <Button type={showProgress ? 'text' : 'default'} icon={<ReloadOutlined />} onClick={() => { if (runId) void modelingWorkbenchApi.run(runId).then(current => { setRun(current); setRunLoadError('') }).catch(error => setRunLoadError(workbenchRequestMessage(error))) }}>刷新结果</Button>
+      </div>}
       {runLoadError && run && <Alert type="error" showIcon message={runLoadError} />}
       {!runId ? <Empty description="还没有训练任务"><Button type="primary" onClick={() => setActiveStep(dataset ? 1 : 0)}>返回选择</Button></Empty>
         : runLoadError && !run ? <div className="workbench-result-error"><Alert type="error" showIcon message="训练记录暂时无法读取" description={runLoadError} /><Button onClick={() => setActiveStep(0)}>返回选择数据</Button></div>
-        : !run || run.status === 'QUEUED' || run.status === 'RUNNING' ? <WorkbenchRunProgress percent={run?.progress ?? 5}
-          title={run?.status === 'RUNNING' ? '正在训练并检查模型表现' : '训练任务已提交'}
-          description="进度和结果会自动保存。" /> : run.status === 'FAILED' || run.status === 'CANCELLED' ? <div className="workbench-result-error">
+        : !run || showProgress ? null : run.status === 'FAILED' || run.status === 'CANCELLED' ? <div className="workbench-result-error">
           <Alert type="error" showIcon message={run.status === 'CANCELLED' ? '训练已取消' : '训练没有完成'} description={run.status === 'CANCELLED' ? undefined : workbenchFailureMessage(run.error)} />
           <Space><Button onClick={() => setActiveStep(1)}>调整 X/Y</Button>{canTrain && <Button type="primary" onClick={() => void startTraining()}>重新训练</Button>}</Space>
         </div> : <>
-          <div className="workbench-result-banner"><CheckCircleFilled /><div><strong>训练完成</strong><span>使用 {run.result?.rowCount ?? run.rowCount} 条完整实验记录 · {algorithmLabels[selectedAlgorithm] ?? (selectedAlgorithm || '模型方法')}</span></div><Tag color="success">已保存</Tag></div>
-          <ModelingResultGraphics run={run} />
-          <div className="modeling-result-features"><b>输入 X</b><span>{run.xColumns.map(column => column.name).join('、')}</span></div>
-          <LongTailComparison run={run} algorithmLabels={algorithmLabels} />
-          <Card className="workbench-metric-card" title="模型评估" extra={<Tag>{hasTest ? '含独立测试' : '探索性验证'}</Tag>}>
-            <TrainingEvaluation metrics={currentMetrics} numeric={run.yColumn.kind === 'NUMERIC'} unit={run.yColumn.unit} />
-          </Card>
           {registrationError && <Alert type="error" showIcon message={registrationError} />}
-          <footer className="workbench-step-footer"><Button onClick={() => setActiveStep(1)}>返回调整 X/Y</Button><Space>
-            <Button onClick={clearRun}>开始另一项建模</Button><Button onClick={() => navigateToStep(6)}>查看诊断报告</Button>
-            {run.registration ? <><Tag color="success">已注册 · 第 {run.registration.version} 版</Tag>{onGoPredict && <Button type="primary" onClick={() => onGoPredict(run.registration!.targetId)}>去预测</Button>}{onOpenModel && <Button onClick={() => onOpenModel(run.registration!.targetId, run.registration!.modelVersionId)}>查看模型</Button>}</> : canRegister && <Button type="primary" loading={registering} onClick={() => void registerModel()}>注册模型</Button>}
-          </Space></footer>
+          <ValidationResults key={run.id} run={run} onAdjust={() => navigateToStep(4)}
+            onDiagnose={() => navigateToStep(6)} onNew={clearRun}
+            actions={<>
+              {run.registration ? <><Tag color="success">已注册 · 第 {run.registration.version} 版</Tag>{onGoPredict && <Button type="primary" onClick={() => onGoPredict(run.registration!.targetId)}>去预测</Button>}{onOpenModel && <Button onClick={() => onOpenModel(run.registration!.targetId, run.registration!.modelVersionId)}>查看模型</Button>}</> : canRegister && <Button type="primary" loading={registering} onClick={() => void registerModel()}>注册模型</Button>}
+            </>}>
+            <LongTailComparison run={run} algorithmLabels={algorithmLabels} />
+          </ValidationResults>
         </>}
     </section>}
 
     {activeStep === 6 && run?.status === 'SUCCEEDED' && <section className="modeling-workbench-panel">
-      <ModelingDiagnosis run={run} />
+      <ModelingDiagnosis key={run.id} run={run} />
       <footer className="workbench-step-footer"><Button onClick={() => navigateToStep(resultStep)}>返回验证结果</Button></footer>
     </section>}
   </main>

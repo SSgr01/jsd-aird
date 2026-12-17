@@ -194,6 +194,7 @@ class CorrelationFilteredVectorizer(DictVectorizer):
     def fit(self, x, y=None):
         super().fit(x, y)
         self.dropped_features_ = []
+        self.redundant_with_ = {}
         numeric = [code for code in self.numeric_codes if code in self.vocabulary_]
         if len(numeric) < 2:
             return self
@@ -202,8 +203,10 @@ class CorrelationFilteredVectorizer(DictVectorizer):
         with np.errstate(invalid="ignore", divide="ignore"):
             correlations = np.abs(np.corrcoef(matrix, rowvar=False))
         for index, code in enumerate(numeric):
-            if any(correlations[index, keep] >= self.threshold for keep in selected):
+            match = next((keep for keep in selected if correlations[index, keep] >= self.threshold), None)
+            if match is not None:
                 self.dropped_features_.append(code)
+                self.redundant_with_[code] = numeric[match]
             else:
                 selected.append(index)
         keep = [name not in self.dropped_features_ for name in self.feature_names_]
@@ -215,7 +218,7 @@ class CorrelationFilteredVectorizer(DictVectorizer):
 
 
 class LongTailVectorizer(TransformerMixin, BaseEstimator):
-    """Fit log1p on sufficiently varied, nonnegative, right-skewed numeric inputs."""
+    """Fit log1p on sufficiently varied, nonnegative, skewed numeric inputs."""
 
     minimum_samples = 12
     minimum_distinct = 10
@@ -240,10 +243,10 @@ class LongTailVectorizer(TransformerMixin, BaseEstimator):
                     continue
                 scaled = values / values.max()
                 centered = scaled - scaled.mean()
-                spread = np.sqrt(np.mean(centered ** 2))
+                spread = np.std(centered, ddof=1)
                 if spread:
                     skew = float(np.mean((centered / spread) ** 3))
-                    if skew >= self.minimum_skew:
+                    if abs(skew) >= self.minimum_skew:
                         self.transformed_features_[code] = skew
         self.log_indices_ = [self.encoder_.vocabulary_[code] for code in self.transformed_features_]
         return self
@@ -338,7 +341,8 @@ def extra_trees_candidate(settings: dict, threads: int, dual: bool):
     params = dict(nEstimators=trees, maxDepth=depth, minSamplesLeaf=leaf, maxFeatures=features, seed=seed)
     if dual:
         params["logWeight"] = weight
-    return ("EXTRA_TREES", params, Pipeline([("vectorizer", DictVectorizer(sparse=False)),
+    # Preserve the X order for seeded feature sampling, including precomputed columns.
+    return ("EXTRA_TREES", params, Pipeline([("vectorizer", DictVectorizer(sparse=False, sort=False)),
         ("nonconstant", VarianceThreshold(1e-15)), ("scaler", StandardScaler()), ("estimator", estimator)]))
 
 

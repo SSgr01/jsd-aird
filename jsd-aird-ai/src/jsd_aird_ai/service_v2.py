@@ -31,7 +31,7 @@ from baybe.settings import Settings as BaybeSettings
 from baybe.surrogates import GaussianProcessSurrogate
 from baybe.targets import NumericalTarget
 
-from jsd_aird_ai.contracts_v2 import ApplicabilityV2, BinaryResultV2, CategoricalResultV2, ContinuousResultV2, DomainStatusV2, OrdinalResultV2, ScoreRequestV2, ScoreResponseV2, TargetBlockedV2, TargetFailedV2, TargetSuccessV2, ValueTypeV2, FormulaV2, FormulaComponentV2, RecommendRequestV2, RecommendResponseV2, RecommendedCandidateV2
+from jsd_aird_ai.contracts_v2 import ApplicabilityV2, ModelBindingV2, BinaryResultV2, CategoricalResultV2, ContinuousResultV2, DomainStatusV2, OrdinalResultV2, ScoreRequestV2, ScoreResponseV2, TargetBlockedV2, TargetFailedV2, TargetSuccessV2, ValueTypeV2, FormulaV2, FormulaComponentV2, RecommendRequestV2, RecommendResponseV2, RecommendedCandidateV2
 from jsd_aird_ai.errors import ErrorCode, FormulaModelError
 from jsd_aird_ai.settings import Settings
 from jsd_aird_ai.workbench_training import (
@@ -40,6 +40,9 @@ from jsd_aird_ai.workbench_training import (
     independent_evaluation, independent_split, numeric_associations, prepare_data, recipe_candidates, validation_groups,
 )
 from jsd_aird_ai.workbench_recipe import recipe_transform
+from sklearn.preprocessing import RobustScaler
+from jsd_aird_ai.workbench_exploration import explore_features
+from jsd_aird_ai.workbench_selection import MinimumRedundancySelector
 
 
 def _sha(data: bytes) -> str:
@@ -61,6 +64,12 @@ class FormulaModelV2Service:
 
     def train_workbench(self, request: dict[str, Any]) -> dict[str, Any]:
         """Train an exploratory model directly from selected table columns."""
+        return self._workbench(request, explore=False)
+
+    def explore_workbench(self, request: dict[str, Any]) -> dict[str, Any]:
+        return self._workbench(request, explore=True)
+
+    def _workbench(self, request: dict[str, Any], *, explore: bool) -> dict[str, Any]:
         request_id = str(request.get("requestId") or "")
         x_columns = request.get("xColumns")
         y_column = request.get("yColumn")
@@ -74,7 +83,7 @@ class FormulaModelV2Service:
         y_code = str(y_column.get("code") or "")
         if any(not code for code in x_codes) or len(set(x_codes)) != len(x_codes) or y_code in x_codes:
             raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "X/Y 列选择无效，请重新选择")
-        if not isinstance(output, str) or not output:
+        if not explore and (not isinstance(output, str) or not output):
             raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "模型文件保存地址无效")
 
         numeric_y = str(y_column.get("kind") or "").upper() == "NUMERIC"
@@ -102,7 +111,7 @@ class FormulaModelV2Service:
             raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "自动训练配置与当前目标类型不匹配")
         template = plan.get("recipeTemplate")
         if template is not None and (feature_policy != "KEEP" or compare_long_tail):
-            raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "启用配方模板时请选择保留原始输入")
+            raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "使用配方特征时请选择保留原始输入")
         recipe_features = recipe_transform(template, x_columns) if template is not None else None
         dual = target_transform == "DUAL_LOG"
         algorithms = plan.get("algorithms")
@@ -234,8 +243,20 @@ class FormulaModelV2Service:
                 raise FormulaModelError(ErrorCode.INSUFFICIENT_DATA, "当前 CV 划分出现空验证折或训练折未覆盖全部类别，请补充独立实验或调整折数")
             folds[valid] = fold
             fold_sizes.append(dict(training=len(train), validation=len(valid)))
-        minimum_train_count = min(int(np.sum(folds != fold)) for fold in np.unique(folds))
-        candidates = workbench_candidates(numeric_y, sample_count, minimum_train_count, seed, self.settings.model_threads, feature_count)
+        minimum_train_count = min(fold["training"] for fold in fold_sizes)
+        expanded_feature_count = feature_count + (len(recipe_features.outputs) if recipe_features else 0)
+        candidates = workbench_candidates(numeric_y, sample_count, minimum_train_count, seed,
+                                          self.settings.model_threads, expanded_feature_count)
+        if explore:
+            development_refs = refs if test is None else [refs[i] for i in development]
+            profile = explore_features(feature_rows, target, x_columns, numeric_y, development_refs,
+                                       folds, fold_sizes, request.get("splitOnly") is True, seed)
+            # Expose the same fold-dependent parameter sets that training will compare.
+            options_by_name = {}
+            for name, params, _ in candidates:
+                options_by_name.setdefault(name, []).append(params)
+            profile.update(candidateOptions=options_by_name, encodedFeatureCount=feature_count, modelSeed=seed)
+            return profile
         if numeric_y and recipe_features is None and feature_policy == "KEEP" and sample_weight == "EQUAL":
             candidates.extend(recipe_candidates(x_columns, sample_count, seed, self.settings.model_threads))
         if numeric_y and (plan.get("extraTrees") is not None or isinstance(algorithms, list) and "EXTRA_TREES" in algorithms):
@@ -245,7 +266,6 @@ class FormulaModelV2Service:
                 raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "ExtraTrees 固定参数超出范围") from exc
             candidates = [item for item in candidates if item[0] != "EXTRA_TREES"] + [trees]
         if algorithms is not None:
-            expanded_feature_count = feature_count + (len(recipe_features.outputs) if recipe_features is not None else 0)
             for name in dict.fromkeys(algorithms):
                 if name not in fixed_parameters and not (numeric_y and name in ADDITIONAL_REGRESSION):
                     continue
@@ -274,14 +294,27 @@ class FormulaModelV2Service:
         if plan:
             candidates = [item for _, item in sorted(ranked_candidates, key=lambda pair: pair[0])]
         budget = plan.get("budgetMinutes", 240)
-        limit = plan.get("maxCandidates", 20 if compare_long_tail else len(candidates))
+        count = plan.get("mrmrCount")
+        robust = plan.get("compareRobust", False)
+        if type(robust) is not bool or count is not None and (type(count) is not int or not 1 <= count <= 80):
+            raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "特征筛选数量或缩放方式无效")
+        if count and feature_count + (len(recipe_features.outputs) if recipe_features else 0) > 200:
+            raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "mRMR 支持编码后不超过 200 个特征")
+        variants = ["ORIGINAL"]
+        if robust:
+            variants.append("ROBUST")
+        if count:
+            variants.append("MRMR")
+            if robust:
+                variants.append("MRMR_ROBUST")
+        limit = plan.get("maxCandidates", 20 if compare_long_tail or len(variants) > 1 else len(candidates))
         patience = plan.get("patience")
         if (type(budget) is not int or not 1 <= budget <= 240
                 or type(limit) is not int or limit < 1 or plan.get("maxCandidates") is not None and limit > 20
                 or patience is not None and (type(patience) is not int or not 1 <= patience <= 20)):
             raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "候选上限、训练预算或提前停止次数无效")
-        if compare_long_tail and limit < 2:
-            raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "比较长尾变换至少需要 2 个候选模型")
+        if limit < len(variants) + int(compare_long_tail):
+            raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "候选上限不足以完成一组特征方案比较")
         numeric_codes = tuple(column["code"] for column in x_columns if column["kind"] == "NUMERIC")
         if feature_policy == "CORRELATION" and len(numeric_codes) > 200:
             raise FormulaModelError(ErrorCode.INSUFFICIENT_DATA, "相关性去冗余支持最多 200 列数值 X，请缩小特征范围")
@@ -290,12 +323,12 @@ class FormulaModelV2Service:
         eligible, fold_counts = {}, []
         if compare_long_tail and numeric_codes:
             eligible = long_tail.fit(feature_rows).transformed_features_
-            if eligible:
-                for fold in range(fold_count):
-                    fold_vectorizer = clone(long_tail).fit(feature_rows[folds != fold])
-                    fold_counts.append(len(fold_vectorizer.transformed_features_))
-        compare_variants = bool(eligible) and any(fold_counts)
-        available = len(candidates) + (sum("recipe" not in item[2].named_steps for item in candidates) if compare_variants else 0)
+            for fold in range(fold_count):
+                fold_vectorizer = clone(long_tail).fit(feature_rows[folds != fold])
+                fold_counts.append(len(fold_vectorizer.transformed_features_))
+        if any(fold_counts):
+            variants.append("LOG1P")
+        available = sum(1 if "recipe" in item[2].named_steps else len(variants) for item in candidates)
         results: list[tuple[float, str, Any, dict[str, Any], dict[str, Any], str]] = []
         failures, comparisons = [], []
         best_loss, no_improvement, stop = float("inf"), 0, "CANDIDATES_EXHAUSTED"
@@ -304,8 +337,8 @@ class FormulaModelV2Service:
         for index, (name, params, base_estimator) in enumerate(candidates):
             # Keep both versions of a preset together so budget and patience
             # cannot interrupt its comparison after only one version.
-            variants = ("ORIGINAL", "LOG1P") if compare_variants and "recipe" not in base_estimator.named_steps else ("ORIGINAL",)
-            reached_limit = len(results) + len(failures) + len(variants) > limit
+            current_variants = ["ORIGINAL"] if "recipe" in base_estimator.named_steps else variants
+            reached_limit = len(results) + len(failures) + len(current_variants) > limit
             if reached_limit or index > 0 and monotonic() - started >= budget * 60:
                 stop = "CANDIDATE_LIMIT" if reached_limit else "TIME_BUDGET"
                 break
@@ -314,8 +347,8 @@ class FormulaModelV2Service:
                 break
             scores: dict[str, float] = {}
             previous_best = best_loss
-            for variant in variants:
-                candidate_id = f"{name}:{index}" + (":log1p" if variant == "LOG1P" else "")
+            for variant in current_variants:
+                candidate_id = f"{name}:{index}" + (":" + variant.lower() if variant != "ORIGINAL" else "")
                 try:
                     estimator = clone(base_estimator)
                     if recipe_features is not None:
@@ -325,6 +358,11 @@ class FormulaModelV2Service:
                         estimator.set_params(vectorizer=clone(long_tail))
                     elif feature_policy == "CORRELATION":
                         estimator.set_params(vectorizer=CorrelationFilteredVectorizer(numeric_codes))
+                    if variant.startswith("MRMR"):
+                        position = 2 if recipe_features is not None else 1
+                        estimator.steps.insert(position, ("selection", MinimumRedundancySelector(count, not numeric_y, seed)))
+                    if variant.endswith("ROBUST"):
+                        estimator.set_params(scaler=RobustScaler())
                     if target_transform == "LOG1P":
                         step, regressor = estimator.steps[-1]
                         estimator.set_params(**{step: TransformedTargetRegressor(regressor=regressor, func=np.log1p, inverse_func=np.expm1)})
@@ -334,8 +372,13 @@ class FormulaModelV2Service:
                         raise ValueError("non-finite validation metrics")
                     fitted = fit_candidate(estimator, feature_rows, target, weighted_groups)
                     metrics["trainingMetrics"] = fitted_metrics(fitted, feature_rows, target, numeric_y, classes)
-                    if compare_long_tail:
+                    if compare_long_tail or count or robust:
                         metrics["xTransform"] = variant
+                    if "selection" in fitted.named_steps:
+                        names = fitted.named_steps["vectorizer"].get_feature_names_out().tolist()
+                        if recipe_features is not None:
+                            names.extend(recipe_features.outputs)
+                        metrics["selectedFeatures"] = [names[i] for i in fitted.named_steps["selection"].selected_]
                     results.append((loss, name, fitted, metrics, params, candidate_id))
                     scores[variant] = float(metrics[selection_metric])
                     if loss < best_loss - 1e-12:
@@ -343,7 +386,7 @@ class FormulaModelV2Service:
                 except Exception as exc:
                     logging.getLogger(__name__).warning("Workbench candidate %s failed: %s", candidate_id, type(exc).__name__)
                     failures.append(dict(candidateId=candidate_id, algorithm=name, errorType=type(exc).__name__))
-            if len(variants) == 2:
+            if "LOG1P" in current_variants:
                 comparisons.append(dict(presetId=f"{name}:{index}", algorithm=name, parameters=params,
                                         original=scores.get("ORIGINAL"), log1p=scores.get("LOG1P")))
             if best_loss < previous_best - 1e-12:
@@ -352,8 +395,8 @@ class FormulaModelV2Service:
                 no_improvement += 1
         if not results:
             raise FormulaModelError(ErrorCode.INSUFFICIENT_DATA, "所选数据无法完成模型训练；请检查类别数量或更换 X/Y 列")
-        results.sort(key=lambda item: (item[0], item[3].get("xTransform") == "LOG1P", item[1], item[5]))
-        if results[0][3].get("xTransform") == "LOG1P":
+        results.sort(key=lambda item: (item[0], item[3].get("xTransform", "ORIGINAL") != "ORIGINAL", item[1], item[5]))
+        if results[0][3].get("xTransform", "ORIGINAL") != "ORIGINAL":
             tied_original = next((index for index, item in enumerate(results)
                                   if item[0] <= results[0][0] + 1e-12 and item[3].get("xTransform") == "ORIGINAL"), None)
             if tied_original is not None:
@@ -372,7 +415,8 @@ class FormulaModelV2Service:
                        validationGrouping=grouping if grouped else "ROWS",
                        baselineMetrics=self._baseline_metrics(target, folds, target_type, classes),
                        dataChecks=checks, failedCandidates=failures,
-                       preprocessing=dict(numericScaling="MASS_FRACTION" if "recipe" in fitted.named_steps else "STANDARD",
+                       preprocessing=dict(numericScaling="MASS_FRACTION" if "recipe" in fitted.named_steps else
+                                          "ROBUST" if isinstance(fitted.named_steps.get("scaler"), RobustScaler) else "STANDARD",
                                           categoricalEncoding="ONE_HOT", fitScope="TRAIN_FOLD",
                                           featurePolicy=feature_policy, targetTransform=target_transform, sampleWeight=sample_weight,
                                           droppedFeatures=getattr(vectorizer, "dropped_features_", [])))
@@ -483,6 +527,34 @@ class FormulaModelV2Service:
         outcome = "SUCCEEDED" if succeeded == len(outcomes) else "PARTIAL" if succeeded else "BLOCKED"
         return ScoreResponseV2(request_id=request.request_id, run_id=request.run_id,
                                execution_status="SUCCEEDED", outcome_status=outcome, results=outcomes)
+
+    def score_recipe_candidates(self, payload: dict[str, Any]) -> dict[str, Any]:
+        rows = payload.get("inputs")
+        models = payload.get("modelBindings")
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 1000 or not isinstance(models, list) or not 1 <= len(models) <= 5:
+            raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "配方候选数量或模型数量无效")
+        predictions = {}
+        for item in models:
+            binding = ModelBindingV2.model_validate(item)
+            bundle = self._load_bundle(self._read(binding.model_bundle.url, binding.model_bundle.sha256))
+            columns = bundle.get("xColumns", [])
+            if (bundle.get("contractVersion") != "modeling-workbench.v1"
+                    or bundle.get("valueType") != "CONTINUOUS"
+                    or [(c["code"], c.get("unit"), c["kind"]) for c in columns]
+                    != [(f.code, f.unit, "NUMERIC") for f in binding.input_scheme.fields]
+                    or any(c["kind"] != "NUMERIC" for c in columns)):
+                raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "候选模型的字段与注册版本不一致")
+            codes = [c["code"] for c in columns]
+            if any(not isinstance(row, dict) or any(type(row.get(code)) not in (float, int)
+                    or not np.isfinite(row[code]) for code in codes) for row in rows):
+                raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "配方候选存在无效输入")
+            records = [{code: row[code] for code in codes} for row in rows]
+            matrix = bundle["vectorizer"].transform(records)
+            values = np.asarray(bundle["model"].predict(matrix), dtype=float).reshape(-1)
+            if len(values) != len(rows) or not np.isfinite(values).all():
+                raise FormulaModelError(ErrorCode.INVALID_SNAPSHOT, "配方候选预测结果无效")
+            predictions[binding.model_version_id] = values.tolist()
+        return {"predictions": predictions}
 
     def _score_workbench(self, binding: Any, bundle: dict[str, Any], inputs: dict[str, Any]) -> Any:
         columns = bundle.get("xColumns", [])

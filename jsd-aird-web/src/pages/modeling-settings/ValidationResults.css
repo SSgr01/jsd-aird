@@ -1,0 +1,31 @@
+.validation-results { display:grid; gap:14px; min-width:0; grid-template-columns:minmax(0,1fr); font-size:13px; color:var(--app-text); }
+.validation-results header,.vr-best { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+.validation-results h3 { font-size:18px; margin:0 0 4px; }
+.validation-results small,.vr-stats span,.vr-config dt { display:block; font-size:12px; color:var(--app-text-secondary); }
+.vr-stats,.vr-config { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); background:var(--app-border); gap:1px; border:1px solid var(--app-border); }
+.vr-stats > div,.vr-config > div { background:var(--app-surface); padding:12px 14px; }
+.vr-stats b,.vr-best b { display:block; margin:5px 0; font-size:15px; }
+.vr-best { padding:12px 16px; border:1px solid var(--app-border); background:var(--app-surface-subtle); }
+.vr-tabs,.vr-params { min-width:0; border:1px solid var(--app-border); background:var(--app-surface); }
+.vr-tabs.ant-tabs > .ant-tabs-nav { margin:0; padding-right:10px; }
+.vr-tabs .ant-tabs-tab { padding:13px 16px; font-weight:600; }
+.vr-tabs .ant-tabs-tab + .ant-tabs-tab { margin:0; }
+.vr-tabs .ant-tabs-tab-active { background:var(--app-surface-subtle); }
+.vr-scroll { overflow:auto; }
+.vr-scroll table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:13px; }
+.vr-scroll th,.vr-scroll td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--app-border); white-space:nowrap; }
+.vr-scroll thead,.vr-scroll tr:hover { background:var(--app-surface-subtle); }
+.vr-scroll tr:last-child td { border-bottom:0; }
+.vr-scroll td small { margin-top:3px; font-size:11px; }
+.vr-score { min-width:106px; }
+.vr-params { position:sticky; bottom:0; z-index:3; max-height:45vh; overflow:auto; box-shadow:var(--app-shadow); }
+.vr-params header { padding:10px 14px; }
+.vr-config { grid-template-columns:repeat(3,minmax(0,1fr)); margin:0; border:0; }
+.vr-config > div:last-child { grid-column:1/-1; }
+.vr-config dd { margin:5px 0 0; overflow-wrap:anywhere; }
+@media(max-width:900px) {
+  .vr-stats { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .vr-config { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .vr-tabs.ant-tabs > .ant-tabs-nav { flex-wrap:wrap; padding:0; }
+  .vr-tabs .ant-tabs-extra-content { padding:5px; }
+}

@@ -1,0 +1,12 @@
+.wb-rankings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 242px), 1fr)); gap: 20px; margin: 12px 0; }
+.wb-rankings h5 { display: flex; justify-content: space-between; font-size: 14px; margin: 0 0 8px; }
+.wb-rankings small { color: var(--app-text-muted); font-weight: 400; }
+.wb-rankings [role=region] { max-height: 300px; overflow: auto; }
+.wb-rank { display: grid; grid-template-columns: 34% 1fr 6ch; gap: 7px; align-items: center; font-size: 12px; line-height: 25px; padding-right: 6px; }
+.wb-rank span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.wb-rank output { font-variant-numeric: tabular-nums; text-align: right; }
+.wb-rank i { background: var(--app-surface-subtle); height: 8px; }
+.wb-rank b { display: block; height: 100%; background: var(--app-accent); }
+.wb-rank b[data-negative=true] { background: var(--app-warning); }
+.wb-analysis-result > h4 { margin-top: 18px; }
+.wb-analysis-result .ant-input-number { width: 75px; }

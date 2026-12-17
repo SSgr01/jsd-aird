@@ -103,21 +103,10 @@ public class ModelingWorkbenchService {
         }
         var datasetIds = requestedDatasetIds(command);
 
-        if(command.pairedSamples()&&command.selectedExperimentIdsByDataset()==null)
-            throw validation("请先预览所选合成和测试实验的配对结果");
-        var dataset = command.pairedSamples()
-            ? optimization.selectedModelingDatasetSet(datasetIds,command.selectedExperimentIdsByDataset(),true,true)
-            : command.selectedExperimentIdsByDataset()==null
-                ? optimization.modelingHistoryDatasetSetForTraining(datasetIds)
-                : optimization.selectedModelingDatasetSet(datasetIds,command.selectedExperimentIdsByDataset());
-        // Check the exact snapshot that is about to be persisted, including unselected rows.
-        authorizeRows(actor.organizationId(),dataset.path("rows"));
-        if (command.normalizeMaterialAmounts())
-            normalizeMaterialAmounts((ObjectNode) dataset, command.confirmedBlankSynthesisAmountsAreZero());
-        var frozenRequest = freezeRequest(dataset, command, datasetIds);
+        var frozenRequest = prepareRequest(command, datasetIds);
         if (!Set.of("REAL", "SYNTHETIC").contains(dataNature)) throw validation("数据来源配置无效");
         frozenRequest.put("dataNature", dataNature);
-        if(rawMaterials!=null)frozenRequest.set("materialDossiers",rawMaterials.snapshot(dataset.path("columns")));
+        if(rawMaterials!=null)frozenRequest.set("materialDossiers",rawMaterials.snapshot(frozenRequest.path("datasetSnapshot").path("columns")));
         ((ObjectNode) frozenRequest).put("submissionFingerprint", submissionFingerprint);
         var requestHash = hashing.hash(frozenRequest);
         var savedRequest = pg(frozenRequest);
@@ -281,6 +270,26 @@ public class ModelingWorkbenchService {
         return List.copyOf(supplied);
     }
 
+    private ObjectNode prepareRequest(TrainCommand command, List<UUID> datasetIds) {
+        if (command.pairedSamples() && command.selectedExperimentIdsByDataset() == null)
+            throw validation("请先预览所选合成和测试实验的配对结果");
+        var dataset = command.pairedSamples()
+            ? optimization.selectedModelingDatasetSet(datasetIds,command.selectedExperimentIdsByDataset(),true,true)
+            : command.selectedExperimentIdsByDataset()==null
+                ? optimization.modelingHistoryDatasetSetForTraining(datasetIds)
+                : optimization.selectedModelingDatasetSet(datasetIds,command.selectedExperimentIdsByDataset());
+        authorizeRows(ActorContext.required().organizationId(), dataset.path("rows"));
+        if (command.normalizeMaterialAmounts())
+            normalizeMaterialAmounts((ObjectNode) dataset, command.confirmedBlankSynthesisAmountsAreZero());
+        return freezeRequest(dataset, command, datasetIds);
+    }
+
+    public JsonNode explore(TrainCommand command, boolean splitOnly) {
+        var request = prepareRequest(command, requestedDatasetIds(command));
+        request.retain("seed", "xColumns", "yColumn", "rows", "selectedRows", "evaluationProtocol", "evaluationSettings");
+        return compute.exploreWorkbench(request.put("requestId", UUID.randomUUID().toString()).put("splitOnly", splitOnly));
+    }
+
     private ObjectNode freezeRequest(JsonNode dataset, TrainCommand command, List<UUID> datasetIds) {
         var columns = new LinkedHashMap<String, JsonNode>();
         dataset.path("columns").forEach(column -> columns.put(column.path("code").asText(), column));
@@ -436,14 +445,18 @@ public class ModelingWorkbenchService {
                 }
             }
             if (plan.recipeTemplate() != null && (!"KEEP".equals(plan.featurePolicy()) || Boolean.TRUE.equals(plan.compareLongTail())
-                    || !(plan.recipeTemplate().isTextual() || plan.recipeTemplate().isObject())
+                    || !plan.recipeTemplate().isObject()
                     || plan.recipeTemplate().toString().length() > 32000
                     || uniqueX.stream().anyMatch(code -> !"NUMERIC".equals(columns.get(code).path("kind").asText()))))
-                throw validation("配方模板需要使用原始数值 X，且模板大小需在允许范围内");
+                throw validation("配方特征需要原始数值 X，计算定义不能超过 32,000 字符");
             if ("BLOCK".equals(plan.invalidRows()) && rows.size() != selectedRows.size())
                 throw validation("存在缺失或无效记录，请在数据检查与清洗阶段处理");
-            if (Boolean.TRUE.equals(plan.compareLongTail()) && Integer.valueOf(1).equals(plan.maxCandidates()))
-                throw validation("比较长尾变换至少需要 2 个候选模型");
+            if (plan.mrmrCount() != null && (plan.mrmrCount() < 1 || plan.mrmrCount() > 80))
+                throw validation("mRMR 保留数量应在 1 到 80 之间");
+            int variants = (plan.mrmrCount() == null ? 1 : 2) * (Boolean.TRUE.equals(plan.compareRobust()) ? 2 : 1)
+                    + (Boolean.TRUE.equals(plan.compareLongTail()) ? 1 : 0);
+            if (plan.maxCandidates() != null && plan.maxCandidates() < variants)
+                throw validation("当前特征方案至少需要 " + variants + " 个候选模型");
             request.set("trainingPlan", json.valueToTree(plan));
         }
         request.set("datasetIds", json.valueToTree(datasetIds));
@@ -714,7 +727,8 @@ public class ModelingWorkbenchService {
     public record TrainingPlan(String invalidRows, String featurePolicy, String targetTransform, String sampleWeight,
                                String selectionMetric, List<String> algorithms, Integer budgetMinutes,
                                Integer maxCandidates, Integer patience, Boolean compareLongTail,
-                               JsonNode recipeTemplate, JsonNode extraTrees, JsonNode algorithmParameters) {}
+                               JsonNode recipeTemplate, JsonNode extraTrees, JsonNode algorithmParameters,
+                               Integer mrmrCount, Boolean compareRobust) {}
     public record TrainCommand(UUID datasetId, List<UUID> datasetIds, List<String> xColumns, String yColumn,
                                Map<String, List<String>> selectedRowIdsByDataset,Map<String,List<UUID>> selectedExperimentIdsByDataset,
                                boolean normalizeMaterialAmounts,

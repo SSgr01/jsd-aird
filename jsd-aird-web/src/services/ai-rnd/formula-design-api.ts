@@ -6,6 +6,23 @@ interface ApiResponse<T> { data: T }
 const root = '/api/v1/ai/rnd'
 const unwrap = <T>(response: { data: ApiResponse<T> }) => response.data.data
 
+export async function readFormulaContext<T>(path: string, targetIds: string[] = [], signal?: AbortSignal): Promise<T> {
+  const read = async () => unwrap(await httpClient.get<ApiResponse<T>>(path, {
+    params: targetIds.length ? { targetId: targetIds } : undefined,
+    paramsSerializer: { indexes: null },
+    timeout: 25_000,
+    signal,
+  }))
+  try {
+    return await read()
+  } catch (error) {
+    if (signal?.aborted || !(error instanceof HttpError)
+      || (error.status != null && ![408, 502, 503, 504].includes(error.status)
+        && error.code !== 'OPERATION_TIMEOUT')) throw error
+    return read()
+  }
+}
+
 export type FormulaBasis = 'MASS_PERCENT' | 'ABSOLUTE_MASS'
 
 export type FormulaTarget = {
@@ -49,9 +66,7 @@ const validationPath = (runId: string) => `${root}/research-runs/${runId}/formul
 
 export const formulaDesignApi = {
   async context(targetIds: string[] = []) {
-    return unwrap(await httpClient.get<ApiResponse<FormulaContext>>(`${root}/formula-design-context`, {
-      params: targetIds.length ? { targetId: targetIds } : undefined, paramsSerializer: { indexes: null },
-    }))
+    return readFormulaContext<FormulaContext>(`${root}/formula-design-context`, targetIds)
   },
   async submit(request: unknown, idempotencyKey: string) {
     const response = await httpClient.post<ApiResponse<RunAccepted> | RunAccepted | ResearchRun>(`${root}/formula-designs`, request, { headers: { 'Idempotency-Key': idempotencyKey }, validateStatus: (status) => [202, 200, 409, 422].includes(status) })

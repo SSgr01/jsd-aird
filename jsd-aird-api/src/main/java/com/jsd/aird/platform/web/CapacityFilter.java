@@ -49,11 +49,17 @@ public class CapacityFilter extends OncePerRequestFilter {
             boolean experimentMerge = request.getMethod().equals("POST")
                     && path.matches("/api/v1/files/staged/experiment-uploads/[0-9a-fA-F-]+/complete");
             boolean read=request.getMethod().equals("GET") || request.getMethod().equals("HEAD");
+            boolean predictionContext=read && (path.equals("/api/v1/ai/rnd/formula-design-context")
+                    || path.equals("/api/v1/ai/rnd/formula-designs/model-inputs"));
+            boolean predictionCompute=request.getMethod().equals("POST")
+                    && (path.equals("/api/v1/ai/rnd/formula-designs/model-inputs")
+                        || path.equals("/api/v1/ai/rnd/predictions"));
             boolean workspaceCommand=path.contains("workspace") || path.endsWith("/workbook-draft") || path.endsWith("/workbook-snapshot") || path.endsWith("/draft") || path.endsWith("/edit-model") || path.endsWith("/word-preview") || path.equals("/api/v1/quality/records/batch");
             // Full sample projection reads and parses many source documents. Limit its concurrency
             // and use the heavy-operation budget, including for GET preview requests.
             boolean datasetProjection=path.matches("/api/v1/ai/rnd/optimization-datasets/[0-9a-fA-F-]+")
                     || path.matches("/api/v1/ai/rnd/modeling-workbench/datasets/[0-9a-fA-F-]+(?:/selection)?")
+                    || path.equals("/api/v1/ai/rnd/modeling-workbench/explore")
                     || path.equals("/api/v1/ai/rnd/modeling-workbench/paired-selection");
             boolean researchSubmission=path.equals("/api/v1/ai/rnd/experiment-optimizations") && !read
                     || path.equals("/api/v1/ai/rnd/modeling-workbench/runs") && !read;
@@ -89,7 +95,9 @@ public class CapacityFilter extends OncePerRequestFilter {
             long maximum=workspaceCommand?limits.workspaceJsonBytes():limits.jsonBytes();
             if(!upload && !read && request.getContentLengthLong()>maximum)throw new ApiException(ApiErrorCode.PAYLOAD_TOO_LARGE);
             var kind=upload?OperationBudget.Kind.UPLOAD:expensive?OperationBudget.Kind.HEAVY:read?OperationBudget.Kind.READ:OperationBudget.Kind.WRITE;
-            long duration=upload||experimentMerge?limits.uploadMillis():workspaceCommand
+            long duration=predictionContext ? Math.max(20000L, limits.readMillis())
+                    : predictionCompute ? 135000L
+                    : upload||experimentMerge?limits.uploadMillis():workspaceCommand
                     ?Math.min(limits.heavyMillis(),read?60000L:120000L)
                     :expensive?limits.heavyMillis():read?limits.readMillis():limits.writeMillis();
             var uploadInput=upload?request.getInputStream():null;

@@ -20,7 +20,7 @@ export function XYColumnPicker({ dataset, mode, xColumns, yColumn, onXChange, on
     if (!numeric.length) return ''
     return ` · ${Math.min(...numeric)} 至 ${Math.max(...numeric)}`
   }
-  const fixed = (column: HistoryDatasetColumn) => materialColumn(column) && column.kind === 'NUMERIC' && levels(column.code) === 1
+  const fixed = (column: HistoryDatasetColumn) => (mode === 'modeling' || materialColumn(column)) && column.kind === 'NUMERIC' && levels(column.code) === 1
   const minimum = mode === 'modeling' ? 6 : 4
   const selectedY = dataset.columns.find(column => column.code === yColumn)
   const canUseAsX = (column: HistoryDatasetColumn, target = selectedY) => !dataset.pairedSamples || (

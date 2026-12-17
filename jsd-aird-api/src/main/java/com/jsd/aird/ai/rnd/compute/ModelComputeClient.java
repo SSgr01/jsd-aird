@@ -32,8 +32,13 @@ public class ModelComputeClient {
                 .connectTimeout(Duration.ofSeconds(10)).build();
     }
 
+    public JsonNode exploreWorkbench(JsonNode request) { return post("/internal/v2/modeling/workbench/explore", request, Duration.ofSeconds(90)); }
     public JsonNode trainWorkbench(JsonNode request) { return post("/internal/v2/modeling/workbench/train", request, Duration.ofHours(4)); }
     public JsonNode score(JsonNode request) { return post("/internal/v2/models/score", request, Duration.ofMinutes(2)); }
+    public JsonNode scoreRecipeCandidates(JsonNode request) {
+        return post("/internal/v2/models/score-recipe-candidates", request, Duration.ofSeconds(90));
+    }
+
     public JsonNode recommend(JsonNode request) { return post("/internal/v2/models/recommend", request, Duration.ofMinutes(5)); }
     public JsonNode recommendHistoricalOptimization(JsonNode request) { return post("/internal/v2/optimization/historical", request, Duration.ofMinutes(5)); }
 

@@ -80,7 +80,11 @@ public class PredictionService {
         var bindings=repository.targetBindings(actor.organizationId(),distinct(targetIds));
         var selected=json.createArrayNode();var inputs=new LinkedHashMap<String,JsonNode>();var materials=new LinkedHashMap<String,JsonNode>();
         for(var binding:bindings){var entry=bindingSummary(binding);selected.add(entry);
-            binding.frozenInputScheme().path("fields").forEach(field->{if(!"COMPOSITION".equals(field.path("valueType").asText()))mergeInputField(inputs,field,binding);});
+            var recipeColumns = NickelRecipeFeatures.columns(binding);
+            if (!recipeColumns.isEmpty()) entry.put("derivedFeatureCount", NickelRecipeFeatures.DERIVED.size());
+            binding.frozenInputScheme().path("fields").forEach(field->{if(!"COMPOSITION".equals(field.path("valueType").asText())
+                    && (recipeColumns.isEmpty() || !NickelRecipeFeatures.DERIVED.contains(field.path("name").asText())))
+                mergeInputField(inputs,field,binding);});
         }
         for(var field:inputs.values()) {
             if(!(field instanceof ObjectNode object)||!"NUMBER".equals(field.path("valueType").asText()))continue;
@@ -131,18 +135,25 @@ public class PredictionService {
     private PredictionHttpResult execute(UUID id,String requestId,PredictionRequest request,List<PredictionRepository.TargetBinding> bindings){
         var byTarget=new HashMap<UUID,PredictionRepository.TargetBinding>();bindings.forEach(x->byTarget.put(x.targetId(),x));
         var results=json.createArrayNode();var scoreBindings=json.createArrayNode();var modelToBinding=new HashMap<String,PredictionRepository.TargetBinding>();
+        var scoreInputs = new LinkedHashMap<>(request.inputs());
         var warnings=json.createArrayNode();
         for(var wanted:request.targets()){
             var b=byTarget.get(wanted.targetId());if(b==null){results.add(blocked(wanted.targetId(),null,"TARGET_NOT_FOUND","预测目标不存在",json.createObjectNode()));continue;}
             var reason=gate(b,wanted.expectedModelVersionId(),request);
             if(reason!=null){results.add(reason);continue;}
-            try{var binding=scoreBinding(b);scoreBindings.add(binding);modelToBinding.put(b.modelId().toString(),b);}
+            try {
+                var columns = NickelRecipeFeatures.columns(b);
+                if (!columns.isEmpty()) scoreInputs.putAll(NickelRecipeFeatures.expand(columns, request.inputs()));
+                var binding=scoreBinding(b);scoreBindings.add(binding);modelToBinding.put(b.modelId().toString(),b);
+            } catch (IllegalArgumentException e) {
+                results.add(blocked(b.targetId(), b.modelId(), "INVALID_X_VALUE", e.getMessage(), json.createObjectNode()));
+            }
             catch(ApiException e){results.add(failed(b.targetId(),b.modelId(),"MODEL_ARTIFACT_UNAVAILABLE",e.getMessage(),json.createObjectNode()));}
         }
         if(!scoreBindings.isEmpty()){
             var score=json.createObjectNode().put("contractVersion","formula-model.v2").put("requestId",requestId).put("seed",0).put("runId",id.toString());
             score.put("allowExtrapolation",true);
-            score.set("inputs",json.valueToTree(request.inputs()));score.set("modelBindings",scoreBindings);
+            score.set("inputs",json.valueToTree(scoreInputs));score.set("modelBindings",scoreBindings);
             try{var computed=compute.score(score);var returned=new HashSet<String>();
                 for(var item:computed.path("results")){var modelId=item.path("modelVersionId").asText();returned.add(modelId);var b=modelToBinding.get(modelId);
                     if(b==null)continue;if("SUCCEEDED".equals(item.path("status").asText()))results.add(success(b,item));
@@ -177,13 +188,15 @@ public class PredictionService {
         if(!"modeling-workbench.v1".equals(b.contractVersion()))return failed(b.targetId(),b.modelId(),"MODEL_CONTRACT_MISMATCH","模型契约版本不受支持",json.createObjectNode());
         if(!domainReady(b))return blocked(b.targetId(),b.modelId(),"MODEL_DOMAIN_UNAVAILABLE","模型训练信息不完整，请重新训练后重试",json.createObjectNode());
 
-        var missing=json.createArrayNode();for(var field:b.frozenInputScheme().path("fields"))if(field.path("required").asBoolean()&&!"COMPOSITION".equals(field.path("valueType").asText())&&(request.inputs().get(field.path("code").asText())==null||request.inputs().get(field.path("code").asText()).isNull()))missing.add(field.path("code").asText());
+        var recipeColumns = NickelRecipeFeatures.columns(b);
+        var missing=json.createArrayNode();for(var field:b.frozenInputScheme().path("fields"))if((recipeColumns.isEmpty()
+                || !NickelRecipeFeatures.DERIVED.contains(field.path("name").asText())) && field.path("required").asBoolean()&&!"COMPOSITION".equals(field.path("valueType").asText())&&(request.inputs().get(field.path("code").asText())==null||request.inputs().get(field.path("code").asText()).isNull()))missing.add(field.path("code").asText());
         if(!missing.isEmpty())return blocked(b.targetId(),b.modelId(),"MISSING_REQUIRED_X","缺少模型要求的输入字段",json.createObjectNode().set("missingFields",missing));
 
         return null;
     }
     private boolean domainReady(PredictionRepository.TargetBinding b){var domain=b.modelDomain();return domain!=null&&domain.path("features").isArray()&&domain.path("minimum").isArray()&&domain.path("maximum").isArray()&&domain.path("nearBoundaryRatio").isNumber();}
-    private ObjectNode scoreBinding(PredictionRepository.TargetBinding b){return com.jsd.aird.ai.rnd.modeling.WorkbenchModelBinding.create(b,json,artifacts,false);}
+    ObjectNode scoreBinding(PredictionRepository.TargetBinding b){return com.jsd.aird.ai.rnd.modeling.WorkbenchModelBinding.create(b,json,artifacts,false);}
     static ObjectNode rewriteTarget(JsonNode source,UUID target){
         var out=((ObjectNode)source).deepCopy();out.put("targetId",target.toString());
         if(!out.hasNonNull("errorCode")&&out.hasNonNull("code"))out.set("errorCode",out.get("code"));

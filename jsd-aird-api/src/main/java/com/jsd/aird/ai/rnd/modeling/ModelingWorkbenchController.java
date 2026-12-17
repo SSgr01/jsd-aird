@@ -46,6 +46,12 @@ public class ModelingWorkbenchController {
         return ok(service.pairedDataset(command.datasetIds(),command.selectedExperimentIdsByDataset(),command.normalizeMaterialAmounts()));
     }
 
+    @PostMapping("/explore")
+    public ApiResponse<?> explore(@RequestBody ModelingWorkbenchService.TrainCommand command,
+                                  @RequestParam(defaultValue = "false") boolean splitOnly) {
+        return ok(service.explore(command, splitOnly));
+    }
+
     @PostMapping("/runs")
     public ApiResponse<?> train(@RequestBody ModelingWorkbenchService.TrainCommand command,
                                 @RequestHeader("Idempotency-Key") String key) {

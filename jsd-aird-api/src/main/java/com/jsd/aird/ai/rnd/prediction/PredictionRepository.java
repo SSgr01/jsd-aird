@@ -48,7 +48,12 @@ public class PredictionRepository {
             """.formatted(marks),(rs,n)->{
                 var scheme=node(rs,"input_scheme");var definition=node(rs,"definition_jsonb");
                 var request=node(rs,"request_jsonb");
-                if(definition instanceof ObjectNode object && request.isObject())object.withObject("modelSource").set("yColumn",request.path("yColumn"));
+                if (definition instanceof ObjectNode object && request.isObject()) {
+                    var source = object.withObject("modelSource");
+                    source.set("yColumn", request.path("yColumn"));
+                    source.put("datasetName", request.path("datasetName").asText());
+                    source.put("splitRule", request.path("evaluationSettings").path("splitRule").asText());
+                }
                 return new TargetBinding(uuid(rs,"target_id"),rs.getString("target_code"),rs.getString("name"),rs.getString("performance_project"),
                     rs.getString("target_status"),rs.getString("value_type"),uuid(rs,"target_version_id"),rs.getInt("version_no"),rs.getString("unit"),
                     node(rs,"classes_jsonb"),definition,node(rs,"observation_semantics_jsonb"),rs.getString("target_hash"),uuid(rs,"model_id"),

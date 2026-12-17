@@ -3,6 +3,7 @@ import { Alert, Button, Collapse, Input, InputNumber, Select, Spin, Table, Tag, 
 import type { ColumnsType } from 'antd/es/table'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { listInputModels, ModelInputPrediction, type InputModel } from './ModelInputPrediction'
 import { formulaDesignApi, type FormulaContext, type FormulaMaterial, type FormulaRequest, type FormulaTarget, type ResearchRun } from '@/services/ai-rnd/formula-design-api'
 import { HttpError } from '@/services/http/errors'
 import { useAuthStore } from '@/stores/auth-store'
@@ -39,7 +40,11 @@ function FormulaPredictionWorkbench({ storageKey, permission }: { storageKey?: s
   const [catalogError, setCatalogError] = useState(''), [contextError, setContextError] = useState(''), [runError, setRunError] = useState(''), [storageError, setStorageError] = useState('')
   const [running, setRunning] = useState<ResearchRun>(), [refresh, setRefresh] = useState(0), [touched, setTouched] = useState<Record<string, boolean>>({})
   const [openSections, setOpenSections] = useState<string[]>([])
+  const [inputModels, setInputModels] = useState<InputModel[]>([])
+  const [inputModelBusy, setInputModelBusy] = useState(false)
   const { form, pending, completed } = draft
+  const inputModel = inputModels.find(model => form.targets.includes(model.targetId))
+  const inputMode = inputModel?.inputMode
   const busy = Boolean(pending || recordId), selectionKey = form.targets.join('|')
   const inputContext = pending?.context ?? context
   const materialUnit = (pending?.request.formulaBasis ?? formulaBasisFor(inputContext)) === 'MASS_PERCENT' ? '%' : 'g'
@@ -52,11 +57,17 @@ function FormulaPredictionWorkbench({ storageKey, permission }: { storageKey?: s
   useEffect(() => {
     let active = true
     setCatalogLoading(true); setCatalogError('')
-    formulaDesignApi.context().then(value => { if (active) setCatalog(value) }).catch(() => { if (active) setCatalogError('预测指标加载失败，请重试。') }).finally(() => { if (active) setCatalogLoading(false) })
+    void Promise.allSettled([formulaDesignApi.context(), listInputModels()]).then(([catalogResult, modelsResult]) => {
+      if (!active) return
+      if (catalogResult.status === 'fulfilled') setCatalog(catalogResult.value)
+      if (modelsResult.status === 'fulfilled') setInputModels(modelsResult.value)
+      if (catalogResult.status === 'rejected' || modelsResult.status === 'rejected') setCatalogError('部分预测指标加载失败，请重试。')
+      setCatalogLoading(false)
+    })
     return () => { active = false }
   }, [refresh])
   useEffect(() => {
-    if (!form.targets.length) { setContext(undefined); setContextLoading(false); setContextError(''); return }
+    if (!form.targets.length || inputMode) { setContext(undefined); setContextLoading(false); setContextError(''); return }
     let active = true
     setContext(undefined); setContextLoading(true); setContextError('')
     formulaDesignApi.context(form.targets).then(value => {
@@ -69,7 +80,7 @@ function FormulaPredictionWorkbench({ storageKey, permission }: { storageKey?: s
       if (value.requiredInputs.some(field => formulaInputError(field, defaults.inputs[field.code]))) setOpenSections(current => [...new Set([...current, 'inputs'])])
     }).catch(() => { if (active) setContextError('实验输入加载失败，请刷新模型信息。') }).finally(() => { if (active) setContextLoading(false) })
     return () => { active = false }
-  }, [selectionKey, refresh])
+  }, [selectionKey, refresh, inputMode])
   useEffect(() => {
     if (!recordId) return
     let active = true
@@ -118,14 +129,22 @@ function FormulaPredictionWorkbench({ storageKey, permission }: { storageKey?: s
   const knownTargets = useMemo(() => {
     const targets = new Map<string, FormulaTarget>()
     for (const source of [completed?.context.targets, draft.context?.targets, catalog?.targets]) source?.forEach(target => targets.set(target.targetId, target))
+    for (const model of inputModels) {
+      const target = targets.get(model.targetId)
+      if (target) targets.set(model.targetId, { ...target, available: true })
+    }
     return [...targets.values()]
-  }, [catalog, draft.context, completed])
+  }, [catalog, draft.context, completed, inputModels])
   const labels = useMemo(() => targetLabels(knownTargets), [knownTargets]), captions = useMemo(() => targetLabels(knownTargets, false), [knownTargets])
   const conditionLabels = useMemo(() => conditionFieldLabels(inputContext?.requiredInputs ?? [], knownTargets), [inputContext, knownTargets])
   const options = [
     { label: '预测指标', options: knownTargets.filter(target => target.available) },
     { label: '暂不可预测', options: knownTargets.filter(target => !target.available) },
-  ].filter(group => group.options.length).map(group => ({ label: group.label, options: group.options.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')).map(target => ({ value: target.targetId, selectedLabel: labels.get(target.targetId) ?? target.name, label: `${labels.get(target.targetId) ?? target.name}${target.available ? '' : ` · ${formulaUnavailable(target)}`}`, disabled: !target.available && !form.targets.includes(target.targetId) })) }))
+  ].filter(group => group.options.length).map(group => ({ label: group.label, options: group.options.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')).map(target => ({ value: target.targetId, selectedLabel: labels.get(target.targetId) ?? target.name, label: `${labels.get(target.targetId) ?? target.name}${target.available ? '' : ` · ${formulaUnavailable(target)}`}`, disabled: !form.targets.includes(target.targetId) && (!target.available
+    || (form.targets.length > 0 && (() => {
+      const mode = inputModels.find(model => model.targetId === target.targetId)?.inputMode
+      return inputMode === 'NUMERIC' || mode === 'NUMERIC' || mode !== inputMode
+    })())) })) }))
   const selected = inputContext?.selected ?? []
   const materialErrors = inputContext?.materialIntersection.filter(material => materialSettingError(form.materials[material.materialId])) ?? []
   const inputErrors = inputContext?.requiredInputs.filter(field => formulaInputError(field, form.inputs[field.code])) ?? []
@@ -163,13 +182,13 @@ function FormulaPredictionWorkbench({ storageKey, permission }: { storageKey?: s
   const stageText = ({ QUEUED: '等待生成', CHECKING_CONDITIONS: '检查输入', SEARCHING: '生成配方', RULE_CHECKING: '检查方案' } as Record<string, string>)[running?.currentStage ?? ''] ?? '正在生成配方'
   return <main className="formula-prediction-page">
     <header className="formula-prediction-header"><Typography.Title level={2}>AI配方预测</Typography.Title><Link to="/assistant/model-center">模型中心</Link></header>
-    <section className="formula-target-panel" aria-label="目标选择"><label htmlFor="formula-targets">目标性能</label><Select id="formula-targets" aria-label="目标性能" mode="multiple" value={form.targets} options={options} maxTagCount="responsive" showSearch optionFilterProp="label" optionLabelProp="selectedLabel" placeholder="选择要达到的性能，可多选" disabled={busy} loading={catalogLoading} onChange={targets => { patchForm({ targets }); setTouched({}) }} />
+    <section className="formula-target-panel" aria-label="目标选择"><label htmlFor="formula-targets">目标性能</label><Select id="formula-targets" aria-label="目标性能" mode="multiple" value={form.targets} options={options} maxTagCount="responsive" showSearch optionFilterProp="label" optionLabelProp="selectedLabel" placeholder="选择要达到的性能，可多选" disabled={busy || inputModelBusy} loading={catalogLoading} onChange={targets => { patchForm({ targets }); setTouched({}) }} />
       {catalogError && <Alert type="error" showIcon message={catalogError} action={<Button size="small" onClick={() => setRefresh(value => value + 1)}>重试</Button>} />}
       {!catalogLoading && !catalogError && !knownTargets.some(target => target.available) && !form.targets.length && <small className="formula-field-hint">当前没有可用于配方预测的指标，请在模型中心检查对应模型。</small>}
     </section>
     {storageError && <Alert className="formula-page-notice" type="warning" showIcon message={storageError} />}
     {runError && !pending && <Alert className="formula-page-notice" type="error" showIcon message={runError} />}
-    {recordId ? <div className="formula-loading"><Spin /><span>正在读取方案</span></div> : !form.targets.length && !completed ? <div className="formula-start"><ExperimentOutlined /><span>选择目标性能后设置目标值</span></div> : <>
+    {inputMode ? <ModelInputPrediction ids={form.targets} recipe={inputMode === 'RECIPE'} permission={permission} onBusy={setInputModelBusy} /> : recordId ? <div className="formula-loading"><Spin /><span>正在读取方案</span></div> : !form.targets.length && !completed ? <div className="formula-start"><ExperimentOutlined /><span>选择目标性能后设置目标值</span></div> : <>
       {form.targets.length > 0 && <section className="formula-input-panel" aria-label="配方预测输入"><div className="formula-panel-heading"><h3>目标与条件</h3><Button type="text" size="small" disabled={busy || contextLoading} icon={<ReloadOutlined />} onClick={() => setRefresh(value => value + 1)}>刷新模型信息</Button></div>
         {contextError ? <Alert type="error" showIcon message={contextError} /> : contextLoading && !pending ? <div className="formula-loading"><Spin /><span>正在读取所需输入</span></div> : inputContext && <>
           {unavailable.length > 0 && <Alert className="formula-input-notice" type="warning" showIcon message={unavailable.map(target => `${captions.get(target.targetId) ?? target.name}：${formulaUnavailable(target)}`).join('；')} />}

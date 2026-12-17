@@ -778,7 +778,7 @@ export function PermissionManagementPage({ initialMode = 'user' }: PermissionMan
   if (loading) return <div className="iam-loading"><Spin /><span>加载权限模型…</span></div>;
   return <div className="iam-page permission-v4-page">
     <div className="page-heading">
-      <div><Typography.Title level={2}>用户权限配置</Typography.Title><Typography.Text type="secondary">业务角色决定一级/二级功能入口；权限等级决定操作权限和数据范围；个人权限可继承、覆盖或完全独立配置。</Typography.Text></div>
+      <div><Typography.Title level={2}>用户权限配置</Typography.Title></div>
       {mode === 'user' ? <div className="permission-v4-heading-actions">
         <PermissionButton permission="update" onClick={resetUserOverrides} disabled={!activeUserId || editingSelf || saving}><ReloadOutlined />恢复默认</PermissionButton>
         <PermissionButton permission="update" onClick={() => void cancelUserChanges()} disabled={!activeUserId || saving}>取消变更</PermissionButton>

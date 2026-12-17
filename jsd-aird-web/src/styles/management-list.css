@@ -165,6 +165,14 @@
   white-space: nowrap;
 }
 
+.app-shell .pm-unified-list-page .ant-table-wrapper .ant-table-container .ant-table-thead > tr > th {
+  border-radius: 0;
+}
+
+.app-shell .pm-unified-list-page .ant-table-wrapper :is(.ant-table, .ant-table-container) {
+  border-radius: 0;
+}
+
 .pm-unified-list-page .ant-table-tbody > tr > td {
   padding: 14px 16px;
   border-bottom-color: var(--app-border);

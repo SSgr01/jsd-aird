@@ -673,7 +673,6 @@
 .eln-entry-heading>span{display:grid;width:34px;height:34px;border-radius:8px;background:var(--app-primary-soft);color:var(--app-text);font-size:17px;place-items:center}
 .eln-entry-heading h2,.eln-recent-head h3{margin:0;color:var(--app-text);font-size:16px}
 .eln-entry-heading p,.eln-recent-head p{margin:2px 0 0;color:var(--app-text-secondary);font-size:12px}
-.eln-entry-top-grid{display:grid;grid-template-columns:2fr 1fr;gap:12px}
 .eln-entry-label{margin:0 0 8px;color:var(--app-text);font-size:13px;font-weight:600}
 .eln-entry-format-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
 .eln-entry-format-grid button{display:flex;align-items:center;min-height:62px;padding:12px;border:1px solid var(--app-border);border-radius:9px;background:var(--app-surface);color:var(--app-text-secondary);cursor:pointer;text-align:left}
@@ -685,7 +684,7 @@
 .eln-entry-recent{display:flex;height:100%;flex-direction:column}.eln-entry-recent .ant-input-affix-wrapper{margin-bottom:12px}
 .eln-recent-list{min-height:0;overflow-y:auto}.eln-recent-item{display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:start;gap:8px;padding:11px 4px;border-bottom:1px solid var(--app-row-rule)}
 .eln-recent-icon{display:grid;width:30px;height:30px;border-radius:8px;background:var(--app-primary-soft);color:var(--app-text);place-items:center}.eln-recent-item div{display:flex;min-width:0;flex-direction:column}.eln-recent-item b,.eln-recent-item small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.eln-recent-item b{color:var(--app-text);font-size:13px}.eln-recent-item small{margin-top:2px;color:var(--app-text-secondary);font-size:12px}.eln-recent-item>a{align-self:center;font-size:12px}
-@media(max-width:1000px){.eln-entry-recent{min-height:420px}}@media(max-width:620px){.eln-entry-top-grid,.eln-entry-format-grid{grid-template-columns:1fr}}
+@media(max-width:1000px){.eln-entry-recent{min-height:420px}}@media(max-width:620px){.eln-entry-format-grid{grid-template-columns:1fr}}
 
 .experiment-import-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 12px}
 .experiment-import-fields .ant-select{width:100%}
@@ -724,10 +723,38 @@
   margin-top: 4px;
 }
 
-/* Keep record identity and actions visible together on narrow lists. */
-.eln-bulk-actions { display: contents; }
-@media (max-width: 767px) {
-  .eln-bulk-actions[data-has-selection="false"] { display: none; }
+/* Let the shell arrange the heading, categories, and list like the template catalog. */
+.app-shell .app-content:has(> .eln-prototype-page) {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.app-shell .eln-prototype-page.pm-unified-list-page { display: contents; }
+.eln-prototype-page .page-heading { min-height: 38px; align-items: center; justify-content: flex-end; margin: 0; padding: 0; }
+.eln-prototype-page .page-heading > :first-child { display: none; }
+.eln-prototype-page .pm-page-actions { min-width: 0; flex-wrap: wrap; }
+.eln-prototype-page .eln-bulk-actions {
+  display: inline-flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-right: 8px;
+}
+.eln-prototype-page .eln-table-wrap { overscroll-behavior-y: auto; }
+.eln-prototype-page .eln-table-wrap .ant-table-wrapper { overflow: visible; }
+.eln-prototype-page .eln-prototype-table .ant-table-content {
+  max-height: none;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  overscroll-behavior-y: auto;
+}
+@media (max-width: 700px) {
+  .eln-prototype-page .pm-page-actions { width: 100%; justify-content: flex-start; }
+  .eln-prototype-page .eln-bulk-actions { flex-basis: 100%; justify-content: flex-start; margin-right: 0; }
+  .eln-prototype-page .pm-page-actions .ant-space-compact { margin-left: auto; }
 }
 .experiment-annotation-compose {
   display: grid;

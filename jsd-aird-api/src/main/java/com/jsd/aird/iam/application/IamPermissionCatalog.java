@@ -197,7 +197,7 @@ public final class IamPermissionCatalog {
                 p("production.cancel", "production", "取消生产单", "HIGH", "ASSIGNED"),
                 p("production.export", "production", "导出生产单", "HIGH", "ALL"),
                 p("production.view.copy", "production", "复制生产单", "MEDIUM", "SELF"),
-                p("production.view.export", "production", "导出生产单列表", "HIGH", "ALL"),
+                p("production.view.export", "production", "导出生产单", "HIGH", "ALL"),
                 p("production.view.download", "production", "下载生产单", "HIGH", "ALL"),
                 p("production.view.submit", "production", "提交生产单", "HIGH", "SELF"),
                 p("production.view.approve", "production", "审核生产单", "HIGH", "ASSIGNED"),

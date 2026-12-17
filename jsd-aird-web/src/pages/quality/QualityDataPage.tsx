@@ -1,5 +1,6 @@
 import { RowActions } from '@/components/list-controls/RowActions';
 import { DesktopListFilters } from '@/components/list-controls/DesktopListFilters';
+import { ListPagination } from '@/components/list-controls/ListPagination';
 import { ListEmptyState } from '@/components/list-controls/ListEmptyState';
 import { StatusTag } from '@/components/status/StatusTag';
 import { ListFeedback } from '@/components/loading/ListQueryFeedback';
@@ -22,14 +23,12 @@ import {
 } from '@ant-design/icons';
 import {
   Button,
-  Card,
   Checkbox,
   DatePicker,
   Form,
   Input,
   Modal,
   message,
-  Pagination,
   Popconfirm,
   Select,
   Space,
@@ -1032,12 +1031,6 @@ export function QualityDataPage() {
           </Typography.Text>
         </div>
         <div className="pm-page-actions">
-          <span className="quality-selected list-bulk-actions" data-has-selection={selected.size > 0}>已选 {selected.size} 条</span>
-          {selected.size > 0 && (
-            <Button type="link" size="small" onClick={() => setSelected(new Set())}>
-              清除已选
-            </Button>
-          )}
           {editing ? (
             <>
               {can('update') && <Button type="primary" onClick={() => void save()}>
@@ -1058,7 +1051,9 @@ export function QualityDataPage() {
             </>
           ) : (
             <>
-              <div className="list-bulk-actions" data-has-selection={selected.size > 0}>
+              {selected.size > 0 && <div className="quality-bulk-actions">
+                <span className="quality-selected">已选 {selected.size} 条</span>
+                <Button type="link" size="small" onClick={() => setSelected(new Set())}>清除已选</Button>
                 {can('copy') && <Button icon={<CopyOutlined />} disabled={!selected.size} onClick={copySelected}>
                   复制
                 </Button>}
@@ -1088,7 +1083,7 @@ export function QualityDataPage() {
                 >
                   删除
                 </Button>}
-              </div>
+              </div>}
               {permissions.includes('quality.upload.create') && <Button icon={<UploadOutlined />} onClick={() => navigate('/quality/upload')}>
                 品管数据上传
               </Button>}
@@ -1155,7 +1150,7 @@ export function QualityDataPage() {
           }
         } : undefined}
       />
-      <Card className="content-card quality-filter-card">
+      <section className="pm-list-surface quality-list-surface" aria-label="品管数据筛选与记录">
         <DesktopListFilters responsive labels={['所属项目', '文件格式']} advancedAfter={2}><Space className="quality-filter-space" wrap>
           <Input
             value={keyword}
@@ -1227,9 +1222,8 @@ export function QualityDataPage() {
             重置
           </Button>
         </Space></DesktopListFilters>
-      </Card>
       <ListFeedback loading={rowLoading} hasData={listLoaded} error={listError} onRetry={() => void loadRows()} />
-      <Card className="content-card quality-record-list-card" data-empty={!rowLoading && !listError && !visibleRows.length} styles={{ body: { padding: 0 } }}>
+      <div className="quality-record-list-card" data-empty={!rowLoading && !listError && !visibleRows.length}>
         {view === 'card' ? (
           <div className="quality-record-card-view">
             {visibleRows.length ? (
@@ -1468,21 +1462,14 @@ export function QualityDataPage() {
             )}
           </div>
         )}
-        <div className="quality-footer">
-          <Pagination
-            current={page}
-            pageSize={size}
-            total={total}
-            showSizeChanger
-            showTotal={(value) => `共 ${value} 条记录`}
-            onChange={(p, s) => {
-              if (!guard()) return;
-              setPage(p);
-              setSize(s);
-            }}
-          />
-        </div>
-      </Card>
+        <ListPagination current={page} pageSize={size} total={total}
+          onChange={(p, s) => {
+            if (!guard()) return;
+            setPage(s !== size ? 1 : p);
+            setSize(s);
+          }} />
+      </div>
+      </section>
       <FormModal form={createForm}
         rootClassName="quality-create-modal"
         open={createOpen}

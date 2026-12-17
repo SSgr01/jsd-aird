@@ -22,17 +22,7 @@ import {
   productionUploadApi,
   PRODUCTION_RECOGNITION_STAGE_LABELS,
   type ProductionUpload,
-  type ProductionUploadVisibility,
 } from '@/services/production-orders/production-upload-api';
-
-const visibilityOptions: Array<{ value: ProductionUploadVisibility; label: string }> = [
-  { value: 'ALL', label: '全员可见' },
-  { value: 'RND', label: '研发部可见' },
-  { value: 'PROJECT', label: '项目组可见' },
-];
-// 品管部可见为历史数据兼容展示，下拉框不再提供该选项。
-const legacyVisibilityLabels: Record<string, string> = { QUALITY: '品管部可见' };
-
 
 const statusFilters = [
   { key: 'ALL', label: '全部' },
@@ -40,11 +30,6 @@ const statusFilters = [
   { key: 'PARSED', label: '已解析' },
   { key: 'FAILED', label: '失败' },
 ];
-
-function visibilityText(value: ProductionUploadVisibility) {
-  return visibilityOptions.find((item) => item.value === value)?.label
-    || legacyVisibilityLabels[value] || '全员可见';
-}
 
 function recognitionStageText(upload: ProductionUpload) {
   const stage = upload.currentStage
@@ -175,7 +160,6 @@ export function ProductionOrderUploadPage() {
   // Template availability is only reported after the operator tries to upload,
   // so opening the page does not greet the user with a validation error.
   const [submitAttempted, setSubmitAttempted] = useState(false);
-  const [visibility, setVisibility] = useState<ProductionUploadVisibility>('ALL');
   const [uploads, setUploads] = useState<ProductionUpload[]>([]);
   const [keyword, setKeyword] = useState('');
   const [uploadStatus, setUploadStatus] = useState('ALL');
@@ -299,7 +283,7 @@ export function ProductionOrderUploadPage() {
             templateVersionId,
             ...metadata,
             ...relation,
-            visibility,
+            visibility: 'ALL',
           });
           if (created.fileId !== staged.fileId) {
             duplicates += 1;
@@ -373,7 +357,7 @@ export function ProductionOrderUploadPage() {
       [upload.productionName, upload.orderNo, upload.productName, upload.category]
         .filter(Boolean)
         .join(' · ') || '生产单文件',
-    detail: `关联项目：${[upload.projectName, upload.stageName, upload.taskName].filter(Boolean).join(' · ') || '未关联项目'} · ${visibilityText(upload.visibility)} · ${recognitionStageText(upload)} · 已完成 ${['REVIEW_REQUIRED', 'SAVED', 'PUBLISHED'].includes(upload.status) ? 100 : (upload.recognitionProgress ?? 0)}%${upload.failureMessage ? ` · 失败原因：${upload.failureMessage}` : ''}`,
+    detail: `关联项目：${[upload.projectName, upload.stageName, upload.taskName].filter(Boolean).join(' · ') || '未关联项目'} · ${recognitionStageText(upload)} · 已完成 ${['REVIEW_REQUIRED', 'SAVED', 'PUBLISHED'].includes(upload.status) ? 100 : (upload.recognitionProgress ?? 0)}%${upload.failureMessage ? ` · 失败原因：${upload.failureMessage}` : ''}`,
     status:
       upload.status === 'FAILED'
         ? { label: '识别失败', color: 'error' }
@@ -450,7 +434,7 @@ export function ProductionOrderUploadPage() {
         title="生产单上传"
         headerActions={
           <Button type="primary" onClick={() => navigate('/production-orders/list')}>
-            生产单列表
+            生产单查看
           </Button>
         }
         leftTitle="上传设置"
@@ -482,9 +466,6 @@ export function ProductionOrderUploadPage() {
                 onChange={setProjectRelations}
                 multiple={false}
               />
-            </Form.Item>
-            <Form.Item label="权限可见">
-              <Select value={visibility} onChange={setVisibility} options={visibilityOptions} />
             </Form.Item>
           </Form>
         }

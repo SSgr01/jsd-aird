@@ -1,6 +1,8 @@
 import { StatusTag } from '@/components/status/StatusTag';
+import { DesktopListFilters } from '@/components/list-controls/DesktopListFilters';
+import { ListPagination } from '@/components/list-controls/ListPagination';
 import { AppstoreOutlined, ReloadOutlined, SearchOutlined, UnorderedListOutlined } from '@ant-design/icons';
-import { Button, DatePicker, Empty, Input, Pagination, Popconfirm, Progress, Select, Space, Spin, Table, Tooltip, message } from 'antd';
+import { Button, DatePicker, Empty, Input, Popconfirm, Progress, Select, Space, Spin, Table, Tooltip, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -11,10 +13,10 @@ import { ListFeedback } from '@/components/loading/ListQueryFeedback';
 import { deleteStage, formatStageStatus, getProjects, getStages, stageStatuses, type ProjectStage, type StageStatus } from '@/services/project/project-api';
 import './project-pages.css';
 import './phase-page.css';
+import './project-work-list.css';
 import '@/styles/management-list.css';
 
 const DEFAULT_PAGE_SIZE = 10;
-const PAGE_SIZE_OPTIONS = [10, 20, 30, 50];
 type RangeValue = Parameters<NonNullable<React.ComponentProps<typeof DatePicker.RangePicker>['onChange']>>[0];
 type ViewMode = 'card' | 'list';
 
@@ -137,14 +139,15 @@ export function PhasePage() {
           </Space.Compact>
         </div>
       </div>
-      <div className="pm-phase-filters">
+      <section className="pm-list-surface" aria-label="阶段筛选与记录">
+      <DesktopListFilters responsive title="筛选阶段" labels={['所属项目', '阶段状态', '负责人', '计划日期']}><div className="pm-phase-filters">
         <Input prefix={<SearchOutlined />} placeholder="搜索阶段、项目名称或编号" value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage(1); }} allowClear />
         <Select placeholder="全部项目" value={projectId} options={projects} onChange={(value) => { setProjectId(value); setPage(1); }} allowClear showSearch optionFilterProp="label" />
         <Select placeholder="全部状态" value={status} options={stageStatuses} onChange={(value) => { setStatus(value); setPage(1); }} allowClear />
         <Select placeholder="全部负责人" value={owner} options={owners.map((value) => ({ value, label: value }))} onChange={(value) => { setOwner(value); setPage(1); }} allowClear />
         <DatePicker.RangePicker value={dates} onChange={(value) => { setDates(value); setPage(1); }} />
         <Button icon={<ReloadOutlined />} onClick={reset}>重置</Button>
-      </div>
+      </div></DesktopListFilters>
       <div className="pm-phase-content">
         <ListFeedback loading={loading && listLoaded} hasData={listLoaded} error={listError} onRetry={() => void load()} />
         {view === 'card' ? (
@@ -211,23 +214,12 @@ export function PhasePage() {
           </div>
         )}
       </div>
-      <div className="pm-phase-pagination">
-        <Pagination
-          current={page}
-          pageSize={pageSize}
-          total={total}
-          showSizeChanger
-          pageSizeOptions={PAGE_SIZE_OPTIONS}
-          showTotal={(value) => `共 ${value} 个阶段`}
-          onChange={(nextPage, nextSize) => {
-            setPage(nextPage);
-            if (nextSize && nextSize !== pageSize) {
-              setPageSize(nextSize);
-              setPage(1);
-            }
-          }}
-        />
-      </div>
+      </section>
+      <ListPagination current={page} pageSize={pageSize} total={total}
+        onChange={(nextPage, nextSize) => {
+          setPage(nextSize !== pageSize ? 1 : nextPage);
+          setPageSize(nextSize);
+        }} />
     </div>
   );
 }

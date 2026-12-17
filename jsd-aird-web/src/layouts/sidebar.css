@@ -3,11 +3,20 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  width: 100%;
 }
 .app-sidebar-brand-copy {
+  display: grid;
+  gap: 2px;
+  flex: 1;
   min-width: 0;
 }
-.app-sidebar-brand-subtitle,
+.app-sidebar-brand-subtitle {
+  display: block;
+  color: var(--app-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
 .app-sidebar-caption,
 .app-sidebar-user-chevron {
   display: none;
@@ -16,15 +25,15 @@
   display: none;
 }
 
-/* Match the light HTML reference without changing the shell geometry
-   or the mobile drawer. All sidebar-specific values live in this scope. */
+/* Sidebar palette from the reference page. */
 @media (min-width: 1024px) {
   .app-shell .ant-pro-sider {
-    --sidebar-ground: #f7f7f7;
-    --sidebar-hover: #ededed;
+    --sidebar-ground: #ffffff;
+    --sidebar-hover: var(--app-surface-hover);
     --sidebar-ink: var(--app-text);
-    --sidebar-meta: #666666;
-    --sidebar-line: #d4d4d4;
+    --sidebar-meta: var(--app-text-secondary);
+    --sidebar-line: var(--app-border);
+    --sidebar-selected-ink: #5036ad;
     background: var(--sidebar-ground) !important;
   }
 
@@ -63,6 +72,8 @@
     font-size: 12px;
     line-height: 18px;
   }
+  .app-shell:has(.dashboard-page) .app-sidebar-caption { display: none; }
+  .app-shell:has(.dashboard-page) .ant-pro-sider .ant-pro-sider-logo { height: 64px; }
 
   .app-shell .ant-pro-sider .ant-menu-root {
     padding-inline: 12px;
@@ -96,14 +107,16 @@
   }
   .app-shell .ant-pro-sider .ant-pro-base-menu-inline-item-icon,
   .app-shell .ant-pro-sider .ant-pro-base-menu-vertical-item-icon {
-    color: var(--sidebar-meta);
+    color: #6f618c;
     font-size: 16px;
   }
   .app-shell .ant-pro-sider .ant-menu-item:hover,
   .app-shell .ant-pro-sider .ant-menu-submenu-title:hover {
+    color: var(--sidebar-selected-ink);
     background: var(--sidebar-hover);
   }
   .app-shell .ant-pro-sider .ant-menu-submenu-selected > .ant-menu-submenu-title {
+    color: var(--sidebar-selected-ink);
     background: transparent;
     font-weight: 600;
   }
@@ -112,10 +125,14 @@
   }
   .app-shell .ant-pro-sider .ant-menu-item-selected,
   .app-shell .ant-pro-sider .ant-menu-item-selected:hover {
-    color: var(--sidebar-ink);
-    background: var(--app-surface);
+    color: var(--sidebar-selected-ink);
+    background: var(--app-primary-soft);
     font-weight: 600;
-    box-shadow: none; /* taste-skill-ignore: clears the old inset selection outline; no shadow is added. */
+    box-shadow: none;
+  }
+  .app-shell .ant-pro-sider .ant-menu-item-selected :is(.anticon, .ant-pro-base-menu-inline-item-icon, .ant-pro-base-menu-vertical-item-icon),
+  .app-shell .ant-pro-sider .ant-menu-submenu-selected > .ant-menu-submenu-title :is(.anticon, .ant-pro-base-menu-inline-item-icon, .ant-pro-base-menu-vertical-item-icon) {
+    color: var(--sidebar-selected-ink);
   }
   .app-shell .ant-pro-sider .ant-menu-item-selected::before,
   .app-shell .ant-pro-sider .ant-menu-item-selected::after {
@@ -214,7 +231,7 @@
     justify-content: center;
   }
   .app-shell .ant-pro-sider-collapsed .ant-menu-submenu-selected > .ant-menu-submenu-title {
-    background: var(--app-surface);
+    background: var(--app-primary-soft);
   }
   .app-shell .ant-pro-sider-collapsed .ant-menu-item,
   .app-shell .ant-pro-sider-collapsed .ant-menu-submenu-title {

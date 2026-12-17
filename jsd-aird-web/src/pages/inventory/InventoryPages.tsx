@@ -1,7 +1,7 @@
 import { RowActions } from '@/components/list-controls/RowActions';
 import { StatusTag } from '@/components/status/StatusTag';
 import { FormModal } from '@/components/form-dialog/FormModal';
-import { ArrowLeftOutlined, CheckOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons';
+import { CheckOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
 import {
   Alert,
   AutoComplete,
@@ -54,6 +54,7 @@ import { errorMessage } from '@/services/http/errors';
 import { useAuthStore } from '@/stores/auth-store';
 import { usePermission } from '@/components/auth/usePermission';
 import { parseRecipient } from './sample-recipient-parse';
+import { InventoryFilterPopover } from './InventoryFilterPopover';
 import { isShipmentWorkbook, parseShipmentWorkbook, shipmentWorkbookTemplate } from './shipment-workbook';
 import './inventory-pages.css';
 import '@/styles/management-list.css';
@@ -276,7 +277,7 @@ export function InventoryQueryPage() {
     }
   ];
   return (
-    <InventoryShell title="库存查询" extra={canImportStock && <Space>
+    <InventoryShell title="库存查询" className="inventory-query-page" extra={canImportStock && <Space>
       <Button icon={<DownloadOutlined />} onClick={downloadInitialTemplate}>下载导入模板</Button>
       <Upload accept=".xlsx" showUploadList={false} beforeUpload={(file) => {
         setImportBusy(true);
@@ -304,18 +305,23 @@ export function InventoryQueryPage() {
             placeholder="搜索产品/物料、编码或类别"
             onSearch={(keyword) => setFilters((x) => ({ ...x, keyword, page: 1 }))}
           />
-          <Select
+          <InventoryFilterPopover selections={[
+            ...(filters.scope ? [{ label: '库存归属', value: scopeLabels[filters.scope as InventoryScope], onClear: () => setFilters(current => ({ ...current, scope: undefined, page: 1 })) }] : []),
+            ...(filters.alert ? [{ label: '预警状态', value: alertLabels[filters.alert as AlertStatus], onClear: () => setFilters(current => ({ ...current, alert: undefined, page: 1 })) }] : []),
+          ]} onClearAll={() => setFilters(current => ({ ...current, scope: undefined, alert: undefined, page: 1 }))}
+          fields={[{ label: '库存归属', control: <Select
             allowClear
             placeholder="库存归属"
+            value={filters.scope as InventoryScope | undefined}
             options={Object.entries(scopeLabels).map(([value, label]) => ({ value, label }))}
             onChange={(scope) => setFilters((x) => ({ ...x, scope, page: 1 }))}
-          />
-          <Select
+          /> }, { label: '预警状态', control: <Select
             allowClear
             placeholder="预警状态"
+            value={filters.alert as AlertStatus | undefined}
             options={Object.entries(alertLabels).map(([value, label]) => ({ value, label }))}
             onChange={(alert) => setFilters((x) => ({ ...x, alert, page: 1 }))}
-          />
+          /> }]} />
         </div>
         <Table
           rowKey={(r) => `${r.productId}-${r.scope}`}
@@ -333,21 +339,28 @@ export function InventoryQueryPage() {
           }}
         />
       </Card></>}
-      {view === 'lots' && <Card title="批次明细" className="inventory-table-card">
+      {view === 'lots' && <Card className="inventory-table-card">
         <div className="inventory-filters inventory-lot-filters">
-          <Select showSearch allowClear placeholder="产品/物料" optionFilterProp="label" value={lotFilters.productId as string | undefined}
-            options={queryProducts.map((item) => ({ value: item.id, label: item.name }))}
-            onChange={(productId) => setLotFilters((current) => ({ ...current, productId, page: 1 }))} />
-          <Select allowClear placeholder="库存归属" value={lotFilters.scope as InventoryScope | undefined}
-            options={Object.entries(scopeLabels).map(([value, label]) => ({ value, label }))}
-            onChange={(scope) => setLotFilters((current) => ({ ...current, scope, page: 1 }))} />
-          <Select allowClear placeholder="类别" options={['原材料', '中间体', '成品'].map((value) => ({ value, label: value }))}
-            onChange={(category) => setLotFilters((current) => ({ ...current, category, page: 1 }))} />
           <Input.Search className="inventory-lot-batch" allowClear placeholder="批号"
             onSearch={(batchNo) => setLotFilters((current) => ({ ...current, batchNo, page: 1 }))} />
-          <DatePicker.RangePicker className="inventory-lot-date" placeholder={['开始日期', '结束日期']}
+          <InventoryFilterPopover selections={[
+            ...(lotFilters.productId ? [{ label: '产品/物料', value: queryProducts.find(item => item.id === lotFilters.productId)?.name || String(lotFilters.productId), onClear: () => setLotFilters(current => ({ ...current, productId: undefined, page: 1 })) }] : []),
+            ...(lotFilters.scope ? [{ label: '库存归属', value: scopeLabels[lotFilters.scope as InventoryScope], onClear: () => setLotFilters(current => ({ ...current, scope: undefined, page: 1 })) }] : []),
+            ...(lotFilters.category ? [{ label: '类别', value: String(lotFilters.category), onClear: () => setLotFilters(current => ({ ...current, category: undefined, page: 1 })) }] : []),
+            ...(lotFilters.startDate || lotFilters.endDate ? [{ label: '变动日期', value: `${lotFilters.startDate || '不限'} - ${lotFilters.endDate || '不限'}`, onClear: () => setLotFilters(current => ({ ...current, startDate: undefined, endDate: undefined, page: 1 })) }] : []),
+          ]} onClearAll={() => setLotFilters(current => ({ ...current, productId: undefined, scope: undefined, category: undefined, startDate: undefined, endDate: undefined, page: 1 }))}
+          fields={[{ label: '产品/物料', control: <Select showSearch allowClear placeholder="产品/物料" optionFilterProp="label" value={lotFilters.productId as string | undefined}
+            options={queryProducts.map((item) => ({ value: item.id, label: item.name }))}
+            onChange={(productId) => setLotFilters((current) => ({ ...current, productId, page: 1 }))} /> },
+          { label: '库存归属', control: <Select allowClear placeholder="库存归属" value={lotFilters.scope as InventoryScope | undefined}
+            options={Object.entries(scopeLabels).map(([value, label]) => ({ value, label }))}
+            onChange={(scope) => setLotFilters((current) => ({ ...current, scope, page: 1 }))} /> },
+          { label: '类别', control: <Select allowClear placeholder="类别" value={lotFilters.category as string | undefined} options={['原材料', '中间体', '成品'].map((value) => ({ value, label: value }))}
+            onChange={(category) => setLotFilters((current) => ({ ...current, category, page: 1 }))} /> },
+          { label: '变动日期', control: <DatePicker.RangePicker className="inventory-lot-date" placeholder={['开始日期', '结束日期']}
+            value={lotFilters.startDate && lotFilters.endDate ? [dayjs(String(lotFilters.startDate)), dayjs(String(lotFilters.endDate))] : null}
             onChange={(dates) => setLotFilters((current) => ({ ...current,
-              startDate: dates?.[0]?.format('YYYY-MM-DD'), endDate: dates?.[1]?.format('YYYY-MM-DD'), page: 1 }))} />
+              startDate: dates?.[0]?.format('YYYY-MM-DD'), endDate: dates?.[1]?.format('YYYY-MM-DD'), page: 1 }))} /> }]} />
         </div>
         <Table<InventoryLot> rowKey={(row) => `${row.productId}-${row.scope}-${row.batchNo}-${row.storageLocation}`}
           dataSource={lotData?.items} scroll={{ x: 'max-content' }}
@@ -740,6 +753,7 @@ export function InventoryLedgerPage({ scope }: { scope: InventoryScope }) {
   ];
   return (
     <InventoryShell
+      className="inventory-page-scroll-y-free"
       title={scopeLabels[scope] + '表'}
       description={
         scope === 'RND'
@@ -781,7 +795,12 @@ export function InventoryLedgerPage({ scope }: { scope: InventoryScope }) {
             }}
             onSearch={(keyword) => setFilters((current) => ({ ...current, keyword, page: 1 }))}
           />
-          <Select
+          <InventoryFilterPopover selections={[
+            ...(filters.direction ? [{ label: '变动方向', value: filters.direction === 'INBOUND' ? '入库' : '扣减', onClear: () => { setSearchDirection(undefined); setFilters(current => ({ ...current, direction: undefined, page: 1 })); } }] : []),
+            ...(filters.category ? [{ label: '类别', value: String(filters.category), onClear: () => setFilters(current => ({ ...current, category: undefined, page: 1 })) }] : []),
+            ...(filters.startDate || filters.endDate ? [{ label: '变动日期', value: `${filters.startDate || '不限'} - ${filters.endDate || '不限'}`, onClear: () => setFilters(current => ({ ...current, startDate: undefined, endDate: undefined, page: 1 })) }] : []),
+          ]} onClearAll={() => { setSearchDirection(undefined); setFilters(current => ({ ...current, direction: undefined, category: undefined, startDate: undefined, endDate: undefined, page: 1 })); }}
+          fields={[{ label: '变动方向', control: <Select
             allowClear
             placeholder="变动方向"
             value={searchDirection}
@@ -793,12 +812,11 @@ export function InventoryLedgerPage({ scope }: { scope: InventoryScope }) {
               setSearchDirection(value);
               setFilters((current) => ({ ...current, direction: value, page: 1 }));
             }}
-          />
-          <Select allowClear placeholder="类别" options={['原材料', '中间体', '成品'].map((value) => ({ value, label: value }))}
-            onChange={(category) => setFilters((current) => ({ ...current, category, page: 1 }))} />
-          <DatePicker.RangePicker onChange={(dates) => setFilters((current) => ({ ...current,
-            startDate: dates?.[0]?.format('YYYY-MM-DD'), endDate: dates?.[1]?.format('YYYY-MM-DD'), page: 1 }))} />
-          <Button
+          /> }, { label: '类别', control: <Select allowClear placeholder="类别" value={filters.category as string | undefined} options={['原材料', '中间体', '成品'].map((value) => ({ value, label: value }))}
+            onChange={(category) => setFilters((current) => ({ ...current, category, page: 1 }))} /> },
+          { label: '变动日期', control: <DatePicker.RangePicker value={filters.startDate && filters.endDate ? [dayjs(String(filters.startDate)), dayjs(String(filters.endDate))] : null} onChange={(dates) => setFilters((current) => ({ ...current,
+            startDate: dates?.[0]?.format('YYYY-MM-DD'), endDate: dates?.[1]?.format('YYYY-MM-DD'), page: 1 }))} /> }]}
+          actions={<Button
             icon={<ReloadOutlined />}
             onClick={() => {
               setSearchKeyword('');
@@ -807,7 +825,7 @@ export function InventoryLedgerPage({ scope }: { scope: InventoryScope }) {
             }}
           >
             重置
-          </Button>
+          </Button>} />
         </div>
         <Table
           rowKey="id"
@@ -1133,31 +1151,8 @@ function ShipmentHeaders() {
   };
   const hasUndeletableHeader = selectedHeaderNos.some((number) =>
     (data?.items ?? []).some((row) => row.shipmentNo === number && row.completedCount > 0));
-  return <InventoryShell title="出货记录表" description="按出货单号查看出货明细。"
+  return <InventoryShell title="出货记录表" className="inventory-page-scroll-y-free" description="按出货单号查看出货明细。"
     extra={<Space wrap><BusinessImportExport type="shipment" hideExport productsByScope={productsByScope} customers={customers} onDone={load} disabled={inventoryIsReadOnly()} />
-      <Button type="primary" icon={<PlusOutlined />} disabled={inventoryIsReadOnly()} onClick={() => {
-      setEditingHeader(undefined);
-      form.resetFields();
-      form.setFieldsValue({ shipmentNo: `CH-${dayjs().format('YYYYMMDD-HHmmss')}`, businessDate: dayjs() });
-      setOpen(true);
-    }}>新增出货单</Button></Space>}>
-    <div className="inventory-filters inventory-record-filters">
-      <Input.Search allowClear placeholder="搜索出货单号" value={keyword}
-        onChange={(event) => setKeyword(event.target.value)}
-        onSearch={() => { applyQuery(); }} />
-      <Select allowClear placeholder="全部状态" value={status}
-        onChange={(value) => setStatus(value)}
-        options={[{ value: 'PENDING', label: '未完成' }, { value: 'COMPLETED', label: '已完成' }]} />
-      <DatePicker.RangePicker
-        placeholder={['开始日期', '结束日期']}
-        value={dateRange ? [dayjs(dateRange[0]), dayjs(dateRange[1])] : null}
-        onChange={(values) => {
-          setDateRange(values?.[0] && values?.[1]
-            ? [values[0].format('YYYY-MM-DD'), values[1].format('YYYY-MM-DD')] : undefined);
-        }}
-      />
-      <Button type="primary" icon={<SearchOutlined />} onClick={applyQuery}>查询</Button>
-      <Button icon={<ReloadOutlined />} onClick={resetQuery}>重置</Button>
       {canDelete && !inventoryIsReadOnly() && <Popconfirm title="确认删除出货单"
         description={`将删除选中的 ${selectedHeaderNos.length} 张未完成出货单及其明细，此操作不可撤销。`}
         onConfirm={() => { void deleteSelectedHeaders(); }} okButtonProps={{ loading: bulkDeleting }}>
@@ -1167,9 +1162,39 @@ function ShipmentHeaders() {
       {canUpdate && !inventoryIsReadOnly() && <Popconfirm title="确认批量完成出货" description={`将选中的 ${selectedHeaderNos.length} 张出货单设为已完成并扣减库存？`}
         onConfirm={() => { void completeSelectedHeaders(); }} okButtonProps={{ loading: bulkSaving }}>
         <Button icon={<CheckOutlined />} disabled={selectedHeaderNos.length === 0 || bulkSaving}>
-          设为已完成{selectedHeaderNos.length > 0 ? ` (${selectedHeaderNos.length})` : ''}
+          确认所选出货单{selectedHeaderNos.length > 0 ? ` (${selectedHeaderNos.length})` : ''}
         </Button>
       </Popconfirm>}
+      <Button type="primary" icon={<PlusOutlined />} disabled={inventoryIsReadOnly()} onClick={() => {
+      setEditingHeader(undefined);
+      form.resetFields();
+      form.setFieldsValue({ shipmentNo: `CH-${dayjs().format('YYYYMMDD-HHmmss')}`, businessDate: dayjs() });
+      setOpen(true);
+    }}>新增出货单</Button></Space>}>
+    <Card className="inventory-table-card">
+    <div className="inventory-filters inventory-record-filters">
+      <Input.Search allowClear placeholder="搜索出货单号" value={keyword}
+        onChange={(event) => setKeyword(event.target.value)}
+        onSearch={() => { applyQuery(); }} />
+      <InventoryFilterPopover selections={[
+        ...(query.status ? [{ label: '状态', value: query.status === 'COMPLETED' ? '已完成' : '未完成', onClear: () => { setStatus(undefined); setPage(1); setQuery(current => ({ ...current, status: undefined })); } }] : []),
+        ...(query.startDate || query.endDate ? [{ label: '日期范围', value: `${query.startDate || '不限'} - ${query.endDate || '不限'}`, onClear: () => { setDateRange(undefined); setPage(1); setQuery(current => ({ ...current, startDate: undefined, endDate: undefined })); } }] : []),
+      ]} onClearAll={() => { setStatus(undefined); setDateRange(undefined); setPage(1); setQuery(current => ({ ...current, status: undefined, startDate: undefined, endDate: undefined })); }}
+      fields={[{ label: '状态', control: <Select allowClear placeholder="全部状态" value={status}
+        onChange={(value) => { setStatus(value); setPage(1); setQuery(current => ({ ...current, status: value })); }}
+        options={[{ value: 'PENDING', label: '未完成' }, { value: 'COMPLETED', label: '已完成' }]} /> },
+      { label: '日期范围', control: <DatePicker.RangePicker
+        placeholder={['开始日期', '结束日期']}
+        value={dateRange ? [dayjs(dateRange[0]), dayjs(dateRange[1])] : null}
+        onChange={(values) => {
+          const nextRange: [string, string] | undefined = values?.[0] && values?.[1]
+            ? [values[0].format('YYYY-MM-DD'), values[1].format('YYYY-MM-DD')] : undefined;
+          setDateRange(nextRange);
+          setPage(1);
+          setQuery(current => ({ ...current, startDate: nextRange?.[0], endDate: nextRange?.[1] }));
+        }}
+      /> }]}
+      actions={<Button icon={<ReloadOutlined />} onClick={resetQuery}>重置</Button>} />
     </div>
     <Table rowKey="shipmentNo" dataSource={data?.items} rowSelection={{
       selectedRowKeys: selectedHeaderNos,
@@ -1193,7 +1218,7 @@ function ShipmentHeaders() {
       { title: '操作', fixed: 'right' as const, width: 120, render: (_: unknown, row: ShipmentHeader) => <RowActions primary={<><Button type="link"
           onClick={() => navigate(`/inventory/shipment-details?shipmentNo=${encodeURIComponent(row.shipmentNo)}`)}>查看</Button></>}>
         {canUpdate && !inventoryIsReadOnly() && <Button type="link"
-          onClick={() => { setEditingHeader(row); form.setFieldsValue({ shipmentNo: row.shipmentNo, businessDate: dayjs(row.businessDate), note: row.note ?? '' }); setOpen(true); }}>重命名</Button>}
+          onClick={() => { setEditingHeader(row); form.setFieldsValue({ shipmentNo: row.shipmentNo, businessDate: dayjs(row.businessDate), note: row.note ?? '' }); setOpen(true); }}>编辑</Button>}
         {canDelete && !inventoryIsReadOnly() && <Popconfirm title="确认删除出货单"
           description={`将删除出货单 ${row.shipmentNo} 及其全部未完成明细，此操作不可撤销。`}
           onConfirm={() => { void deleteHeader(row); }}
@@ -1205,6 +1230,7 @@ function ShipmentHeaders() {
       </RowActions> },
     ]} pagination={{ current: page, pageSize: size, total: data?.total, showSizeChanger: true,
       onChange: (nextPage, nextSize) => { setPage(nextPage); setSize(nextSize); } }} />
+    </Card>
     <FormModal form={form} title={editingHeader ? '编辑出货单' : '新增出货单'} open={open} confirmLoading={saving} onCancel={() => { setOpen(false); setEditingHeader(undefined); form.resetFields(); }}
       onOk={() => saveHeader()}>
       <Form form={form} layout="vertical">
@@ -1248,7 +1274,7 @@ type BusinessFormValues = {
 };
 
 function ShipmentSheet({ date, rows, total, page, pages, readOnly, canAdd, addDisabled, selectedIds, deleting, statusSaving,
-  statusDisabled, extraActions, onBack, onEdit, onAdd, onPage, onSelect, onDelete, onSetStatus }: {
+  statusDisabled, extraActions, onEdit, onAdd, onPage, onSelect, onDelete, onSetStatus }: {
   date?: string;
   rows: Shipment[];
   total: number;
@@ -1262,7 +1288,6 @@ function ShipmentSheet({ date, rows, total, page, pages, readOnly, canAdd, addDi
   statusSaving: boolean;
   statusDisabled: boolean;
   extraActions?: ReactNode;
-  onBack?: () => void;
   onEdit: (row: Shipment) => void;
   onAdd: () => void;
   onPage: (page: number) => void;
@@ -1277,7 +1302,6 @@ function ShipmentSheet({ date, rows, total, page, pages, readOnly, canAdd, addDi
     selectedIds.includes(row.id) && (row.status !== 'PENDING' || !!row.transactionId));
   return <div className="shipment-sheet-layout">
     <div className="shipment-sheet-actions">
-      {onBack && <Button icon={<ArrowLeftOutlined />} onClick={onBack}>返回</Button>}
       {canAdd && <Button type="primary" icon={<PlusOutlined />} disabled={addDisabled} onClick={onAdd}>添加客户</Button>}
       {!readOnly && <Popconfirm title="确认批量删除明细" description={`将删除选中的 ${selectedIds.length} 条未完成明细，此操作不可撤销。`}
         onConfirm={() => onDelete(selectedIds)} okButtonProps={{ loading: deleting }}>
@@ -1287,10 +1311,10 @@ function ShipmentSheet({ date, rows, total, page, pages, readOnly, canAdd, addDi
         </Button>
       </Popconfirm>}
       {extraActions}
-      {!readOnly && <Popconfirm title="确认设置状态" description="将该出货单状态设置为已完成并扣减库存？"
+      {!readOnly && <Popconfirm title="确认出货？" description="将该出货单状态设置为已完成并扣减库存？"
         onConfirm={onSetStatus} okButtonProps={{ loading: statusSaving }}>
         <Button icon={<CheckOutlined />} disabled={statusSaving || statusDisabled}>
-          设置状态
+          确认出货
         </Button>
       </Popconfirm>}
     </div>
@@ -1362,7 +1386,6 @@ function BusinessRecords({ type, shipmentNo }: { type: 'sample' | 'shipment'; sh
   const canUpdate = usePermission(`${pageKey}.update`);
   const canDelete = usePermission(`${pageKey}.delete`);
   const sample = type === 'sample';
-  const navigate = useNavigate();
   const [header, setHeader] = useState<ShipmentHeader>();
   const [data, setData] = useState<PageData>();
   const [open, setOpen] = useState(false);
@@ -1884,6 +1907,7 @@ function BusinessRecords({ type, shipmentNo }: { type: 'sample' | 'shipment'; sh
   };
   return (
     <InventoryShell
+      className={sample ? 'inventory-page-scroll-y-free' : 'shipment-detail-page'}
       title={sample ? '发样记录表' : `出货明细 · ${shipmentNo ?? ''}`}
       description={
         sample
@@ -1900,6 +1924,17 @@ function BusinessRecords({ type, shipmentNo }: { type: 'sample' | 'shipment'; sh
             onDone={load}
             disabled={readOnly}
           />
+          <Popconfirm title="确认删除发样记录"
+            description={`将删除选中的 ${selectedRecordIds.length} 条未完成发样记录，此操作不可撤销。`}
+            onConfirm={() => { void removeSamples(selectedRecordIds); }}
+            okButtonProps={{ loading: deletingSamples }}>
+            <Button danger icon={<DeleteOutlined />}
+              disabled={readOnly || deletingSamples || selectedRecordIds.length === 0 || hasUndeletableSample}>删除</Button>
+          </Popconfirm>
+          <Button icon={<CheckOutlined />} disabled={readOnly || selectedRecordIds.length === 0}
+            onClick={() => setStatusOpen(true)}>
+            确认所选发样{selectedRecordIds.length > 0 ? ` (${selectedRecordIds.length})` : ''}
+          </Button>
           {canCreate && <Button
             type="primary"
             icon={<PlusOutlined />}
@@ -1924,28 +1959,24 @@ function BusinessRecords({ type, shipmentNo }: { type: 'sample' | 'shipment'; sh
             onChange={(event) => setSearchKeyword(event.target.value)}
             onSearch={() => { applyFilters(); }}
           />
-          <Select allowClear placeholder="全部状态" value={filterStatus}
-            onChange={(value) => setFilterStatus(value)}
-            options={[{ value: 'PENDING', label: '未完成' }, { value: 'COMPLETED', label: '已完成' }]} />
-          <DatePicker.RangePicker
+          <InventoryFilterPopover selections={[
+            ...(filters.status ? [{ label: '状态', value: filters.status === 'COMPLETED' ? '已完成' : '未完成', onClear: () => { setFilterStatus(undefined); setFilters(current => ({ ...current, status: undefined, page: 1 })); } }] : []),
+            ...(filters.startDate || filters.endDate ? [{ label: '日期范围', value: `${filters.startDate || '不限'} - ${filters.endDate || '不限'}`, onClear: () => { setFilterDateRange(undefined); setFilters(current => ({ ...current, startDate: undefined, endDate: undefined, page: 1 })); } }] : []),
+          ]} onClearAll={() => { setFilterStatus(undefined); setFilterDateRange(undefined); setFilters(current => ({ ...current, status: undefined, startDate: undefined, endDate: undefined, page: 1 })); }}
+          fields={[{ label: '状态', control: <Select allowClear placeholder="全部状态" value={filterStatus}
+            onChange={(value) => { setFilterStatus(value); setFilters(current => ({ ...current, status: value, page: 1 })); }}
+            options={[{ value: 'PENDING', label: '未完成' }, { value: 'COMPLETED', label: '已完成' }]} /> },
+          { label: '日期范围', control: <DatePicker.RangePicker
             placeholder={['开始日期', '结束日期']}
             value={filterDateRange ? [dayjs(filterDateRange[0]), dayjs(filterDateRange[1])] : null}
-            onChange={(values) => setFilterDateRange(values?.[0] && values?.[1]
-              ? [values[0].format('YYYY-MM-DD'), values[1].format('YYYY-MM-DD')] : undefined)}
-          />
-          <Button type="primary" icon={<SearchOutlined />} onClick={applyFilters}>查询</Button>
-          <Button icon={<ReloadOutlined />} onClick={resetFilters}>重置</Button>
-          <Popconfirm title="确认删除发样记录"
-            description={`将删除选中的 ${selectedRecordIds.length} 条未完成发样记录，此操作不可撤销。`}
-            onConfirm={() => { void removeSamples(selectedRecordIds); }}
-            okButtonProps={{ loading: deletingSamples }}>
-            <Button danger icon={<DeleteOutlined />}
-              disabled={readOnly || deletingSamples || selectedRecordIds.length === 0 || hasUndeletableSample}>删除</Button>
-          </Popconfirm>
-          <Button icon={<CheckOutlined />} disabled={readOnly || selectedRecordIds.length === 0}
-            onClick={() => setStatusOpen(true)}>
-            设为已完成{selectedRecordIds.length > 0 ? ` (${selectedRecordIds.length})` : ''}
-          </Button>
+            onChange={(values) => {
+              const nextRange: [string, string] | undefined = values?.[0] && values?.[1]
+                ? [values[0].format('YYYY-MM-DD'), values[1].format('YYYY-MM-DD')] : undefined;
+              setFilterDateRange(nextRange);
+              setFilters(current => ({ ...current, startDate: nextRange?.[0], endDate: nextRange?.[1], page: 1 }));
+            }}
+          /> }]}
+          actions={<Button icon={<ReloadOutlined />} onClick={resetFilters}>重置</Button>} />
         </div>
         <Table
           rowKey="id"
@@ -1989,7 +2020,6 @@ function BusinessRecords({ type, shipmentNo }: { type: 'sample' | 'shipment'; sh
           onDone={load}
           disabled={!(canCreate && !readOnly)}
         />}
-        onBack={() => navigate('/inventory/shipments')}
         onEdit={openEdit} onAdd={openCreate}
         onSelect={setSelectedRecordIds} onDelete={(ids) => { void deleteDetails(ids); }}
         onSetStatus={() => { void completeShipmentRecord(); }}
@@ -3203,19 +3233,21 @@ function LedgerImportExport({
 }
 function InventoryShell({
   title,
+  className,
   description = '库存流水为唯一事实，所有修正均通过冲销或补偿记录完成。',
   leading,
   extra,
   children,
 }: {
   title: string;
+  className?: string;
   description?: string;
   leading?: React.ReactNode;
   extra?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <div className="inventory-page pm-unified-list-page">
+    <div className={`inventory-page pm-unified-list-page${className ? ` ${className}` : ''}`}>
       <div className="page-heading inventory-heading">
         <div className="inventory-heading-copy">
           {leading}

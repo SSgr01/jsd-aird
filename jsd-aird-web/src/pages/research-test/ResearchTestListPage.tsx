@@ -1,5 +1,6 @@
 import { RowActions } from '@/components/list-controls/RowActions';
 import { DesktopListFilters } from '@/components/list-controls/DesktopListFilters';
+import { listTablePagination } from '@/components/list-controls/list-pagination-config';
 import { ListEmptyState } from '@/components/list-controls/ListEmptyState';
 import { StatusTag } from '@/components/status/StatusTag';
 import { ListFeedback } from '@/components/loading/ListQueryFeedback';
@@ -30,6 +31,7 @@ import {
   EditOutlined,
   PlusOutlined,
   ReloadOutlined,
+  SearchOutlined,
   UploadOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
@@ -118,8 +120,6 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
     [templates, setTemplates] = useState<TemplateListItem[]>([]),
     [templateCategories, setTemplateCategories] = useState<TemplateCategory[]>([]),
     [form] = Form.useForm<CreateFormValues>();
-  const [searchText, setSearchText] = useState('');
-  useEffect(() => setSearchText(keyword), [keyword]);
   const [renameOpen, setRenameOpen] = useState(false),
     [renameSaving, setRenameSaving] = useState(false),
     [renaming, setRenaming] = useState<ResearchTestSummary>(),
@@ -622,24 +622,21 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
   const columns = useMemo(
     () => [
       {
-        title: report ? '报告编号' : '标准编号',
-        dataIndex: 'businessNo',
-        className: report ? undefined : 'research-test-number-column',
-        width: report ? 170 : 145,
-      },
-      {
         title: report ? '报告名称' : '标准名称',
         dataIndex: 'name',
         className: 'research-test-name-column',
-        width: report ? 360 : 260,
+        width: report ? 400 : 330,
         render: (v: string, r: ResearchTestSummary) => (
-          <Button
-            type="link"
-            className="pm-name-link"
-            onClick={() => nav(`/research-test/${report ? 'reports' : 'standards'}/${r.id}`)}
-          >
-            {v}
-          </Button>
+          <div className="research-test-name-cell">
+            <Button
+              type="link"
+              className="pm-name-link"
+              onClick={() => nav(`/research-test/${report ? 'reports' : 'standards'}/${r.id}`)}
+            >
+              {v}
+            </Button>
+            <span className="research-test-list-code">{r.businessNo}</span>
+          </div>
         ),
       },
       {
@@ -739,7 +736,6 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
     [message, nav, openRename, report, permissions],
   );
   const resetListFilters = () => {
-    setSearchText('');
     setKeyword('');
     setProjectId(undefined);
     setCategory(undefined);
@@ -756,7 +752,7 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
           <Typography.Text type="secondary">统一管理测试文档、发布版本与审核同步。</Typography.Text>
         </div>
         <div className="pm-page-actions">
-          <span className="pm-selected">已选 {selected.length} 项</span>
+          {selected.length > 0 && <span className="pm-selected">已选 {selected.length} 项</span>}
           {selected.length > 0 && (
             <Button type="link" size="small" onClick={() => setSelected([])}>
               清除已选
@@ -819,20 +815,15 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
           </Space.Compact>
         </div>
       </header>
-      <Card className="research-test-filter">
-        <DesktopListFilters responsive labels={[report ? '所属项目' : '标准类别', '记录状态', '文件格式', '记录日期']} advancedAfter={2}
+      <DesktopListFilters responsive labels={[report ? '所属项目' : '标准类别', '记录状态', '文件格式', '记录日期']} advancedAfter={2}
           activeCount={[keyword, projectId, category, status, formatFilter, date].filter(Boolean).length}
           summary={[keyword && `搜索：${keyword}`, projectId && '已选择项目', category && `类别：${category}`, status && `状态：${statusText[status] || status}`, formatFilter && `格式：${formatFilter}`, date && `日期：${date.format('YYYY/MM/DD')}`].filter(Boolean).join('；')}><Space wrap>
-          <Input.Search
+          <Input
             allowClear
-            value={searchText}
-            onChange={(event) => setSearchText(event.target.value)}
+            prefix={<SearchOutlined />}
+            value={keyword}
+            onChange={(event) => { setKeyword(event.target.value); setPage(1); }}
             placeholder={report ? '搜索报告编号／名称' : '搜索标准编号／名称'}
-            style={{ width: 320 }}
-            onSearch={(v) => {
-              setKeyword(v);
-              setPage(1);
-            }}
           />
           <Select<string>
             allowClear
@@ -889,7 +880,6 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
             重置
           </Button>
         </Space></DesktopListFilters>
-      </Card>
       <ListFeedback loading={loading && !listLoaded} hasData={listLoaded} error={listError} onRetry={() => void load()} />
       {mode === 'card' ? (
         <List locale={{ emptyText: listError ? null : <ListEmptyState filtered={Boolean(keyword || projectId || status || category || date || formatFilter)} onReset={resetListFilters} description={keyword || projectId || status || category || date || formatFilter ? '没有符合筛选条件的记录' : '暂无研发测试记录'} /> }}
@@ -902,11 +892,10 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
           grid={{ gutter: 0 }}
           dataSource={rows}
           pagination={{
+            ...listTablePagination,
             current: page,
             pageSize: size,
             total,
-            showSizeChanger: true,
-            showTotal: (value) => `共 ${value} 条记录`,
             onChange: (current, pageSize) => {
               setPage(current);
               setSize(pageSize);
@@ -1042,11 +1031,10 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
               onChange: (keys) => setSelected(keys.map((key) => String(key))),
             }}
             pagination={{
+              ...listTablePagination,
               current: page,
               pageSize: size,
               total,
-              showSizeChanger: true,
-              showTotal: (value) => `共 ${value} 条记录`,
               onChange: (p, s) => {
                 setPage(p);
                 setSize(s);

@@ -1,4 +1,6 @@
 import { StatusTag } from '@/components/status/StatusTag';
+import { DesktopListFilters } from '@/components/list-controls/DesktopListFilters';
+import { ListPagination } from '@/components/list-controls/ListPagination';
 import { AppstoreOutlined, ReloadOutlined, SearchOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -9,7 +11,6 @@ import {
   Empty,
   Input,
   message,
-  Pagination,
   Popconfirm,
   Segmented,
   Select,
@@ -39,6 +40,7 @@ import {
 
 import './project-pages.css';
 import './task-page.css';
+import './project-work-list.css';
 import '@/styles/management-list.css';
 
 type ViewMode = 'card' | 'list';
@@ -317,7 +319,8 @@ export default function TaskPage() {
         </div>
       </div>
 
-      <div className="pm-task-filters">
+      <section className="pm-list-surface" aria-label="任务筛选与记录">
+      <DesktopListFilters responsive title="筛选任务" labels={['所属项目', '所属阶段', '任务状态', '执行人', '优先级']}><div className="pm-task-filters">
         <Input
           prefix={<SearchOutlined />}
           placeholder="搜索任务名称、编号或目标"
@@ -373,7 +376,7 @@ export default function TaskPage() {
         <Button icon={<ReloadOutlined />} onClick={handleReset}>
           重置
         </Button>
-      </div>
+      </div></DesktopListFilters>
 
       <div className="pm-task-content">
         <ListFeedback loading={loading && listLoaded} hasData={listLoaded} error={listError} onRetry={() => void loadTasks(query)} />
@@ -447,18 +450,10 @@ export default function TaskPage() {
           </div>
         )}
       </div>
+      </section>
 
-      <div className="pm-task-pagination">
-        <Pagination
-          current={query.page}
-          pageSize={query.size}
-          total={total}
-          showSizeChanger
-          pageSizeOptions={[10, 20, 30, 50]}
-          showTotal={(t) => `共 ${t} 条`}
-          onChange={(page, size) => setQuery((prev) => ({ ...prev, page, size }))}
-        />
-      </div>
+      <ListPagination current={query.page} pageSize={query.size} total={total}
+        onChange={(page, size) => setQuery((prev) => ({ ...prev, page: size !== prev.size ? 1 : page, size }))} />
     </div>
   );
 }

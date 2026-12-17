@@ -1,5 +1,5 @@
-import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { App, Button, Card, Collapse, DatePicker, Descriptions, Empty, Input, Pagination, Select, Space, Spin, Table, Tag, Typography } from 'antd';
+import { FilterOutlined, InfoCircleOutlined, SearchOutlined } from '@ant-design/icons';
+import { App, Button, DatePicker, Descriptions, Empty, Input, Pagination, Popover, Select, Space, Spin, Table, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 
 import type { RangePickerProps } from 'antd/es/date-picker';
@@ -8,6 +8,7 @@ import type { AuditLogTechnicalDetail, AuditLogView } from '@/services/iam/iam-a
 import { HttpError } from '@/services/http/errors';
 import './iam.css';
 import '@/styles/management-list.css';
+import './audit-logs.css';
 
 const PAGE_SIZE = 20;
 type AuditDateRange = Parameters<NonNullable<RangePickerProps['onChange']>>[0];
@@ -52,24 +53,17 @@ const formatAuditTime = (value: string) => new Date(value).toLocaleString('zh-CN
 function TechnicalDetails({ detail }: { detail: AuditLogTechnicalDetail }) {
   const fields = Object.entries(detail.fields ?? {});
   return (
-    <Collapse
-      className="iam-audit-technical"
-      ghost
-      size="small"
-      items={[{
-        key: 'technical',
-        label: '技术信息',
-        children: (
-          <Descriptions column={1} size="small" bordered>
-            <Descriptions.Item label="日志编号">{detail.auditId}</Descriptions.Item>
-            <Descriptions.Item label="动作编码">{detail.actionCode}</Descriptions.Item>
-            <Descriptions.Item label="对象类型">{detail.aggregateType}</Descriptions.Item>
-            <Descriptions.Item label="对象编号">{detail.aggregateId}</Descriptions.Item>
-            {fields.map(([key, value]) => <Descriptions.Item key={key} label={key}>{value}</Descriptions.Item>)}
-          </Descriptions>
-        ),
-      }]}
-    />
+    <Popover title="技术信息" trigger="click" placement="bottomRight" rootClassName="iam-audit-technical-popover" content={
+      <Descriptions column={1} size="small" bordered>
+        <Descriptions.Item label="日志编号">{detail.auditId}</Descriptions.Item>
+        <Descriptions.Item label="动作编码">{detail.actionCode}</Descriptions.Item>
+        <Descriptions.Item label="对象类型">{detail.aggregateType}</Descriptions.Item>
+        <Descriptions.Item label="对象编号">{detail.aggregateId}</Descriptions.Item>
+        {fields.map(([key, value]) => <Descriptions.Item key={key} label={key}>{value}</Descriptions.Item>)}
+      </Descriptions>
+    }>
+      <Button type="link" className="iam-audit-technical" icon={<InfoCircleOutlined />}>技术信息</Button>
+    </Popover>
   );
 }
 
@@ -95,7 +89,9 @@ export function AuditLogsPage() {
   const [draftOperation, setDraftOperation] = useState<string>();
   const [draftOperator, setDraftOperator] = useState('');
   const [draftDates, setDraftDates] = useState<AuditDateRange>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [query, setQuery] = useState<SearchQuery>({});
+  const activeFilterCount = [draftModule, draftOperation, draftOperator.trim(), draftDates?.[0] && draftDates?.[1]].filter(Boolean).length;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -113,6 +109,7 @@ export function AuditLogsPage() {
   useEffect(() => { void load(); }, [load]);
 
   const submitSearch = () => {
+    setFilterOpen(false);
     setPage(1);
     setQuery({
       keyword: draftKeyword.trim() || undefined,
@@ -125,6 +122,7 @@ export function AuditLogsPage() {
   };
 
   const resetSearch = () => {
+    setFilterOpen(false);
     setDraftKeyword('');
     setDraftModule(undefined);
     setDraftOperation(undefined);
@@ -143,9 +141,8 @@ export function AuditLogsPage() {
             查看账号、权限和业务操作记录；系统自动处理记录保留在后台审计中。
           </Typography.Text>
         </div>
-        <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
       </div>
-      <Card className="iam-card" variant="borderless">
+      <section className="iam-audit-surface" aria-label="操作日志筛选与记录">
         <Space className="iam-toolbar iam-audit-toolbar" wrap>
           <Input
             allowClear
@@ -155,10 +152,24 @@ export function AuditLogsPage() {
             onPressEnter={submitSearch}
             placeholder="搜索操作人、对象名称或说明"
           />
-          <Select allowClear value={draftModule} placeholder="全部模块" options={moduleOptions} onChange={setDraftModule} />
-          <Select allowClear value={draftOperation} placeholder="全部操作" options={operationOptions} onChange={setDraftOperation} />
-          <Input allowClear value={draftOperator} placeholder="操作人" onChange={(event) => setDraftOperator(event.target.value)} onPressEnter={submitSearch} />
-          <DatePicker.RangePicker value={draftDates} onChange={setDraftDates} />
+          <Popover
+            trigger="click"
+            placement="bottomLeft"
+            arrow={false}
+            open={filterOpen}
+            onOpenChange={setFilterOpen}
+            rootClassName="iam-audit-filter-popover"
+            content={<div className="iam-audit-filter-fields">
+              <label>业务模块<Select allowClear value={draftModule} placeholder="全部模块" options={moduleOptions} onChange={setDraftModule} /></label>
+              <label>操作类型<Select allowClear value={draftOperation} placeholder="全部操作" options={operationOptions} onChange={setDraftOperation} /></label>
+              <label>操作人<Input allowClear value={draftOperator} placeholder="操作人" onChange={(event) => setDraftOperator(event.target.value)} onPressEnter={submitSearch} /></label>
+              <label>操作日期<DatePicker.RangePicker value={draftDates} onChange={setDraftDates} /></label>
+            </div>}
+          >
+            <Button className="iam-audit-filter-toggle" icon={<FilterOutlined />} aria-expanded={filterOpen}>
+              筛选{activeFilterCount > 0 && <span>{activeFilterCount}</span>}
+            </Button>
+          </Popover>
           <Button type="primary" onClick={submitSearch}>查询</Button>
           <Button onClick={resetSearch}>重置</Button>
         </Space>
@@ -169,14 +180,14 @@ export function AuditLogsPage() {
           dataSource={rows}
           pagination={false}
           columns={[
-            { title: '时间', dataIndex: 'createdAt', width: 170, render: (value: string) => formatAuditTime(value) },
-            { title: '操作人', dataIndex: 'operator', width: 120 },
-            { title: '业务模块', dataIndex: 'module', width: 130, render: (value: string) => <Tag color="blue">{value}</Tag> },
-            { title: '操作内容', key: 'content', render: (_: unknown, row: AuditLogView) => <AuditContent row={row} /> },
-            { title: '操作类型', dataIndex: 'operation', width: 110 },
-            { title: '更多', key: 'technical', width: 190, render: (_: unknown, row: AuditLogView) => <TechnicalDetails detail={row.technical} /> },
+            { title: '时间', dataIndex: 'createdAt', width: 220, render: (value: string) => formatAuditTime(value) },
+            { title: '操作人', dataIndex: 'operator', width: 200 },
+            { title: '业务模块', dataIndex: 'module', width: 200, render: (value: string) => <Tag color="blue">{value}</Tag> },
+            { title: '操作内容', key: 'content', width: 450, render: (_: unknown, row: AuditLogView) => <AuditContent row={row} /> },
+            { title: '操作类型', dataIndex: 'operation', width: 190 },
+            { title: '更多', key: 'technical', width: 240, render: (_: unknown, row: AuditLogView) => <TechnicalDetails detail={row.technical} /> },
           ]}
-          scroll={{ x: 1050 }}
+          scroll={{ x: 1500 }}
         />
         <div className="iam-audit-mobile-list" aria-label="操作日志列表">
           {loading ? (
@@ -206,7 +217,7 @@ export function AuditLogsPage() {
             showSizeChanger={false}
           />
         )}
-      </Card>
+      </section>
     </div>
   );
 }

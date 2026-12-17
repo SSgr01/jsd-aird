@@ -152,7 +152,8 @@ describe('TemplatesPage catalog presentation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /未分类/ }));
     await waitFor(() => expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ uncategorized: true })));
-    expect(await screen.findByText('共 89 个模板')).toBeInTheDocument();
+    expect(screen.queryByText('模板列表')).not.toBeInTheDocument();
+    expect(screen.queryByText('共 89 个模板')).not.toBeInTheDocument();
     const lastFacetParams = listFacetsMock.mock.calls.at(-1)?.[0];
     expect(lastFacetParams).not.toHaveProperty('categoryId');
     expect(lastFacetParams).not.toHaveProperty('uncategorized');

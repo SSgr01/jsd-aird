@@ -1,4 +1,5 @@
 import { DesktopListFilters } from '@/components/list-controls/DesktopListFilters';
+import { listTablePagination } from '@/components/list-controls/list-pagination-config';
 import { ListEmptyState } from '@/components/list-controls/ListEmptyState';
 import { StatusTag } from '@/components/status/StatusTag';
 import { FormModal } from '@/components/form-dialog/FormModal';
@@ -324,7 +325,7 @@ export function TemplatesPage() {
   };
 
   const tablePagination: TablePaginationConfig = {
-    current: page, pageSize, total, showSizeChanger: true,
+    ...listTablePagination, current: page, pageSize, total,
     onChange: (nextPage, nextSize) => { setPage(nextSize === pageSize ? nextPage : 1); setPageSize(nextSize); },
   };
 
@@ -359,7 +360,20 @@ export function TemplatesPage() {
   ];
 
   return <div className="business-page templates-catalog-page" data-has-selection={Object.keys(selectedRecords).length > 0}>
-    <div className="page-heading"><div><Typography.Title level={2}>模板查看</Typography.Title><Typography.Text type="secondary">查看模板，管理草稿和已发布版本。</Typography.Text></div>{can('create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>新建模板</Button>}</div>
+    <div className="page-heading"><div><Typography.Title level={2}>模板查看</Typography.Title><Typography.Text type="secondary">查看模板，管理草稿和已发布版本。</Typography.Text></div>
+      <div className="cm-customer-page-actions">
+        {selected.length > 0 && <div className="catalog-heading-bulk-actions">
+          <span className="pm-selected" role="status">已选 {selected.length} 项</span>
+          <Button type="link" size="small" onClick={clearSelection}>清除已选</Button>
+          {can('copy') && <Button icon={<CopyOutlined />} loading={batchOperating} onClick={() => void runBatch('COPY')}>批量复制</Button>}
+          {can('update') && <Button icon={<FolderAddOutlined />} disabled={batchOperating} onClick={() => setBatchMoveOpen(true)}>移动分类</Button>}
+          {can('delete') && <Button danger icon={<DeleteOutlined />} disabled={!selected.some((item) => item.allowedActions?.includes('DELETE'))} loading={batchOperating} onClick={() => void runBatch('DELETE_DRAFT')}>删除纯草稿</Button>}
+          {can('disable') && <Button danger icon={<StopOutlined />} disabled={!selected.some((item) => item.allowedActions?.includes('RETIRE'))} loading={batchOperating} onClick={() => void runBatch('RETIRE')}>停用发布版</Button>}
+          {can('export') && <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportTemplates()}>导出选中</Button>}
+        </div>}
+        {can('create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>新建模板</Button>}
+      </div>
+    </div>
     <CategoryCardGrid variant="compact" categories={categoryCards} activeId={uncategorized ? 'UNCATEGORIZED' : categoryId ?? 'ALL'}
       onSelect={(id) => changeFilter(() => { setCategoryId(id === 'ALL' || id === 'UNCATEGORIZED' ? undefined : id); setUncategorized(id === 'UNCATEGORIZED'); })}
       onCreate={canCategory('create') ? () => { categoryForm.resetFields(); setCategoryEditor('NEW'); } : undefined}
@@ -367,7 +381,7 @@ export function TemplatesPage() {
       onDelete={canCategory('delete') ? (item) => setDeletingCategory(categoryItems.find((value) => value.id === item.id)) : undefined}
       countLabel="个模板" />
 
-    <CatalogListPanel title="模板列表" count={total} countLabel="个模板"
+    <CatalogListPanel title="模板列表" showSummary={false}
       filters={<DesktopListFilters responsive labels={["模板分类","文件格式","模板状态","创建人","更新时间"]} advancedAfter={2}><Space wrap size={10}>
         <Input allowClear prefix={<SearchOutlined />} placeholder="搜索模板名称" value={keyword}
           onChange={(event) => applySearch(event.target.value)} style={{ width: 230 }} />
@@ -378,16 +392,6 @@ export function TemplatesPage() {
         <RangePicker value={updatedRange} onChange={(values) => changeFilter(() => setUpdatedRange(values ? [values[0]!, values[1]!] : null))} />
         <Button icon={<RedoOutlined />} onClick={resetFilters}>重置</Button>
       </Space></DesktopListFilters>}
-      actions={<>
-        <Typography.Text type="secondary">已选 {selected.length} 个模板</Typography.Text>
-        {selected.length > 0 && <>
-          {can('copy') && <Button icon={<CopyOutlined />} loading={batchOperating} onClick={() => void runBatch('COPY')}>批量复制</Button>}
-          {can('update') && <Button icon={<FolderAddOutlined />} disabled={batchOperating} onClick={() => setBatchMoveOpen(true)}>移动分类</Button>}
-          {can('delete') && <Button danger icon={<DeleteOutlined />} disabled={!selected.some((item) => item.allowedActions?.includes('DELETE'))} loading={batchOperating} onClick={() => void runBatch('DELETE_DRAFT')}>删除纯草稿</Button>}
-          {can('disable') && <Button danger icon={<StopOutlined />} disabled={!selected.some((item) => item.allowedActions?.includes('RETIRE'))} loading={batchOperating} onClick={() => void runBatch('RETIRE')}>停用发布版</Button>}
-          {can('export') && <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportTemplates()}>导出选中</Button>}
-        </>}
-      </>}
     >
       <Table className="catalog-template-table" rowKey="templateId" loading={loading} dataSource={items}
         scroll={{ x: 980 }} locale={{ emptyText: <ListEmptyState filtered={Boolean(keyword || categoryId || uncategorized || format || status || createdBy || updatedRange)} onReset={resetFilters} description={keyword || categoryId || uncategorized || format || status || createdBy || updatedRange ? '没有符合筛选条件的模板' : '暂无模板'} /> }} pagination={tablePagination}

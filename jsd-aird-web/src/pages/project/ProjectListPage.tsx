@@ -2,6 +2,7 @@ import { StatusTag } from '@/components/status/StatusTag';
 import { ListQueryFeedback } from '@/components/loading/ListQueryFeedback';
 import { FormModal } from '@/components/form-dialog/FormModal';
 import { ListFilterBar } from '@/components/list-controls/ListFilterBar';
+import { ListPagination } from '@/components/list-controls/ListPagination';
 import { useListPageBounds } from '@/services/query/use-list-page-bounds';
 import { useBusinessQuery } from '@/services/query/use-business-query';
 import { useListKeyword, useListUrl } from '@/services/query/use-list-url';
@@ -31,7 +32,6 @@ import {
   InputNumber,
   message,
   Modal,
-  Pagination,
   Popconfirm,
   Select,
   Space,
@@ -503,9 +503,6 @@ export function ProjectListPage() {
       </div>
 
       <section className="pm-list-surface" aria-label="项目筛选与记录">
-      <Select aria-label="项目范围" value={mine ? 'mine' : 'all'} style={{ width: 140, marginBottom: 12 }}
-        options={[{ value: 'all', label: '全部项目' }, { value: 'mine', label: '我的项目' }]}
-        onChange={(value) => { url.update({ mine: value === 'mine' ? '1' : undefined }, true); setPage(1); clearSelection(); }} />
       <ListFilterBar className="project-list-filters" activeCount={activeFilterCount}
         summary={filterSummary} canReset={hasFilters} onReset={reset}
         search={<Input
@@ -521,16 +518,11 @@ export function ProjectListPage() {
           allowClear
         />}
         fields={[
-        { key: 'date', label: '开始日期', wide: true, control: <DatePicker.RangePicker
-          aria-label="项目开始日期范围"
-          value={dateRange}
-          onChange={(v) => {
-            // Ant Design and the local dayjs barrel can resolve separate pnpm copies; the
-            // runtime value is the same Dayjs shape, so narrow the boundary once here.
-            setDateRange(v as unknown as [dayjs.Dayjs | null, dayjs.Dayjs | null] | null);
-            setPage(1);
-          }}
-          placeholder={['开始日期起', '开始日期止']}
+        { key: 'scope', label: '项目范围', control: <Select
+          aria-label="项目范围"
+          value={mine ? 'mine' : 'all'}
+          options={[{ value: 'all', label: '全部项目' }, { value: 'mine', label: '我的项目' }]}
+          onChange={(value) => { url.update({ mine: value === 'mine' ? '1' : undefined }, true); setPage(1); clearSelection(); }}
         /> },
         { key: 'owner', label: '负责人', control: <Select
           aria-label="负责人"
@@ -544,7 +536,18 @@ export function ProjectListPage() {
           allowClear
           options={owners.map((value) => ({ value, label: value }))}
         /> },
-        { key: 'priority', label: '优先级', control: <Select
+        { key: 'date', label: '开始日期', wide: true, advanced: true, control: <DatePicker.RangePicker
+          aria-label="项目开始日期范围"
+          value={dateRange}
+          onChange={(v) => {
+            // Ant Design and the local dayjs barrel can resolve separate pnpm copies; the
+            // runtime value is the same Dayjs shape, so narrow the boundary once here.
+            setDateRange(v as unknown as [dayjs.Dayjs | null, dayjs.Dayjs | null] | null);
+            setPage(1);
+          }}
+          placeholder={['开始日期起', '开始日期止']}
+        /> },
+        { key: 'priority', label: '优先级', advanced: true, control: <Select
           aria-label="优先级"
           placeholder="全部优先级"
           value={priority}
@@ -555,7 +558,7 @@ export function ProjectListPage() {
           allowClear
           options={projectPriorities.map(({ value, label }) => ({ value, label }))}
         /> },
-        { key: 'status', label: '项目状态', control: <Select
+        { key: 'status', label: '项目状态', advanced: true, control: <Select
           aria-label="项目状态"
           placeholder="全部状态"
           value={status}
@@ -643,9 +646,9 @@ export function ProjectListPage() {
           <div className="pm-table-scroll" tabIndex={0} role="region" aria-label="项目列表">
             <table className="pm-table" aria-label="项目列表">
               <colgroup>
-                <col style={{ width: 44 }} /><col className="pm-project-code-col" /><col />
-                <col style={{ width: 80 }} /><col style={{ width: 112 }} /><col style={{ width: 64 }} />
-                <col style={{ width: 104 }} /><col style={{ width: 88 }} /><col style={{ width: 112 }} />
+                <col style={{ width: 44 }} /><col className="pm-project-code-col" /><col style={{ width: '31%' }} />
+                <col style={{ width: '14%' }} /><col style={{ width: '12%' }} /><col style={{ width: '7%' }} />
+                <col style={{ width: '10%' }} /><col style={{ width: '10%' }} /><col style={{ width: '10%' }} />
               </colgroup>
               <thead>
                 <tr>
@@ -681,7 +684,7 @@ export function ProjectListPage() {
                         <span className="pm-project-subline" title={row.partnerName || undefined}>{row.projectCode}{row.partnerName ? ` · ${row.partnerName}` : ''}</span>
                       </div>
                     </td>
-                    <td className="pm-owner-column"><span className="pm-project-owner"><span className="pm-project-owner-avatar" aria-hidden="true">{row.owner?.slice(0, 1)}</span><span>{row.owner ?? '—'}</span></span></td>
+                    <td className="pm-owner-column"><span className="pm-project-owner" title={row.owner || undefined}><span className="pm-project-owner-avatar" aria-hidden="true">{row.owner?.slice(0, 1)}</span><span>{row.owner ?? '—'}</span></span></td>
                     <td>{row.startDate ?? '—'}</td>
                     <td>
                       <span className={priorityClass(row.priority)}>
@@ -713,24 +716,11 @@ export function ProjectListPage() {
           {hasFilters && <Button onClick={reset}>清除筛选</Button>}
         </Empty>}
 
-        <div className="pm-pagination">
-          <div className="pm-pagination-right">
-            <span>{total > 0 ? `${Math.min((page - 1) * pageSize + 1, total)}–${Math.min(page * pageSize, total)} / ${total} 个项目` : '共 0 个项目'}</span>
-            <Pagination
-              current={page}
-              pageSize={pageSize}
-              total={total}
-              showSizeChanger
-              pageSizeOptions={[10, 20, 30, 50]}
-              onChange={(p, s) => {
-                // Changing the page size is a new query; restart at page 1 so
-                // a previously selected page cannot leave the list empty.
-                setPage(s !== pageSize ? 1 : p);
-                setPageSize(s);
-              }}
-            />
-          </div>
-        </div>
+        <ListPagination current={page} pageSize={pageSize} total={total} selectedCount={selected.size}
+          onChange={(p, s) => {
+            setPage(s !== pageSize ? 1 : p);
+            setPageSize(s);
+          }} />
       </div>
       </section>
 

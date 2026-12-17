@@ -31,6 +31,8 @@ import {
   SearchOutlined,
   PlusOutlined,
   AimOutlined,
+  ArrowLeftOutlined,
+  QuestionCircleOutlined,
 } from '@ant-design/icons';
 import { ProLayout, type MenuDataItem } from '@ant-design/pro-components';
 import { App, Avatar, Button, Dropdown, Input, Modal, Result, Tooltip, Typography, type InputRef, type MenuProps } from 'antd';
@@ -200,6 +202,24 @@ const route = {
   ],
 };
 
+const sectionDescriptions: Record<string, string> = {
+  '/dashboard': '看清今天的重点，把研判接到行动。',
+  '/partners': '统一管理客户档案、关联项目及沟通记录。',
+  '/templates': '上传、查看并管理研发模板。',
+  '/projects': '查看项目进展、阶段与待办任务。',
+  '/experiments-root': '记录、导入并查看实验数据。',
+  '/research-test-root': '管理研发测试报告与测试标准。',
+  '/quality': '上传并查看品管部数据。',
+  '/spectrum': '上传和查看 AI 图谱数据。',
+  '/production-orders': '上传并管理生产单记录。',
+  '/quotations-root': '上传并查看报价记录。',
+  '/ai-assistant': '使用 AI 工具辅助研发分析。',
+  '/knowledge': '管理和检索研发知识资料。',
+  '/data': '上传、查看并管理业务数据。',
+  '/inventory': '查询库存并维护出入库与盘点记录。',
+  '/system': '管理用户、权限和系统配置。',
+};
+
 function UserMenu({ profile = false }: { profile?: boolean }) {
   const navigate = useNavigate();
   const { message } = App.useApp();
@@ -288,7 +308,6 @@ function AppHeaderTools({ permissions, menuKeys }: { permissions: string[]; menu
         suffix={<kbd>Ctrl K</kbd>}
         onPressEnter={(event) => search(event.currentTarget.value)}
       />}
-      {appEnv.version && <span className="app-version" title="系统版本" aria-label={`系统版本 ${appEnv.version}`}>{appEnv.version}</span>}
       <UserMenu />
     </div>
   );
@@ -302,6 +321,27 @@ function AccessDenied({ permissions, menuKeys }: { permissions: string[]; menuKe
 
 export function BasicLayout() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const isPartnerDetail = /^\/partners\/[^/]+$/.test(location.pathname);
+  const [pageInfo, setPageInfo] = useState({ pathname: '', title: '', description: '' });
+  useEffect(() => {
+    const main = document.getElementById('main-content');
+    if (!main) return;
+    const sync = () => {
+      const name = isPartnerDetail ? main.querySelector('.cm-detail-name')?.textContent?.trim() ?? '' : '';
+      const detailDescription = isPartnerDetail
+        ? Array.from(main.querySelectorAll('.cm-detail-meta span')).map(node => node.textContent?.trim()).filter(Boolean).join(' · ')
+        : '';
+      const heading = main.querySelector('.upload-workspace-heading, .page-heading, .pm-page-head, .inventory-heading, .research-test-head, .cm-page-head, .dashboard-page-head');
+      const description = detailDescription || heading?.querySelector('.ant-typography-secondary, .dashboard-page-desc, .page-description, p')?.textContent?.trim() || '';
+      setPageInfo(previous => previous.pathname === location.pathname && previous.title === name && previous.description === description
+        ? previous : { pathname: location.pathname, title: name, description });
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(main, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [isPartnerDetail, location.pathname]);
   const isTemplateWorkspace = /^\/templates\/[^/]+\/workspace$/.test(location.pathname);
   const isExperimentPage = ['/experiments/new', '/experiments/upload', '/experiments/list'].includes(location.pathname);
   const isExperimentWorkspace = /^\/experiments\/template-imports\/[^/]+$/.test(location.pathname)
@@ -329,21 +369,32 @@ export function BasicLayout() {
   const visibleRoute = useMemo(() => filterMenuRoute(route, permissions, menuKeys) ?? { path: '/', routes: [] }, [permissions, menuKeys]);
   const requiredPermission = requiredPermissionForPath(location.pathname);
   const framed = !isWorkspace && !isProjectDocumentWorkspace && !isKnowledgeWorkbench && !isAssistant;
-  const section = route.routes.find(item => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`));
+  const section = route.routes.find(item => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`)
+    || ('routes' in item && item.routes?.some(child => location.pathname === child.path || location.pathname.startsWith(`${child.path}/`))));
   const currentPage = section && 'routes' in section ? section.routes?.find(item => item.path === location.pathname)?.name : undefined;
+  const isStocktakeDetail = /^\/inventory\/stocktakes\/[^/]+$/.test(location.pathname);
+  const isShipmentDetail = location.pathname === '/inventory/shipment-details';
+  const pageTitle = isStocktakeDetail ? '盘点明细' : isShipmentDetail ? '出货明细' : isPartnerDetail && pageInfo.pathname === location.pathname && pageInfo.title ? pageInfo.title : location.pathname === '/partners' ? '客户列表' : currentPage || section?.name || '研发工作空间';
+  const pageDescription = pageInfo.pathname === location.pathname && pageInfo.description
+    ? pageInfo.description : isStocktakeDetail ? '查看和核对月度盘点明细。' : isShipmentDetail ? '查看和维护出货记录明细。' : sectionDescriptions[section?.path ?? ''] ?? '';
+  const breadcrumbSectionName = isStocktakeDetail ? '月度盘点' : isShipmentDetail ? '出货记录表' : section?.name;
 
   return (
     <AuthGate>
       <div className={`app-shell${framed ? ' app-shell-framed' : ''}${layoutCollapsed ? ' app-shell-sidebar-collapsed' : ''}${isAssistant ? ' app-shell-assistant' : ''}${isPermissionManagement ? ' permission-management-shell' : ''}`}>
       <div className="app-topbar" aria-label="全局工具区">
-        <div className="app-location" aria-label="当前位置"><span>{section?.name || '研发工作空间'}</span>{currentPage && <><span aria-hidden="true">/</span><strong>{currentPage}</strong></>}</div>
+        <div className="app-location" aria-label="当前位置">
+          {location.pathname !== '/dashboard' && <button className="app-page-back" type="button" aria-label="返回上一页" onClick={() => navigate(-1)}><ArrowLeftOutlined /></button>}
+          <strong className="app-location-title">{pageTitle}</strong>
+          {pageDescription && <span className="app-page-help"><button className="app-page-help-trigger" type="button" aria-label="页面说明" aria-describedby="app-page-help"><QuestionCircleOutlined /></button><span className="app-page-help-popover" id="app-page-help" role="tooltip">{pageDescription}</span></span>}
+          {section && location.pathname !== '/dashboard' && <><span className="app-location-separator" aria-hidden="true" /><span className="app-breadcrumb"><span>{breadcrumbSectionName}</span>{pageTitle !== breadcrumbSectionName && <><span aria-hidden="true">/</span><span>{pageTitle}</span></>}</span></>}
+        </div>
         <AppHeaderTools permissions={permissions} menuKeys={menuKeys ?? []} />
       </div>
       <ProLayout
         title={appEnv.title || 'AI 研发平台'}
         logo={<BrandMark />}
-        menuHeaderRender={(logo) => <div className="app-sidebar-brand">{logo}<span className="app-sidebar-brand-copy"><span className="app-brand-title">{appEnv.title || 'AI 研发平台'}</span><span className="app-sidebar-brand-subtitle">研发工作空间</span></span></div>}
-        menuExtraRender={() => <div className="app-sidebar-caption">工作空间</div>}
+        menuHeaderRender={(logo) => <div className="app-sidebar-brand">{logo}<span className="app-sidebar-brand-copy"><span className="app-brand-title">{appEnv.title || 'AI 研发平台'}</span>{appEnv.version && <span className="app-sidebar-brand-subtitle" title={`系统版本 ${appEnv.version}`} aria-label={`系统版本 ${appEnv.version}`}>{appEnv.version}</span>}</span></div>}
         menuFooterRender={() => <div className="app-sidebar-profile"><UserMenu profile /></div>}
         route={visibleRoute}
         location={{ pathname: location.pathname }}

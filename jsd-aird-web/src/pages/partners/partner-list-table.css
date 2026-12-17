@@ -1,0 +1,51 @@
+.app-shell .cm-customer-list-page .cm-customer-ant-table .ant-table-content {
+  max-height: none;
+  overflow-x: auto;
+  overflow-y: hidden !important;
+  overscroll-behavior-y: auto;
+  scrollbar-gutter: auto;
+}
+
+.app-shell .cm-customer-list-page .cm-customer-ant-table .ant-table {
+  background: var(--app-surface);
+  font-size: var(--app-font-size-label);
+}
+
+.app-shell .pm-unified-list-page.cm-customer-list-page .cm-customer-ant-table .ant-table .ant-table-thead > tr > th {
+  box-sizing: border-box;
+  height: 48px;
+  padding: 0 16px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--app-border);
+  color: var(--app-text-secondary);
+  background: var(--app-surface-subtle);
+  font-size: var(--app-font-size-caption);
+  font-weight: 650;
+}
+
+.app-shell .pm-unified-list-page.cm-customer-list-page .cm-customer-ant-table .ant-table .ant-table-tbody > tr > td {
+  box-sizing: border-box;
+  height: 72px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--app-border);
+  color: var(--app-text);
+  background: var(--app-surface);
+}
+
+.app-shell .pm-unified-list-page.cm-customer-list-page .cm-customer-ant-table .ant-table .ant-table-tbody > tr:hover > td {
+  background: var(--app-surface-hover);
+}
+
+.app-shell .pm-unified-list-page.cm-customer-list-page .cm-customer-ant-table .ant-table .ant-table-thead > tr > th.ant-table-cell-fix-right,
+.app-shell .pm-unified-list-page.cm-customer-list-page .cm-customer-ant-table .ant-table .ant-table-thead > tr > th.ant-table-cell-scrollbar {
+  background: var(--app-surface-subtle);
+}
+
+.app-shell .cm-customer-list-page .cm-customer-ant-table .ant-table-cell-fix-right {
+  box-shadow: -1px 0 var(--app-border);
+}
+
+.app-shell .cm-customer-list-page .cm-customer-ant-table .ant-table-thead > tr > th:first-child,
+.app-shell .cm-customer-list-page .cm-customer-ant-table .ant-table-tbody > tr > td:first-child {
+  padding-inline: 12px 6px;
+}

@@ -70,7 +70,7 @@ export interface UploadWorkspaceProps {
   title: string;
   description?: string;
   headerActions?: ReactNode;
-  leftTitle: string;
+  leftTitle?: string;
   classification: ReactNode;
   accept: string;
   beforeUpload?: UploadProps['beforeUpload'];
@@ -193,8 +193,8 @@ export function UploadWorkspace({
       </div>
 
       <div className="upload-workspace-grid">
-        <section className="upload-workspace-panel upload-workspace-panel-left" aria-labelledby="upload-workspace-left-title">
-          <div className="upload-workspace-section-title" id="upload-workspace-left-title">{leftTitle}</div>
+        <section className="upload-workspace-panel upload-workspace-panel-left" aria-labelledby={leftTitle ? 'upload-workspace-left-title' : undefined} aria-label={leftTitle ? undefined : title}>
+          {leftTitle && <div className="upload-workspace-section-title" id="upload-workspace-left-title">{leftTitle}</div>}
           <div className="upload-workspace-classification">{classification}</div>
 
           {uploadReadOnly

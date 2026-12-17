@@ -1,0 +1,55 @@
+.app-shell :is(.pm-phase-page, .pm-task-page) .pm-list-surface > .list-filter-bar {
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--app-border);
+  border-radius: 0;
+  background: var(--app-surface);
+}
+
+.app-shell :is(.pm-phase-page, .pm-task-page) .pm-list-surface .pm-table-scroll :is(.ant-table-wrapper, .ant-table, .ant-table-container) {
+  border-radius: 0;
+}
+
+.app-shell .pm-unified-list-page:is(.pm-phase-page, .pm-task-page) .pm-list-surface .ant-table-wrapper .ant-table .ant-table-thead > tr > th {
+  background: var(--app-surface-subtle);
+  border-radius: 0;
+}
+
+.app-shell .pm-unified-list-page:is(.pm-phase-page, .pm-task-page) .pm-list-surface .ant-table-wrapper .ant-table .ant-table-thead > tr > th.ant-table-cell-fix-right,
+.app-shell .pm-unified-list-page:is(.pm-phase-page, .pm-task-page) .pm-list-surface .ant-table-wrapper .ant-table .ant-table-thead > tr > th.ant-table-cell-scrollbar {
+  background: var(--app-surface-subtle);
+}
+
+.app-shell :is(.pm-phase-page, .pm-task-page) .pm-list-surface :is(.pm-table-scroll, .ant-table-content) {
+  scrollbar-gutter: auto;
+}
+
+@media (min-width: 1024px) {
+  .app-shell :is(.pm-phase-page, .pm-task-page) .pm-list-surface > .list-filter-bar {
+    padding: 12px 20px;
+  }
+
+  .app-shell :is(.pm-phase-page, .pm-task-page) .pm-list-surface .list-filter-search > .ant-input-affix-wrapper {
+    box-sizing: border-box;
+    height: 36px;
+    min-height: 0;
+    padding-block: 0;
+    border-color: var(--app-border);
+    border-radius: 8px;
+    background: var(--app-surface);
+  }
+
+  .app-shell :is(.pm-phase-page, .pm-task-page) .pm-list-surface .list-filter-toggle {
+    box-sizing: border-box;
+    height: 36px;
+    min-height: 0;
+    padding-block: 0;
+    border-radius: 8px;
+  }
+
+  .app-shell .pm-unified-list-page:is(.pm-phase-page, .pm-task-page) .pm-list-surface .ant-table-wrapper .ant-table .ant-table-thead > tr > th {
+    box-sizing: border-box;
+    height: 48px;
+    padding-block: 0;
+  }
+}

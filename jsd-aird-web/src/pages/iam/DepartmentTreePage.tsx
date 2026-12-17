@@ -206,7 +206,7 @@ export function DepartmentTreePage() {
   return <div className="iam-page iam-department-page">
     <div className="page-heading">
       <div><Typography.Title level={2}>组织架构管理</Typography.Title></div>
-      <Space><Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>{canCreate && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新增机构</Button>}</Space>
+      <div className="pm-page-actions"><Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>{canCreate && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新增机构</Button>}</div>
     </div>
     <div className="iam-department-layout">
       <section className="iam-department-tree" aria-label="机构树">

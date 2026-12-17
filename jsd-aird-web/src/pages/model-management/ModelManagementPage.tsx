@@ -17,13 +17,13 @@ const modelStatus: Record<string, { text: string; color: string }> = {
 const valueType: Record<string, string> = { CONTINUOUS: '连续数值', ORDINAL: '有序等级', BINARY: '二分类', CATEGORICAL: '多分类' }
 const metricLabel: Record<string, string> = { mae: '平均绝对误差', rmse: '均方根误差', r2: '拟合度', accuracy: '准确率', macroF1: '宏平均 F1', logLoss: '概率损失', gradeMae: '等级误差', plusMinusOneAccuracy: '相邻等级准确率', spearman: '等级相关性', residualStd: '残差标准差', candidateCount: '参与比较的模型数', intervalCoverage90: '90%预测区间覆盖率' }
 const modelTypeLabel: Record<string, string> = {
-  LINEAR_REGRESSION: '线性回归', RIDGE: '岭回归',
+  LINEAR_REGRESSION: '线性回归', RIDGE: '岭回归', EXTRA_TREES: '极端随机树',
   XGBOOST: '梯度提升树', LIGHTGBM: '轻量梯度提升树', RANDOM_FOREST: '随机森林',
   GAUSSIAN_PROCESS: '高斯过程', CATBOOST: '分类提升树', LOGISTIC_REGRESSION: '逻辑回归',
   ORDINAL_CUMULATIVE_LOGIT: '等级概率模型', DEVELOPMENT_KNN: '相似案例模型',
 }
 const modelTypeOriginalLabel: Record<string, string> = {
-  LINEAR_REGRESSION: 'Linear Regression', RIDGE: 'Ridge',
+  LINEAR_REGRESSION: 'Linear Regression', RIDGE: 'Ridge', EXTRA_TREES: 'ExtraTrees',
   XGBOOST: 'XGBoost', LIGHTGBM: 'LightGBM', RANDOM_FOREST: 'Random Forest', GAUSSIAN_PROCESS: 'Gaussian Process',
   CATBOOST: 'CatBoost', LOGISTIC_REGRESSION: 'Logistic Regression', ORDINAL_CUMULATIVE_LOGIT: 'Ordinal Cumulative Logit',
   DEVELOPMENT_KNN: 'Development KNN',
@@ -138,7 +138,14 @@ export function ModelManagementPage({ focusTargetId, focusModelId }: ModelManage
   }
 
   const modelColumns = [
-    { title: '预测目标', key: 'target', width: 180, ellipsis: true, render: (_: unknown, row: ModelVersion) => <div className="model-name"><div className="model-name-head"><strong title={row.targetName}>{row.targetName}</strong></div><span>{row.source?.datasetName || categoryLabel[row.category] || '实验数据'} · {valueType[row.valueType] ?? '结果预测'}{row.source?.xColumns?.length ? ` · X：${row.source.xColumns.map(x => x.name).join('、')}` : ''}</span></div> },
+    { title: '预测目标', key: 'target', width: 220, ellipsis: true, render: (_: unknown, row: ModelVersion) => {
+      const source = row.source?.datasetName || categoryLabel[row.category] || '实验数据'
+      const inputCount = row.source?.xColumns?.length
+      return <div className="model-name">
+        <div className="model-name-head"><strong title={row.targetName}>{row.targetName}</strong></div>
+        <div className="model-source"><span title={source}>{source}</span>{inputCount ? <small>{inputCount} 项输入</small> : null}</div>
+      </div>
+    } },
     { title: '预测方法', dataIndex: 'modelType', width: 120, render: (value: string) => algorithmName(value) },
     { title: '模型状态', dataIndex: 'status', width: 135, render: (_: string, row: ModelVersion) => { const state = modelStatus[row.status]; return <div className="model-state-cell"><Tag color={state?.color}>{state?.text ?? row.status}</Tag><span>{modelStateHint(row)}</span></div> } },
     { title: '验证结果', key: 'metrics', width: 165, render: (_: unknown, row: ModelVersion) => { const metric = primaryMetric(row); return <div className="model-metric"><strong>{metric.value}</strong><span>{metric.detail}</span></div> } },

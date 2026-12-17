@@ -9,3 +9,6 @@
 @media(max-width:560px){.model-summary-strip>div{grid-template-columns:20px minmax(0,1fr) auto;gap:6px;padding:10px 8px}.model-summary-strip span{font-size:12px}.model-summary-strip strong{font-size:19px}.model-directory-toolbar>.ant-space{width:100%}.model-directory-toolbar>.ant-space .ant-select{max-width:calc(50% - 4px)}}
 
 .model-directory .ant-table-thead th{white-space:nowrap}
+.model-source { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.model-source > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-source > small { flex: none; color: var(--app-text-secondary); font-size: 12px; }

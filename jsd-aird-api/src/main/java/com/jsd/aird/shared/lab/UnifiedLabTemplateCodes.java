@@ -20,7 +20,7 @@ public final class UnifiedLabTemplateCodes {
     }
     public static boolean specialized(String code) { return code!=null && SPECIALIZED.containsKey(code); }
     public static boolean creatable(String code, boolean switched) {
-        return TEST.equals(code) || (switched ? specialized(code) : SYNTHESIS.equals(code));
+        return TEST.equals(code) || SYNTHESIS.equals(code) || (switched && specialized(code));
     }
     public static String name(String code) {
         return TEST.equals(code) ? "测试实验" : SPECIALIZED.getOrDefault(code,"合成实验");

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/unbound-method */
-import { act, fireEvent, render as rawRender, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { renderWithoutAntdStyles } from '@/test/render-without-antd-styles'
 
 import { AppProviders } from '@/app/providers/AppProviders'
 import { modelingWorkbenchApi } from '@/services/ai-rnd/modeling-workbench-api'
@@ -85,7 +86,7 @@ async function loadChosenExperiments() {
 
 async function render(element: ReactElement) {
   const saved = JSON.parse(window.localStorage.getItem(workbenchDraftKey) ?? '{}') as { datasetId?: string; runId?: string; xColumns?: string[]; yColumn?: string; activeStep?: number }
-  const result = rawRender(element)
+  const result = renderWithoutAntdStyles(element)
   if (saved.runId) await act(async () => { await Promise.resolve() })
   if (saved.datasetId && !saved.runId) {
     await loadChosenExperiments()
@@ -447,7 +448,7 @@ describe('ModelingWorkbenchPage', () => {
     await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
     expect(await screen.findByText('训练完成', {}, { timeout: 15000 })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '建模配置' }))
-    expect(screen.getByRole('button', { name: /开始训练/ })).toBeEnabled()
+    await waitFor(() => expect(screen.getByRole('button', { name: /开始训练/ })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '数据分析' }))
     fireEvent.click(screen.getByRole('button', { name: /训练折内处理步骤/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /自动识别长尾/ }))
@@ -487,6 +488,13 @@ describe('ModelingWorkbenchPage', () => {
     expect(await screen.findByText('训练文件无法保存或读取，请联系管理员检查训练服务。')).toBeInTheDocument()
     expect(screen.queryByText(/file URLs|formula-model/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '重新训练' }))
+    expect(await screen.findByRole('heading', { name: '数据检查与清洗' })).toBeInTheDocument()
+    expect(modelingWorkbenchApi.train).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: /运行质量检查/ }))
+    await openTrainingConfig()
+    const train = await screen.findByRole('button', { name: /开始训练/ })
+    await waitFor(() => expect(train).toBeEnabled())
+    fireEvent.click(train)
     await waitFor(() => expect(modelingWorkbenchApi.train).toHaveBeenCalled())
   })
 

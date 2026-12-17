@@ -35,7 +35,7 @@ describe('ModelManagementPage', () => {
     setPermissions(['ai.model.read'])
     render(<AppProviders><MemoryRouter future={routerFuture}><ModelManagementPage /></MemoryRouter></AppProviders>)
     expect(await screen.findByText('60°光泽')).toBeInTheDocument()
-    expect(screen.getByText((_, element) => element?.textContent?.startsWith('实验数据 ·') ?? false)).toBeInTheDocument()
+    expect(screen.getByText('实验数据', { selector: '.model-source span' })).toBeInTheDocument()
     expect(screen.getByText('当前用于预测')).toBeInTheDocument()
     expect(screen.getByText('MAE 1.250')).toBeInTheDocument()
     expect(screen.getByText('平均绝对误差 · 越低越好')).toBeInTheDocument()

@@ -3441,6 +3441,28 @@ a:active,
   background: var(--app-primary-soft);
 }
 
+.material-field-ranges > summary {
+  list-style: none;
+}
+.material-field-ranges > summary::-webkit-details-marker {
+  display: none;
+}
+.material-field-chevron {
+  justify-self: center;
+  width: 6px;
+  height: 6px;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: rotate(-45deg);
+}
+.material-field-ranges[open] .material-field-chevron {
+  transform: rotate(45deg);
+}
+.material-field-ranges > .material-field-range {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 32px;
+  padding-inline-start: 42px;
+}
 .field-tree-name {
   display: grid;
   min-width: 0;

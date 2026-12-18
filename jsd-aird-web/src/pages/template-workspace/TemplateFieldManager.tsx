@@ -421,11 +421,18 @@ export function FieldStructure({
                   {([
                     ['batch', '批号'], ['quantity', '数量'], ['purity', '纯度'], ['water', '含水率'],
                   ] as const).map(([field, label]) => (
-                    <details key={field}>
-                      <summary>{label}</summary>
+                    <details key={field} className="material-field-ranges">
+                      <summary className="field-tree-child">
+                        <span className="field-tree-icon kind-scalar"><TableOutlined /></span>
+                        <span className="field-tree-name">
+                          <strong>{label}</strong>
+                          <small>明细字段{field === 'quantity' ? ' · g' : ''} · {projection.materialColumnRanges?.[field]?.length ?? 0} 组</small>
+                        </span>
+                        <span className="material-field-chevron" aria-hidden="true" />
+                      </summary>
                       {projection.materialColumnRanges?.[field]?.map(range => (
-                        <button key={range} type="button" onClick={() => onFocusMaterialRange(projection, range)}>
-                          {range}
+                        <button key={range} type="button" className="field-tree-child material-field-range" onClick={() => onFocusMaterialRange(projection, range)}>
+                          <span className="field-tree-name">{range}</span>
                         </button>
                       ))}
                     </details>

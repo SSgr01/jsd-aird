@@ -94,15 +94,20 @@ public final class SnapshotWorkbookExporter {
                     if(com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.specialized(lab.path("templateCode").asText())
                             && lab.path("formulaEndRow").asInt()>=lab.path("formulaStartRow").asInt()) {
                         int row=lab.path("formulaStartRow").asInt(), col=lab.path("firstSampleColumn").asInt();
-                        var area=new org.apache.poi.ss.util.CellRangeAddressList(row,lab.path("formulaEndRow").asInt(),col,lab.path("lastSampleColumn").asInt());
+                        int stride=lab.path("sampleColumnStride").asInt(1);
+                        int last=lab.path("lastSampleColumn").asInt();
+                        int step=stride==4?4:last-col+1;
+                        for(int quantity=col+(stride==4?1:0);quantity<=last+(stride==4?1:0);quantity+=step) {
+                        var area=new org.apache.poi.ss.util.CellRangeAddressList(row,lab.path("formulaEndRow").asInt(),quantity,stride==4?quantity:last);
                         var helper=sheet.getDataValidationHelper();
-                        var ref=new org.apache.poi.ss.util.CellReference(row,col).formatAsString();
+                        var ref=new org.apache.poi.ss.util.CellReference(row,quantity).formatAsString();
                         String rule="OR(@=\"\",@=\"/\",IFERROR(AND(ISERROR(SEARCH(\"%\",@)),ISERROR(SEARCH(\"/\",@)),--IF(RIGHT(LOWER(TRIM(@)),1)=\"g\",LEFT(TRIM(@),LEN(TRIM(@))-1),TRIM(@))>=0),FALSE))";
                         var validation=helper.createValidation(helper.createCustomConstraint(rule.replace("@",ref)),area);
                         validation.setErrorStyle(org.apache.poi.ss.usermodel.DataValidation.ErrorStyle.WARNING);
                         validation.createErrorBox("请核对用量","带说明的用量可继续填写，导入后须确认克数。用量不能为负。");
                         validation.setShowErrorBox(true);
                         sheet.addValidationData(validation);
+                        }
                     }
                 }
             }

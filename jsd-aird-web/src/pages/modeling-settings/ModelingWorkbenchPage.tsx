@@ -59,6 +59,7 @@ function cellText(value: unknown) {
 }
 
 export type ModelingWorkbenchPageProps = {
+  initialRunId?: string
   canManageCatalog?: boolean
   canRegister?: boolean
   onGoPredict?: (targetId: string) => void
@@ -72,7 +73,7 @@ export function ModelingWorkbenchPage(props: ModelingWorkbenchPageProps) {
   return <ModelingWorkbenchPageInner key={storageKey} storageKey={storageKey} {...props} />
 }
 
-function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = false, onGoPredict, onOpenModel, canTrain = true, storageKey }: ModelingWorkbenchPageProps & { storageKey: string }) {
+function ModelingWorkbenchPageInner({ initialRunId, canManageCatalog = false, canRegister = false, onGoPredict, onOpenModel, canTrain = true, storageKey }: ModelingWorkbenchPageProps & { storageKey: string }) {
   const { message } = App.useApp()
   const draftKey = `${storageKey}:draft`
   const operationKey = `${storageKey}:pending-training`
@@ -92,8 +93,8 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
   const [evaluationSettings, setEvaluationSettings] = useState<EvaluationSettings>({})
   const [trainingPlan, setTrainingPlan] = useState<AutomaticTrainingPlan>(defaultTrainingPlan)
   const [snapshotReview, setSnapshotReview] = useState<SnapshotReview>()
-  const [activeStep, setActiveStep] = useState(0)
-  const [runId, setRunId] = useState<string>()
+  const [activeStep, setActiveStep] = useState(initialRunId ? resultStep : 0)
+  const [runId, setRunId] = useState<string | undefined>(initialRunId)
   const [pendingTraining, setPendingTraining] = useState<PendingTraining | undefined>(() => {
     try { return JSON.parse(window.localStorage.getItem(operationKey) ?? 'null') as PendingTraining | null ?? undefined }
     catch { return undefined }
@@ -224,7 +225,9 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
     let cancelled = false
     const restore = async () => {
       let saved: SavedDraft = {}
-      try { saved = JSON.parse(window.localStorage.getItem(draftKey) ?? '{}') as SavedDraft } catch { /* discard malformed local draft */ }
+      if (!initialRunId) {
+        try { saved = JSON.parse(window.localStorage.getItem(draftKey) ?? '{}') as SavedDraft } catch { /* discard malformed local draft */ }
+      }
       setLoadingDatasets(true)
       try {
         const response = await modelingWorkbenchApi.datasets()
@@ -254,7 +257,7 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
             if (!cancelled) setDatasetCache(current => ({ ...current, [source.id]: fetched }))
           }
         }
-        if (saved.runId) setRunId(saved.runId)
+        if (!initialRunId && saved.runId) setRunId(saved.runId)
       } catch (error) {
         if (!cancelled) setLoadError(workbenchRequestMessage(error))
       } finally {
@@ -263,13 +266,13 @@ function ModelingWorkbenchPageInner({ canManageCatalog = false, canRegister = fa
     }
     void restore()
     return () => { cancelled = true }
-  }, [])
+  }, [initialRunId])
 
   useEffect(() => {
-    if (!draftReady) return
+    if (!draftReady || initialRunId) return
     const draft: SavedDraft = { selectedExperimentIdsByDataset: selectedExperimentIds, datasetIds: selectedDatasetIds, selectedRowIdsByDataset: selectedRowIds, xColumns, yColumn, runId, activeStep, pairedSamples, normalizeMaterialAmounts, evaluationProtocol, evaluationSettings, trainingPlan, review: snapshotReview }
     window.localStorage.setItem(draftKey, JSON.stringify(draft))
-  }, [activeStep, draftReady, runId, selectedDatasetIds, selectedRowIds, selectedExperimentIds, xColumns, yColumn, pairedSamples, normalizeMaterialAmounts, evaluationProtocol, evaluationSettings, trainingPlan, snapshotReview])
+  }, [activeStep, draftReady, initialRunId, runId, selectedDatasetIds, selectedRowIds, selectedExperimentIds, xColumns, yColumn, pairedSamples, normalizeMaterialAmounts, evaluationProtocol, evaluationSettings, trainingPlan, snapshotReview])
 
   useEffect(() => {
     setRunLoadError('')

@@ -24,6 +24,7 @@ final class LabStructureAdapter {
         for(var binding:mappings)if(binding instanceof ObjectNode object)byBinding.put(binding.path("fieldCode").asText(binding.path("bindingId").asText()),object);
         var groups=new HashMap<String,String>();for(var group:model.path("groups"))groups.put(group.path("id").asText(),group.path("name").asText());
         int first=definition.path("firstSampleColumn").asInt(2),last=definition.path("lastSampleColumn").asInt(7);
+        int stride=definition.path("sampleColumnStride").asInt(1);
         for(var column:iterable(sheet.path("columnData").fields()))if(column.getValue().path("custom").path("lab").has("sampleKey"))last=Math.max(last,Integer.parseInt(column.getKey()));
         for(var entry:iterable(definition.path("fields").fields())) {
             var code=entry.getKey();var def=entry.getValue();var at=LabWorkbook.findField(sheet,code);
@@ -73,9 +74,9 @@ final class LabStructureAdapter {
         }
         var originalRecords=new HashMap<Integer,String>();for(var record:instance.path("records"))originalRecords.put(record.path("index").asInt(),record.path("id").asText());
         var records=instance.putArray("records");
-        for(int col=first;col<=last;col++)records.addObject().put("id",sheet.path("columnData").path(""+col).path("custom").path("lab").path("sampleKey")
+        for(int col=first;col<=last;col+=stride)records.addObject().put("id",sheet.path("columnData").path(""+col).path("custom").path("lab").path("sampleKey")
             .asText(originalRecords.getOrDefault(col+1,LabWorkbook.id(sheet.path("id").asText(),"sample:"+col))))
-            .put("regionId","comparison").put("sheetId",sheet.path("id").asText()).put("axis","COLUMN").put("index",col+1).put("size",1);
+            .put("regionId","comparison").put("sheetId",sheet.path("id").asText()).put("axis","COLUMN").put("index",col+1).put("size",stride);
         var originalItems=new HashMap<Integer,String>();for(var item:instance.path("items"))originalItems.put(item.path("index").asInt(),item.path("id").asText());
         var items=instance.putArray("items");
         int start=definition.path("formulaStartRow").asInt(),end=definition.path("formulaEndRow").asInt();
@@ -106,6 +107,7 @@ final class LabStructureAdapter {
         instance=WorkbookStructure.validate(json,snapshot,instance);
         var sheet=LabWorkbook.sheet(snapshot);if(sheet==null)return;
         var definition=(ObjectNode)LabWorkbook.definition(snapshot);var fields=definition.withObject("/fields");
+        int stride=definition.path("sampleColumnStride").asInt(1);
         var definitions=new HashMap<String,JsonNode>();
         for(var f:instance.path("model").path("fields"))definitions.put(f.path("bindingId").asText(),f);
         for(var row:sheet.path("cellData"))for(var c:row)if(c instanceof ObjectNode object&&object.path("custom").isObject()&&!object.path("custom").path("lab").path("role").asText().equals("GROUP"))((ObjectNode)object.path("custom")).remove("lab");
@@ -133,7 +135,7 @@ final class LabStructureAdapter {
                 if(f.has(key))def.set(key,f.path(key).deepCopy());
             }
             if(sample&&label!=null)LabWorkbook.cell(sheet,label[0]-1,label[1]-1).withObject("/custom/lab").put("role","LABEL").put("fieldCode",code);
-            for(int row=r[0];row<=r[2];row++)for(int c=r[1];c<=r[3];c++)LabWorkbook.cell(sheet,row-1,c-1).withObject("/custom/lab").put("role","VALUE").put("fieldCode",code);
+            for(int row=r[0];row<=r[2];row++)for(int c=r[1];c<=r[3];c+=sample?stride:1)LabWorkbook.cell(sheet,row-1,c-1).withObject("/custom/lab").put("role","VALUE").put("fieldCode",code);
         }
         var remove=new ArrayList<String>();fields.fieldNames().forEachRemaining(code->{if(!present.contains(code))remove.add(code);});fields.remove(remove);
         int last=definition.path("firstSampleColumn").asInt(2);
@@ -144,7 +146,10 @@ final class LabStructureAdapter {
         for(var item:instance.path("items"))if(item.path("sheetId").asText().equals(sheet.path("id").asText())) {
             int row=item.path("index").asInt()-1;
             LabWorkbook.cell(sheet,row,definition.path("formulaMaterialColumn").asInt(1)).withObject("/custom/lab").put("role","MATERIAL_CODE").put("lineId",item.path("id").asText());
-            for(int c=definition.path("firstSampleColumn").asInt(2);c<=last;c++)LabWorkbook.cell(sheet,row,c).withObject("/custom/lab").put("role","MATERIAL_QTY").put("lineId",item.path("id").asText());
+            for(int c=definition.path("firstSampleColumn").asInt(2);c<=last;c+=stride) {
+                LabWorkbook.cell(sheet,row,c+(stride==4?1:0)).withObject("/custom/lab").put("role","MATERIAL_QTY").put("lineId",item.path("id").asText());
+                if(stride==4)for(int offset:new int[]{0,2,3})LabWorkbook.cell(sheet,row,c+offset).withObject("/custom/lab").put("role","MATERIAL_DETAIL").put("lineId",item.path("id").asText());
+            }
         }
         definition.put("lastSampleColumn",last).put("initialLastSampleColumn",Math.min(last,definition.path("initialLastSampleColumn").asInt(7)));
     }

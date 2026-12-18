@@ -32,7 +32,7 @@ export function ModelCenterPage() {
   }, [searchParams, setSearchParams])
 
   const openWorkbench = () => update({ tab: 'workbench', targetId: undefined, modelId: undefined })
-  const setTab = (key: string) => update({ tab: key, targetId: undefined, modelId: undefined })
+  const setTab = (key: string) => update({ tab: key, targetId: undefined, modelId: undefined, runId: undefined })
 
   if (!isCurrentModelCenterQuery(searchParams)) return <NotFoundPage />
 
@@ -47,7 +47,8 @@ export function ModelCenterPage() {
       ...(canModels ? [{ key: 'models', label: '模型列表' }] : []),
       ...(canWorkbench ? [{ key: 'workbench', label: '建模工具' }] : []),
     ]} />
-    {activeTab === 'models' && canModels && <ModelManagementPage focusTargetId={targetId} focusModelId={searchParams.get('modelId') ?? undefined} />}
-    {activeTab === 'workbench' && canWorkbench && <ModelingWorkbenchPage canManageCatalog={canManageCatalog} canTrain={canTrain} canRegister={canRegister} onGoPredict={id => navigate(`/assistant/performance-prediction?targetId=${encodeURIComponent(id)}`)} onOpenModel={canModels ? (id, modelId) => update({ tab: 'models', targetId: id, modelId }) : undefined} />}
+    {activeTab === 'models' && canModels && <ModelManagementPage focusTargetId={targetId} focusModelId={searchParams.get('modelId') ?? undefined}
+      onOpenTrainingRun={canWorkbench ? runId => update({ tab: 'workbench', runId, targetId: undefined, modelId: undefined }) : undefined} />}
+    {activeTab === 'workbench' && canWorkbench && <ModelingWorkbenchPage initialRunId={searchParams.get('runId') ?? undefined} canManageCatalog={canManageCatalog} canTrain={canTrain} canRegister={canRegister} onGoPredict={id => navigate(`/assistant/performance-prediction?targetId=${encodeURIComponent(id)}`)} onOpenModel={canModels ? (id, modelId) => update({ tab: 'models', targetId: id, modelId, runId: undefined }) : undefined} />}
   </main>
 }

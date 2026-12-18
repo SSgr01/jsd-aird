@@ -1,4 +1,4 @@
-const modelCenterParameters = new Set(['tab', 'targetId', 'modelId'])
+const modelCenterParameters = new Set(['tab', 'targetId', 'modelId', 'runId'])
 
 export function isCurrentModelCenterQuery(search: URLSearchParams) {
   const tab = search.get('tab')

@@ -1,7 +1,7 @@
 import { FormModal } from '@/components/form-dialog/FormModal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { App, Button, Card, Checkbox, Drawer, Empty, Form, Input, Select, Space, Table, Tag, Typography } from 'antd'
-import { CheckCircleOutlined, ClockCircleOutlined, ReloadOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, ClockCircleOutlined, ExperimentOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useAuthStore } from '@/stores/auth-store'
 import { modelRegistryApi } from '@/services/ai-rnd/model-registry-api'
 import type { ModelDetail, ModelVersion } from '@/services/ai-rnd/ai-rnd-types'
@@ -76,9 +76,10 @@ function algorithmName(value: string) {
 type ModelManagementPageProps = {
   focusModelId?: string
   focusTargetId?: string
+  onOpenTrainingRun?: (runId: string) => void
 }
 
-export function ModelManagementPage({ focusTargetId, focusModelId }: ModelManagementPageProps = {}) {
+export function ModelManagementPage({ focusTargetId, focusModelId, onOpenTrainingRun }: ModelManagementPageProps = {}) {
   const { message } = App.useApp()
   const canPublish = useAuthStore((state) => state.can('ai.model.publish'))
   const [models, setModels] = useState<ModelVersion[]>([])
@@ -171,6 +172,7 @@ export function ModelManagementPage({ focusTargetId, focusModelId }: ModelManage
     {modelDetail && <div className="model-drawer">
         <div className="drawer-lead"><Tag color={modelStatus[modelDetail.model.status]?.color}>{modelStatus[modelDetail.model.status]?.text}</Tag>{algorithmName(modelDetail.model.modelType)}<span>{valueType[modelDetail.model.valueType] ?? '结果预测'} · {modelDetail.model.trainableSamples} 条训练数据</span></div>
         <section><h3>模型表现</h3><TrainingEvaluation metrics={modelDetail.model.metrics} numeric={modelDetail.model.valueType === 'CONTINUOUS'} unit={modelDetail.model.source?.yColumn?.unit} /></section>
+        {onOpenTrainingRun && modelDetail.model.workbenchRunId && <Button className="open-model-training" icon={<ExperimentOutlined />} onClick={() => onOpenTrainingRun(modelDetail.model.workbenchRunId)}>查看对应建模流程</Button>}
         <section><h3>训练数据</h3><p>{modelDetail.model.source?.datasetName}</p><p>X：{modelDetail.model.source?.xColumns?.map(x => x.name).join('、')}</p><p>Y：{modelDetail.model.source?.yColumn?.name}{modelDetail.model.source?.yColumn?.unit ? `（${modelDetail.model.source?.yColumn.unit}）` : ''}</p><Table size="small" rowKey={(row, index) => String(row.id ?? index)} scroll={{ x: 'max-content' }} pagination={{pageSize: 8}} dataSource={(modelDetail.modelCard.trainingRows as Array<{id: string; label?: string; title?: string; sourceDatasetName?: string; values: Record<string, string | number>}>) ?? []} columns={[{ title: '实验记录', render: (_, row) => row.label || row.title || row.sourceDatasetName || modelDetail.model.source?.datasetName }, ...[...(modelDetail.model.source?.xColumns ?? []), ...(modelDetail.model.source?.yColumn ? [modelDetail.model.source?.yColumn] : [])].map(column => ({ title: `${column.name}${column.unit ? `（${column.unit}）` : ''}`, render: (_: unknown, row: {values: Record<string, string | number>}) => String(row.values[column.code] ?? '—') }))]} /></section>
         <section><h3>版本记录</h3>{modelDetail.releases.length ? modelDetail.releases.map((release) => <div className="release-row" key={release.id}><Tag>{releaseActionLabel[release.action] ?? '状态变更'}</Tag><span>{release.reason}</span><small>{when(release.createdAt)}</small></div>) : <Typography.Text type="secondary">尚无启用或回退记录</Typography.Text>}</section>
         {canPublish && <div className="drawer-actions">{modelDetail.model.status === 'ACTIVE' && <Button onClick={() => setAction({ type: 'pause', model: modelDetail.model })}>暂停使用</Button>}{['PAUSED', 'RETIRED'].includes(modelDetail.model.status) && <Button type="primary" onClick={() => setAction({ type: 'rollback', model: modelDetail.model })}>回退到此版本</Button>}</div>}

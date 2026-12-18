@@ -28,6 +28,12 @@ public final class UnifiedLabTemplateCatalog {
                 .put("firstSampleColumn",first).put("initialLastSampleColumn",first+5)
                 .put("formulaMaterialColumn",first-1).put("lastRow",latest?(test?190:54):(test?137:53));
         if(latest&&!test)def.put("formulaMaterialCodeColumn",1);
+        if (layout != null && LabWorkbook.value(sheet, 9, 3).equals("批号")
+                && LabWorkbook.value(sheet, 9, 4).equals("数量")
+                && LabWorkbook.value(sheet, 9, 5).equals("纯度")
+                && LabWorkbook.value(sheet, 9, 6).equals("含水率")) {
+            def.put("sampleColumnStride", 4).put("initialLastSampleColumn", first + 20);
+        }
         sheet.withObject("/custom").set(LabWorkbook.DEFINITION,def);
         var fields=def.putObject("fields");var regions=def.putArray("regions");
         region(regions,"basic","基础信息",0,5);

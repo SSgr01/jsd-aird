@@ -97,7 +97,8 @@ public final class SnapshotWorkbookExporter {
                         int stride=lab.path("sampleColumnStride").asInt(1);
                         int last=lab.path("lastSampleColumn").asInt();
                         int step=stride==4?4:last-col+1;
-                        for(int quantity=col+(stride==4?1:0);quantity<=last+(stride==4?1:0);quantity+=step) {
+                        int quantityOffset=com.jsd.aird.shared.lab.LabWorkbook.materialQuantityOffset(lab);
+                        for(int quantity=col+quantityOffset;quantity<=last+quantityOffset;quantity+=step) {
                         var area=new org.apache.poi.ss.util.CellRangeAddressList(row,lab.path("formulaEndRow").asInt(),quantity,stride==4?quantity:last);
                         var helper=sheet.getDataValidationHelper();
                         var ref=new org.apache.poi.ss.util.CellReference(row,quantity).formatAsString();

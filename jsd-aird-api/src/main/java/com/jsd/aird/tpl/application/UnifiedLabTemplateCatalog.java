@@ -28,11 +28,10 @@ public final class UnifiedLabTemplateCatalog {
                 .put("firstSampleColumn",first).put("initialLastSampleColumn",first+5)
                 .put("formulaMaterialColumn",first-1).put("lastRow",latest?(test?190:54):(test?137:53));
         if(latest&&!test)def.put("formulaMaterialCodeColumn",1);
-        if (layout != null && LabWorkbook.value(sheet, 9, 3).equals("批号")
-                && LabWorkbook.value(sheet, 9, 4).equals("数量")
-                && LabWorkbook.value(sheet, 9, 5).equals("纯度")
-                && LabWorkbook.value(sheet, 9, 6).equals("含水率")) {
-            def.put("sampleColumnStride", 4).put("initialLastSampleColumn", first + 20);
+        int quantityOffset = LabWorkbook.materialQuantityHeaderOffset(sheet);
+        if (layout != null && quantityOffset >= 0) {
+            def.put("sampleColumnStride", 4).put("initialLastSampleColumn", first + 20)
+                    .put("materialQuantityOffset", quantityOffset);
         }
         sheet.withObject("/custom").set(LabWorkbook.DEFINITION,def);
         var fields=def.putObject("fields");var regions=def.putArray("regions");
@@ -172,7 +171,10 @@ public final class UnifiedLabTemplateCatalog {
         projection.putObject("valueField").put("name","用量");
         if (def.path("sampleColumnStride").asInt(1) == 4) {
             var ranges = projection.putObject("materialColumnRanges");
-            for (var field : List.of("batch", "quantity", "purity", "water")) {
+            var order = LabWorkbook.materialQuantityOffset(def) == 0
+                    ? List.of("quantity", "batch", "purity", "water")
+                    : List.of("batch", "quantity", "purity", "water");
+            for (var field : order) {
                 int offset = ranges.size();
                 var columns = ranges.putArray(field);
                 for (int col = first + offset; col <= lastColumn + offset; col += 4)

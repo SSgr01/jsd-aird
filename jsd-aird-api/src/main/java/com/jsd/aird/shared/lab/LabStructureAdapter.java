@@ -147,8 +147,9 @@ final class LabStructureAdapter {
             int row=item.path("index").asInt()-1;
             LabWorkbook.cell(sheet,row,definition.path("formulaMaterialColumn").asInt(1)).withObject("/custom/lab").put("role","MATERIAL_CODE").put("lineId",item.path("id").asText());
             for(int c=definition.path("firstSampleColumn").asInt(2);c<=last;c+=stride) {
-                LabWorkbook.cell(sheet,row,c+(stride==4?1:0)).withObject("/custom/lab").put("role","MATERIAL_QTY").put("lineId",item.path("id").asText());
-                if(stride==4)for(int offset:new int[]{0,2,3})LabWorkbook.cell(sheet,row,c+offset).withObject("/custom/lab").put("role","MATERIAL_DETAIL").put("lineId",item.path("id").asText());
+                int quantityOffset=LabWorkbook.materialQuantityOffset(definition);
+                LabWorkbook.cell(sheet,row,c+quantityOffset).withObject("/custom/lab").put("role","MATERIAL_QTY").put("lineId",item.path("id").asText());
+                if(stride==4)for(int offset:new int[]{1-quantityOffset,2,3})LabWorkbook.cell(sheet,row,c+offset).withObject("/custom/lab").put("role","MATERIAL_DETAIL").put("lineId",item.path("id").asText());
             }
         }
         definition.put("lastSampleColumn",last).put("initialLastSampleColumn",Math.min(last,definition.path("initialLastSampleColumn").asInt(7)));

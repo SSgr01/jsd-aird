@@ -79,11 +79,16 @@ public final class LabWorkbook {
         }
         if(target==null)throw invalid("实验工作表不存在");
         var def=(ObjectNode)authoritative.deepCopy();
-        if (def.path("sampleColumnStride").asInt(1) == 4
-                && incoming.path("sampleColumnStride").asInt(1) != 4
-                && !value(target, 9, 3).equals("批号")) {
+        int sourceQuantityOffset = materialQuantityHeaderOffset(target);
+        if (sourceQuantityOffset >= 0 && UnifiedLabTemplateCodes.specialized(def.path("templateCode").asText())) {
+            def.put("sampleColumnStride", 4).put("initialLastSampleColumn", 23)
+                    .put("materialQuantityOffset", sourceQuantityOffset);
+        } else if (def.path("sampleColumnStride").asInt(1) == 4
+                && incoming.path("sampleColumnStride").asInt(1) != 4) {
             def.remove("sampleColumnStride");
             def.put("initialLastSampleColumn", 8);
+        } else if (incoming.path("sampleColumnStride").asInt(1) == 4) {
+            def.put("materialQuantityOffset", materialQuantityOffset(incoming));
         }
         var fields=(ObjectNode)def.path("fields");
         if(incoming.path("fields").isObject())incoming.path("fields").fields().forEachRemaining(entry->{
@@ -278,6 +283,7 @@ public final class LabWorkbook {
         }
         int first=def.path("firstSampleColumn").asInt(2),end=first;
         int stride=def.path("sampleColumnStride").asInt(1);
+        int quantityOffset=materialQuantityOffset(def);
         for(var row:iterable(target.path("cellData").fields()))for(var c:iterable(row.getValue().fields())) {
             int r=Integer.parseInt(row.getKey()), column=Integer.parseInt(c.getKey());
             if(r>5&&column>=first&&!value(target,r,column).isBlank())end=Math.max(end,column);
@@ -313,8 +319,8 @@ public final class LabWorkbook {
             if(!lineIds.add(line)){line=id(seed,"new-line:"+r+":"+line);lineIds.add(line);}
             m.put("role","MATERIAL_CODE").put("lineId",line);
             for(int c=first;c<=end;c+=stride) {
-                mark(cell(target,r,c+(stride==4?1:0))).put("role","MATERIAL_QTY").put("lineId",line);
-                if(stride==4)for(int offset:new int[]{0,2,3})mark(cell(target,r,c+offset)).put("role","MATERIAL_DETAIL").put("lineId",line);
+                mark(cell(target,r,c+quantityOffset)).put("role","MATERIAL_QTY").put("lineId",line);
+                if(stride==4)for(int offset:new int[]{1-quantityOffset,2,3})mark(cell(target,r,c+offset)).put("role","MATERIAL_DETAIL").put("lineId",line);
             }
         }
         def.put("lastSampleColumn",end).put("formulaStartRow",formulaStart).put("formulaEndRow",total[0]-1).put("formulaTotalRow",total[0]);
@@ -329,11 +335,23 @@ public final class LabWorkbook {
         for(int c=first;c<=end;c+=stride) {
             var result=cell(target,total[0],c);
             if(result.hasNonNull("f") ? specialized : value(target,total[0],c).isBlank())
-                result.put("f",massFormula(c+(stride==4?1:0),formulaStart,total[0]-1,materialColumn));
+                result.put("f",massFormula(c+quantityOffset,formulaStart,total[0]-1,materialColumn));
         }
         LabStructureAdapter.apply(json,copy);
         return copy;
     }
+    public static int materialQuantityOffset(JsonNode definition) {
+        return definition.path("sampleColumnStride").asInt(1) == 4
+                && definition.path("materialQuantityOffset").asInt(1) != 0 ? 1 : 0;
+    }
+
+    public static int materialQuantityHeaderOffset(JsonNode sheet) {
+        if (!value(sheet, 9, 5).equals("纯度") || !value(sheet, 9, 6).equals("含水率")) return -1;
+        if (value(sheet, 9, 3).equals("数量") && value(sheet, 9, 4).equals("批号")) return 0;
+        if (value(sheet, 9, 3).equals("批号") && value(sheet, 9, 4).equals("数量")) return 1;
+        return -1;
+    }
+
     public static int[] findField(JsonNode sheet,String code) {
         for(var row:iterable(sheet.path("cellData").fields()))for(var c:iterable(row.getValue().fields()))if(c.getValue().path("custom").path("lab").path("fieldCode").asText().equals(code))return new int[]{Integer.parseInt(row.getKey()),Integer.parseInt(c.getKey())};
         return null;
@@ -406,7 +424,8 @@ public final class LabWorkbook {
         var order=instance.putArray("sampleOrder");var lines=instance.putArray("materialLines");var bindings=instance.putArray("bindings");
         var first=def.path("firstSampleColumn").asInt(2);var end=def.path("lastSampleColumn").asInt(7);var sid=sheet.path("id").asText();
         int stride=def.path("sampleColumnStride").asInt(1);
-        int quantityOffset=stride==4?1:0;
+        int quantityOffset=materialQuantityOffset(def);
+        int batchOffset=1-quantityOffset;
         for(var row:iterable(sheet.path("cellData").fields()))for(var column:iterable(row.getValue().fields())) {
             int r=Integer.parseInt(row.getKey()),c=Integer.parseInt(column.getKey());var cell=column.getValue();var role=cell.path("custom").path("lab").path("role").asText();
             if(splitNotes!=null&&r==splitNotes[0]&&c>splitNotes[1]&&LabValues.recorded(value(sheet,r,c))) {
@@ -419,7 +438,7 @@ public final class LabWorkbook {
             boolean populated=false;
             for(var row:iterable(sheet.path("cellData").fields())) {
                 if (hasSampleInput(row.getValue().path(""+c), fields)
-                        || stride==4&&hasSampleInput(row.getValue().path(""+(c+1)), fields)) {
+                        || stride==4&&hasSampleInput(row.getValue().path(""+(c+quantityOffset)), fields)) {
                     populated = true;
                     break;
                 }
@@ -489,7 +508,7 @@ public final class LabWorkbook {
             for(int c:active) {
                 var quantity = sheet.path("cellData").path(""+r).path(""+(c+quantityOffset));
                 any |= quantity.hasNonNull("f") || LabValues.recorded(value(sheet,r,c+quantityOffset));
-                if(stride==4)any |= !value(sheet,r,c).isBlank() || !value(sheet,r,c+2).isBlank() || !value(sheet,r,c+3).isBlank();
+                if(stride==4)any |= !value(sheet,r,c+batchOffset).isBlank() || !value(sheet,r,c+2).isBlank() || !value(sheet,r,c+3).isBlank();
             }
             // The latest synthesis template numbers its first six empty material rows.
             var codeCell=sheet.path("cellData").path(""+r).path(""+codeColumn).path("v");
@@ -503,7 +522,7 @@ public final class LabWorkbook {
             for(int c:active) {
                 int quantityColumn=c+quantityOffset;
                 var entry=LabValues.parse(json,inputValue(sheet.path("cellData").path(""+r).path(""+quantityColumn)),materialField,"");
-                if(stride==4)entry.put("materialBatchNo",value(sheet,r,c))
+                if(stride==4)entry.put("materialBatchNo",value(sheet,r,c+batchOffset))
                         .put("materialPurity",value(sheet,r,c+2)).put("materialWaterContent",value(sheet,r,c+3));
                 var key=sheet.path("columnData").path(""+c).path("custom").path("lab").path("sampleKey").asText();
                 entry.put("itemId",id(seed,lineId+":"+key));

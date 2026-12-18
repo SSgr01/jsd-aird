@@ -468,7 +468,8 @@ final class StructuredDataExtractor {
                     parseRange(projection.path("materialNameRange").asText("")).orElse(null),
                     projection.path("labelSemantic").asText("DYNAMIC_VALUE"),
                     projection.path("valueSemantic").asText("DYNAMIC_VALUE"),
-                    projection.path("materialColumnRanges").path("quantity").isArray() ? 1 : 0));
+                    parseRange(projection.path("materialColumnRanges").path("quantity").path(0).asText())
+                            .map(quantity -> quantity.startColumn() - valueRange.get().startColumn()).orElse(0)));
         }
         return List.copyOf(result);
     }

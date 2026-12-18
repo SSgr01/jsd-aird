@@ -23,7 +23,7 @@ export function projectionFieldRanges(projection: ExperimentListProjection, targ
 
 export function projectionFieldTargets(projection: ExperimentListProjection): ProjectionFieldTarget[] {
   const targets: ProjectionFieldTarget[] = projection.materialNameRange ? ['labelRange', 'materialNameRange'] : ['labelRange'];
-  return projection.materialColumnRanges ? [...targets, 'batch', 'quantity', 'purity', 'water'] : [...targets, 'valueRange'];
+  return projection.materialColumnRanges ? [...targets, 'quantity', 'batch', 'purity', 'water'] : [...targets, 'valueRange'];
 }
 
 function projectionFieldDetails(projection: ExperimentListProjection, target: ProjectionFieldTarget) {

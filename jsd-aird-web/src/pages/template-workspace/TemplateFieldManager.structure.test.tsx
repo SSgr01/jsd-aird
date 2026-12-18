@@ -139,7 +139,7 @@ describe('field structure for configured templates', () => {
     expect(group).not.toBeNull();
     expect(within(group!).getByRole('button', { name: /物料编码/ })).toHaveTextContent('B52:B59');
     const quantity = within(group!).getByRole('button', { name: /用量 明细字段/ });
-    expect(quantity).toHaveTextContent('g · C52:H59');
+    expect(quantity).toHaveTextContent('明细字段 g C52:H59');
     fireEvent.click(quantity);
     expect(onSelectProjection).toHaveBeenCalledWith(configuration.listProjections[0], 'valueRange');
     expect(model.fields).toHaveLength(3);

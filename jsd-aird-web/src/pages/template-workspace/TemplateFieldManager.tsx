@@ -402,7 +402,7 @@ export function FieldStructure({
                     <strong>{projectionFieldName(projection, target)}</strong>
                     {hiddenFieldIds?.has(`list:${projection.listProjectionId}:${target}`) && <small>结果未展示</small>}
                     <small>明细字段{(target === 'valueRange' || target === 'quantity') && projectionUnit(projection, fieldModel)
-                      ? ` · ${projectionUnit(projection, fieldModel)}` : ''} · {projectionFieldRanges(projection, target).join(', ') || '位置待确认'}</small>
+                      ? ` ${projectionUnit(projection, fieldModel)}` : ''}{' '}{projectionFieldRanges(projection, target).join(', ') || '位置待确认'}</small>
                   </span>
                   {projectionFieldRanges(projection, target).length > 0
                     ? <span className="field-tree-status confirmed" aria-label="已配置"><CheckCircleOutlined /></span>

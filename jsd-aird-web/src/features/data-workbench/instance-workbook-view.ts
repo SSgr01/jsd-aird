@@ -245,15 +245,23 @@ export function instanceWorkbookView(
     const labels = parseRange(p.labelRange),
       values = parseRange(p.valueRange);
     if (!labels || !values) continue;
+    const materialNames = p.domain === 'FORMULA' && p.materialNameRange
+      ? parseRange(p.materialNameRange)
+      : undefined;
     for (const item of (itemsByRegion.get(p.listProjectionId) ?? [])) {
-      const name =
-        displayValue(
-          value(
-            item.sheetId,
-            p.itemAxis === 'ROW' ? item.index : labels.startRow,
-            p.itemAxis === 'COLUMN' ? item.index : labels.startColumn,
-          ),
-        ) || `明细 ${item.index}`;
+      const label = displayValue(value(
+        item.sheetId,
+        p.itemAxis === 'ROW' ? item.index : labels.startRow,
+        p.itemAxis === 'COLUMN' ? item.index : labels.startColumn,
+      ));
+      const materialName = materialNames && displayValue(value(
+        item.sheetId,
+        p.itemAxis === 'ROW' ? item.index : materialNames.startRow,
+        p.itemAxis === 'COLUMN' ? item.index : materialNames.startColumn,
+      ));
+      const name = p.domain === 'FORMULA'
+        ? (materialName || (p.labelSemantic === 'MATERIAL_NAME' ? label : '')).trim() || '未填写物料名称'
+        : label || `明细 ${item.index}`;
       for (const record of (recordsByRegion.get(p.parentBindingId ?? '') ?? []))
         add(
           `${p.listProjectionId}:${item.id}`,
@@ -266,7 +274,7 @@ export function instanceWorkbookView(
           p.recordAxis === 'COLUMN' ? record.index : item.index,
           p.unit ?? '',
           'number',
-          p.displayName ?? p.listProjectionId,
+          p.domain === 'FORMULA' ? '配方' : p.displayName ?? p.listProjectionId,
           'INPUT',
         );
     }

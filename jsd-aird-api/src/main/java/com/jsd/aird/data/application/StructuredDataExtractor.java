@@ -467,7 +467,8 @@ final class StructuredDataExtractor {
                     labelRange.get(), valueRange.get(), unitRange.orElse(null),
                     parseRange(projection.path("materialNameRange").asText("")).orElse(null),
                     projection.path("labelSemantic").asText("DYNAMIC_VALUE"),
-                    projection.path("valueSemantic").asText("DYNAMIC_VALUE")));
+                    projection.path("valueSemantic").asText("DYNAMIC_VALUE"),
+                    projection.path("materialColumnRanges").path("quantity").isArray() ? 1 : 0));
         }
         return List.copyOf(result);
     }
@@ -566,7 +567,7 @@ final class StructuredDataExtractor {
                 var valueRow = "ROW".equals(projection.itemAxis())
                         ? projection.valueRange().startRow() + offset : recordCoordinate;
                 var valueColumn = "COLUMN".equals(projection.itemAxis())
-                        ? projection.valueRange().startColumn() + offset : recordCoordinate;
+                        ? projection.valueRange().startColumn() + offset : recordCoordinate + projection.quantityColumnOffset();
                 var rawValue = value(sheet.rows(), valueRow, valueColumn);
                 var ordinal = offset + 1;
                 var key = matrixKey(projection.id(), ordinal);
@@ -979,7 +980,8 @@ final class StructuredDataExtractor {
 
     private record ListProjection(String id, String domain, String componentId, String parentBindingId,
                                   String recordAxis, String itemAxis, Range labelRange, Range valueRange,
-                                  Range unitRange, Range materialNameRange, String labelSemantic, String valueSemantic) {}
+                                  Range unitRange, Range materialNameRange, String labelSemantic, String valueSemantic,
+                                  int quantityColumnOffset) {}
 
     private record Range(int startRow, int endRow, int startColumn, int endColumn) {
         boolean contains(int row, int column) {

@@ -543,6 +543,9 @@ public class TemplateImportContractCompiler {
                     .put("valueSemantic", valueSemantic)
                     .put("itemSourceKeyPattern", "MATRIX:" + projectionId + ":{relativeItemOrdinal}");
             if (!unitRangeText.isBlank()) projection.put("unitRange", unitRangeText);
+            if (source.path("materialColumnRanges").isObject()) {
+                projection.set("materialColumnRanges", source.path("materialColumnRanges").deepCopy());
+            }
             var materialNameRangeText = source.path("materialNameRange").asText("").trim().toUpperCase(Locale.ROOT);
             if (!materialNameRangeText.isBlank()) {
                 var names = parseA1Range(materialNameRangeText);

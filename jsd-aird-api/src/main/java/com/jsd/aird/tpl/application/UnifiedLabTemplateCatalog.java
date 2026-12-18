@@ -136,6 +136,8 @@ public final class UnifiedLabTemplateCatalog {
         var mapping=json.createArrayNode();
         var root=mapping.addObject().put("bindingId","comparison").put("componentId","comparison").put("dataPath","/samples").put("role","REPEAT_REGION").put("mappingKind","REPEAT_REGION").put("repeatAxis","COLUMN").put("recordWidth",1).put("recordHeight",1).put("recordStride",1).put("locatorType","TABLE_REGION").put("syncDirection","TWO_WAY").put("primaryBinding",true).put("bindingStatus","VALID");
         int lastColumn=def.path("lastSampleColumn").asInt(7),sampleLastRow=6;
+        int stride=def.path("sampleColumnStride").asInt(1);
+        root.put("recordWidth",stride).put("recordStride",stride);
         for(var f:fields)if(f.path("scope").asText().equals("SAMPLE"))sampleLastRow=Math.max(sampleLastRow,f.path("row").asInt());
         root.set("locator",json.createObjectNode().put("sheetId",sheet.path("id").asText()).put("sheetName",sheet.path("name").asText()).put("range","B7:"+LabWorkbook.address(sampleLastRow,lastColumn)).put("dataRange",LabWorkbook.address(6,first)+":"+LabWorkbook.address(sampleLastRow,lastColumn)).put("componentId","comparison").put("structureType","COLUMN_TABLE"));
         root.set("termination",json.createObjectNode().put("type","UNTIL_REGION_END"));
@@ -168,6 +170,15 @@ public final class UnifiedLabTemplateCatalog {
             projection.put("materialNameRange", LabWorkbook.address(start, material) + ":" + LabWorkbook.address(end, material));
         }
         projection.putObject("valueField").put("name","用量");
+        if (def.path("sampleColumnStride").asInt(1) == 4) {
+            var ranges = projection.putObject("materialColumnRanges");
+            for (var field : List.of("batch", "quantity", "purity", "water")) {
+                int offset = ranges.size();
+                var columns = ranges.putArray(field);
+                for (int col = first + offset; col <= lastColumn + offset; col += 4)
+                    columns.add(LabWorkbook.address(start, col) + ":" + LabWorkbook.address(end, col));
+            }
+        }
         var layout=(ObjectNode)physicalLayout.deepCopy();layout.set("initialSnapshot",prepared);
         var canon=new JsonCanonicalizer(json);var contract=new TemplateImportContractCompiler(json,canon).compile(layout,schema,mapping);
         var payload=json.createObjectNode().put("templateCode",code).put("versionNo",def.path("version").asInt(PACKAGE_VERSION)).put("name",UnifiedLabTemplateCodes.name(code));payload.set("snapshot",prepared);payload.set("schema",schema);payload.set("mapping",mapping);payload.set("layout",layout);payload.set("contract",contract.contract());

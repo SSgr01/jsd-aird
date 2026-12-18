@@ -198,6 +198,13 @@ export function TemplateFieldManager({
           selectedFieldId={selectedProjectionView?.field.id ?? target.fieldId}
           onSelectField={selectField} onAddField={onAddField} onAddStructuredField={onAddStructuredField}
           onManageGroups={onManageGroups} experimentConfiguration={experimentConfiguration}
+          onFocusMaterialRange={(projection, range) => {
+            const view = projectionViews.find(item => item.projection.listProjectionId === projection.listProjectionId && item.target === 'valueRange');
+            if (view) onFocusBinding?.({
+              ...view.binding,
+              locator: { ...view.binding.locator, address: range, valueRange: range, logicalInputRange: range },
+            });
+          }}
           onSelectProjection={(projection, target) => {
             setTarget({ projection: { id: projection.listProjectionId, target } });
             const view = projectionViews.find(item => item.projection.listProjectionId === projection.listProjectionId && item.target === target);
@@ -282,6 +289,7 @@ export function FieldStructure({
   allowGroupManagement = true,
   experimentConfiguration,
   onSelectProjection,
+  onFocusMaterialRange,
   hiddenFieldIds,
 }: Pick<
   Props,
@@ -297,13 +305,15 @@ export function FieldStructure({
   allowGroupManagement?: boolean;
   experimentConfiguration?: ExperimentImportConfiguration;
   onSelectProjection?: (projection: ExperimentListProjection, target: ProjectionFieldTarget) => void;
+  onFocusMaterialRange?: (projection: ExperimentListProjection, range: string) => void;
   hiddenFieldIds?: ReadonlySet<string>;
 }) {
   const fieldRefs = useRef(new Map<string, HTMLButtonElement>());
   const projections = experimentConfiguration?.listProjections ?? [];
   const regions = buildFieldRegionViews(fieldModel, recognitionReview, projections);
   const projectionFieldCount = (items: ExperimentListProjection[]) =>
-    items.reduce((count, projection) => count + projectionFieldTargets(projection).length, 0);
+    items.reduce((count, projection) => count + projectionFieldTargets(projection).length
+      + (projection.materialColumnRanges && onFocusMaterialRange ? 3 : 0), 0);
   const realFieldCount = fieldModel.fields.filter((field) => !isRegionField(field)).length + projectionFieldCount(projections);
   const pendingFieldCount = fieldModel.fields.filter(
     (field) => !isRegionField(field) && (field.candidate || field.reviewStatus !== 'CONFIRMED'),
@@ -386,7 +396,9 @@ export function FieldStructure({
               </span>
             </summary>
             <div className="field-tree-items">
-              {region.projections?.flatMap((projection) => projectionFieldTargets(projection).map((target) => (
+              {region.projections?.flatMap((projection) => projectionFieldTargets(projection)
+                .filter(target => target !== 'valueRange' || !projection.materialColumnRanges || !onFocusMaterialRange)
+                .map((target) => (
                 <button type="button" key={`${projection.listProjectionId}:${target}`}
                   aria-current={selectedFieldId === `list:${projection.listProjectionId}:${target}`}
                   ref={(node) => { if (node) fieldRefs.current.set(`list:${projection.listProjectionId}:${target}`, node); else fieldRefs.current.delete(`list:${projection.listProjectionId}:${target}`); }}
@@ -404,6 +416,22 @@ export function FieldStructure({
                     : <span className="field-tree-status needs-review" aria-label="位置待确认"><ExclamationCircleOutlined /></span>}
                 </button>
               )))}
+              {onFocusMaterialRange && region.projections?.map(projection => projection.materialColumnRanges && (
+                <div key={projection.listProjectionId}>
+                  {([
+                    ['batch', '批号'], ['quantity', '数量'], ['purity', '纯度'], ['water', '含水率'],
+                  ] as const).map(([field, label]) => (
+                    <details key={field}>
+                      <summary>{label}</summary>
+                      {projection.materialColumnRanges?.[field]?.map(range => (
+                        <button key={range} type="button" onClick={() => onFocusMaterialRange(projection, range)}>
+                          {range}
+                        </button>
+                      ))}
+                    </details>
+                  ))}
+                </div>
+              ))}
               {buildFieldTree(region.fields).map((node) => (
                 <FieldTreeNode
                   key={node.field.id}

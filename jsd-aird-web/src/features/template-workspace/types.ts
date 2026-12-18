@@ -200,7 +200,10 @@ export interface BusinessField {
   experimentSemanticIssue?: string;
   listProjections?: ExperimentListProjection[];
   /** View of an existing list definition; never persisted as a separate scalar binding. */
-  projectionField?: { projectionId: string; target: 'labelRange' | 'materialNameRange' | 'valueRange' };
+  projectionField?: {
+    projectionId: string;
+    target: 'labelRange' | 'materialNameRange' | 'valueRange' | keyof NonNullable<ExperimentListProjection['materialColumnRanges']>;
+  };
   columns?: Array<{
     code: string;
     bindingId?: string;

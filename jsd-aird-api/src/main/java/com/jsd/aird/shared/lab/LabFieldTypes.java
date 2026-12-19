@@ -29,7 +29,9 @@ public final class LabFieldTypes {
                  "scratch.nail", "scratch.copper", "conclusion.main", "notes.text", "best.choice",
                  "design.reactionEnvironment", "design.reactionControl", "design.endpoint",
                  "process.summary", "process.purificationSummary", "process.waterAddition",
-                 "product.ir", "product.nmr", "product.productionInspection" -> "string";
+                 "product.ir", "product.nmr", "product.productionInspection",
+                 "film.thickness", "optical.haze", "optical.transmittance",
+                 "contact.water", "contact.hexadecane" -> "string";
             case "basic.temperature", "basic.humidity", "formula.total", "curing.temperature",
                  "bake.temperature", "curing.wavelength", "curing.intensity", "curing.energy",
                  "curing.ebEnergy", "curing.ebDose", "resin.solids", "resin.viscosity", "resin.water",
@@ -39,9 +41,9 @@ public final class LabFieldTypes {
                  "resin.particleSizeMean", "resin.ph", "resin.surfaceTension", "resin.acidValue",
                  "resin.hydroxylValue", "resin.nco", "resin.conductivity", "resin.flashPoint",
                  "resin.fluorine", "resin.amineEquivalent", "coating.solids", "coating.viscosity",
-                 "film.thickness", "optical.gloss20", "optical.gloss60", "optical.gloss85",
-                 "optical.haze", "optical.transmittance", "optical.deltaE", "optical.b", "optical.l",
-                 "abrasion.taberHaze", "abrasion.taberTransmittance", "contact.water", "contact.hexadecane",
+                 "optical.gloss20", "optical.gloss60", "optical.gloss85",
+                 "optical.deltaE", "optical.b", "optical.l",
+                 "abrasion.taberHaze", "abrasion.taberTransmittance",
                  "contact.diiodomethane", "boiling.contactWater", "boiling.contactHexadecane",
                  "boiling.contactDiiodomethane", "mechanical.flexibility", "mechanical.curvature",
                  "chemical.mustard", "chemical.sunscreen", "aging.deltaE", "aging.quvDeltaE",

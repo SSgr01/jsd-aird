@@ -525,10 +525,6 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
             labIssues=labModel.path("templateInstance").path("issues");
         }
         var schema=(ObjectNode)workspace.schema().deepCopy();schema.set("x-jsd-field-model",instance.path("model").deepCopy());schema.set("x-jsd-workbook-instance",instance.deepCopy());
-        var labDefinition = com.jsd.aird.shared.lab.LabWorkbook.definition(snapshot);
-        if (com.jsd.aird.shared.lab.LabWorkbook.supported(snapshot)) {
-            schema.set("x-jsd-lab-template", labDefinition.deepCopy());
-        }
         if(instance.path("execution").isObject())schema.set("x-jsd-experiment-import",instance.path("execution").deepCopy());
         var mappings=objectMapper.createArrayNode();var valid=new java.util.HashSet<String>();
         var fieldsByBinding=new java.util.HashMap<String,JsonNode>();

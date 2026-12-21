@@ -20,6 +20,41 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 class AgentExperimentServiceTest {
+    @Test void keepsSubstratesConditionsAndSampleResultsTogetherForAi() {
+        var model = json.createObjectNode();
+        var samples = model.putArray("sampleGroups");
+        samples.addObject().put("sampleKey", "A").put("sourceIdentity", "样品A");
+        samples.addObject().put("sampleKey", "B").put("sourceIdentity", "样品B");
+        var items = model.putArray("testResults");
+        for (int row = 0; row < 3; row++) {
+            String substrate = row == 0 ? "PET" : "PC";
+            String condition = row == 2 ? "20°" : "60°";
+            for (int sample = 0; sample < 2; sample++) {
+                var item = items.addObject().put("fieldCode", "optical.gloss").put("sampleKey", sample == 0 ? "A" : "B")
+                        .put("testItem", "光泽").put("substrate", substrate).put("testCondition", condition)
+                        .put("unit", "GU").put("value", 91 - row * 10 + sample).put("valueStatus", "RECORDED");
+                item.putArray("sourceRefs").addObject().put("sheetId", "sheet-1")
+                        .put("cellRange", (sample == 0 ? "E" : "O") + (84 + row));
+            }
+        }
+        var projection = new AgentExperimentProjection(json);
+        var version = version(model);
+        var page = projection.page(experiment, version, json.createObjectNode().put("section", "testResults"));
+        assertThat(page.path("records")).hasSize(3);
+        assertThat(page.path("records").findValuesAsText("substrate")).containsExactly("PET", "PC", "PC");
+        assertThat(page.path("records").findValuesAsText("testCondition")).containsExactly("60°", "60°", "20°");
+        assertThat(page.at("/records/0/values/0/value").asInt()).isEqualTo(91);
+        assertThat(page.at("/records/0/values/1/value").asInt()).isEqualTo(92);
+        assertThat(page.at("/records/1/values/0/value").asInt()).isEqualTo(81);
+        assertThat(page.at("/records/2/values/1/value").asInt()).isEqualTo(72);
+        assertThat(page.at("/records/2/values/1/source_refs/0/cellRange").asText()).isEqualTo("O86");
+        assertThat(projection.text(page)).contains("\"substrate\":\"PET\"", "\"substrate\":\"PC\"", "60°", "20°", "sheet-1:E84", "sheet-1:O86");
+        assertThat(projection.modelText(page)).contains("素材", "PET", "PC", "60°", "20°", "91", "92", "81", "72", "样品A", "样品B");
+        var overview = projection.page(experiment, version, json.createObjectNode().put("section", "overview"));
+        assertThat(overview.path("available_metrics").findValuesAsText("substrate")).containsExactly("PET", "PC", "PC");
+        assertThat(projection.modelText(overview)).contains("素材：PET", "素材：PC", "60°", "20°");
+    }
+
     @Test void exposesSampleSpecificMaterialDetailsToAi() {
         var model = json.createObjectNode();
         var samples = model.putArray("sampleGroups");

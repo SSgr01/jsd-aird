@@ -142,7 +142,7 @@ final class AgentExperimentProjection {
             var unmeasured = result.putArray("unmeasured_metrics");
             for (var item : rows(model, "testResults", "", Set.of())) {
                 var metric = json.createObjectNode();
-                for (var name : List.of("fieldCode", "testItem", "testStage", "unit", "testMethod", "testCondition"))
+                for (var name : List.of("fieldCode", "testItem", "testStage", "unit", "testMethod", "substrate", "testCondition"))
                     if (item.hasNonNull(name) && !(item.get(name).isTextual() && item.get(name).asText().isBlank()))
                         metric.set(name, item.get(name));
                 boolean hasRecordedValue = false;
@@ -336,7 +336,7 @@ final class AgentExperimentProjection {
             if (!codes.isEmpty() && !codes.contains(item.path("fieldCode").asText())) continue;
             if (!VALUE_SECTIONS.contains(section)) { rows.add(item); continue; }
             var header = json.createObjectNode();
-            for (var name : List.of("fieldCode", "name", "description", "materialCode", "materialName", "feedSequence", "testItem", "operation", "testStage", "unit", "testMethod", "testCondition", "baseMetric", "duplicateOf", "supplemental", "compositionBasis"))
+            for (var name : List.of("fieldCode", "name", "description", "materialCode", "materialName", "feedSequence", "testItem", "operation", "testStage", "unit", "testMethod", "substrate", "testCondition", "baseMetric", "duplicateOf", "supplemental", "compositionBasis"))
                 if (item.has(name)) header.set(name, item.get(name));
             var field = definition.path("fields").path(item.path("fieldCode").asText());
             for (var name : List.of("label", "scope", "groupId", "semantic", "resultKind", "valueSource"))
@@ -404,7 +404,7 @@ final class AgentExperimentProjection {
         }
         var samples = new ArrayList<>(columns.keySet());
         columns.forEach((key, label) -> output.append("样品 ").append(label).append(" = ").append(key).append('\n'));
-        output.append("| 字段、单位、方法与条件 | ");
+        output.append("| 字段、单位、方法、素材与条件 | ");
         for (var label : columns.values()) output.append(cell(label)).append(" | ");
         output.append("\n| --- | ").append("--- | ".repeat(samples.size())).append('\n');
         for (var row : page.path("records")) {
@@ -509,6 +509,7 @@ final class AgentExperimentProjection {
             for (var metric : page.path("available_metrics")) output.append(metric.path("testItem").asText(metric.path("fieldCode").asText()))
                 .append(metric.path("unit").asText().isBlank() ? "" : "（" + metric.path("unit").asText() + "）")
                 .append(metric.path("testMethod").asText().isBlank() ? "" : " / " + metric.path("testMethod").asText())
+                .append(metric.path("substrate").asText().isBlank() ? "" : " / 素材：" + metric.path("substrate").asText())
                 .append(metric.path("testCondition").asText().isBlank() ? "" : " / " + metric.path("testCondition").asText()).append("；");
             output.append("\n完全未记录的指标数：").append(page.path("unmeasured_metric_count").asInt()).append('\n');
             output.append("\n样品读取索引（标识仅用于继续读取）：\n");

@@ -139,7 +139,7 @@ public final class BusinessViews {
         Map.entry("fieldCode", "字段"), Map.entry("label", "名称"), Map.entry("sampleKey", "样品标识"),
         Map.entry("sourceIdentity", "样品名称"), Map.entry("materialCode", "物料编号"), Map.entry("materialName", "物料名称"),
         Map.entry("testItem", "指标"), Map.entry("operation", "工序"), Map.entry("testStage", "测试阶段"),
-        Map.entry("testMethod", "方法"), Map.entry("testCondition", "条件"), Map.entry("group_label", "分组"),
+        Map.entry("testMethod", "方法"), Map.entry("substrate", "素材"), Map.entry("testCondition", "条件"), Map.entry("group_label", "分组"),
         Map.entry("value", "数值"), Map.entry("rawValue", "原始值"), Map.entry("rawUnit", "原始单位"),
         Map.entry("actualQty", "用量"), Map.entry("massPercent", "质量分数（%）"), Map.entry("feedSequence", "加料顺序"),
         Map.entry("materialBatchNo", "物料批号"), Map.entry("materialPurity", "物料纯度"), Map.entry("materialWaterContent", "物料含水率"),

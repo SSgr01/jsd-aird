@@ -122,9 +122,12 @@ public class SecurityConfig {
             com.jsd.aird.iam.api.AuthorizationService authorization,
             ObjectMapper objectMapper,
             FileBusinessPermissionResolver fileBusinessPermissions,
+            CreatorDeleteResolver creatorDeleteResolver,
             @Value("${app.identity.development-mode:false}") boolean developmentMode
     ) {
-        return new PermissionRouteFilter(authorization, objectMapper, developmentMode, fileBusinessPermissions);
+        var filter = new PermissionRouteFilter(authorization, objectMapper, developmentMode, fileBusinessPermissions);
+        filter.setCreatorDeleteResolver(creatorDeleteResolver);
+        return filter;
     }
 
     @Bean

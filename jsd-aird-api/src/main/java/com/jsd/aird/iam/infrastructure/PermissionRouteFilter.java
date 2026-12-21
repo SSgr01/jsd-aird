@@ -29,6 +29,7 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
     private final ObjectMapper objectMapper;
     private final boolean developmentMode;
     private final FileBusinessPermissionResolver fileBusinessPermissions;
+    private CreatorDeleteResolver creatorDeleteResolver;
 
     public PermissionRouteFilter(AuthorizationService authorization, ObjectMapper objectMapper,
                                  @Value("${app.identity.development-mode:false}") boolean developmentMode) {
@@ -41,6 +42,10 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
         this.objectMapper = objectMapper;
         this.developmentMode = developmentMode;
         this.fileBusinessPermissions = fileBusinessPermissions;
+    }
+
+    void setCreatorDeleteResolver(CreatorDeleteResolver resolver) {
+        this.creatorDeleteResolver = resolver;
     }
 
     @Override
@@ -108,6 +113,11 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
         }
         if (permission == null) {
             writeError(request, response, ApiErrorCode.PERMISSION_DENIED);
+            return;
+        }
+        if ("DELETE".equals(request.getMethod()) && creatorDeleteResolver != null
+                && creatorDeleteResolver.owns(request.getRequestURI(), actor.organizationId(), actor.userId())) {
+            chain.doFilter(request, response);
             return;
         }
         var started = System.nanoTime();

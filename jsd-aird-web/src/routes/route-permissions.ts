@@ -12,7 +12,6 @@ export const permissionLabels: Record<string, string> = {
   'project.update': '编辑项目（project.update）',
   'project.copy': '复制项目（project.copy）',
   'project.delete': '删除项目（project.delete）',
-  'project.assign': '关联项目资料/分配项目成员（project.assign）',
   'experiment.view': '查看实验记录本',
   'experiment.create': '新建实验记录（experiment.create）',
   'experiment.update': '编辑实验记录（experiment.update）',

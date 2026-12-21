@@ -124,8 +124,7 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
         var decision = authorization.check(new PermissionCheck(actor.organizationId(), actor.userId(), permission.code(),
                 permission.resourceType(), resourceId(request), permission.operation()));
         if (!decision.allowed() && !String.valueOf(decision.source()).startsWith("USER_")) {
-            // 维护某条业务记录的项目关联时，除了 project.assign，该记录自身的「编辑」
-            // 权限同样有效（数据查看的编辑、知识文档的编辑都算）。
+            // Project links use the source record's edit permission.
             var sourceEdit = projectResourceEditCheck(actor, request.getMethod(), request.getRequestURI());
             if (sourceEdit != null) decision = authorization.check(sourceEdit);
         }
@@ -518,9 +517,9 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             }
             if (path.matches("/api/v1/projects/[0-9a-f-]{36}/references(/.*)?"))
                 return read ? permission("project.reference.view", "PROJECT", "READ")
-                        : permission("project.assign", "PROJECT", "WRITE");
+                        : permission("project.reference.update", "PROJECT", "WRITE");
             if (path.contains("/materials/link") || path.contains("/materials/unlink") || path.contains("/materials/associations"))
-                return permission("project.assign", "PROJECT", "WRITE");
+                return permission("project.list.update", "PROJECT", "WRITE");
             if (path.equals("/api/v1/projects/import") || path.equals("/api/v1/projects/import/commit"))
                 return permission("project.create", "PROJECT", "WRITE");
             if (path.equals("/api/v1/projects/copy")) return permission("project.copy", "PROJECT", "WRITE");
@@ -547,10 +546,10 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             if (path.contains("/knowledge_document/"))
                 return permission("knowledge.update", "KNOWLEDGE", read ? "READ" : "WRITE");
             return read ? permission("project.view", "PROJECT", "READ")
-                    : permission("project.assign", "PROJECT", "WRITE");
+                    : permission("project.reference.update", "PROJECT", "WRITE");
         }
         if (path.startsWith("/api/v1/project-references")) {
-            return permission("project.assign", "PROJECT", "WRITE");
+            return permission("project.reference.update", "PROJECT", "WRITE");
         }
 
         if (path.startsWith("/api/v1/template-imports")) {

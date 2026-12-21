@@ -60,6 +60,6 @@ public class ProjectMaterialService {
     }
 
     private void requireWrite(UUID projectId) {
-        if (projectAccess != null) projectAccess.requireAccess(projectId, "project.assign");
+        if (projectAccess != null) projectAccess.requireAccess(projectId, "project.list.update");
     }
 }

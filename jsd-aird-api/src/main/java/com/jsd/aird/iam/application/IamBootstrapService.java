@@ -94,7 +94,7 @@ public class IamBootstrapService {
         var all = IamPermissionCatalog.definitions().stream().map(def -> def.code()).toList();
         var responsibility = List.of(
                 "customer.view", "customer.create", "customer.update",
-                "project.view", "project.export", "project.create", "project.update", "project.copy", "project.delete", "project.assign",
+                "project.view", "project.export", "project.create", "project.update", "project.copy", "project.delete",
                 "template.view", "template.create", "template.update", "template.upload", "template.copy",
                 "template.recognition", "template.review", "template.publish", "template.rollback",
                 "template.delete", "template.export", "category.create", "category.update",

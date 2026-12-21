@@ -197,7 +197,7 @@ export function SpectrumViewPage() {
           {can('download') && <Button type="link" onClick={() => void downloadPreviewFile(descriptor(record))}>下载源文件</Button>}
           {can('update') && <Dropdown trigger={['click']} menu={{ items: categories.filter((category) => category.id !== record.categoryId).map((category) => ({ key: category.id, label: category.name, icon: <FolderOpenOutlined />, onClick: () => void moveChart(record, category.id) })) }}><Button type="link">移动分类</Button></Dropdown>}
           {can('update') && <Button type="link" onClick={() => setEditingItem(record)}>编辑</Button>}
-          {(permissions.includes('project.assign') || can('update')) && <Button type="link" onClick={() => openProjectEditor(record)}>加入参考资料</Button>}
+          {can('update') && <Button type="link" onClick={() => openProjectEditor(record)}>加入参考资料</Button>}
           {canDeleteChart && record.status !== 'DELETED' ? <Button type="link" danger icon={<DeleteOutlined />} onClick={() => removeChart(record)}>删除</Button> : null}
         </RowActions> },
       ]} />

@@ -144,7 +144,6 @@ export function DataImportJobPage({
   };
   const [versionContainer, setVersionContainer] = useState<HTMLDivElement | null>(null);
   const hasUpdatePermission = usePermission(workspaceMode === 'EXPERIMENT' ? 'eln.upload.create' : 'data.upload.create');
-  const canAssign = usePermission('project.assign');
   const canCreate = usePermission(workspaceMode === 'EXPERIMENT' ? 'eln.upload.create' : 'data.upload.create');
   const canUpdate = (hasUpdatePermission || (workspaceMode === 'EXPERIMENT' && canCreate))
     && !['PENDING_REVIEW', 'APPROVED', 'PUBLISHED', 'DISABLED'].includes(publication?.status || '');
@@ -685,7 +684,7 @@ export function DataImportJobPage({
         {canUpdate && !processing && preview.job.status !== 'COMPLETED' && <Button loading={saving} onClick={() => void reExtract()}>重新解析</Button>}
         <Button icon={<EyeOutlined />} onClick={() => setPreviewFile(sourceFile)}>预览原文件</Button>
         {canDownload && <Button icon={<DownloadOutlined />} onClick={() => void downloadPreviewFile(sourceFile)}>下载原文件</Button>}
-        {canAssign && canUpdate ? <Button icon={<LinkOutlined />} onClick={() => setRelationOpen(true)}>关联项目</Button> : null}
+        {canUpdate ? <Button icon={<LinkOutlined />} onClick={() => setRelationOpen(true)}>关联项目</Button> : null}
       </>}
       notice={<>
         {(workbookError || loadError) && <ImportStatusNotice

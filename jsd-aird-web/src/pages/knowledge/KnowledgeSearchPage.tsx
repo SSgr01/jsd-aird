@@ -45,7 +45,8 @@ export function KnowledgeSearchPage() {
   const beginSearch = useRequestGuard('file-search');
   const canDownloadKnowledge = usePermission('knowledge.download');
   const canDownloadData = usePermission('data.download');
-  const canAssignProject = usePermission('project.assign');
+  const canEditKnowledge = usePermission('knowledge.update');
+  const canEditData = usePermission('data.view.update');
   const activeFilterCount = modules.length + Number(Boolean(projectId)) + Number(Boolean(fileType));
   useEffect(() => { void getProjects({ page: 1, size: 100 }).then((page) => setProjects(page.items)).catch(() => setProjects([])); }, []);
 
@@ -218,7 +219,7 @@ export function KnowledgeSearchPage() {
             const source = file.sources?.[0]?.path ?? (knowledge ? `/knowledge/documents/${file.logicalDocumentId ?? file.resourceId}` : `/data/import-jobs/${file.resourceId}`);
             const actions: MenuProps['items'] = [];
             if (knowledge && canDownloadKnowledge || data && canDownloadData) actions.push({ key: 'download', icon: <DownloadOutlined />, label: '下载原文件', onClick: () => void download(file) });
-            if (canAssignProject && (knowledge || data)) actions.push(
+            if (knowledge && canEditKnowledge || data && canEditData) actions.push(
               { key: 'link', icon: <LinkOutlined />, label: '关联项目', onClick: () => openRelations(file, 'LINK') },
               { key: 'reference', icon: <FileAddOutlined />, label: '加入资料参考', onClick: () => openRelations(file, 'REFERENCE') },
             );

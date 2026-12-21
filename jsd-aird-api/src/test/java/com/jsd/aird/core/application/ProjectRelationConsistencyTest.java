@@ -13,6 +13,23 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 class ProjectRelationConsistencyTest {
+    @Test void experimentImportCannotBeAddedAsProjectReference() {
+        var jdbc = mock(JdbcTemplate.class);
+        var authorization = mock(AuthorizationService.class);
+        var service = new ProjectResourceService(jdbc, authorization);
+        var actor = new Actor(UUID.randomUUID(), UUID.randomUUID(), "test");
+        var jobId = UUID.randomUUID();
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq(actor.organizationId()), eq(jobId)))
+                .thenReturn(true);
+
+        assertThatThrownBy(() -> service.addReferences(actor, ResourceType.DATA_IMPORT_JOB, jobId, null,
+                List.of(new ProjectRelationTarget(UUID.randomUUID(), null, null))))
+                .isInstanceOf(ApiException.class)
+                .hasMessage("实验导入不属于项目资料参考");
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+        verifyNoInteractions(authorization);
+    }
+
     @Test void anotherEditorsNewLinkCannotBeDeletedByAnOldRelationDialog() {
         var jdbc=mock(JdbcTemplate.class);var authorization=mock(AuthorizationService.class);
         var service=new ProjectResourceService(jdbc,authorization);

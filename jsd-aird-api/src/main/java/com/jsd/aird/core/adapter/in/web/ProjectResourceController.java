@@ -84,14 +84,8 @@ public class ProjectResourceController {
                 request.summary(), targets(request.targets())));
     }
 
-    /**
-     * 维护参考资料要么有 project.assign，要么对来源记录本身有编辑权限
-     * （图谱编辑、知识文档编辑、数据来源编辑均算）。
-     */
+    /** A reference requires edit access to its source record. */
     private void requireReferenceWrite(Actor actor, ResourceType resourceType, UUID resourceId) {
-        var canAssign = authorization.check(new PermissionCheck(actor.organizationId(), actor.userId(),
-                "project.assign", "PROJECT", null, "WRITE")).allowed();
-        if (canAssign) return;
         var candidates = switch (resourceType) {
             case SPECTRUM_CHART -> List.of(
                     sourceEdit(actor, "spectrum.update", "SPECTRUM", resourceId),

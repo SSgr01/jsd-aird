@@ -272,7 +272,7 @@ class PermissionRouteFilterTest {
                     response, (request, servletResponse) -> forwarded.set(true));
 
             assertThat(forwarded).isTrue();
-            assertThat(checks).anySatisfy(check -> assertThat(check.permissionCode()).isEqualTo("project.assign"));
+            assertThat(checks).anySatisfy(check -> assertThat(check.permissionCode()).isEqualTo("project.reference.update"));
             assertThat(checks).anySatisfy(check -> assertThat(check.permissionCode()).isEqualTo("spectrum.update"));
         } finally {
             com.jsd.aird.shared.security.ActorContext.clear();
@@ -700,7 +700,7 @@ class PermissionRouteFilterTest {
         assertThat(code("PUT", "/api/v1/projects/00000000-0000-0000-0000-000000000001")).isEqualTo("project.update");
         assertThat(code("POST", "/api/v1/projects/copy")).isEqualTo("project.copy");
         assertThat(code("POST", "/api/v1/projects/00000000-0000-0000-0000-000000000001/materials/link"))
-                .isEqualTo("project.assign");
+                .isEqualTo("project.list.update");
         assertThat(code("PATCH", "/api/v1/projects/00000000-0000-0000-0000-000000000001/unknown-action")).isNull();
         assertThat(code("POST", "/api/v1/unknown-business-action")).isNull();
         assertThat(code("GET", "/api/v1/projects/00000000-0000-0000-0000-000000000001/documents/00000000-0000-0000-0000-000000000002"))

@@ -125,29 +125,29 @@ public class ProjectResourceService implements ProjectResourceFacade {
                                                  List<ProjectRelationTarget> targets) {
         lockDataSource(actor, resourceType, resourceId);
         var source = requireResource(actor.organizationId(), resourceType, resourceId);
+        var experimentImport = isExperimentImport(actor.organizationId(), resourceType, resourceId);
         var desired = normalizeTargets(targets);
         var existing = rawTargets(actor.organizationId(), resourceType, resourceId);
         var involvedProjects = new LinkedHashSet<UUID>();
         existing.forEach(target -> involvedProjects.add(target.projectId()));
         desired.forEach(target -> involvedProjects.add(target.projectId()));
-        involvedProjects.forEach(projectId -> requireLinkPermission(actor, resourceType, resourceId, projectId));
+        involvedProjects.forEach(projectId -> requireLinkPermission(actor, resourceType, resourceId, projectId, experimentImport));
         desired.forEach(this::validateHierarchy);
 
         var desiredKeys = desired.stream().map(TargetKey::new).collect(java.util.stream.Collectors.toSet());
         var existingKeys = existing.stream().map(TargetKey::new).collect(java.util.stream.Collectors.toSet());
         for (var target : existing) {
             if (!desiredKeys.contains(new TargetKey(target))) {
-                // 取消关联：把该关联对应的资料参考一并置为“已移除”（软删除，可在资料参考里恢复，
-                // 恢复会重新建立关联）。取消关联与资料参考保持一致，不再要求先手工移除资料参考。
-                removeReferencesForTarget(actor, resourceType, resourceId, target);
+                // Data center and knowledge links also own project references;
+                // experiment imports only carry the draft's project assignment.
+                if (!experimentImport) removeReferencesForTarget(actor, resourceType, resourceId, target);
                 deleteLink(actor.organizationId(), resourceType, resourceId, target);
             }
         }
         for (var target : desired) {
             if (!existingKeys.contains(new TargetKey(target))) insertLink(actor, resourceType, resourceId, target);
-            // 关联项目后，该项目详情的「资料参考」里应立即能看到这份文件；已存在记录（含已移除）时
-            // 保持不变，避免把用户在资料参考里主动“移除”的记录又翻回有效。
-            insertReferenceIfAbsent(actor, resourceType, source, target);
+            // Experiment imports are project assignments, not reference files.
+            if (!experimentImport) insertReferenceIfAbsent(actor, resourceType, source, target);
         }
         return links(actor, resourceType, resourceId);
     }
@@ -156,6 +156,9 @@ public class ProjectResourceService implements ProjectResourceFacade {
     @Transactional
     public List<ReferenceView> addReferences(Actor actor, ResourceType resourceType, UUID resourceId,
                                              String summary, List<ProjectRelationTarget> targets) {
+        if (isExperimentImport(actor.organizationId(), resourceType, resourceId)) {
+            throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "实验导入不属于项目资料参考");
+        }
         if (resourceType == ResourceType.KNOWLEDGE_DOCUMENT) authorization.require(new PermissionCheck(
                 actor.organizationId(), actor.userId(), "knowledge.view", "KNOWLEDGE", resourceId, "READ"));
         var source = requireResource(actor.organizationId(), resourceType, resourceId);
@@ -163,7 +166,7 @@ public class ProjectResourceService implements ProjectResourceFacade {
         var normalized = normalizeTargets(targets);
         if (normalized.isEmpty()) throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "至少选择一个项目");
         normalized.forEach(target -> {
-            requireProject(actor, "project.assign", target.projectId(), "WRITE");
+            requireProject(actor, "project.reference.update", target.projectId(), "WRITE");
             validateHierarchy(target);
             insertLink(actor, resourceType, resourceId, target);
             upsertReference(actor, resourceType, source, summary, target);
@@ -185,6 +188,14 @@ public class ProjectResourceService implements ProjectResourceFacade {
                         "历史自由识别记录已设为只读，不能修改项目关联");
             }
         }
+    }
+
+    private boolean isExperimentImport(UUID organizationId, ResourceType type, UUID id) {
+        if (type != ResourceType.DATA_IMPORT_JOB) return false;
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT source_owner = 'EXPERIMENT' FROM data.import_job
+                 WHERE organization_id = ? AND id = ?
+                """, Boolean.class, organizationId, id));
     }
 
     @Override
@@ -229,7 +240,7 @@ public class ProjectResourceService implements ProjectResourceFacade {
     @Transactional
     public void removeReference(Actor actor, UUID referenceId) {
         var row = requireReference(actor.organizationId(), referenceId);
-        requireProject(actor, "project.assign", row.projectId(), "WRITE");
+        requireProject(actor, "project.reference.update", row.projectId(), "WRITE");
         if("ACTIVE".equals(row.status())&&materialActivity!=null)materialActivity.record("REMOVED","PROJECT_REFERENCE",referenceId,row.projectId(),row.title());
         jdbc.update("""
                 UPDATE core.project_reference
@@ -243,7 +254,7 @@ public class ProjectResourceService implements ProjectResourceFacade {
     public ReferenceView restoreReference(Actor actor, UUID referenceId) {
         var row = requireReference(actor.organizationId(), referenceId);
         lockDataSource(actor, row.resourceType(), row.resourceId());
-        requireProject(actor, "project.assign", row.projectId(), "WRITE");
+        requireProject(actor, "project.reference.update", row.projectId(), "WRITE");
         if (!row.sourceAvailable()) {
             throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "来源资料已不可用，无法恢复项目引用");
         }
@@ -502,19 +513,16 @@ public class ProjectResourceService implements ProjectResourceFacade {
                 "PROJECT", projectId, operation));
     }
 
-    /**
-     * 维护记录的项目关联要求 {@code project.assign}；记录自身的「编辑」权限同样可以维护
-     * 自己的项目关联（数据导入任务、知识文档），数据范围按记录本身计算，因此编辑他人
-     * 创建的记录仍会被 SELF/CREATOR 范围拒绝。
-     */
-    private void requireLinkPermission(Actor actor, ResourceType resourceType, UUID resourceId, UUID projectId) {
+    /** The source's own write permission can authorize its project assignment. */
+    private void requireLinkPermission(Actor actor, ResourceType resourceType, UUID resourceId, UUID projectId,
+                                       boolean experimentImport) {
         if (projectId == null) throw new ApiException(ApiErrorCode.VALIDATION_ERROR, "项目不能为空");
         requireProject(actor, "project.view", projectId, "READ");
-        var projectCheck = new PermissionCheck(actor.organizationId(), actor.userId(), "project.assign",
-                "PROJECT", projectId, "WRITE");
-        if (authorization.check(projectCheck).allowed()) return;
-        var sourceEditCheck = sourceEditCheck(actor, resourceType, resourceId);
-        if (sourceEditCheck == null) { authorization.require(projectCheck); return; }
+        var sourceEditCheck = experimentImport
+                ? new PermissionCheck(actor.organizationId(), actor.userId(), "eln.upload.create",
+                        "DATA", resourceId, "WRITE")
+                : sourceEditCheck(actor, resourceType, resourceId);
+        if (sourceEditCheck == null) throw new ApiException(ApiErrorCode.PERMISSION_DENIED, "关联来源不支持编辑");
         authorization.require(sourceEditCheck);
     }
 

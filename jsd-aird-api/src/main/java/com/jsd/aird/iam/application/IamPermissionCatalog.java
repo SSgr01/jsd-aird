@@ -84,7 +84,6 @@ public final class IamPermissionCatalog {
                 p("project.update", "project", "编辑项目", "MEDIUM", "SELF"),
                 p("project.copy", "project", "复制项目", "MEDIUM", "SELF"),
                 p("project.delete", "project", "删除项目", "HIGH", "SELF"),
-                p("project.assign", "project", "关联项目资料/分配项目成员", "HIGH", "PROJECT"),
                 p("project.list.create", "project", "新建项目", "MEDIUM", "SELF"),
                 p("project.list.update", "project", "编辑项目", "MEDIUM", "SELF"),
                 p("project.list.delete", "project", "删除项目", "HIGH", "SELF"),

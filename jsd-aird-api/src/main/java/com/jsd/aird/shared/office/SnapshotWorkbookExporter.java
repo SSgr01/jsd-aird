@@ -91,23 +91,17 @@ public final class SnapshotWorkbookExporter {
                     copyCells(workbook, snapshot.path("styles"), styles, source, sheet);
                     copyGeometry(source, sheet);
                     var lab=source.path("custom").path(com.jsd.aird.shared.lab.LabWorkbook.DEFINITION);
-                    if(com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.specialized(lab.path("templateCode").asText())
-                            && lab.path("formulaEndRow").asInt()>=lab.path("formulaStartRow").asInt()) {
+                    if(lab.has("formulaTotalRow") && lab.path("formulaEndRow").asInt()>=lab.path("formulaStartRow").asInt()) {
                         int row=lab.path("formulaStartRow").asInt(), col=lab.path("firstSampleColumn").asInt();
                         int stride=lab.path("sampleColumnStride").asInt(1);
                         int last=lab.path("lastSampleColumn").asInt();
+                        int offset=com.jsd.aird.shared.lab.LabWorkbook.materialQuantityOffset(lab);
                         int step=stride==4?4:last-col+1;
-                        int quantityOffset=com.jsd.aird.shared.lab.LabWorkbook.materialQuantityOffset(lab);
-                        for(int quantity=col+quantityOffset;quantity<=last+quantityOffset;quantity+=step) {
-                        var area=new org.apache.poi.ss.util.CellRangeAddressList(row,lab.path("formulaEndRow").asInt(),quantity,stride==4?quantity:last);
-                        var helper=sheet.getDataValidationHelper();
-                        var ref=new org.apache.poi.ss.util.CellReference(row,quantity).formatAsString();
-                        String rule="OR(@=\"\",@=\"/\",IFERROR(AND(ISERROR(SEARCH(\"%\",@)),ISERROR(SEARCH(\"/\",@)),--IF(RIGHT(LOWER(TRIM(@)),1)=\"g\",LEFT(TRIM(@),LEN(TRIM(@))-1),TRIM(@))>=0),FALSE))";
-                        var validation=helper.createValidation(helper.createCustomConstraint(rule.replace("@",ref)),area);
-                        validation.setErrorStyle(org.apache.poi.ss.usermodel.DataValidation.ErrorStyle.WARNING);
-                        validation.createErrorBox("请核对用量","带说明的用量可继续填写，导入后须确认克数。用量不能为负。");
-                        validation.setShowErrorBox(true);
-                        sheet.addValidationData(validation);
+                        for(int sample=col;sample<=last;sample+=step) {
+                            int quantity=sample+offset;
+                            addRecipeValidation(sheet,row,lab.path("formulaEndRow").asInt(),quantity,stride==4?quantity:last);
+                            int total=lab.path("formulaTotalRow").asInt();
+                            addRecipeValidation(sheet,total,total,sample,stride==4?sample:last);
                         }
                     }
                 }
@@ -446,7 +440,14 @@ public final class SnapshotWorkbookExporter {
                 if (sourceCell.has("f")) {
                     var formula = sourceCell.path("f").asText().replaceFirst("^=", "");
                     if (!formula.isBlank()) {
-                        cell.setCellFormula(formula);
+                        try { cell.setCellFormula(formula); }
+                        catch (RuntimeException invalid) {
+                            if (!com.jsd.aird.shared.lab.LabRecipeValues.isTotal(sourceCell.at("/custom/lab/fieldCode").asText())
+                                    && !"MATERIAL_QTY".equals(sourceCell.at("/custom/lab/role").asText())) throw invalid;
+                            // Preserve even an unparseable customer total for inspection in Excel.
+                            cell.getCTCell().setF(org.openxmlformats.schemas.spreadsheetml.x2006.main.CTCellFormula.Factory.newInstance());
+                            cell.getCTCell().getF().setStringValue(formula);
+                        }
                         // POI setters retain the formula and populate its cached result.
                         // Excel still recalculates on open; readers/print previews also
                         // receive the current snapshot result (including numeric zero).
@@ -472,6 +473,18 @@ public final class SnapshotWorkbookExporter {
                 }
             }
         }
+    }
+
+    private void addRecipeValidation(XSSFSheet sheet,int firstRow,int lastRow,int firstColumn,int lastColumn) {
+        var area=new org.apache.poi.ss.util.CellRangeAddressList(firstRow,lastRow,firstColumn,lastColumn);
+        var helper=sheet.getDataValidationHelper();
+        var ref=new org.apache.poi.ss.util.CellReference(firstRow,firstColumn).formatAsString();
+        String rule="IFERROR(OR(@=\"\",@=\"/\",AND(ISNUMBER(@),@>=0)),TRUE)".replace("@",ref);
+        var validation=helper.createValidation(helper.createCustomConstraint(rule),area);
+        validation.setErrorStyle(org.apache.poi.ss.usermodel.DataValidation.ErrorStyle.STOP);
+        validation.createErrorBox("请核对用量",com.jsd.aird.shared.lab.LabRecipeValues.MESSAGE);
+        validation.setShowErrorBox(true);
+        sheet.addValidationData(validation);
     }
 
     private void copyGeometry(JsonNode source, XSSFSheet target) {

@@ -89,6 +89,7 @@ public final class ResearchDraftWorkbook {
                 if(at!=null)write(workbook,LabWorkbook.cell(sheet,at[0],column),json.getNodeFactory().textNode(candidate.path("title").asText("方案 "+(index+1))));
             }
         }
+        LabWorkbook.initializeDefaultTotals(workbook);
         return workbook;
     }
 

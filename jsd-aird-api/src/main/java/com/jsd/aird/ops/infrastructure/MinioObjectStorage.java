@@ -15,6 +15,7 @@ import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
+import io.minio.StatObjectArgs;
 import io.minio.errors.ErrorResponseException;
 import io.minio.http.Method;
 import org.slf4j.Logger;
@@ -106,7 +107,22 @@ public class MinioObjectStorage implements ObjectStorage {
         try {
             var args = GetObjectArgs.builder().bucket(bucket).object(objectKey);
             if (length > 0) args.offset(offset).length(length);
-            return new StoredObject(client.getObject(args.build()), length, "application/octet-stream");
+            var response = client.getObject(args.build());
+            try {
+                var contentLength = response.headers().get("Content-Length");
+                long size;
+                if (contentLength != null) {
+                    size = Long.parseLong(contentLength);
+                } else {
+                    long objectSize = client.statObject(StatObjectArgs.builder().bucket(bucket).object(objectKey).build()).size();
+                    size = length > 0 ? Math.min(length, Math.max(0, objectSize - offset)) : objectSize;
+                }
+                if (size < 0) throw new IllegalStateException("Invalid object size");
+                return new StoredObject(response, size, "application/octet-stream");
+            } catch (Exception exception) {
+                try { response.close(); } catch (Exception closeFailure) { exception.addSuppressed(closeFailure); }
+                throw exception;
+            }
         } catch (Exception exception) {
             throw new ApiException(ApiErrorCode.FILE_NOT_READY, "对象存储读取失败");
         }

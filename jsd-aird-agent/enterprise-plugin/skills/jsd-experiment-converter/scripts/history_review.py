@@ -145,6 +145,7 @@ def review_rows(documents, requirements=None):
                         [{'item': x['testItem'], 'rawValue': x['rawValue']} for x in affected], key, gid)
 
         for issue in document.get('issues', []):
+            if issue['code']=='SOURCE_TOTAL_CONFLICT':continue
             add(issue['code'], '来源冲突或类型核对', issue.get('reason', issue['code']),
                 issue.get('sourceRefs', []), issue, group=issue.get('sourceGroupKey', ''))
         for fact in document.get('documentFacts',[]):

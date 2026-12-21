@@ -7,6 +7,15 @@ for (const name of ['chemistry-markdown.patch', 'native-markdown-link-chips.patc
   const patch = readFileSync(new URL(`./patches/${name}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   try { run(['apply', '--reverse', '--check', '--ignore-space-change', '-C1'], patch); }
   catch {
+    if (name === 'native-translation-draft-files.patch') {
+      const has = (path, token) => readFileSync(new URL(`../../vendor/deepseek-harness/${path}`, import.meta.url), 'utf8').includes(token);
+      const alreadyUpstream = has('packages/client/ui-conversation/src/client/contract/input.ts', 'submitFiles?(args: string, files: readonly File[])')
+        && has('packages/client/ui-conversation/src/client/contract/input.ts', 'shouldAdjudicatePlain?')
+        && has('packages/client/ui-conversation/src/client/input/facade.ts', 'claim.submitFiles !== undefined')
+        && has('packages/client/ui-conversation/src/client/input/hub.ts', 'resolveDraftAttachments(attachmentIds: readonly DraftAttachmentId[])')
+        && has('packages/client/ui-conversation/src/client/input/machine.ts', 'ev.adjudicatePlain === true');
+      if (alreadyUpstream) continue;
+    }
     // Fail explicitly when a patch no longer matches the pinned Harness.
     run(['apply', '--check'], patch);
     run(['apply'], patch);

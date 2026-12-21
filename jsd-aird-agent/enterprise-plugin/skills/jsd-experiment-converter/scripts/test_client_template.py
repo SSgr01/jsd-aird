@@ -82,7 +82,7 @@ class ClientTemplateTests(unittest.TestCase):
             # Two additional recipe rows move the original frozen boundary by two.
             self.assertEqual(ws.freeze_panes,'A'+str(int(template.active.freeze_panes[1:])+2))
             self.assertEqual(ws['B134']._style,ws['B133']._style)
-            self.assertEqual(ws['J62'].value,'=IF(COUNTA(J52:J61)=0,"",SUM(J52:J61))')
+            self.assertEqual(ws['J62'].value,10)
             self.assertEqual(values.active['J62'].value,10)
             for c in 'CDEFGHIJ':
                 for r in range(52,62):
@@ -109,35 +109,36 @@ class ClientTemplateTests(unittest.TestCase):
             self.assertEqual(result['stage'],'validated')
         finally:wb.close()
 
-    def test_strict_total_rejection_is_preserved(self):
+    def test_reported_total_is_not_required_to_equal_the_recipe(self):
         self.fixture(mismatch=True)
-        with self.assertRaisesRegex(ValueError,'源合计与配方重算不一致'):
-            execute(self.root,self.plan_path)
-        self.assertFalse((self.root/'转换结果').exists())
+        result=execute(self.root,self.plan_path)
+        self.assertEqual(result['stage'],'validated')
+        wb=load_workbook(self.root/result['output'],data_only=True)
+        try:self.assertEqual(wb.active['C62'].value,99)
+        finally:wb.close()
 
-    def test_explicit_review_preserves_conflict_and_actual_total(self):
+    def test_preserves_source_total_and_its_evidence(self):
         plan=self.fixture(mismatch=True)
         plan['sheets'][0]['recipe']['source_total_policy']='report_conflicts'
         write_json(self.plan_path,plan)
         result=execute(self.root,self.plan_path,self.root/'_work/review.xlsx')
-        self.assertEqual(result['stage'],'review_required')
+        self.assertEqual(result['stage'],'validated')
         resumed=execute(self.root,self.plan_path,self.root/'_work/review.xlsx')
         self.assertTrue(resumed['cache_hit'])
-        self.assertEqual(resumed['stage'],'review_required')
+        self.assertEqual(resumed['stage'],'validated')
         report=json.loads((self.root/result['verification']).read_text(encoding='utf-8'))
-        self.assertEqual(report['source_conflicts'][0]['source_total'],99)
-        self.assertEqual(report['source_conflicts'][0]['computed_total'],10)
-        self.assertEqual(report['unplaced'][0]['value'],99)
+        self.assertEqual(report['reported_totals'][0]['raw_source_total'],99)
+        self.assertEqual(report['reported_totals'][0]['output_value'],99)
+        self.assertFalse(report['source_conflicts'])
         wb=load_workbook(self.root/result['output'],data_only=True)
-        try:self.assertEqual(wb.active['C62'].value,10)
+        try:self.assertEqual(wb.active['C62'].value,99)
         finally:wb.close()
 
-    def test_review_policy_cannot_produce_production_result(self):
+    def test_old_review_policy_no_longer_blocks_valid_source_totals(self):
         plan=self.fixture(mismatch=True)
         plan['sheets'][0]['recipe']['source_total_policy']='report_conflicts'
         write_json(self.plan_path,plan)
-        with self.assertRaisesRegex(ValueError,'只能输出到工作区_work'):
-            execute(self.root,self.plan_path)
+        self.assertEqual(execute(self.root,self.plan_path)['stage'],'validated')
 
     def test_missing_source_measurement_still_rejected(self):
         plan=self.fixture()

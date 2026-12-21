@@ -69,7 +69,7 @@ public final class UnifiedLabTemplateCatalog {
             rows(fields,sheet,latest?20:18,resin,"resin","TEST");
             rows(fields,sheet,latest?53:48,new String[]{"plan.detail","plan.variable"},"plan","PROCESS");
             sample(fields,sheet,"sample.experimentNo",latest?55:50,"formula","BASIC","SOURCE_IDENTITY");
-            sample(fields,sheet,"formula.total",latest?64:59,"formula","FORMULA","ACTUAL_QTY").put("valueSource","FORMULA");
+            sample(fields,sheet,"formula.total",latest?64:59,"formula","FORMULA","ACTUAL_QTY").put("valueSource","FORMULA").put("trainingEligible",false);
             rows(fields,sheet,latest?65:60,new String[]{"coating.appearance","coating.solids","coating.viscosity"},"coating","TEST");
             String[] film={"film.curing","film.appearance","film.thickness","optical.gloss20","optical.gloss60","optical.gloss85","optical.haze","optical.transmittance","hardness.1000g","hardness.750g","hardness.500g","adhesion.abs_pc","adhesion.abs","adhesion.pc","adhesion.pet","adhesion.pmma","adhesion.glass","adhesion.tinplate","adhesion.aluminum","adhesion.steel","adhesion.pp","adhesion.nylon","adhesion.tpu","adhesion.pvc","adhesion.afterBoiling.pc","adhesion.afterBoiling.pet","adhesion.afterBoiling.pmma","optical.deltaE","optical.b","optical.l","abrasion.steel300g1cm","abrasion.steel500g1cm","abrasion.steel1000g1cm","abrasion.steel300g2cm","abrasion.steel500g2cm","abrasion.steel1000g2cm","abrasion.rca","abrasion.taberHaze","abrasion.taberTransmittance","abrasion.eraser","contact.water","contact.hexadecane","contact.diiodomethane","boiling.appearance","boiling.contactWater","boiling.contactHexadecane","boiling.contactDiiodomethane","marker.blue","marker.black","marker.double","marker.fluorescent","marker.dyne","mechanical.flexibility","mechanical.curvature","chemical.rain","chemical.solvent","chemical.mustard","chemical.sunscreen","aging.deltaE","aging.quvDeltaE","mechanical.resistance","mechanical.tensile","mechanical.elongation","mechanical.peel","mechanical.coatingElongation","repair.time","friction.static","friction.dynamic","scratch.nail","scratch.copper"};
             if(latest) {
@@ -86,7 +86,7 @@ public final class UnifiedLabTemplateCatalog {
             // Merged A:B label bands are independent of the recipe header.
             sample(fields,sheet,"plan.content",7,"plan","PROCESS","APPLICATION_CONDITION");
             sample(fields,sheet,"sample.experimentNo",8,"plan","BASIC","SOURCE_IDENTITY");
-            sample(fields,sheet,"formula.total",23,"formula","FORMULA","ACTUAL_QTY").put("valueSource","FORMULA");
+            sample(fields,sheet,"formula.total",23,"formula","FORMULA","ACTUAL_QTY").put("valueSource","FORMULA").put("trainingEligible",false);
             if(layout!=null) {
                 rows(fields,sheet,24,SynthesisLayout.codes("design",layout.designFields()),"design","PROCESS");
                 rows(fields,sheet,layout.process()-1,SynthesisLayout.codes("process",layout.processFields()),"process","PROCESS");
@@ -113,6 +113,7 @@ public final class UnifiedLabTemplateCatalog {
         def.set("adhesionGrades",json.valueToTree(LabValues.ADHESION));def.set("hardnessGrades",json.valueToTree(LabValues.HARDNESS));
         sheet.withObject("/custom").set(LabWorkbook.DEFINITION,def);
         var prepared=LabWorkbook.prepare(json,snapshot,snapshot,code);
+        LabWorkbook.initializeDefaultTotals(prepared);
         return describe(code,prepared,parsed.structureSummary());
     }
     public Package describe(String code,JsonNode source,JsonNode physicalLayout) {

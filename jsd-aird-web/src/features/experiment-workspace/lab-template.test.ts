@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compatibleLabTotalFormula, compatibleLabTotals, copyLabCells, labAddress, labMassFormula, labValueType } from './lab-template';
+import { copyLabCells, invalidRecipeMutation, isDefaultLabTotalFormula, labAddress, labMassFormula, labValueType } from './lab-template';
 
 describe('unified laboratory workbook', () => {
   it('prefers declared business types and retains legacy numeric and grade parsers', () => {
@@ -21,38 +21,27 @@ describe('unified laboratory workbook', () => {
     expect(copied[0]![1]).toEqual({ v: null, t: null, s: 'style-1' });
     expect(source.f).toContain('H52:H59');
   });
-  it('keeps masses in grams and suppresses an incomplete total', () => {
-    expect(labMassFormula(8, 51, 60)).toContain('IF($B$52="",IF(TRIM(I52)="",0,NA())');
-    expect(labMassFormula(8, 51, 60)).toContain('LOWER(TRIM(I61))');
-    expect(labMassFormula(8, 51, 60)).not.toContain('SUMPRODUCT');
+  it('generates an ordinary SUM over the actual material range', () => {
+    expect(labMassFormula(8, 51, 60)).toBe('=SUM(I52:I61)');
     expect(labAddress(0, 26)).toBe('AA1');
   });
-  it('excludes the synthesis material header and keeps column C after range changes', () => {
-    const old = '=IF(COUNTA(D10:D23)=0,"",SUMPRODUCT(($C$10:$C$23<>"")*IFERROR(--SUBSTITUTE(LOWER(TRIM(D10:D23)),"g",""),-1)))';
-    const sheet = { cellData: { 9: { 2: { v: '\u7269\u6599\u540d\u79f0' } } } };
-    const formula = compatibleLabTotalFormula(old, 3, sheet);
-    expect(formula).toBe(labMassFormula(3, 10, 22, 2));
-    const inserted = formula.replace('COUNTA(D11:D23)', 'COUNTA(D11:D24)');
-    expect(compatibleLabTotalFormula(inserted, 3)).toBe(labMassFormula(3, 10, 23, 2));
+  it('only extends the generated full-range SUM after material rows expand', () => {
+    const changes=[{before:'C57:H64',after:'C57:H65',axis:'ROW' as const}];
+    expect(isDefaultLabTotalFormula('=SUM(C57:C64)',2,changes)).toBe(true);
+    expect(isDefaultLabTotalFormula('=SUM(C57:C65)',2,changes)).toBe(true);
+    expect(isDefaultLabTotalFormula('=SUM(C57:C61)',2,changes)).toBe(false);
+    expect(isDefaultLabTotalFormula('=SUM(C57:C64)+C66',2,changes)).toBe(false);
   });
-  it('upgrades legacy totals while preserving user formulas, manual values and the source snapshot', () => {
-    const old = '=IF(COUNTA(C52:C59)=0,"",SUMPRODUCT(IFERROR(--SUBSTITUTE(LOWER(TRIM(C52:C59)),"g",""),-1)))';
-    const snapshot = { sheets: { s: { custom: { labTemplate: {} }, cellData: { 59: {
-      2: { f: old, custom: { lab: { fieldCode: 'formula.total' } } },
-      3: { f: '=SUM(D52:D59)', custom: { lab: { fieldCode: 'formula.total' } } },
-      4: { v: 31, custom: { lab: { fieldCode: 'formula.total' } } },
-    } } } } };
-    const next = compatibleLabTotals(snapshot) as typeof snapshot;
-    expect(next.sheets.s.cellData[59][2].f).toBe(labMassFormula(2, 51, 58));
-    expect(next.sheets.s.cellData[59][3]).toEqual(snapshot.sheets.s.cellData[59][3]);
-    expect(next.sheets.s.cellData[59][4]).toEqual(snapshot.sheets.s.cellData[59][4]);
-    expect(snapshot.sheets.s.cellData[59][2].f).toBe(old);
-  });
-  it('rebuilds scalar terms after the material range expands or shrinks', () => {
-    const inserted = labMassFormula(2, 51, 58).replace('COUNTA(C52:C59)', 'COUNTA(C52:C60)');
-    expect(compatibleLabTotalFormula(inserted, 2)).toBe(labMassFormula(2, 51, 59));
-    const deleted = labMassFormula(2, 51, 59).replace('COUNTA(C52:C60)', 'COUNTA(C52:C59)');
-    expect(compatibleLabTotalFormula(deleted, 2)).toBe(labMassFormula(2, 51, 58));
-    expect(compatibleLabTotalFormula('=SUM(C52:C59)', 2)).toBe('=SUM(C52:C59)');
+  it('rejects text and negative recipe values, including pastes, without restricting other observations', () => {
+    const snapshot = {sheets:{s:{custom:{labTemplate:{firstSampleColumn:2, initialLastSampleColumn:7, formulaStartRow:56}},cellData:{
+      56:{2:{custom:{lab:{role:'MATERIAL_QTY'}}}},64:{2:{custom:{lab:{fieldCode:'formula.total'}}}},
+    }}}};
+    const edit = (row:number, value:unknown) => invalidRecipeMutation(snapshot,{subUnitId:'s',cellValue:{[row]:{2:{v:value}}}});
+    for (const value of ['10g', '10', '适量', -1, true]) expect(edit(56,value)).toContain('C57');
+    for (const value of [0, 2.5, '/', '', null]) expect(edit(56,value)).toBeUndefined();
+    expect(edit(64,'少许')).toContain('C65');
+    expect(edit(66,'少许')).toBeUndefined();
+    expect(invalidRecipeMutation(snapshot,{subUnitId:'s',cellValue:{64:{2:{f:'=SUM(C57:C58)'}}}})).toBeUndefined();
+    expect(invalidRecipeMutation(snapshot,{subUnitId:'s',cellValue:{56:{2:{v:1},3:{v:'10g'}}}})).toContain('D57');
   });
 });

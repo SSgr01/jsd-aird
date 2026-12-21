@@ -84,11 +84,12 @@ public class KnowledgeController {
             @RequestParam(required = false) String lifecycleStatus,
             @RequestParam(required = false) String reviewStatus,
             @RequestParam(required = false) UUID projectId,
+            @RequestParam(required = false) Boolean translated,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
         return success(service.list(keyword, status, scope, categoryId, lifecycleStatus, reviewStatus,
-                projectId, page, size));
+                projectId, translated, page, size));
     }
 
     private com.jsd.aird.iam.api.KnowledgeVisibilityPolicy visibilityPolicy;

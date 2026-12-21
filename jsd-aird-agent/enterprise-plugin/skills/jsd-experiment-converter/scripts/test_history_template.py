@@ -75,6 +75,20 @@ class ProjectionTests(unittest.TestCase):
         finally:out.close()
         self.assertTrue(project(self.root,history)['cache_hit'])
 
+    def test_projected_reported_total_is_independent_of_material_subtotal(self):
+        from template_ops import layout
+        record=self.fixture()
+        self.edit_source({'B9':99})
+        record['totals']=[{'group':'g0','value':{'ref':'raw!B9','parse':'number','unit':'g','unitRef':'raw!A8'}}]
+        result=project(self.root,self.extract())
+        self.assertEqual(result['status'],'PROJECTED',result.get('reasons'))
+        workbook=load_workbook(self.root/result['output'],data_only=True)
+        try:
+            info=layout(workbook.active,'test')
+            self.assertEqual(workbook.active.cell(info['total'],info['first_col']).value,99)
+            self.assertEqual(workbook.active.cell(info['total'],info['first_col']+1).value,5)
+        finally:workbook.close()
+
     def test_two_axis_expansion_uses_blank_template_and_moves_result_rows(self):
         self.fixture(groups=8,materials=10);result=project(self.root,self.extract())
         self.assertEqual(result['status'],'PROJECTED')

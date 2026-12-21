@@ -258,15 +258,15 @@ class HistoryTests(unittest.TestCase):
         self.assertFalse(result['candidateRows'])
         self.assertTrue(any('单位缺失' in s for s in result['excludedRows'][0]['reasons']))
 
-    def test_total_conflict_excludes_only_the_affected_group(self):
+    def test_reported_total_does_not_exclude_valid_material_observations(self):
         book=load_workbook(self.path);book.active['D4']=99;book.save(self.path);book.close()
         self.plan['source_sha256']=digest(self.path)
         self.plan['records'][0]['totals']=[{'group':'a','value':{'ref':'raw!D4','parse':'number','unit':'g','unitRef':'raw!A3'}}]
         doc=self.document(self.run_plan());self.assertEqual(doc['issues'][0]['code'],'SOURCE_TOTAL_CONFLICT')
         result=candidate_rows([doc],{'targetSemanticKey':'wear','targetUnit':'次','requiredConditions':['temperature'],
             'materialVocabulary':{'X':'X'},'formulaUnit':'g','compositionBasis':'MASS'})
-        self.assertEqual(len(result['candidateRows']),1)
-        self.assertEqual(result['candidateRows'][0]['target'],200)
+        self.assertEqual(len(result['candidateRows']),2)
+        self.assertEqual({row['target'] for row in result['candidateRows']},{100,200})
 
     def test_condition_units_do_not_mix_in_one_candidate_feature(self):
         doc=self.document(self.run_plan())

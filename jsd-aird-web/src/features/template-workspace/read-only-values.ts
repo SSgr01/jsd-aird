@@ -10,7 +10,7 @@ export function writesReadOnlyValue(bindings: TemplateBinding[], params?: object
   const input = params as { subUnitId?: string; cellValue?: Record<string, Record<string, unknown>> } | undefined;
   if (!input?.cellValue) return false;
   // Lab totals also support customer-entered observations (for incomplete recipes).
-  const ranges = bindings.filter(b => b.role === 'FIELD' && b.syncDirection === 'EDITOR_TO_DATA' && b.fieldCode !== 'formula.total'
+  const ranges = bindings.filter(b => b.role === 'FIELD' && b.syncDirection === 'EDITOR_TO_DATA' && !/(^|\.)formula\.total$/.test(b.fieldCode ?? '')
     && b.locator.sheetId === input.subUnitId).map(b => parseRange(locatorValueRange(b.locator))).filter(r => r !== undefined);
   return Object.entries(input.cellValue).some(([row, cells]) => Object.entries(cells).some(([column, value]) => {
     if (value && typeof value === 'object' && !['v', 'p', 'f'].some(key => key in value)) return false;

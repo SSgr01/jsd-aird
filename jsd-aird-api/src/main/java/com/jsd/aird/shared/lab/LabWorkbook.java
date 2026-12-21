@@ -72,10 +72,11 @@ public final class LabWorkbook {
         if(!authoritative.isObject())return copy;
         var incoming=definition(copy);
         if(incoming.isObject()&&!incoming.path("templateCode").asText().equals(authoritative.path("templateCode").asText()))throw invalid("上传文件与选择的实验模板不一致");
-        if(incoming.path("presentation").asText().equals("RESULT"))return prepare(json,expand(json,copy,baseline,seed),baseline,seed);
+        if(incoming.path("presentation").asText().equals("RESULT")&&!hasCustomTotalFormula(sheet(copy),incoming))
+            return prepare(json,expand(json,copy,baseline,seed),baseline,seed);
         ObjectNode target=sheet(copy);
         if(target==null) {
-            for(var s:copy.path("sheets"))if(s instanceof ObjectNode obj&&!s.path("name").asText().startsWith("_JSD")){target=obj;break;}
+            for(var s:LabWorkbookSheets.businessSheets(copy))if(s instanceof ObjectNode obj){target=obj;break;}
         }
         if(target==null)throw invalid("实验工作表不存在");
         var def=(ObjectNode)authoritative.deepCopy();
@@ -108,7 +109,7 @@ public final class LabWorkbook {
         var starts=new LinkedHashMap<String,Integer>();
         for(int r=0;r<maxRow;r++) {
             var a=value(target,r,0);var meta=cells.path(""+r).path("0").path("custom").path("lab");
-            for(var region:def.path("regions"))if(!a.isBlank()&&normalized(a).equals(normalized(region.path("label").asText()))) {
+            for(var region:def.path("regions"))if(!a.isBlank()&&matchesRegionLabel(a,region.path("label").asText())) {
                 current=region.path("id").asText();starts.put(current,r);
                 mark(cell(target,r,0)).put("role","GROUP").put("groupId",current);break;
             }
@@ -332,14 +333,10 @@ public final class LabWorkbook {
         }
         configuration(target,def);
         var print=target.withObject("/custom/print");print.put("lastRow",last).put("lastColumn",end+stride-1);
-        for(int c=first;c<=end;c+=stride) {
-            var result=cell(target,total[0],c);
-            if(result.hasNonNull("f") ? specialized : value(target,total[0],c).isBlank())
-                result.put("f",massFormula(c+quantityOffset,formulaStart,total[0]-1,materialColumn));
-        }
         LabStructureAdapter.apply(json,copy);
         return copy;
     }
+
     public static int materialQuantityOffset(JsonNode definition) {
         return definition.path("sampleColumnStride").asInt(1) == 4
                 && definition.path("materialQuantityOffset").asInt(1) != 0 ? 1 : 0;
@@ -352,9 +349,40 @@ public final class LabWorkbook {
         return -1;
     }
 
+
+    private static boolean hasCustomTotalFormula(JsonNode sheet, JsonNode definition) {
+        if(sheet==null)return false;
+        var total=findField(sheet,"formula.total");
+        var identity=findField(sheet,"sample.experimentNo");
+        if(total==null || identity==null)return false;
+        int start=identity[0]+1,materialColumn=definition.path("formulaMaterialColumn").asInt(1);
+        if(materialColumn>1&&normalized(value(sheet,start,materialColumn)).equals("物料名称"))start++;
+        for(var column:iterable(sheet.path("cellData").path(""+total[0]).fields())) {
+            var cell=column.getValue();
+            if(cell.hasNonNull("f")&&!massFormula(Integer.parseInt(column.getKey())+materialQuantityOffset(definition),start,total[0]-1,materialColumn).equals(cell.path("f").asText()))return true;
+        }
+        return false;
+    }
+
+    /** Only newly generated standard blank forms receive default totals. */
+    public static void initializeDefaultTotals(JsonNode snapshot) {
+        for (var sheet : LabWorkbookSheets.businessSheets(snapshot)) {
+            var def = sheet.path("custom").path(DEFINITION);
+            if (!(sheet instanceof ObjectNode target) || !def.has("formulaTotalRow")) continue;
+            for (int c = def.path("firstSampleColumn").asInt(2); c <= def.path("lastSampleColumn").asInt(); c += def.path("sampleColumnStride").asInt(1)) {
+                var total = cell(target, def.path("formulaTotalRow").asInt(), c);
+                total.remove(List.of("v", "p", "t"));
+                total.put("f", massFormula(c+materialQuantityOffset(def), def.path("formulaStartRow").asInt(), def.path("formulaEndRow").asInt(), def.path("formulaMaterialColumn").asInt(1)));
+            }
+        }
+    }
     public static int[] findField(JsonNode sheet,String code) {
         for(var row:iterable(sheet.path("cellData").fields()))for(var c:iterable(row.getValue().fields()))if(c.getValue().path("custom").path("lab").path("fieldCode").asText().equals(code))return new int[]{Integer.parseInt(row.getKey()),Integer.parseInt(c.getKey())};
         return null;
+    }
+    private static boolean matchesRegionLabel(String actual,String expected) {
+        String label=normalized(actual),standard=normalized(expected);
+        return label.equals(standard)||("涂层性能".equals(standard)&&"性能测试".equals(label));
     }
     private static final Set<String> PROCESS_GROUPS=Set.of("conditions","design","process");
     private static final Set<String> DYNAMIC_GROUPS=Set.of("conditions","resin","coating","film","design","process","appearance","results");
@@ -406,10 +434,19 @@ public final class LabWorkbook {
         return extract(json,snapshot,previous,seed,new LabNumericReviews(null,null,""));
     }
     public static ObjectNode extract(ObjectMapper json,JsonNode snapshot,JsonNode previous,String seed,LabNumericReviews reviews) {
-        if(LabWorkbookSheets.multiple(snapshot))return LabWorkbookSheets.extract(json,snapshot,previous,seed,reviews);
+        return extract(json,snapshot,previous,seed,reviews,null);
+    }
+    public static ObjectNode extract(ObjectMapper json,JsonNode snapshot,JsonNode previous,String seed,LabNumericReviews reviews,JsonNode savedModel) {
+        LabRecipeValues.evaluateFormulas(snapshot,savedModel==null?null:savedModel.path("documentSnapshot"));
+        return extractEvaluated(json,snapshot,previous,seed,reviews,LabRecipeValues.unchangedHistoricalValues(json,snapshot,savedModel));
+    }
+    static ObjectNode extractEvaluated(ObjectMapper json,JsonNode snapshot,JsonNode previous,String seed,LabNumericReviews reviews,Set<String> historicalValues) {
+        if(LabWorkbookSheets.multiple(snapshot))return LabWorkbookSheets.extract(json,snapshot,previous,seed,reviews,historicalValues);
         var model=(ObjectNode)previous.deepCopy();var sheet=sheet(snapshot);if(sheet==null)return model;
         var def=definition(snapshot);var fields=def.path("fields");
         var groups=json.createArrayNode();var formula=json.createArrayNode();var processes=json.createArrayNode();var tests=json.createArrayNode();var issues=json.createArrayNode();
+        for(var issue:LabRecipeValues.issues(json,sheet))
+            if(!LabRecipeValues.INVALID.equals(issue.path("code").asText())||!historicalValues.contains(issue.path("recipeKey").asText()))issues.add(issue);
         var dynamic=json.createObjectNode();var instance=json.createObjectNode().put("version",1).put("templateCode",def.path("templateCode").asText());
         var uniqueFields=new HashMap<String,Integer>();
         for(var row:iterable(sheet.path("cellData").fields())) {
@@ -521,13 +558,21 @@ public final class LabWorkbook {
             if(material.isBlank())issues.addObject().put("code","MATERIAL_CODE_MISSING").put("address",address(r,materialColumn)).put("message","用量对应的物料名称或编码未填写");
             for(int c:active) {
                 int quantityColumn=c+quantityOffset;
-                var entry=LabValues.parse(json,inputValue(sheet.path("cellData").path(""+r).path(""+quantityColumn)),materialField,"");
+                var sourceQuantity=sheet.path("cellData").path(""+r).path(""+quantityColumn);
+                var entry=LabValues.parse(json,inputValue(sourceQuantity),materialField,"");
                 if(stride==4)entry.put("materialBatchNo",value(sheet,r,c+batchOffset))
                         .put("materialPurity",value(sheet,r,c+2)).put("materialWaterContent",value(sheet,r,c+3));
                 var key=sheet.path("columnData").path(""+c).path("custom").path("lab").path("sampleKey").asText();
                 entry.put("itemId",id(seed,lineId+":"+key));
                 reviews.apply(entry,materialField,code+"|"+material);
-                var valid=!material.isBlank()&&entry.path("value").isNumber()&&!entry.path("parseStatus").asText().equals("CONFLICT");
+                boolean invalidInput=!LabRecipeValues.allowed(LabRecipeValues.input(sourceQuantity))
+                        && !historicalValues.contains(LabRecipeValues.key(sheet,r,quantityColumn));
+                if(invalidInput) {
+                    entry.remove("numericReview");
+                    entry.put("parseStatus","CONFLICT").put("reviewRequired",false).put("trainingEligible",false);
+                }
+                var valid=!material.isBlank()&&entry.path("value").isNumber()&&!entry.path("parseStatus").asText().equals("CONFLICT")
+                        && !(sourceQuantity.hasNonNull("f")&&"UNVERIFIED".equals(sourceQuantity.at("/custom/lab/quantityCalculationStatus").asText()));
                 if(!valid){
                     complete.put(c,false);
                     // A bound blank cell is an unfinished observation, not a parsing error.
@@ -555,28 +600,6 @@ public final class LabWorkbook {
             summary.put("formulaComplete",complete.get(c));
             summary.put("filledAmountSubtotal",totals.get(c));
             if(complete.get(c)&&lines.size()>0)summary.put("calculatedTotal",totals.get(c));
-        }
-        int totalRow=def.path("formulaTotalRow").asInt();
-        var reviewedSamples=new HashSet<String>();
-        for(var f:formula)if(f.has("numericReview"))reviewedSamples.add(f.path("sampleKey").asText());
-        for(int c=first;c<=end;c+=stride) {
-            var result=cell(sheet,totalRow,c);
-            var key=sheet.path("columnData").path(""+c).path("custom").path("lab").path("sampleKey").asText();
-            if(reviewedSamples.contains(key)) {
-                var mark=mark(result);
-                if(!mark.has("originalTotal") && result.hasNonNull("v") && !result.hasNonNull("f"))mark.set("originalTotal",result.path("v").deepCopy());
-                mark.put("reviewedTotal",true);
-                result.remove(List.of("p","f"));
-                if(Boolean.TRUE.equals(complete.get(c)))result.put("v",totals.get(c));else result.put("v","");
-                continue;
-            }
-            if(result.at("/custom/lab/reviewedTotal").asBoolean()) {
-                mark(result).remove("reviewedTotal");
-                result.put("f",massFormula(c+quantityOffset,start,last,materialColumn));
-            }
-            if(result.hasNonNull("f")) {
-                if(active.contains(c)&&complete.get(c)&&lines.size()>0)result.put("v",totals.get(c));else result.put("v","");
-            }
         }
         instance.set("definition",def.deepCopy());instance.set("issues",issues);
         var generic=com.jsd.aird.shared.excel.WorkbookStructure.instance(snapshot);
@@ -613,6 +636,7 @@ public final class LabWorkbook {
             } catch(Exception ignored) { return new Presentation(source.deepCopy(),json.createObjectNode()); }
         }
         var authoredSheet=sheet(source);int sampleEnd=definition(source).path("lastSampleColumn").asInt(7);
+        if(hasCustomTotalFormula(authoredSheet,definition(source)))return new Presentation(source.deepCopy(),json.createObjectNode());
         for(var row:iterable(authoredSheet.path("cellData").fields()))for(var col:iterable(row.getValue().fields())) {
             var cell=col.getValue();
             if(!cell.path("p").path("drawings").isEmpty()
@@ -656,8 +680,7 @@ public final class LabWorkbook {
                 if(role.equals("VALUE")) {
                     var field=fields.path(meta.path("fieldCode").asText());
                     if(field.path("scope").asText().equals("EXPERIMENT"))keep|=LabValues.recorded(value(sheet,r,c))||field.path("required").asBoolean();
-                    else if(keepColumns.contains(c))keep|=LabValues.recorded(value(sheet,r,c))
-                            ||cell.hasNonNull("f")&&!meta.path("fieldCode").asText().equals("formula.total");
+                    else if(keepColumns.contains(c))keep|=LabValues.recorded(value(sheet,r,c))||cell.hasNonNull("f");
                 } else if(role.equals("MATERIAL_CODE"))keep|=!value(sheet,r,c).isBlank();
                 else if(role.equals("MATERIAL_QTY")&&keepColumns.contains(c))keep|=hasSampleInput(cell,fields);
                 else if(c>=first&&keepColumns.contains(c)&&!cell.hasNonNull("f"))keep|=LabValues.recorded(value(sheet,r,c));
@@ -789,18 +812,20 @@ public final class LabWorkbook {
             var meta=column.getValue().path("custom").path("lab");if(!meta.path("role").asText().equals("VALUE"))continue;
             var code=meta.path("fieldCode").asText();var field=def.path("fields").path(code);var at=findField(target,code);if(at==null)continue;
             int sr=Integer.parseInt(row.getKey()),sc=Integer.parseInt(column.getKey());sourceRowMap.put(sr,at[0]);
-            if(field.path("valueSource").asText().equals("FORMULA")) {
-                // A customer-entered total is an observation, not a formula
-                // cache. Keep it verbatim even when the recipe is incomplete.
-                if(!column.getValue().hasNonNull("f")&&LabValues.recorded(value(original,sr,sc))&&sourceColumnMap.containsKey(sc))
-                    copyValue(original,sr,sc,target,at[0],sourceColumnMap.get(sc),source.path("styles"));
-                continue;
-            }
             if(field.path("scope").asText().equals("EXPERIMENT"))copyValue(original,sr,sc,target,at[0],at[1],source.path("styles"));
             else if(sourceColumnMap.containsKey(sc))copyValue(original,sr,sc,target,at[0],sourceColumnMap.get(sc),source.path("styles"));
         }
-        for(var row:target.path("cellData"))for(var c:row)if(c.hasNonNull("f")&&!c.path("custom").path("lab").path("fieldCode").asText().equals("formula.total"))((ObjectNode)c).put("f",formula(c.path("f").asText(),sourceRowMap,sourceColumnMap));
-        for(int c=2;c<=end;c++)if(!LabValues.recorded(value(target,total[0],c)))cell(target,total[0],c).put("f",massFormula(c,identity[0]+1,total[0]-1,1));
+        // Only formulas copied from the compact source use its coordinates.
+        for(var row:iterable(original.path("cellData").fields())) {
+            int sr=Integer.parseInt(row.getKey());
+            if(!sourceRowMap.containsKey(sr))continue;
+            for(var column:iterable(row.getValue().fields())) {
+                int sc=Integer.parseInt(column.getKey());
+                if(column.getValue().hasNonNull("f")&&sourceColumnMap.containsKey(sc)) {
+                    cell(target,sourceRowMap.get(sr),sourceColumnMap.get(sc)).put("f",formula(column.getValue().path("f").asText(),sourceRowMap,sourceColumnMap));
+                }
+            }
+        }
         target.put("columnCount",Math.max(50,end+10));
         return out;
     }
@@ -827,19 +852,8 @@ public final class LabWorkbook {
         sheet.set("cellData",cells);sheet.set("rowData",rowData);sheet.put("rowCount",last+count);
     }
     public static String massFormula(int column,int first,int last,int materialColumn) {
-        if(first>last)return "=\"\"";
-        var range=address(first,column)+":"+address(last,column);
-        var materialAddress=address(0,materialColumn);
-        var materialLetter=materialAddress.substring(0,materialAddress.length()-1);
-        var terms=new StringJoiner(",");
-        for(int row=first;row<=last;row++) {
-            var quantity=address(row,column);
-            var label="$"+materialLetter+"$"+(row+1);
-            var trimmed="TRIM("+quantity+")";
-            var grams="--IF(RIGHT(LOWER("+trimmed+"),1)=\"g\",LEFT("+trimmed+",LEN("+trimmed+")-1),"+trimmed+")";
-            terms.add("IF("+trimmed+"=\"/\",0,IF("+label+"=\"\",IF("+trimmed+"=\"\",0,NA()),IF(OR("+trimmed+"=\"\",ISNUMBER(SEARCH(\"%\","+quantity+")),ISNUMBER(SEARCH(\"/\","+quantity+"))),NA(),IF("+grams+"<0,NA(),"+grams+"))))");
-        }
-        return "=IF(COUNTA("+range+")=0,\"\",IFERROR(SUM("+terms+"),\"\"))";
+        if(first>last)return "=SUM(0)";
+        return "=SUM("+address(first,column)+":"+address(last,column)+")";
     }
     private static Map<Integer,Integer> index(SortedSet<Integer> source){var result=new LinkedHashMap<Integer,Integer>();int i=0;for(int n:source)result.put(n,i++);return result;}
     private static String formula(String source,Map<Integer,Integer> rows,Map<Integer,Integer> columns) {
@@ -896,11 +910,11 @@ public final class LabWorkbook {
             // Relocate label anchors first, then restore metadata through that mapping.
             for(var row:iterable(meta.path("cells").fields())) {
                 int old=Integer.parseInt(row.getKey());var labelMeta=row.getValue().path("1").path("lab");
-                String expected="";int labelColumn=1;
+                String expected="";int labelColumn=1;boolean groupAnchor=false;
                 if(labelMeta.path("role").asText().equals("LABEL"))expected=defs.path(labelMeta.path("fieldCode").asText()).path("label").asText();
                 else if(labelMeta.path("role").asText().equals("MATERIAL_CODE"))expected=meta.path("materialLabels").path(row.getKey()).asText();
                 else if(row.getValue().path("0").path("lab").path("role").asText().equals("GROUP")) {
-                    labelColumn=0;var gid=row.getValue().path("0").path("lab").path("groupId").asText();for(var region:definition(snapshot).path("regions"))if(region.path("id").asText().equals(gid))expected=region.path("label").asText();
+                    groupAnchor=true;labelColumn=0;var gid=row.getValue().path("0").path("lab").path("groupId").asText();for(var region:definition(snapshot).path("regions"))if(region.path("id").asText().equals(gid))expected=region.path("label").asText();
                 }
                 if(expected.isBlank())for(var entry:iterable(row.getValue().fields())) {
                     var field=defs.path(entry.getValue().path("lab").path("fieldCode").asText());
@@ -908,7 +922,7 @@ public final class LabWorkbook {
                 }
                 if(expected.isBlank()){restoredRows.put(old,old);continue;}
                 int found=-1;
-                for(int r=0;r<max;r++)if(!claimedRows.contains(r)&&(normalized(value(target,r,labelColumn)).equals(normalized(expected))||labelColumn==1&&value(target,r,1).isBlank()&&normalized(value(target,r,0)).equals(normalized(expected)))){found=r;break;}
+                for(int r=0;r<max;r++)if(!claimedRows.contains(r)&&((groupAnchor?matchesRegionLabel(value(target,r,labelColumn),expected):normalized(value(target,r,labelColumn)).equals(normalized(expected)))||labelColumn==1&&value(target,r,1).isBlank()&&normalized(value(target,r,0)).equals(normalized(expected)))){found=r;break;}
                 if(found>=0){restoredRows.put(old,found);claimedRows.add(found);}
             }
             // A supplemental row deliberately has no visible title. Restore

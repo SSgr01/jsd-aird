@@ -17,10 +17,31 @@ class UnifiedLabTemplateTest {
             return new UnifiedLabTemplateCatalog(json).compile(kind.equals("test")?UnifiedLabTemplateCatalog.TEST:UnifiedLabTemplateCatalog.SYNTHESIS,new XlsxStructureParser(json).parseInstance(input));
         }
     }
+    private UnifiedLabTemplateCatalog.Package fixtureTemplate(String kind)throws Exception {
+        try(var input=getClass().getResourceAsStream("/unified-lab/"+kind+"-example.xlsx")) {
+            return new UnifiedLabTemplateCatalog(json).compile(kind.equals("test")?UnifiedLabTemplateCatalog.TEST:UnifiedLabTemplateCatalog.SYNTHESIS,new XlsxStructureParser(json).parseInstance(input));
+        }
+    }
     private ObjectNode filled(String kind)throws Exception {
-        var t=template(kind);try(var input=getClass().getResourceAsStream("/unified-lab/"+kind+"-example.xlsx")) {
+        var t=fixtureTemplate(kind);try(var input=getClass().getResourceAsStream("/unified-lab/"+kind+"-example.xlsx")) {
             var source=new XlsxStructureParser(json).parse(input).initialEditorSnapshot();
-            return LabWorkbook.prepare(json,source,t.payload().path("snapshot"),"fixture-"+kind);
+            var working=LabWorkbook.prepare(json,source,t.payload().path("snapshot"),"fixture-"+kind);
+            // These original fixtures deliberately used text grams and older total formulas.
+            // Create a numeric test copy for exercises of the current recipe rules.
+            var def=LabWorkbook.definition(working);var sheet=LabWorkbook.sheet(working);
+            var field=json.createObjectNode().put("semantic","ACTUAL_QTY").put("resultKind","NUMBER").put("unit","g");
+            for(int r=def.path("formulaStartRow").asInt();r<=def.path("formulaEndRow").asInt();r++)
+                for(int c=def.path("firstSampleColumn").asInt();c<=def.path("lastSampleColumn").asInt();c++) {
+                    var cell=LabWorkbook.cell(sheet,r,c);var raw=cell.path("v");
+                    if(raw.isTextual()&&!LabRecipeValues.allowed(raw)) {
+                        var value=LabValues.parse(json,raw,field,"");
+                        if(value.path("value").isNumber()&&value.path("parseStatus").asText().equals("EXACT")) {
+                            cell.set("v",value.path("value"));cell.put("t",2);
+                        }
+                    }
+                }
+            LabWorkbook.initializeDefaultTotals(working);
+            return working;
         }
     }
     @Test void compilesBothReviewedFormsAsExecutableV9Contracts()throws Exception {
@@ -43,7 +64,8 @@ class UnifiedLabTemplateTest {
                 }
                 assertThat(total).isCloseTo(kind.equals("test")?100:1000,within(0.000001));
             }
-            assertThat(model.path("templateInstance").path("issues")).isEmpty();
+            assertThat(model.path("templateInstance").path("issues").findValuesAsText("code"))
+                    .doesNotContain(LabRecipeValues.INVALID,LabRecipeValues.TOTAL_WARNING,"FORMULA_INCOMPLETE","MATERIAL_CODE_MISSING");
         }
     }
     @Test void distinguishesStatesAndPreservesGradesTextLimitsAndUnits()throws Exception {
@@ -73,7 +95,7 @@ class UnifiedLabTemplateTest {
         var restored=new XlsxStructureParser(json).parse(new ByteArrayInputStream(bytes)).initialEditorSnapshot();
         assertThat(LabWorkbook.supported(restored)).isTrue();
         assertThat(LabWorkbook.definition(restored).path("templateCode").asText()).isEqualTo(UnifiedLabTemplateCatalog.TEST);
-        var reopened=LabWorkbook.prepare(json,restored,template("test").payload().path("snapshot"),"reopen");
+        var reopened=LabWorkbook.prepare(json,restored,fixtureTemplate("test").payload().path("snapshot"),"reopen");
         assertThat(LabWorkbook.sheet(reopened).path("cellData").path("74").path("1").path("v").asText()).isEqualTo("附着力：ABS/PC");
         var facts=LabWorkbook.extract(json,reopened,json.createObjectNode(),"reopen");
         assertThat(facts.path("sourceGroups")).hasSize(6);
@@ -118,11 +140,11 @@ class UnifiedLabTemplateTest {
         var output=new java.io.ByteArrayOutputStream();
         try(var workbook=new org.apache.poi.xssf.usermodel.XSSFWorkbook(new ByteArrayInputStream(bytes))) {
             var sheet=workbook.getSheetAt(0);sheet.shiftRows(9,sheet.getLastRowNum(),2);
-            for(int r=9;r<11;r++){var row=sheet.createRow(r);row.createCell(1).setCellValue("MAT-FILE-"+r);for(int c=2;c<8;c++)row.createCell(c).setCellValue(r==9?"90g":"/");}
+            for(int r=9;r<11;r++){var row=sheet.createRow(r);row.createCell(1).setCellValue("MAT-FILE-"+r);for(int c=2;c<8;c++){var cell=row.createCell(c);if(r==9)cell.setCellValue(90);else cell.setCellValue("/");}}
             workbook.write(output);
         }
         var restored=new XlsxStructureParser(json).parse(new ByteArrayInputStream(output.toByteArray())).initialEditorSnapshot();
-        var full=LabWorkbook.prepare(json,restored,template("synthesis").payload().path("snapshot"),"file-edit");
+        var full=LabWorkbook.prepare(json,restored,fixtureTemplate("synthesis").payload().path("snapshot"),"file-edit");
         var facts=LabWorkbook.extract(json,full,json.createObjectNode(),"file-edit");
         assertThat(facts.path("templateInstance").path("issues")).isEmpty();
         assertThat(facts.path("sourceGroups").findValuesAsText("sampleKey")).isEqualTo(originalFacts.path("sourceGroups").findValuesAsText("sampleKey"));
@@ -137,7 +159,7 @@ class UnifiedLabTemplateTest {
         LabWorkbook.cell(sheet,51,2).put("v","");
         var model=LabWorkbook.extract(json,snapshot,json.createObjectNode(),"incomplete");
         assertThat(model.path("templateInstance").path("issues").findValuesAsText("code")).contains("UNBOUND_VALUE").doesNotContain("FORMULA_INCOMPLETE");
-        assertThat(LabWorkbook.value(LabWorkbook.sheet(model.path("documentSnapshot")),59,2)).isEmpty();
+        assertThat(LabWorkbook.cell(LabWorkbook.sheet(model.path("documentSnapshot")),59,2).path("v").asDouble()).isEqualTo(100);
         assertThat(model.path("formulaItems").findValues("massPercent")).hasSize(40);
         var incompleteSample=model.path("sourceGroups").get(0).path("sampleKey");
         for(var item:model.path("formulaItems"))if(item.path("sampleKey").equals(incompleteSample)) {
@@ -151,8 +173,8 @@ class UnifiedLabTemplateTest {
         var snapshot=filled("test");var sheet=LabWorkbook.sheet(snapshot);
         LabWorkbook.cell(sheet,51,2).put("v","90 kg");
         var model=LabWorkbook.extract(json,snapshot,json.createObjectNode(),"invalid-unit");
-        assertThat(model.path("templateInstance").path("issues").findValuesAsText("code")).contains("FORMULA_INCOMPLETE");
-        assertThat(LabWorkbook.value(LabWorkbook.sheet(model.path("documentSnapshot")),59,2)).isEmpty();
+        assertThat(model.path("templateInstance").path("issues").findValuesAsText("code")).contains("FORMULA_INCOMPLETE",LabRecipeValues.INVALID);
+        assertThat(LabWorkbook.cell(LabWorkbook.sheet(model.path("documentSnapshot")),59,2).path("v").asDouble()).isEqualTo(100);
         assertThat(model.path("formulaItems").get(0).path("rawValue").asText()).isEqualTo("90 kg");
     }
 
@@ -169,7 +191,7 @@ class UnifiedLabTemplateTest {
         }
         var bytes=new SnapshotWorkbookExporter(json).export(projected,json.createArrayNode(),json.createObjectNode(),null).content();
         var restored=new XlsxStructureParser(json).parse(new ByteArrayInputStream(bytes)).initialEditorSnapshot();
-        var full=LabWorkbook.prepare(json,restored,template("test").payload().path("snapshot"),"one-sample");
+        var full=LabWorkbook.prepare(json,restored,fixtureTemplate("test").payload().path("snapshot"),"one-sample");
         assertThat(LabWorkbook.extract(json,full,json.createObjectNode(),"one-sample").path("sourceGroups")).hasSize(1);
     }
 }

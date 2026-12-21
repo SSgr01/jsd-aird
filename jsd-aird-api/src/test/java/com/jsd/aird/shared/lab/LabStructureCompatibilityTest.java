@@ -290,7 +290,7 @@ class LabStructureCompatibilityTest {
         var snapshot=pack.path("snapshot").deepCopy();var sheet=LabWorkbook.sheet(snapshot);
         LabWorkbook.cell(sheet,0,1).put("v","Generic test");LabWorkbook.cell(sheet,1,1).put("v","Tester");LabWorkbook.cell(sheet,1,3).put("v","2026-10-25");
         int start=LabWorkbook.definition(snapshot).path("formulaStartRow").asInt();
-        LabWorkbook.cell(sheet,6,2).put("v","S001");LabWorkbook.cell(sheet,start,1).put("v","MAT-A");LabWorkbook.cell(sheet,start,2).put("v","100g");
+        LabWorkbook.cell(sheet,6,2).put("v","S001");LabWorkbook.cell(sheet,start,1).put("v","MAT-A");LabWorkbook.cell(sheet,start,2).put("v",100);
         LabWorkbook.cell(sheet,138,1).put("v","临时耐湿热");LabWorkbook.cell(sheet,138,2).put("v","轻微发白");
         var instance=WorkbookStructure.seed(json,snapshot,pack.path("schema"),pack.path("mapping"),"instance");
         instance.withArray("/model/fields").addObject().put("id","new-field").put("bindingId","new-binding").put("fieldCode","INSTANCE_LOCAL.test.FIELD_generic").put("name","临时耐湿热").put("groupId","film").put("kind","SCALAR").put("valueType","string").put("fieldOrigin","INSTANCE_LOCAL").put("reviewStatus","CONFIRMED").withObject("/experimentField").put("domain","TEST").put("field","VALUE");

@@ -76,6 +76,7 @@ public class ExperimentExportService {
         if ("BLANK".equals(view) && LabWorkbook.supported(snapshot)) {
             snapshot = LabWorkbook.blank(snapshot);
         } else if ("RESULT".equals(view) && LabWorkbook.supported(snapshot)) {
+            var recorded = snapshot;
             snapshot = snapshot.deepCopy();
             for(var group : java.util.List.of("formulaItems","processSteps","testResults")) {
                 for(var item:detail.editModel().path(group)) {
@@ -89,20 +90,6 @@ public class ExperimentExportService {
                     cell.put("reviewComment",item.path("rawValue").asText());
                     if(group.equals("formulaItems")) {
                         cell.set("v",item.path("value"));
-                        var lab=source.path("custom").path(LabWorkbook.DEFINITION);
-                        var col=range[1]-1;
-                        var total=LabWorkbook.cell(source,lab.path("formulaTotalRow").asInt(),col);
-                        var original=total.at("/custom/lab/originalTotal").asText(total.path("v").asText());
-                        for(var sample:detail.editModel().path("sourceGroups")) {
-                            if(!sample.path("sampleKey").equals(item.path("sampleKey")))continue;
-                            if(sample.hasNonNull("calculatedTotal")) {
-                                var amount=sample.path("calculatedTotal");
-                                if(!original.isBlank()&&!original.equals(amount.asText()))total.put("reviewComment","原合计："+original);
-                                total.set("v",amount);
-                            }else total.put("v","");
-                        }
-                        total.remove("p");
-                        total.put("f",LabWorkbook.massFormula(col,lab.path("formulaStartRow").asInt(),lab.path("formulaEndRow").asInt(),lab.path("formulaMaterialColumn").asInt(1)));
                     }
                     else {
                         var field=sheet.path("custom").path(LabWorkbook.DEFINITION).path("fields").path(item.path("fieldCode").asText());
@@ -118,6 +105,7 @@ public class ExperimentExportService {
                     }
                 }
             }
+            com.jsd.aird.shared.lab.LabRecipeValues.evaluateFormulas(snapshot, recorded);
         }
         var result = workbookExporter.export(
                 snapshot,

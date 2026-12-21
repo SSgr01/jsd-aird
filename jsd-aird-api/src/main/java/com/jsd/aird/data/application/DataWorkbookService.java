@@ -435,7 +435,7 @@ public class DataWorkbookService {
                         rawValue.deepCopy(), normalizedValue.deepCopy(), correctedValue.deepCopy(), effective.deepCopy(),
                         wrapped && mapping != null && "MAP".equals(mapping.action())
                                 && !mapping.detail().path("syntheticDimension").asBoolean(false)
-                                && editableValue(valueSource)
+                                && (editableValue(valueSource) || com.jsd.aird.shared.lab.LabRecipeValues.isTotal(fieldCode))
                                 && !address.isBlank(),
                         row.excluded(), row.exclusionReason(), componentId, mappingKind, repeatAxis,
                         parentBindingId, fieldGroup(visibleLabelPath, fieldName), recordKey,
@@ -477,8 +477,12 @@ public class DataWorkbookService {
             var columns = rows.withObject(String.valueOf(coordinate.row() - 1));
             var existing = columns.path(String.valueOf(coordinate.column() - 1));
             var cell = existing instanceof ObjectNode object ? object : objectMapper.createObjectNode();
-            cell.setAll(cellValue(field.correctedValue()));
-            cell.remove("f");
+            var corrected = field.correctedValue();
+            if ("MATERIAL_QTY".equals(cell.at("/custom/lab/role").asText()) || com.jsd.aird.shared.lab.LabRecipeValues.isTotal(field.fieldCode()))
+                corrected = com.jsd.aird.shared.lab.LabRecipeValues.correction(objectMapper, corrected.asText());
+            cell.setAll(cellValue(corrected));
+            cell.remove(java.util.List.of("f", "p"));
+            if (cell.at("/custom/lab") instanceof ObjectNode metadata) metadata.remove(java.util.List.of("totalCalculationStatus", "quantityCalculationStatus"));
             columns.set(String.valueOf(coordinate.column() - 1), cell);
         }
     }

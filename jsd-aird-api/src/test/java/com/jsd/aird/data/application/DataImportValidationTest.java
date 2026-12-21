@@ -112,6 +112,48 @@ class DataImportValidationTest {
         if(raw.contains("mg"))assertThat(value.path("rawUnit").asText()).isEqualTo("mg");
         assertThat(issues.getValue()).anyMatch(i->((DataRepository.Issue)i).issueType().equals("MATERIAL_QUANTITY_INVALID")&&((DataRepository.Issue)i).severity().equals("WARNING"));
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"10g,STRING,false,false", "10g,STRING,true,true", "10g,NUMERIC,false,true", "适量,STRING,false,false", "-1,NUMERIC,false,false", "/,STRING,false,true", "0,NUMERIC,false,true"})
+    void laboratoryRecipeValuesRequireNumericCellsOrExplicitAbsence(String raw,String cellType,boolean corrected,boolean allowed) {
+        givenJob();
+        var definition=definition(false);
+        ((com.fasterxml.jackson.databind.node.ObjectNode)definition.schema()).putObject("x-jsd-lab-template").putObject("fields");
+        when(templates.getVersion(ORGANIZATION_ID,templateVersionId)).thenReturn(definition);
+        var detail=mapper.createObjectNode().put("bindingId","qty").put("dataPath","/qty").put("mappingKind","LIST_PROJECTION");
+        detail.putObject("experimentField").put("domain","FORMULA").put("field","ACTUAL_QTY");
+        when(repository.listMappings(ORGANIZATION_ID,jobId)).thenReturn(List.of(new DataRepository.Mapping(UUID.randomUUID(),"sheet-1","A","MAT","FORMULA.ACTUAL_QTY","MAT","MAP","TEXT",null,"g",detail,"CONFIRMED")));
+        var base=row("A",raw);
+        var meta=mapper.createObjectNode();
+        var cell=meta.withObject("/cells/A").put("cellAddress","C57").put("cellValueType",cellType).put("itemLabel","MAT");
+        cell.set("experimentField",detail.path("experimentField"));
+        if(cellType.equals("NUMERIC"))cell.put("rawNumericValue",raw.replace("g",""));
+        var correctedValues=mapper.createObjectNode();
+        if(corrected)correctedValues.putObject("FORMULA.ACTUAL_QTY").put("bindingId","qty").put("valuePath","/qty").put("correctedValue","10");
+        when(repository.listRows(ORGANIZATION_ID,jobId)).thenReturn(List.of(new DataRepository.Row(base.id(),base.sheetId(),base.rowNumber(),base.rawValues(),base.normalizedValues(),correctedValues,base.status(),meta)));
+        service.validateInternal(ORGANIZATION_ID,jobId);
+        var issues=ArgumentCaptor.forClass(List.class);
+        verify(repository).replaceValidation(eq(ORGANIZATION_ID),eq(jobId),any(),issues.capture(),eq(allowed?"WAITING_CONFIRM":"WAITING_MAPPING"));
+        assertThat(issues.getValue().stream().anyMatch(i->((DataRepository.Issue)i).issueType().equals(com.jsd.aird.shared.lab.LabRecipeValues.INVALID))).isEqualTo(!allowed);
+    }
+
+    @Test void invalidCustomerTotalFormulaRemainsAnOptionalWarning() {
+        givenJob();var definition=definition(false);
+        ((com.fasterxml.jackson.databind.node.ObjectNode)definition.schema()).putObject("x-jsd-lab-template").putObject("fields");
+        when(templates.getVersion(ORGANIZATION_ID,templateVersionId)).thenReturn(definition);
+        var detail=mapper.createObjectNode().put("bindingId","total").put("dataPath","/total").put("valueSource","FORMULA");
+        when(repository.listMappings(ORGANIZATION_ID,jobId)).thenReturn(List.of(new DataRepository.Mapping(UUID.randomUUID(),"sheet-1","A","用量合计","formula.total","用量合计","MAP","NUMBER",null,"g",detail,"CONFIRMED")));
+        var base=row("A","#DIV/0!");var meta=mapper.createObjectNode();
+        meta.withObject("/cells/A").put("cellAddress","C65").put("cellValueType","FORMULA").put("valueSource","FORMULA")
+                .put("formulaExpression","1/0").put("calculationStatus","FAILED");
+        when(repository.listRows(ORGANIZATION_ID,jobId)).thenReturn(List.of(new DataRepository.Row(base.id(),base.sheetId(),base.rowNumber(),base.rawValues(),base.normalizedValues(),base.correctedValues(),base.status(),meta)));
+        service.validateInternal(ORGANIZATION_ID,jobId);
+        var issues=ArgumentCaptor.forClass(List.class);var rows=ArgumentCaptor.forClass(List.class);
+        verify(repository).replaceValidation(eq(ORGANIZATION_ID),eq(jobId),rows.capture(),issues.capture(),eq("WAITING_CONFIRM"));
+        assertThat(issues.getValue()).anyMatch(i->((DataRepository.Issue)i).issueType().equals(com.jsd.aird.shared.lab.LabRecipeValues.TOTAL_WARNING));
+        assertThat(issues.getValue()).noneMatch(i->((DataRepository.Issue)i).severity().equals("BLOCKER"));
+        assertThat(((DataRepository.Row)rows.getValue().getFirst()).normalizedValues().path("formula.total").path("trainingEligible").asBoolean()).isFalse();
+    }
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"INTEGER,/", "DATE,/", "DATETIME,未测", "TIME,不适用", "DURATION,/", "BOOLEAN,/"})
     void laboratoryStatusMarkersDoNotBecomeTypeErrors(String type,String raw) {

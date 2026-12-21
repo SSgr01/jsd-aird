@@ -199,7 +199,8 @@ public final class WorkbookStructure {
         for (var sheet : snapshot.path("sheets")) sheetIds.add(sheet.path("id").asText());
         var ids = new HashSet<String>(); var codes = new HashSet<String>();
         var issues = json.createArrayNode();
-        for (var issue : out.path("issues")) if (!Set.of("FIELD_UNCONFIRMED","UNBOUND_VALUE","PARTIAL_RECORD").contains(issue.path("code").asText())) issues.add(issue.deepCopy());
+        for (var issue : out.path("issues")) if (!Set.of("FIELD_UNCONFIRMED","UNBOUND_VALUE","PARTIAL_RECORD",
+                com.jsd.aird.shared.lab.LabRecipeValues.INVALID,com.jsd.aird.shared.lab.LabRecipeValues.TOTAL_WARNING).contains(issue.path("code").asText())) issues.add(issue.deepCopy());
         var bindingById = new HashMap<String,JsonNode>();
         for (var binding : out.path("mapping")) {
             var id = binding.path("bindingId").asText();
@@ -305,6 +306,12 @@ public final class WorkbookStructure {
         var existing=model.path("templateInstance");
         if(existing.path("version").asInt()==2&&existing.path("definition").isObject()) {
             for(var key:List.of("definition","sampleOrder","materialLines","businessBindings"))if(existing.has(key))instance.set(key,existing.path(key).deepCopy());
+        }
+        if(com.jsd.aird.shared.lab.LabWorkbook.supported(snapshot)) {
+            var issues=instance.withArray("/issues");
+            for(var issue:existing.path("issues"))
+                if(Set.of(com.jsd.aird.shared.lab.LabRecipeValues.INVALID,com.jsd.aird.shared.lab.LabRecipeValues.TOTAL_WARNING).contains(issue.path("code").asText()))
+                    issues.add(issue.deepCopy());
         }
         out.set("templateInstance",instance);out.set("documentSnapshot",snapshot.deepCopy());
         var values=out.path("dynamicValues") instanceof ObjectNode object?object:out.putObject("dynamicValues");

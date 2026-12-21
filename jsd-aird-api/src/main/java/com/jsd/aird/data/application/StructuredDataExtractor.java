@@ -395,8 +395,11 @@ final class StructuredDataExtractor {
                 var key = bindingKey(binding);
                 var value = value(sheet.rows(), sourceRow, valueColumn);
                 raw.put(key, value);
-                putCell(metadata, key, cellMetadata(sheet, sourceRow, valueColumn, binding));
-                nonBlank |= !value.isBlank();
+                var evidence = cellMetadata(sheet, sourceRow, valueColumn, binding);
+                putCell(metadata, key, evidence);
+                boolean calculatedTotal = com.jsd.aird.shared.lab.LabRecipeValues.isTotal(binding.fieldCode())
+                        && "FORMULA".equals(evidence.path("valueSource").asText());
+                nonBlank |= !value.isBlank() && !calculatedTotal;
                 if (isIdentityBinding(binding, v9Experiment) && !value.isBlank()) identity = value;
             }
             nonBlank |= projectListItems(sheet, componentId, listProjections, "COLUMN", column,
@@ -581,7 +584,6 @@ final class StructuredDataExtractor {
                         .put("bindingId", bindingId)
                         .put("parentBindingId", projection.parentBindingId())
                         .put("valuePath", dataPath)
-                        .put("valueSource", "INPUT")
                         .put("labelPath", label)
                         .put("ragEligible", true)
                         .put("componentId", componentId)
@@ -590,6 +592,7 @@ final class StructuredDataExtractor {
                         .put("itemLabel", label)
                         .put("rawUnit", rawUnit)
                         .put("targetPath", targetPath(projection.domain(), projection.valueSemantic()));
+                if(!cell.hasNonNull("valueSource"))cell.put("valueSource","INPUT");
                 cell.set("experimentField", objectMapper.createObjectNode()
                         .put("domain", projection.domain()).put("field", projection.valueSemantic()));
                 cell.set("itemLabelField", objectMapper.createObjectNode()
@@ -782,6 +785,7 @@ final class StructuredDataExtractor {
                                     TemplateDataImportFacade.ImportBinding binding) {
         var metadata = cellMetadata(sheet, row, column)
                 .put("bindingId", binding.bindingId())
+                .put("fieldCode", binding.fieldCode())
                 .put("valuePath", binding.dataPath())
                 .put("valueSource", binding.valueSource() == null ? "INPUT" : binding.valueSource())
                 .put("labelPath", binding.labelPath() == null ? "" : binding.labelPath())
@@ -795,6 +799,8 @@ final class StructuredDataExtractor {
             metadata.put("targetPath", binding.targetPath() == null ? "" : binding.targetPath());
         }
         copyCellEvidence(sheet, metadata, columnName(column) + row);
+        if(com.jsd.aird.shared.lab.LabRecipeValues.isTotal(binding.fieldCode())&&!metadata.hasNonNull("formulaExpression"))
+            metadata.put("valueSource","INPUT");
         return metadata;
     }
 
@@ -804,13 +810,13 @@ final class StructuredDataExtractor {
             if (!address.equalsIgnoreCase(cell.path("address").asText(""))) continue;
             for (var key : List.of("cellValueType", "rawNumericValue", "displayValue", "numberFormat",
                     "fractionRepresentation", "formulaExpression", "cachedValue", "calculationSource",
-                    "calculationStatus", "formulaTrustStatus")) {
+                    "calculationStatus", "formulaTrustStatus", "calculatedValueType")) {
                 if (cell.has(key)) metadata.set(key, cell.path(key).deepCopy());
             }
             if ("FORMULA".equals(cell.path("valueSource").asText())) metadata.put("valueSource", "FORMULA");
             else if ("FORMULA".equals(metadata.path("valueSource").asText())
                     && "INPUT".equals(cell.path("valueSource").asText())
-                    && cell.hasNonNull("rawNumericValue")) metadata.put("valueSource", "INPUT");
+                    && (cell.hasNonNull("rawNumericValue") || com.jsd.aird.shared.lab.LabRecipeValues.isTotal(metadata.path("fieldCode").asText()))) metadata.put("valueSource", "INPUT");
             break;
         }
     }

@@ -164,8 +164,12 @@ public class ResearchSourceTables {
             if (!codes.add(code)) throw invalid("表头重复，请先区分同名字段");
             var numbers = values.stream().map(value -> decimal(value, unit)).toList();
             boolean numeric = !filled.isEmpty() && numbers.stream().filter(java.util.Objects::nonNull).count() == filled.size();
-            cols.addObject().put("code", code).put("name", field).put("unit", unit)
+            var column = cols.addObject().put("code", code).put("name", field).put("unit", unit)
                     .put("kind", numeric ? "NUMERIC" : "CATEGORICAL").put("filledCount", filled.size());
+            if (numeric && field.endsWith("用量") && "g".equals(unit)) {
+                column.put("semanticType", "MATERIAL_AMOUNT").put("compositionBasis", "MASS_AMOUNT")
+                        .put("mappingStatus", "UNMAPPED");
+            }
             for (int i = 0; i < values.size(); i++) {
                 var value = values.get(i);
                 if (!value.isEmpty()) {

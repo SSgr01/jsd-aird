@@ -15,11 +15,21 @@ public final class LabWorkbookSheets {
         var result = new ArrayList<JsonNode>();
         for (var id : snapshot.path("sheetOrder")) {
             var sheet = snapshot.path("sheets").path(id.asText());
-            if (sheet.isObject() && !sheet.path("name").asText().startsWith("_JSD")) result.add(sheet);
+            if (isBusinessSheet(sheet)) result.add(sheet);
         }
         if (result.isEmpty()) for (var sheet : snapshot.path("sheets"))
-            if (!sheet.path("name").asText().startsWith("_JSD")) result.add(sheet);
+            if (isBusinessSheet(sheet)) result.add(sheet);
         return result;
+    }
+
+    private static boolean isBusinessSheet(JsonNode sheet) {
+        if (!sheet.isObject() || sheet.path("name").asText().startsWith("_JSD")) return false;
+        if (sheet.path("custom").path(LabWorkbook.DEFINITION).isObject()) return true;
+        for (var row : sheet.path("cellData")) for (var cell : row) {
+            if (cell.hasNonNull("f") || !cell.path("v").asText("").isBlank()
+                    || !cell.path("p").path("body").path("dataStream").asText("").isBlank()) return true;
+        }
+        return false;
     }
 
     public static boolean multiple(JsonNode snapshot) { return businessSheets(snapshot).size() > 1; }
@@ -181,7 +191,7 @@ public final class LabWorkbookSheets {
         instance.removeAll(); instance.setAll(combine(json, locals));
     }
 
-    static ObjectNode extract(ObjectMapper json, JsonNode snapshot, JsonNode previous, String seed, LabNumericReviews reviews) {
+    static ObjectNode extract(ObjectMapper json, JsonNode snapshot, JsonNode previous, String seed, LabNumericReviews reviews, Set<String> historicalValues) {
         var model = (ObjectNode) previous.deepCopy();
         var originalInstance = WorkbookStructure.instance(snapshot).deepCopy();
         var updatedSheets = new LinkedHashMap<String,JsonNode>();
@@ -190,7 +200,7 @@ public final class LabWorkbookSheets {
         for (var sheet : businessSheets(snapshot)) {
             var sid = sheet.path("id").asText();
             var localSnapshot = single(json, snapshot, sheet);
-            var local = LabWorkbook.extract(json, localSnapshot, json.createObjectNode(), seed + ":" + sid,reviews);
+            var local = LabWorkbook.extractEvaluated(json, localSnapshot, json.createObjectNode(), seed + ":" + sid,reviews,historicalValues);
             for (var key : List.of("sourceGroups", "sampleGroups", "formulaItems", "processSteps", "testResults"))
                 for (var item : local.path(key)) model.withArray("/" + key).add(item);
             var context = contexts.addObject().put("sourceContextKey", seed + ":" + sid).put("sheetId", sid).put("sheetName", sheet.path("name").asText());

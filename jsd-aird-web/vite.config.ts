@@ -6,6 +6,7 @@ import { defineConfig, loadEnv, type UserConfig } from 'vite';
 import { buildInfoPlugin } from './scripts/build-info-plugin';
 import { createDevProxy } from './scripts/dev-proxy';
 import { browserCssCompat } from './scripts/browser-css-compat';
+import { pdfAssetsPlugin } from './scripts/pdf-assets-plugin';
 
 export default defineConfig(({ mode }): UserConfig => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -15,7 +16,7 @@ export default defineConfig(({ mode }): UserConfig => {
   const appVersion = rootEnv.VITE_APP_VERSION || '';
 
   return {
-    plugins: [react(), buildInfoPlugin()],
+    plugins: [react(), buildInfoPlugin(), pdfAssetsPlugin()],
     define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(appVersion) },
     css: { postcss: { plugins: [browserCssCompat()] } },
     resolve: {

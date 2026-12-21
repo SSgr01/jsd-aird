@@ -5,6 +5,7 @@ import { WorkspaceFrame, WorkspaceMaximizeButton } from '@/components/workspace/
 import { updateFieldDefinition } from '@/features/template-workspace/field-editing';
 import { deleteWorkbookField, addWorkbookField } from '@/features/template-workspace/workbook-instance';
 import { DocsEditor, SheetsEditor } from '@/features/template-workspace/editor-runtime';
+import { withLabRecipeRanges } from '@/features/experiment-workspace/lab-template';
 import { ContentLoading } from '@/components/loading/ContentLoading';
 import { trackSnapshot } from '@/features/template-workspace/workspace-loading';
 import { markPerformance } from '@/services/performance/metrics';
@@ -44,7 +45,7 @@ import {
   Timeline,
   Typography,
 } from 'antd';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { generateUUID } from '@/utils/uuid';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { usePermission } from '@/components/auth/usePermission';
@@ -196,6 +197,11 @@ export function TemplateWorkspacePage() {
   const [workspace, setWorkspace] = useState<TemplateWorkspace>();
   const [snapshot, setSnapshot] = useState<Record<string, unknown>>();
   const [schema, setSchema] = useState<Record<string, unknown>>({});
+  const experimentConfiguration = useMemo(() => {
+    const configuration = readExperimentImport(schema);
+    if (snapshot) configuration.listProjections = configuration.listProjections.map(projection => withLabRecipeRanges(snapshot, projection));
+    return configuration;
+  }, [schema, snapshot]);
   const [mapping, setMapping] = useState<TemplateBinding[]>([]);
   const [fieldModel, setFieldModel] = useState<FieldModel>({
     modelVersion: 5,
@@ -2089,7 +2095,7 @@ export function TemplateWorkspacePage() {
                     onEditorValue={handleEditorValue}
                     onSelectionChange={handleSelection}
                     fieldCreationOrigin="TEMPLATE_LOCAL"
-                    instance={createWorkbookInstance(fieldModel, mapping, readExperimentImport(schema))}
+                    instance={createWorkbookInstance(fieldModel, mapping, experimentConfiguration)}
                     onInstanceChange={handleInstanceChange}
                     onStructureChange={operation => setStructureOperations(current => [...current, operation])}
                   />
@@ -2120,7 +2126,7 @@ export function TemplateWorkspacePage() {
                 activeTab={fieldManagerTab}
                 recognitionReview={recognitionReview}
                 recognitionBusy={recognitionBusy}
-                experimentConfiguration={readExperimentImport(schema)}
+                experimentConfiguration={experimentConfiguration}
                 onExperimentConfigurationChange={updateExperimentConfiguration}
                 onActiveTabChange={setFieldManagerTab}
                 onSelectRecognitionItem={focusRecognitionItem}

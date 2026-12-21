@@ -226,6 +226,7 @@ export function ExperimentWorkspacePage({
   const [view, setView] = useState<WorkspaceView>('preview');
   const [fieldTab, setFieldTab] = useState<FieldPanelView | 'mapping'>('data');
   const [workbenchSelection, setWorkbenchSelection] = useState<EditorSelection>();
+  const [fieldSelectionRequest, setFieldSelectionRequest] = useState<{ fieldId: string }>();
   const workbookSyncFrame = useRef<number>();
   useEffect(
     () => () => {
@@ -1225,6 +1226,7 @@ export function ExperimentWorkspacePage({
     }
     setSelectedVersion(undefined);
     setWorkbenchSelection(undefined);
+    setFieldSelectionRequest(undefined);
     setView(key);
   };
 
@@ -1665,6 +1667,7 @@ export function ExperimentWorkspacePage({
   };
   const editInstanceFieldDefinition = (item: FieldDefinitionReviewItem) => {
     useAppStore.getState().setFieldPanelCollapsed(false);
+    setFieldSelectionRequest({ fieldId: item.fieldId });
     setFieldTab('properties');
     const binding = currentInstance?.mapping.find(candidate => candidate.bindingId === item.bindingId);
     if (binding) focusInstanceBinding(binding);
@@ -1716,7 +1719,7 @@ export function ExperimentWorkspacePage({
     }
   };
   const instanceStructureEditor = currentInstance ? (panelView: FieldPanelView, onPanelViewChange: (view: 'structure' | 'properties') => void) => <InstanceFieldEditor view={panelView} onViewChange={onPanelViewChange} getSelection={() => editorRef.current?.getSelection?.()} getSnapshot={() => editorRef.current?.getSnapshot()} instance={currentInstance} ownerId={id} editable={editable && !busy} selection={workbenchSelection}
-    hiddenFieldIds={hiddenFieldIds} displayBindings={displayBindings}
+    hiddenFieldIds={hiddenFieldIds} displayBindings={displayBindings} fieldSelectionRequest={fieldSelectionRequest}
     onFocusBinding={focusInstanceBinding}
     onChange={next => { void editorRef.current?.setTemplateInstance?.(next); markDirty(); }}
     onFocus={field => { const b=currentInstance.mapping.find(b=>b.bindingId===field.bindingId);if(b)focusInstanceBinding(b); }}
@@ -2126,7 +2129,7 @@ export function ExperimentWorkspacePage({
         panel={
           <ExperimentTemplateDataPanel
             structureEditor={instanceStructureEditor}
-            fieldTab={{ active: fieldTab, onChange: setFieldTab }}
+            fieldTab={{ active: fieldTab, onChange: (next) => { setFieldSelectionRequest(undefined); setFieldTab(next); } }}
             embedded
             workbook={workbook}
             review={templateReview}

@@ -11,8 +11,7 @@ import type {
   ExperimentImportConfiguration,
   ExperimentDomain,
 } from '@/features/template-workspace/types';
-import { parseRange } from '@/features/template-workspace/structure-migration';
-import { labSheet, labFieldPosition, labAddress, labLastColumn, labValueType, type LabSheet } from './lab-template';
+import { labSheet, labFieldPosition, labAddress, labLastColumn, labValueType, withLabRecipeRanges, type LabSheet } from './lab-template';
 
 function sampleLabelAddress(sheet: LabSheet, row: number, firstSampleColumn: number, label: string) {
   const expected = label.trim();
@@ -42,16 +41,8 @@ export function labWorkbookInstance(
   const materialCode = def.formulaMaterialCodeColumn ?? material;
   if (saved) {
     const execution = saved.execution;
-    if (!execution || materialCode === material) return saved;
-    const listProjections = execution.listProjections.map(projection => {
-      if (projection.listProjectionId !== 'formula-materials' || projection.materialNameRange) return projection;
-      const range = parseRange(projection.labelRange);
-      if (!range) return projection;
-      return {
-        ...projection,
-        materialNameRange: `${labAddress(range.startRow - 1, material)}:${labAddress(range.endRow - 1, material)}`,
-      };
-    });
+    if (!execution) return saved;
+    const listProjections = execution.listProjections.map(projection => withLabRecipeRanges(snapshot, projection));
     return { ...saved, execution: { ...execution, listProjections } };
   }
   const last = labLastColumn(sheet),
@@ -63,6 +54,8 @@ export function labWorkbookInstance(
   const lastRow = Math.max(...Object.keys(sheet.cellData ?? {}).map(Number));
   if (!firstIdentity) return undefined;
   const first = def.firstSampleColumn;
+  const stride = def.sampleColumnStride ?? 1;
+  const recordEnd = last + stride - 1;
   const firstDataRow = (def.regions.find(region => region.id === 'basic')?.endRow ?? 5) + 1;
   const formulaStart = def.formulaStartRow ?? firstIdentity.row + 1;
   const parent: TemplateBinding = {
@@ -74,14 +67,14 @@ export function labWorkbookInstance(
     mappingKind: 'REPEAT_REGION',
     repeatAxis: 'COLUMN',
     recordHeight: 1,
-    recordWidth: 1,
-    recordStride: 1,
+    recordWidth: stride,
+    recordStride: stride,
     locatorType: 'TABLE_REGION',
     locator: {
       sheetId: sheet.id,
       sheetName: sheet.name,
-      range: `${labAddress(firstDataRow, 1)}:${labAddress(lastRow, last)}`,
-      dataRange: `${labAddress(firstDataRow, first)}:${labAddress(lastRow, last)}`,
+      range: `${labAddress(firstDataRow, 1)}:${labAddress(lastRow, recordEnd)}`,
+      dataRange: `${labAddress(firstDataRow, first)}:${labAddress(lastRow, recordEnd)}`,
       structureType: 'COLUMN_TABLE',
       componentId: 'comparison',
     },
@@ -100,9 +93,9 @@ export function labWorkbookInstance(
     kind: 'COLUMN_TABLE',
     mappingKind: 'REPEAT_REGION',
     repeatAxis: 'COLUMN',
-    recordWidth: 1,
+    recordWidth: stride,
     recordHeight: 1,
-    recordStride: 1,
+    recordStride: stride,
     dataPath: '/sourceGroups',
     valueType: 'array',
     required: false,
@@ -177,6 +170,9 @@ export function labWorkbookInstance(
     fields,
     blocks: [],
     semanticAnnotations: [],
+    ...(stride === 4 && formulaStart > 0 && sheet.cellData?.[formulaStart - 1]?.[material]?.v === '物料名称'
+      ? { staticRegions: [{ sheetId: sheet.id, sheetName: sheet.name, address: `${labAddress(formulaStart - 1, first)}:${labAddress(formulaStart - 1, recordEnd)}`, regionType: 'STATIC_REFERENCE' as const, displayName: '配方物料表头' }] }
+      : {}),
   };
   const execution: ExperimentImportConfiguration = {
     templateUsage: 'EXPERIMENT_DATA',
@@ -203,7 +199,7 @@ export function labWorkbookInstance(
         ...(materialCode !== material
           ? { materialNameRange: `${labAddress(formulaStart, material)}:${labAddress(total.row - 1, material)}` }
           : {}),
-        valueRange: `${labAddress(formulaStart, first)}:${labAddress(total.row - 1, last)}`,
+        valueRange: `${labAddress(formulaStart, first)}:${labAddress(total.row - 1, recordEnd)}`,
         totalRange: `${labAddress(total.row, first)}:${labAddress(total.row, last)}`,
         labelSemantic: 'MATERIAL_CODE',
         ...(def.formulaMaterialCodeColumn !== undefined ? { labelField: { name: '物料编号' } } : {}),
@@ -211,6 +207,7 @@ export function labWorkbookInstance(
       },
     ] : [],
   };
+  execution.listProjections = execution.listProjections.map(projection => withLabRecipeRanges(snapshot, projection));
   const instance = createWorkbookInstance(model, mapping, execution);
   for (const record of instance.records)
     record.id =

@@ -142,6 +142,7 @@ public final class BusinessViews {
         Map.entry("testMethod", "方法"), Map.entry("testCondition", "条件"), Map.entry("group_label", "分组"),
         Map.entry("value", "数值"), Map.entry("rawValue", "原始值"), Map.entry("rawUnit", "原始单位"),
         Map.entry("actualQty", "用量"), Map.entry("massPercent", "质量分数（%）"), Map.entry("feedSequence", "加料顺序"),
+        Map.entry("materialBatchNo", "物料批号"), Map.entry("materialPurity", "物料纯度"), Map.entry("materialWaterContent", "物料含水率"),
         Map.entry("valueStatus", "记录状态"), Map.entry("parseStatus", "解析状态"),
         Map.entry("operator", "数值关系"), Map.entry("direction", "评价方向"), Map.entry("compositionBasis", "配方基准"),
         Map.entry("gradeOrder", "等级顺序"), Map.entry("formulaComplete", "配方是否完整"));

@@ -68,9 +68,13 @@ final class LabStructureAdapter {
         if(!fresh&&!legacy)return;
         for(var binding:mappings)if(binding.path("mappingKind").asText().equals("REPEAT_REGION")&&binding instanceof ObjectNode object) {
             var locator=object.withObject("/locator");var range=WorkbookStructure.range(WorkbookStructure.first(locator,"dataRange","range"));
-            if(range!=null)locator.put("sheetId",sheet.path("id").asText()).put("sheetName",sheet.path("name").asText())
-                .put("dataRange",LabWorkbook.address(range[0]-1,first)+":"+LabWorkbook.address(Math.max(range[2]-1,definition.path("lastRow").asInt()),last))
-                .put("range",LabWorkbook.address(range[0]-1,1)+":"+LabWorkbook.address(Math.max(range[2]-1,definition.path("lastRow").asInt()),last));
+            object.put("recordWidth",stride).put("recordStride",stride);
+            if(range!=null) {
+                var endAddress=LabWorkbook.address(Math.max(range[2]-1,definition.path("lastRow").asInt()),last+stride-1);
+                locator.put("sheetId",sheet.path("id").asText()).put("sheetName",sheet.path("name").asText())
+                    .put("dataRange",LabWorkbook.address(range[0]-1,first)+":"+endAddress)
+                    .put("range",LabWorkbook.address(range[0]-1,1)+":"+endAddress);
+            }
         }
         var originalRecords=new HashMap<Integer,String>();for(var record:instance.path("records"))originalRecords.put(record.path("index").asInt(),record.path("id").asText());
         var records=instance.putArray("records");
@@ -98,7 +102,9 @@ final class LabStructureAdapter {
                 }
             }
             object.put("labelRange",LabWorkbook.address(start,labelColumn)+":"+LabWorkbook.address(end,labelColumn))
-                .put("valueRange",LabWorkbook.address(start,first)+":"+LabWorkbook.address(end,last));
+                .put("valueRange",LabWorkbook.address(start,first)+":"+LabWorkbook.address(end,last+stride-1));
+            if(projection.path("listProjectionId").asText().equals("formula-materials")&&definition.has("formulaTotalRow"))
+                LabWorkbook.bindRecipeDetailColumns(object,definition,first,last);
         }
     }
     private static <T> Iterable<T> iterable(Iterator<T> iterator){return ()->iterator;}
@@ -170,7 +176,7 @@ final class LabStructureAdapter {
             for(int c=definition.path("firstSampleColumn").asInt(2);c<=last;c+=stride) {
                 int quantityOffset=LabWorkbook.materialQuantityOffset(definition);
                 LabWorkbook.cell(sheet,row,c+quantityOffset).withObject("/custom/lab").put("role","MATERIAL_QTY").put("lineId",item.path("id").asText());
-                if(stride==4)for(int offset:new int[]{1-quantityOffset,2,3})LabWorkbook.cell(sheet,row,c+offset).withObject("/custom/lab").put("role","MATERIAL_DETAIL").put("lineId",item.path("id").asText());
+                if(stride>1)for(int offset:LabWorkbook.materialDetailOffsets(definition))LabWorkbook.cell(sheet,row,c+offset).withObject("/custom/lab").put("role","MATERIAL_DETAIL").put("lineId",item.path("id").asText());
             }
         }
         definition.put("lastSampleColumn",last).put("initialLastSampleColumn",Math.min(last,definition.path("initialLastSampleColumn").asInt(7)));

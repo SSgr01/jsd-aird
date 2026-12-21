@@ -2,6 +2,32 @@
 
 ## 已有两套模板的 Linux 环境升级
 
+已切换为五张独立合成模板的组织，使用新版配方物料列（数量、批号、纯度、含水率）升级包。该包同时修订五张合成模板和测试模板，已发布的历史实验继续引用原模板版本。
+
+在 Java 21 环境生成发布包：
+
+```powershell
+.\deployment\unified-experiments\build-upgrade-v2.ps1 -ActiveSynthesis
+```
+
+在目标组织查询六张模板当前发布版本，将结果作为 JSON 对象传给 `expected_versions`。脚本默认试运行并回滚；核对六条结果后加 `-v apply=true` 执行发布。
+
+```sql
+SELECT jsonb_object_agg(template_code, current_published_version_id)
+FROM tpl.template
+WHERE organization_id = '组织UUID'::uuid
+  AND template_code IN ('EXP_TEST_UNIFIED', 'EXP_ACRYLIC_WATER', 'EXP_ACRYLIC_OIL',
+                        'EXP_PU_WATER', 'EXP_PU_OIL', 'EXP_SILANE_HYDROLYSIS');
+```
+
+```sh
+psql -X -v organization_id=ORG_UUID -v actor_id=ACTOR_UUID \
+  -v expected_versions='{"EXP_TEST_UNIFIED":"UUID","EXP_ACRYLIC_WATER":"UUID","EXP_ACRYLIC_OIL":"UUID","EXP_PU_WATER":"UUID","EXP_PU_OIL":"UUID","EXP_SILANE_HYDROLYSIS":"UUID"}' \
+  -f upgrade-active-templates.sql
+```
+
+发布脚本和后端必须使用同一代码版本。下面的原有升级流程适用于仍使用通用合成模板的组织。
+
 部署支持新版工作簿的应用版本并完成该版本要求的 Flyway 迁移。带上本地生成的 `.runtime/unified-lab/upgrade-v2.sql`。这个文件包含两份标准工作簿编译后的快照、映射和 V9 导入契约。正式机使用 `psql` 和现有 PostgreSQL 连接配置。
 
 先核对目标组织的当前版本和发布人。下面的查询列出两套模板的当前发布版本。发布人使用该组织的应用用户 UUID。

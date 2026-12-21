@@ -17,6 +17,47 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DynamicLabRowsTest {
     private final ObjectMapper json=new ObjectMapper();
 
+    @Test void recognizesMaterialHeaderAndCompleteFourColumnSampleGroups() throws Exception {
+        var parser = new XlsxStructureParser(json);
+        var pack = new UnifiedLabTemplateCatalog(json).compile("EXP_PU_OIL", parser.parseInstance(
+                getClass().getResourceAsStream("/templates/unified/material-columns/聚氨酯树脂（油性）.xlsx"))).payload();
+        var snapshot = pack.path("snapshot").deepCopy();
+        var instance = com.jsd.aird.shared.excel.WorkbookStructure.seed(json, snapshot, pack.path("schema"), pack.path("mapping"), "material-groups");
+        var validated = com.jsd.aird.shared.excel.WorkbookStructure.validate(json, snapshot, instance);
+        assertThat(validated.path("records")).hasSize(6);
+        assertThat(validated.path("issues").findValuesAsText("code")).doesNotContain("PARTIAL_RECORD", "UNBOUND_VALUE");
+        var root = (ObjectNode) validated.path("mapping").get(0).path("locator");
+        root.put("dataRange", root.path("dataRange").asText().replace(":AA", ":X"));
+        var restored = com.jsd.aird.shared.excel.WorkbookStructure.validate(json, snapshot, validated);
+        assertThat(restored.path("issues").findValuesAsText("code")).doesNotContain("PARTIAL_RECORD", "UNBOUND_VALUE");
+    }
+
+    @Test void retainsMaterialDetailsAndFormatsPercentagesForEachSample() throws Exception {
+        var parser = new XlsxStructureParser(json);
+        var pack = new UnifiedLabTemplateCatalog(json).compile("EXP_PU_OIL", parser.parseInstance(
+                getClass().getResourceAsStream("/templates/unified/material-columns/聚氨酯树脂（油性）.xlsx"))).payload();
+        var snapshot = pack.path("snapshot").deepCopy();
+        var sheet = LabWorkbook.sheet(snapshot);
+        var def = LabWorkbook.definition(snapshot);
+        int start = def.path("formulaStartRow").asInt(), first = def.path("firstSampleColumn").asInt();
+        int identity = LabWorkbook.findField(sheet, "sample.experimentNo")[0];
+        LabWorkbook.cell(sheet, start, 2).put("v", "树脂");
+        for (int sample = 0; sample < 2; sample++) {
+            int column = first + 4 * sample;
+            LabWorkbook.cell(sheet, identity, column).put("v", "S" + sample);
+            LabWorkbook.cell(sheet, start, column).put("v", 10 + sample);
+            LabWorkbook.cell(sheet, start, column + 1).put("v", "LOT-" + sample);
+            LabWorkbook.cell(sheet, start, column + 2).put("v", 0.981 + sample * 0.001).putObject("s").putObject("n").put("pattern", "0.00%");
+            LabWorkbook.cell(sheet, start, column + 3).put("v", "0.12%");
+        }
+        var model = LabWorkbook.extract(json, snapshot, json.createObjectNode(), "material-details");
+        assertThat(model.path("formulaItems")).hasSize(2);
+        assertThat(model.path("formulaItems").findValuesAsText("materialBatchNo")).containsExactly("LOT-0", "LOT-1");
+        assertThat(model.path("formulaItems").findValuesAsText("materialPurity")).containsExactly("98.10%", "98.20%");
+        assertThat(model.path("formulaItems").findValuesAsText("materialWaterContent")).containsExactly("0.12%", "0.12%");
+        assertThat(LabWorkbook.cell(sheet, start, first + 2).path("v").asDouble()).isEqualTo(0.981);
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {0, 1})
     void validatesOnlyQuantitiesAndTotalsInFourColumnMaterialLayout(int quantityOffset) {

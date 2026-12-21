@@ -48,7 +48,7 @@ import { templateLocalFieldCode } from './field-model';
 import { WorkbookUndoBatch } from './undo-batch';
 import { workbookOperationBlock, isGuardedWorkbookOperation, copyableSheetMetadata } from './workbook-operation-guard';
 import { writesReadOnlyValue } from './read-only-values';
-import { invalidRecipeMutation, isDefaultLabTotalFormula } from '@/features/experiment-workspace/lab-template';
+import { invalidRecipeMutation, isDefaultLabTotalFormula, withLabRecipeStyles } from '@/features/experiment-workspace/lab-template';
 import { sectionMergeExtensions, migratedWorkbookMerges } from './section-merges';
 import { templatePasteStyleHook } from './paste-styles';
 import { fieldNumberFormatEdits, fieldNumberFormat } from './field-number-format';
@@ -336,7 +336,7 @@ export const UniverSheetsEditor = forwardRef<EditorHandle, Props>(function Unive
       ownedApi = univerAPI;
       univerRef.current = univer;
       apiRef.current = univerAPI;
-      const workbook = univerAPI.createWorkbook(workbookWithScrollableFreeze(workbookWithExplicitRowHeights(snapshot), {
+      const workbook = univerAPI.createWorkbook(workbookWithScrollableFreeze(workbookWithExplicitRowHeights(withLabRecipeStyles(snapshot)), {
         width: Math.max(1, width - 47), height: Math.max(1, height - (editableRef.current ? 160 : 84)),
       }));
       const contextMenu = univer.__getInjector().get(IContextMenuService);
@@ -567,9 +567,27 @@ export const UniverSheetsEditor = forwardRef<EditorHandle, Props>(function Unive
             for (const copy of structureCopies(before, structureOperation)) {
               if (!targetSheet) continue;
               const source = targetSheet.getRange(copy.source), target = targetSheet.getRange(copy.target);
-              target.setValues(copyWorkbookCells(source.getCellDatas() as unknown as Array<Array<WorkbookCell | null>>, copy.rowOffset, copy.columnOffset) as Parameters<typeof target.setValues>[0]);
-              if (copy.axis === 'COLUMN') targetSheet.setColumnWidth(copy.targetIndex - 1, targetSheet.getColumnWidth(copy.sourceIndex - 1));
-              else targetSheet.setRowHeight(copy.targetIndex - 1, targetSheet.getRowHeight(copy.sourceIndex - 1));
+              const originals = source.getCellDatas() as unknown as Array<Array<WorkbookCell | null>>;
+              const cells = copyWorkbookCells(originals, copy.rowOffset, copy.columnOffset);
+              if (copy.axis === 'COLUMN') {
+                const sourceRange = parseA1Range(copy.source);
+                for (const projection of before.execution?.listProjections ?? []) {
+                  const parent = before.mapping.find(binding => binding.bindingId === projection.parentBindingId);
+                  if (!sourceRange || parent?.locator.sheetId !== structureOperation.sheetId || !projection.materialColumnRanges) continue;
+                  const items = parseA1Range(projection.labelRange);
+                  const header = items ? items.startRow - sourceRange.startRow - 1 : -1;
+                  if (header < 0 || header >= cells.length) continue;
+                  for (const [column, original] of (originals[header] ?? []).entries()) {
+                    if (original && ['数量', '批号', '纯度', '含水率'].includes(String(original.v))) {
+                      cells[header]![column] = structuredClone(original);
+                    }
+                  }
+                }
+                for (let col = 0; col < copy.size; col++) {
+                  targetSheet.setColumnWidth(copy.targetIndex - 1 + col, targetSheet.getColumnWidth(copy.sourceIndex - 1 + col));
+                }
+              } else targetSheet.setRowHeight(copy.targetIndex - 1, targetSheet.getRowHeight(copy.sourceIndex - 1));
+              target.setValues(cells as Parameters<typeof target.setValues>[0]);
             }
             for (const merge of sectionMerges) {
               if (!targetSheet) continue;
@@ -766,9 +784,16 @@ export const UniverSheetsEditor = forwardRef<EditorHandle, Props>(function Unive
           const sections = (structureBefore?.execution?.listProjections ?? []).filter(projection => projection.itemAxis === (operation.type.endsWith('ROWS') ? 'ROW' : 'COLUMN')
             && structureBefore?.mapping.find(binding => binding.bindingId === projection.parentBindingId || projection.componentId && binding.componentId === projection.componentId)?.locator.sheetId === operation.sheetId)
             .map(projection => ({ range: projection.labelRange, name: projection.displayName ?? '' }));
-          sectionMerges = sectionMergeExtensions(instanceSheets(beforeSnapshot).find(sheet => sheet.id === operation.sheetId), operation, direction === Direction.DOWN || direction === Direction.RIGHT, sections);
           const beforeSheet = instanceSheets(beforeSnapshot).find(sheet => sheet.id === operation.sheetId);
-          expectedMerges = migratedWorkbookMerges(beforeSheet, operation, direction === Direction.DOWN || direction === Direction.RIGHT, sections);
+          const after = direction === Direction.DOWN || direction === Direction.RIGHT;
+          expectedMerges = migratedWorkbookMerges(beforeSheet, operation, after, sections,
+            structureBefore ? structureCopies(structureBefore, operation) : []);
+          const mergedRanges = new Set(expectedMerges.map(merge => formatA1Range({
+            startRow: merge.startRow + 1, endRow: merge.endRow + 1,
+            startColumn: merge.startColumn + 1, endColumn: merge.endColumn + 1,
+          })));
+          sectionMerges = sectionMergeExtensions(beforeSheet, operation, after, sections)
+            .filter(merge => mergedRanges.has(merge.range));
           if (structureBefore) {
             structureGroup = beginStructureBatch();
             mergeCheckpoint(operation.sheetId, beforeSheet?.mergeData ?? [], 'before');

@@ -1,6 +1,6 @@
 import { Alert, App, Button, Empty } from 'antd';
 import { FieldProperties, FieldStructure } from '@/pages/template-workspace/TemplateFieldManager';
-import { projectionLocator, projectionFieldViews, updateProjectionField } from './list-projection';
+import { isProjectionRangeTarget, projectionLocator, projectionFieldViews, updateProjectionField } from './list-projection';
 import { useFieldDefinitionSelection, type FieldPanelView } from './field-definition-selection';
 import { normalizeAddress, validateAddress } from '@/pages/template-workspace/coordinates';
 import { expandAdjacentRepeatRegion } from './custom-field-operations';
@@ -15,6 +15,7 @@ export function InstanceFieldEditor({
   ownerId,
   editable,
   selection,
+  fieldSelectionRequest,
   onChange,
   onFocus,
   onFocusBinding,
@@ -29,6 +30,7 @@ export function InstanceFieldEditor({
   ownerId: string;
   editable: boolean;
   selection?: EditorSelection;
+  fieldSelectionRequest?: { fieldId: string };
   onChange: (next: WorkbookTemplateInstance) => void;
   onFocus: (field: BusinessField) => void;
   onFocusBinding?: (binding: TemplateBinding) => void;
@@ -41,7 +43,7 @@ export function InstanceFieldEditor({
 }) {
   const { modal } = App.useApp();
   const { target, setTarget } = useFieldDefinitionSelection({ model: instance.model, mapping: instance.mapping,
-    projections: instance.execution?.listProjections ?? [], selection, displayBindings, view, onViewChange });
+    projections: instance.execution?.listProjections ?? [], selection, displayBindings, view, onViewChange, fieldSelectionRequest });
   const selectedId = target.fieldId, projectionSelection = target.projection;
   const selectedProjection = instance.execution?.listProjections.find(
     (projection) => projection.listProjectionId === projectionSelection?.id,
@@ -101,7 +103,7 @@ export function InstanceFieldEditor({
       {hiddenFieldIds?.has(selectedProjectionView.field.id) && <Alert type="info" message="本次结果未展示" description="切回填写页可查看完整表格。" />}
       <FieldProperties
         key={selectedProjectionView.field.id}
-        editable={editable && projectionSelection.target !== 'materialNameRange'} format="XLSX" groups={instance.model.groups}
+        editable={editable && isProjectionRangeTarget(projectionSelection.target) && projectionSelection.target !== 'materialNameRange'} format="XLSX" groups={instance.model.groups}
         field={selectedProjectionView.field} binding={selectedProjectionView.binding}
         onUpdateField={(_id, update) => onChange({ ...instance, execution: {
           ...execution,

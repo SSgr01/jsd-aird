@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jsd.aird.shared.json.JsonCanonicalizer;
 import com.jsd.aird.shared.lab.LabValues;
+import com.jsd.aird.shared.lab.LabTestContext;
 import com.jsd.aird.shared.lab.LabWorkbook;
 import com.jsd.aird.shared.excel.WorkbookInstanceParser;
 import java.util.*;
@@ -117,6 +118,55 @@ public final class UnifiedLabTemplateCatalog {
         LabWorkbook.initializeDefaultTotals(prepared);
         return describe(code,prepared,parsed.structureSummary());
     }
+
+    public Package compileContextTest(WorkbookInstanceParser.ParsedWorkbook parsed, JsonNode legacySnapshot) {
+        var snapshot=(ObjectNode)parsed.snapshot().deepCopy();
+        snapshot.put("id",LabWorkbook.id(TEST,"workbook")).put("name",UnifiedLabTemplateCodes.name(TEST));
+        var sheet=(ObjectNode)snapshot.path("sheets").path("sheet-1");
+        if(!LabTestContext.hasLayout(sheet))throw new IllegalArgumentException("测试实验模板缺少素材与条件表头");
+        var definition=(ObjectNode)LabWorkbook.definition(legacySnapshot).deepCopy();
+        definition.put("firstSampleColumn",LabTestContext.FIRST_SAMPLE).put("testContextColumns",true);
+        definition.remove(List.of("sampleColumnStride","materialQuantityOffset"));
+        var fields=definition.withObject("/fields");
+        definition.set("legacyTestFields",fields.deepCopy());
+        sheet.withObject("/custom").set(LabWorkbook.DEFINITION,definition);
+        if("项目编号".equals(LabWorkbook.value(sheet,3,0)))
+            global(fields,sheet,"basic.projectNo",3,1,"项目编号","DYNAMIC_VALUE",false);
+
+        // Bind the common fields from their visible labels, including the merged date and environment headings.
+        for(var field:fields) {
+            if(!"EXPERIMENT".equals(field.path("scope").asText()))continue;
+            String title=field.path("label").asText();
+            for(var row:sheet.path("cellData").properties()) {
+                int r=Integer.parseInt(row.getKey());
+                if(r>5&&!title.equals("实验结论")&&!title.equals("备注"))continue;
+                for(var column:row.getValue().properties()) {
+                    int c=Integer.parseInt(column.getKey());
+                    if(!title.equals(LabWorkbook.value(sheet,r,c)))continue;
+                    int value=c+1;
+                    for(var merge:sheet.path("mergeData"))
+                        if(merge.path("startRow").asInt()==r&&merge.path("startColumn").asInt()==c)
+                            value=merge.path("endColumn").asInt()+1;
+                    LabWorkbook.cell(sheet,r,value).withObject("/custom/lab").put("role","VALUE")
+                            .put("fieldCode",field.path("fieldCode").asText());
+                    break;
+                }
+            }
+        }
+        var merges=sheet.withArray("mergeData");
+        for(int i=merges.size()-1;i>=0;i--) {
+            var merge=merges.get(i);
+            if(merge.path("startColumn").asInt()!=1||merge.path("endColumn").asInt()!=3
+                    ||merge.path("startRow").asInt()!=merge.path("endRow").asInt())continue;
+            int row=merge.path("startRow").asInt();
+            if(Set.of("固化性","板面外观").contains(LabWorkbook.value(sheet,row,1)))merges.remove(i);
+        }
+        var prepared=LabWorkbook.prepare(json,snapshot,snapshot,TEST);
+        LabWorkbook.omitTemplateProjectNumber(json,prepared);
+        LabWorkbook.addTestRecipeBatchColumns(json,prepared);
+        LabWorkbook.initializeDefaultTotals(prepared);
+        return describe(TEST,prepared,parsed.structureSummary());
+    }
     public Package describe(String code,JsonNode source,JsonNode physicalLayout) {
         if(com.jsd.aird.shared.lab.LabWorkbookSheets.multiple(source))return describeSheets(code,source,physicalLayout);
         boolean test=code.equals(TEST);
@@ -141,7 +191,7 @@ public final class UnifiedLabTemplateCatalog {
         int stride=def.path("sampleColumnStride").asInt(1);
         root.put("recordWidth",stride).put("recordStride",stride);
         for(var f:fields)if(f.path("scope").asText().equals("SAMPLE"))sampleLastRow=Math.max(sampleLastRow,f.path("row").asInt());
-        var endAddress = LabWorkbook.address(sampleLastRow, lastColumn);
+        var endAddress = LabWorkbook.address(sampleLastRow, lastColumn + stride - 1);
         root.set("locator",json.createObjectNode().put("sheetId",sheet.path("id").asText()).put("sheetName",sheet.path("name").asText()).put("range",LabWorkbook.address(sampleFirstRow,1)+":"+endAddress).put("dataRange",LabWorkbook.address(sampleFirstRow,first)+":"+endAddress).put("componentId","comparison").put("structureType","COLUMN_TABLE"));
         root.set("termination",json.createObjectNode().put("type","UNTIL_REGION_END"));
         root.set("diagnostic",json.createObjectNode().put("kind","COLUMN_TABLE").put("businessName","实验对照组"));
@@ -169,25 +219,14 @@ public final class UnifiedLabTemplateCatalog {
         int materialCode = def.path("formulaMaterialCodeColumn").asInt(material);
         var projections=config.putArray("listProjections");
         if(def.has("formulaTotalRow") && start<=end) {
-            var projection=projections.addObject().put("listProjectionId","formula-materials").put("domain","FORMULA").put("componentId","comparison").put("parentBindingId","comparison").put("recordAxis","COLUMN").put("itemAxis","ROW").put("labelRange",LabWorkbook.address(start,materialCode)+":"+LabWorkbook.address(end,materialCode)).put("valueRange",LabWorkbook.address(start,first)+":"+LabWorkbook.address(end,lastColumn)).put("labelSemantic","MATERIAL_CODE").put("valueSemantic","ACTUAL_QTY");
+            var projection=projections.addObject().put("listProjectionId","formula-materials").put("domain","FORMULA").put("componentId","comparison").put("parentBindingId","comparison").put("recordAxis","COLUMN").put("itemAxis","ROW").put("labelRange",LabWorkbook.address(start,materialCode)+":"+LabWorkbook.address(end,materialCode)).put("valueRange",LabWorkbook.address(start,first)+":"+LabWorkbook.address(end,lastColumn+stride-1)).put("labelSemantic","MATERIAL_CODE").put("valueSemantic","ACTUAL_QTY");
             projection.put("displayName",test?"实验配方":"配方").put("unit","g");
             projection.putObject("labelField").put("name",def.has("formulaMaterialCodeColumn")?"物料编号":"物料编码");
             if (materialCode != material) {
                 projection.put("materialNameRange", LabWorkbook.address(start, material) + ":" + LabWorkbook.address(end, material));
             }
             projection.putObject("valueField").put("name","用量");
-            if (def.path("sampleColumnStride").asInt(1) == 4) {
-                var ranges = projection.putObject("materialColumnRanges");
-                var order = LabWorkbook.materialQuantityOffset(def) == 0
-                        ? List.of("quantity", "batch", "purity", "water")
-                        : List.of("batch", "quantity", "purity", "water");
-                for (var field : order) {
-                    int offset = ranges.size();
-                    var columns = ranges.putArray(field);
-                    for (int col = first + offset; col <= lastColumn + offset; col += 4)
-                        columns.add(LabWorkbook.address(start, col) + ":" + LabWorkbook.address(end, col));
-                }
-            }
+            LabWorkbook.bindRecipeDetailColumns(projection,def,first,lastColumn);
         }
         var layout=(ObjectNode)physicalLayout.deepCopy();layout.set("initialSnapshot",prepared);
         var canon=new JsonCanonicalizer(json);var contract=new TemplateImportContractCompiler(json,canon).compile(layout,schema,mapping);

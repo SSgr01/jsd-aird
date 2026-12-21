@@ -88,7 +88,7 @@ public class DataWorkbookService {
         }
         var preparedInstance=com.jsd.aird.shared.excel.WorkbookStructure.instance(snapshot);
         timing.checkpoint("prepared-source");
-        var effectiveInstance=draft==null && com.jsd.aird.shared.lab.LabWorkbook.supported(snapshot) && preparedInstance.isObject()
+        var effectiveInstance=(draft!=null || com.jsd.aird.shared.lab.LabWorkbook.supported(snapshot)) && preparedInstance.isObject()
                 ?preparedInstance:com.jsd.aird.shared.excel.WorkbookStructure.seed(objectMapper,snapshot,definition.schema(),definition.mappings(),importJobId.toString());
         if(effectiveInstance.isObject()) {
             var execution=draft==null && com.jsd.aird.shared.lab.LabWorkbook.supported(snapshot)

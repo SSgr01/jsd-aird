@@ -104,6 +104,7 @@ export function DataImportJobPage({
   const [activeTab, setActiveTab] = useState<PanelTab>('data');
   const [selectedFieldKey, setSelectedFieldKey] = useState<string>();
   const [selectedBindingId, setSelectedBindingId] = useState<string>();
+  const [fieldSelectionRequest, setFieldSelectionRequest] = useState<{ fieldId: string }>();
   const [selectedCell, setSelectedCell] = useState<EditorSelection>();
   const [previewFile, setPreviewFile] = useState<FilePreviewDescriptor>();
   const [categoryName, setCategoryName] = useState<string>();
@@ -177,7 +178,7 @@ export function DataImportJobPage({
     setDocumentCorrections({}); setSaving(false); setSavingCell(undefined);
     writeQueue.current = Promise.resolve(); draftWrite.current = undefined;
     setWorkbookLoading(false); setWorkbookError(undefined);
-    setSelectedFieldKey(undefined); setSelectedBindingId(undefined);
+    setSelectedFieldKey(undefined); setSelectedBindingId(undefined); setFieldSelectionRequest(undefined);
   }, [id, workspaceMode]);
   const loadAbort = useRef<AbortController>();
   useEffect(() => () => loadAbort.current?.abort(), [id, workspaceMode]);
@@ -571,6 +572,8 @@ export function DataImportJobPage({
   const editFieldDefinition = (item: FieldDefinitionReviewItem) => {
     const field = instance?.model.fields.find((candidate) => candidate.id === item.fieldId);
     const binding = field && instance?.mapping.find((candidate) => candidate.bindingId === field.bindingId);
+    if (!field) return;
+    setFieldSelectionRequest({ fieldId: field.id });
     setActiveTab('properties');
     setSelectedBindingId(item.bindingId);
     if (binding) editorRef.current?.focusBinding(binding);
@@ -729,7 +732,7 @@ export function DataImportJobPage({
         <Tabs
           className="data-workbench-tabs"
           activeKey={activeTab}
-          onChange={(value) => setActiveTab(value as PanelTab)}
+          onChange={(value) => { setFieldSelectionRequest(undefined); setActiveTab(value as PanelTab); }}
           items={[
             { key: 'data', label: '字段数据' },
             { key: 'structure', label: '字段结构' },
@@ -767,7 +770,7 @@ export function DataImportJobPage({
             renderFieldMeta={(field) => field.valueSource === 'FORMULA' ? <Typography.Text type="secondary">公式结果由系统计算</Typography.Text> : null}
           />
         ) : null}
-        {instance && activeTab !== 'data' ? <InstanceFieldEditor view={activeTab} onViewChange={setActiveTab} getSelection={() => editorRef.current?.getSelection?.()} getSnapshot={() => editorRef.current?.getSnapshot()} instance={instance} ownerId={id} editable={workspaceView === 'edit' && canUpdate && !saving && Boolean(workbook?.editable)} selection={selectedCell}
+        {instance && activeTab !== 'data' ? <InstanceFieldEditor view={activeTab} onViewChange={setActiveTab} getSelection={() => editorRef.current?.getSelection?.()} getSnapshot={() => editorRef.current?.getSnapshot()} instance={instance} ownerId={id} editable={workspaceView === 'edit' && canUpdate && !saving && Boolean(workbook?.editable)} selection={selectedCell} fieldSelectionRequest={fieldSelectionRequest}
             onFocusBinding={binding => editorRef.current?.focusBinding(binding)}
             onChange={next => { setInstance(next); void editorRef.current?.setTemplateInstance?.(next); markStructureDirty(); }}
             onFocus={field => { const b = instance.mapping.find(b => b.bindingId === field.bindingId); if(b) editorRef.current?.focusBinding(b); }}

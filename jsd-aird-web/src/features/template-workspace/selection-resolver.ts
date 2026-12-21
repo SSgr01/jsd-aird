@@ -35,7 +35,7 @@ export function resolveBindingSelection(
       binding.locator.rowHeaderRange,
       binding.locator.columnHeaderRange,
     ]
-      .map(stringValue).filter(Boolean);
+      .flatMap(value => stringValue(value).split(',').map(part => part.trim())).filter(Boolean);
     if (labelRanges.some((range) => cellInRange(selectedCell, range))) {
       matches.push({ binding, hitKind: 'LABEL', area: smallestArea(labelRanges), order });
       return;

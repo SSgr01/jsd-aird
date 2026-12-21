@@ -347,7 +347,7 @@ final class AgentExperimentProjection {
                 var value = header.deepCopy(); value.putArray("values"); return value;
             });
             var cell = json.createObjectNode().put("sample_key", item.path("sampleKey").asText());
-            for (var name : List.of("value", "rawValue", "rawUnit", "valueStatus", "parseStatus", "operator", "direction", "usageStatus", "trainingEligible", "actualQty", "massPercent", "formulaComplete", "gradeOrder"))
+            for (var name : List.of("value", "rawValue", "rawUnit", "valueStatus", "parseStatus", "operator", "direction", "usageStatus", "trainingEligible", "actualQty", "massPercent", "formulaComplete", "gradeOrder", "materialBatchNo", "materialPurity", "materialWaterContent"))
                 if (item.has(name)) cell.set(name, item.get(name));
             var locations = cell.putArray("source_refs");
             for (var ref : item.path("sourceRefs")) {

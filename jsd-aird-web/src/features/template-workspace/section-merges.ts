@@ -1,17 +1,39 @@
 import { formatRange, migrateRange, parseRange } from './structure-migration';
 import type { WorkbookStructureOperation } from './types';
-import type { InstanceSheet, WorkbookCell } from './workbook-instance';
+import type { InstanceSheet, StructureCopy, WorkbookCell } from './workbook-instance';
 
 type ItemSection = { range: string; name: string };
-export function migratedWorkbookMerges(sheet: InstanceSheet | undefined, operation: WorkbookStructureOperation, after: boolean, sections: ItemSection[] = []) {
+export function migratedWorkbookMerges(sheet: InstanceSheet | undefined, operation: WorkbookStructureOperation, after: boolean, sections: ItemSection[] = [], copies: StructureCopy[] = []) {
   const extended = new Map(sectionMergeExtensions(sheet, operation, after, sections).map(item => [item.anchor, item.range]));
-  return (sheet?.mergeData ?? []).flatMap(merge => {
+  const original = sheet?.mergeData ?? [];
+  const recordCopies = operation.type === 'INSERT_COLUMNS'
+    ? copies.filter(copy => copy.size > 1).flatMap(copy => {
+      const bounds = parseRange(copy.source);
+      if (!bounds) return [];
+      const first = copy.sourceIndex - 1 - (copy.sourceIndex >= operation.index! ? operation.count! : 0);
+      return [{ ...copy, bounds, first }];
+    }) : [];
+  const moved = original.flatMap(merge => {
     const anchor = formatRange({ startRow: merge.startRow + 1, endRow: merge.startRow + 1, startColumn: merge.startColumn + 1, endColumn: merge.startColumn + 1 });
-    const range = extended.get(anchor) ?? migrateRange(formatRange({ startRow: merge.startRow + 1, endRow: merge.endRow + 1, startColumn: merge.startColumn + 1, endColumn: merge.endColumn + 1 }), operation).value;
+    const inRecord = recordCopies.some(copy => {
+      const offset = ((merge.startColumn - copy.first) % copy.size + copy.size) % copy.size;
+      return merge.endColumn - merge.startColumn + offset < copy.size
+        && merge.startRow >= copy.bounds.startRow - 1 && merge.endRow < copy.bounds.endRow;
+    });
+    const range = (!inRecord ? extended.get(anchor) : undefined) ?? migrateRange(formatRange({ startRow: merge.startRow + 1, endRow: merge.endRow + 1, startColumn: merge.startColumn + 1, endColumn: merge.endColumn + 1 }), operation).value;
     const parsed = range && parseRange(range);
     return parsed && (parsed.startRow !== parsed.endRow || parsed.startColumn !== parsed.endColumn)
       ? [{ startRow: parsed.startRow - 1, endRow: parsed.endRow - 1, startColumn: parsed.startColumn - 1, endColumn: parsed.endColumn - 1 }] : [];
   });
+  for (const { first, size, bounds, targetIndex } of recordCopies) {
+    const offset = targetIndex - 1 - first;
+    for (const merge of original) {
+      if (merge.startColumn < first || merge.endColumn >= first + size
+          || merge.startRow < bounds.startRow - 1 || merge.endRow >= bounds.endRow) continue;
+      moved.push({ ...merge, startColumn: merge.startColumn + offset, endColumn: merge.endColumn + offset });
+    }
+  }
+  return moved;
 }
 
 /** Keep inserted rows/columns inside the merged section selected by the user.

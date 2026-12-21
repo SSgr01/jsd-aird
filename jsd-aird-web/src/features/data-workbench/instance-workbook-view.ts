@@ -2,6 +2,7 @@ import type { DataFieldValueView, DataWorkbookSnapshot } from '@/services/data/d
 import type { WorkbookTemplateInstance } from '@/features/template-workspace/workbook-instance';
 import { instanceSheets, workbookAddress } from '@/features/template-workspace/workbook-instance';
 import { parseRange } from '@/features/template-workspace/structure-migration';
+import { projectionFieldName } from '@/features/template-workspace/list-projection';
 import { displayValue } from './value-display';
 import { workbookCellValue } from './cell-format';
 
@@ -260,9 +261,28 @@ export function instanceWorkbookView(
         p.itemAxis === 'COLUMN' ? item.index : materialNames.startColumn,
       ));
       const name = p.domain === 'FORMULA'
-        ? (materialName || (p.labelSemantic === 'MATERIAL_NAME' ? label : '')).trim() || '未填写物料名称'
+        ? materialName?.trim() || label.trim() || '未填写物料名称'
         : label || `明细 ${item.index}`;
       for (const record of (recordsByRegion.get(p.parentBindingId ?? '') ?? []))
+      {
+        const stride = bindingById.get(record.regionId)?.recordStride ?? 1;
+        const materialRanges = p.materialColumnRanges;
+        if (p.domain === 'FORMULA' && p.recordAxis === 'COLUMN' && p.itemAxis === 'ROW' && materialRanges?.quantity?.length) {
+          const sample = materialRanges.quantity.findIndex(address => {
+            const range = parseRange(address);
+            return range && range.startColumn >= record.index && range.startColumn < record.index + stride;
+          });
+          for (const target of ['quantity', 'batch', 'purity', 'water'] as const) {
+            const range = parseRange(materialRanges[target]?.[sample] ?? '');
+            if (!range || item.index < range.startRow || item.index > range.endRow) continue;
+            const id = `${p.listProjectionId}:${item.id}:${target}`;
+            const quantity = target === 'quantity';
+            add(id, `${name} · ${projectionFieldName(p, target)}`, id, record.regionId, record.id, item.sheetId,
+              item.index, range.startColumn, quantity ? p.unit ?? '' : target === 'batch' ? '' : '%',
+              quantity || target !== 'batch' ? 'number' : 'string', '配方', 'INPUT');
+          }
+          continue;
+        }
         add(
           `${p.listProjectionId}:${item.id}`,
           name,
@@ -277,6 +297,7 @@ export function instanceWorkbookView(
           p.domain === 'FORMULA' ? '配方' : p.displayName ?? p.listProjectionId,
           'INPUT',
         );
+      }
     }
   }
   const definitionsByRegion = groupBy(result.fieldDefinitions!, field => field.componentId);

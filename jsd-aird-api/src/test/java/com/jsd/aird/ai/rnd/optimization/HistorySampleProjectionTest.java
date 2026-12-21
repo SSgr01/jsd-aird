@@ -12,6 +12,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 class HistorySampleProjectionTest {
     private final ObjectMapper json=new ObjectMapper();
     private final UUID dataset=UUID.randomUUID();
+    @Test void groupsOnlyEquivalentTestContextsAcrossLayouts() throws Exception {
+        var data=project("""
+            {"sourceGroups":[{"sampleKey":"old"},{"sampleKey":"new"}],"testResults":[
+             {"sampleKey":"old","testItem":"20°角光泽（GU）","testStage":"film","value":80,"unit":"GU"},
+             {"sampleKey":"new","testItem":"光泽（GU）","legacyMetricLabel":"20°角光泽（GU）","testStage":"film","testContextColumns":true,"testCondition":"20°","value":82,"unit":"GU"},
+             {"sampleKey":"new","testItem":"光泽（GU）","testStage":"film","testContextColumns":true,"substrate":"PC","testCondition":"20°","value":87,"unit":"GU"},
+             {"sampleKey":"new","testItem":"光泽（GU）","testStage":"film","testContextColumns":true,"substrate":"PET","testCondition":"20°","value":85,"unit":"GU"}]}
+            """);
+        assertThat(data.path("columns")).hasSize(3);
+        var shared=data.path("columns").valueStream().filter(c->c.path("name").asText().startsWith("20°角光泽")).findFirst().orElseThrow();
+        String key=shared.path("code").asText();
+        assertThat(data.path("rows").get(0).path("values").path(key).asInt()).isEqualTo(80);
+        assertThat(data.path("rows").get(1).path("values").path(key).asInt()).isEqualTo(82);
+        assertThat(data.path("columns").findValuesAsText("substrate")).containsExactlyInAnyOrder("PC","PET");
+    }
     @Test void preservesUnitsContainingSpaces() throws Exception {
         var data=project("""
             {"processSteps":[{"operation":"理论羟值","value":42,"unit":"mg KOH/g"}]}

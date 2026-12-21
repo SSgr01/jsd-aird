@@ -152,9 +152,23 @@ public final class HistorySampleProjection {
                         column.put("name",ratioName);
                     } else {
                         var method=text(item,"testMethod");var stage=text(item,"testStage");
-                        var semantic=normal(label)+"|"+normal(unit)+"|"+normal(method)+"|"+normal(stage);
+                        var legacyLabel=text(item,"legacyMetricLabel");
+                        var semantic=normal(legacyLabel.isBlank()?label:legacyLabel)+"|"+normal(unit)+"|"+normal(method)+"|"+normal(stage);
                         var condition=item.path("testCondition");
-                        if(!condition.isMissingNode()&&!condition.isNull()&&!condition.isEmpty()) {
+                        if(item.path("testContextColumns").asBoolean()) {
+                            var substrate=text(item,"substrate");
+                            var setup=condition.asText("");
+                            if(!substrate.isBlank())column.put("substrate",substrate);
+                            if(!setup.isBlank())column.set("testConditions",condition.deepCopy());
+                            if(!legacyLabel.isBlank())column.put("name",legacyLabel);
+                            else if(!substrate.isBlank()||!setup.isBlank()) {
+                                var testContext=json.createArrayNode()
+                                        .add(com.jsd.aird.shared.lab.LabTestContext.normalize(substrate))
+                                        .add(com.jsd.aird.shared.lab.LabTestContext.normalize(setup));
+                                semantic+="|context:"+new com.jsd.aird.shared.json.JsonCanonicalizer(json).hash(testContext);
+                                column.put("name",label+"（"+String.join("，",java.util.stream.Stream.of(substrate,setup).filter(s->!s.isBlank()).toList())+"）");
+                            }
+                        } else if(!condition.isMissingNode()&&!condition.isNull()&&!condition.isEmpty()) {
                             semantic+="|conditions:"+new com.jsd.aird.shared.json.JsonCanonicalizer(json).hash(condition);
                             column.set("testConditions",condition.deepCopy());
                         }

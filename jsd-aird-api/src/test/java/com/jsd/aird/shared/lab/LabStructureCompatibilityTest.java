@@ -11,6 +11,62 @@ import java.io.ByteArrayInputStream;
 import static org.assertj.core.api.Assertions.*;
 
 class LabStructureCompatibilityTest {
+    @Test void importsTestContextColumnsAndOldLayoutsAgainstTheNewTemplate() throws Exception {
+        var json=new ObjectMapper();
+        var parser=new XlsxStructureParser(json);
+        var catalog=new UnifiedLabTemplateCatalog(json);
+        var legacy=catalog.compile(UnifiedLabTemplateCatalog.TEST,parser.parseInstance(
+                getClass().getResourceAsStream("/templates/unified/test.xlsx"))).payload().path("snapshot");
+        var contextSource=parser.parseInstance(getClass().getResourceAsStream("/templates/unified/test-context.xlsx"));
+        var latest=catalog.compileContextTest(contextSource,legacy).payload().path("snapshot");
+        var sheet=LabWorkbook.sheet(latest);
+        var def=LabWorkbook.definition(latest);
+        int first=def.path("firstSampleColumn").asInt(), last=def.path("lastSampleColumn").asInt();
+        assertThat(first).isEqualTo(4);
+        assertThat(last).isEqualTo(14);
+        assertThat(LabWorkbook.findField(sheet,"basic.projectNo")).isNull();
+        assertThat(LabWorkbook.value(sheet,78,2)).isEqualTo("素材");
+        assertThat(LabWorkbook.value(sheet,78,3)).isEqualTo("条件");
+        assertThat(LabWorkbook.value(sheet,78,14)).isEqualTo("样品 6");
+        assertThat(sheet.path("cellData").path("74").path("5").hasNonNull("f")).isFalse();
+        assertThat(sheet.path("mergeData").valueStream()).noneMatch(m->m.path("startColumn").asInt()==1
+                && m.path("endColumn").asInt()==3 && java.util.Set.of(79,80).contains(m.path("startRow").asInt()));
+        int identity=LabWorkbook.findField(sheet,"sample.experimentNo")[0];
+        LabWorkbook.cell(sheet,identity,first).put("v","CTX-1").put("t",1);
+        LabWorkbook.cell(sheet,identity,last).put("v","CTX-6").put("t",1);
+        int gloss=83;
+        assertThat(LabWorkbook.value(sheet,gloss,1)).contains("光泽");
+        LabWorkbook.cell(sheet,gloss,3).put("v","20°").put("t",1);
+        LabWorkbook.cell(sheet,gloss,first).put("v",81).put("t",2);
+        LabWorkbook.cell(sheet,gloss+1,2).put("v","PET").put("t",1);
+        LabWorkbook.cell(sheet,gloss+1,3).put("v","60°").put("t",1);
+        LabWorkbook.cell(sheet,gloss+1,last).put("v",92).put("t",2);
+        int recipe=def.path("formulaStartRow").asInt();
+        LabWorkbook.cell(sheet,recipe,1).put("v","M-01").put("t",1);
+        LabWorkbook.cell(sheet,recipe,last).put("v",12).put("t",2);
+        LabWorkbook.cell(sheet,recipe,last+1).put("v","0012").put("t",1);
+        var bytes=new SnapshotWorkbookExporter(json).exportForImport(latest).content();
+        var raw=parser.parseInstance(new ByteArrayInputStream(bytes)).snapshot();
+        var bound=LabWorkbook.prepare(json,raw,latest,"context");
+        var model=LabWorkbook.extract(json,bound,json.createObjectNode(),"context");
+        assertThat(model.path("sourceGroups").findValuesAsText("sourceIdentity")).containsExactly("CTX-1","CTX-6");
+        var glossValues=model.path("testResults").valueStream().filter(v->v.path("testItem").asText().contains("光泽")
+                && v.path("value").isNumber()).toList();
+        assertThat(glossValues).hasSize(2);
+        assertThat(glossValues.get(0).path("legacyMetricLabel").asText()).contains("20°");
+        assertThat(glossValues.get(1).path("substrate").asText()).isEqualTo("PET");
+        assertThat(glossValues.get(1).path("testCondition").asText()).isEqualTo("60°");
+        assertThat(model.path("templateInstance").path("issues").findValuesAsText("code"))
+                .doesNotContain("FIELD_UNCONFIRMED","UNBOUND_VALUE","DUPLICATE_FIELD");
+        var pack=catalog.describe(UnifiedLabTemplateCatalog.TEST,bound,json.createObjectNode()).payload();
+        var instance=WorkbookStructure.seed(json,bound,pack.path("schema"),pack.path("mapping"),"context");
+        assertThat(WorkbookStructure.validate(json,bound,instance).path("issues").findValuesAsText("code"))
+                .doesNotContain("UNBOUND_VALUE","PARTIAL_RECORD");
+        var rebound=LabWorkbook.prepare(json,legacy,latest,"legacy");
+        assertThat(LabWorkbook.definition(rebound).path("firstSampleColumn").asInt()).isEqualTo(2);
+        assertThat(LabWorkbook.findField(LabWorkbook.sheet(rebound),"optical.gloss20")).isNotNull();
+    }
+
     @Test void publishesTheCurrentTemplateWithoutTheProjectNumberRow() throws Exception {
         var json = new ObjectMapper();
         var parser = new XlsxStructureParser(json);
@@ -23,6 +79,70 @@ class LabStructureCompatibilityTest {
         assertThat(pack.path("mapping").findValuesAsText("fieldCode")).doesNotContain("basic.projectNo");
         assertThat(pack.path("mapping").get(0).at("/locator/range").asText()).startsWith("B6:");
         assertThat(LabWorkbook.findField(sheet, "formula.total")[0]).isEqualTo(63);
+    }
+
+    @Test void importsTheFirstAndLastTestRecipeBatchesFromExcel() throws Exception {
+        var json = new ObjectMapper();
+        var parser = new XlsxStructureParser(json);
+        var catalog = new UnifiedLabTemplateCatalog(json);
+        var source = parser.parseInstance(getClass().getResourceAsStream("/templates/unified/test.xlsx"));
+        var legacySnapshot = catalog.compile(UnifiedLabTemplateCatalog.TEST, source).payload().path("snapshot");
+        var contextSource = parser.parseInstance(getClass().getResourceAsStream("/templates/unified/test-context.xlsx"));
+        var pack = catalog.compileContextTest(contextSource, legacySnapshot).payload();
+        var baseline = pack.path("snapshot");
+        var def = LabWorkbook.definition(baseline);
+        var sheet = LabWorkbook.sheet(baseline.deepCopy());
+        int start = def.path("formulaStartRow").asInt();
+        int first = def.path("firstSampleColumn").asInt();
+        int last = def.path("lastSampleColumn").asInt();
+        int identity = LabWorkbook.findField(sheet, "sample.experimentNo")[0];
+        assertThat(LabWorkbook.value(sheet, start - 1, 1)).isEqualTo("物料编码");
+        assertThat(LabWorkbook.value(sheet, start - 1, first)).isEqualTo("数量");
+        assertThat(LabWorkbook.value(sheet, start - 1, last + 1)).isEqualTo("批号");
+        assertThat(pack.at("/mapping/0/locator/dataRange").asText()).matches("E\\d+:P\\d+");
+        var ranges = pack.at("/schema/x-jsd-experiment-import/listProjections/0/materialColumnRanges");
+        assertThat(ranges.path("quantity")).hasSize(6);
+        assertThat(ranges.path("batch")).hasSize(6);
+
+        var filled = baseline.deepCopy();
+        sheet = LabWorkbook.sheet(filled);
+        LabWorkbook.cell(sheet, identity, first).put("v", "S-01").put("t", 1);
+        LabWorkbook.cell(sheet, identity, last).put("v", "S-06").put("t", 1);
+        LabWorkbook.cell(sheet, start, 1).put("v", "M-01").put("t", 1);
+        LabWorkbook.cell(sheet, start, first).put("v", 12.5).put("t", 2);
+        LabWorkbook.cell(sheet, start, first + 1).put("v", "0007").put("t", 1);
+        LabWorkbook.cell(sheet, start, last).put("v", 18.5).put("t", 2);
+        LabWorkbook.cell(sheet, start, last + 1).put("v", "0012").put("t", 1);
+        LabWorkbook.cell(sheet, start + 1, 1).put("v", "M-02").put("t", 1);
+        LabWorkbook.cell(sheet, start + 1, first).put("v", 2.5).put("t", 2);
+
+        var exporter = new SnapshotWorkbookExporter(json);
+        var xlsx = exporter.exportForImport(filled);
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new ByteArrayInputStream(xlsx.content()))) {
+            var excel = workbook.getSheetAt(0);
+            assertThat(excel.getMergedRegions()).anyMatch(r -> r.getFirstRow() == identity
+                    && r.getFirstColumn() == last && r.getLastColumn() == last + 1);
+            assertThat(excel.getMergedRegions()).anyMatch(r -> r.getFirstRow() == identity
+                    && r.getFirstColumn() == first && r.getLastColumn() == first + 1);
+            assertThat(excel.getRow(identity).getCell(last + 1).getCellStyle().getBorderBottom())
+                    .isEqualTo(excel.getRow(identity).getCell(last).getCellStyle().getBorderBottom())
+                    .isNotEqualTo(org.apache.poi.ss.usermodel.BorderStyle.NONE);
+            assertThat(excel.getRow(start).getCell(last + 1).getCellStyle().getDataFormatString()).isEqualTo("@");
+            assertThat(excel.getRow(start - 1).getCell(last + 1).getCellStyle().getBorderRight())
+                    .isNotEqualTo(org.apache.poi.ss.usermodel.BorderStyle.NONE);
+        }
+        var uploaded = parser.parseInstance(new ByteArrayInputStream(xlsx.content())).snapshot();
+        var prepared = LabWorkbook.prepare(json, uploaded, baseline, "paired-recipe");
+        assertThat(LabWorkbook.definition(prepared).path("formulaStartRow").asInt()).isEqualTo(start);
+        var actual = LabWorkbook.extract(json, prepared, json.createObjectNode(), "paired-recipe");
+        assertThat(actual.path("sourceGroups").findValuesAsText("sourceIdentity")).containsExactly("S-01", "S-06");
+        assertThat(actual.path("sourceGroups").get(0).path("filledAmountSubtotal").asDouble()).isEqualTo(15);
+        assertThat(actual.path("sourceGroups").get(1).path("filledAmountSubtotal").asDouble()).isEqualTo(18.5);
+        assertThat(actual.path("formulaItems").findValuesAsText("materialBatchNo")).contains("0007", "0012", "");
+        assertThat(actual.path("issues").findValuesAsText("code")).doesNotContain("UNBOUND_VALUE");
+
+        var legacy = LabWorkbook.prepare(json, source.snapshot(), baseline, "legacy-recipe");
+        assertThat(LabWorkbook.definition(legacy).path("sampleColumnStride").asInt(1)).isEqualTo(1);
     }
 
     @Test void importsAReportWithOnlySampleNumbersAndTestResults() throws Exception {

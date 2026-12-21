@@ -12,8 +12,9 @@ export function useFieldDefinitionSelection(options: {
   selection?: EditorSelection; displayBindings?: TemplateBinding[];
   view: string; onViewChange: (view: 'properties') => void;
   selectedFieldId?: string;
+  fieldSelectionRequest?: { fieldId: string };
 }) {
-  const [target, setTarget] = useState<FieldDefinitionTarget>({ fieldId: options.selectedFieldId });
+  const [target, setTarget] = useState<FieldDefinitionTarget>({ fieldId: options.fieldSelectionRequest?.fieldId ?? options.selectedFieldId });
   const latest = useRef(options); latest.current = options;
   useEffect(() => {
     if (options.selectedFieldId) setTarget({ fieldId: options.selectedFieldId });
@@ -31,5 +32,11 @@ export function useFieldDefinitionSelection(options: {
     else return;
     if (current.view !== 'data' && current.view !== 'recognition') current.onViewChange('properties');
   }, [selectionKey]);
+  // Review buttons identify the field directly. A programmatic Excel focus
+  // may leave the previous coordinate selected or emit no selection event.
+  useEffect(() => {
+    const request = options.fieldSelectionRequest;
+    if (request) setTarget({ fieldId: request.fieldId });
+  }, [options.fieldSelectionRequest]);
   return { target, setTarget };
 }

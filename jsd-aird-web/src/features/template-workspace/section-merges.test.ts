@@ -33,4 +33,20 @@ describe('merged section insertion', () => {
     expect(sectionMergeExtensions(sheet, insert(55), false)[0]?.range).toBe('A51:A62');
     expect(sectionMergeExtensions(sheet, insert(70), false)).toEqual([]);
   });
+  it('copies sample merges into complete inserted column groups without absorbing the new group', () => {
+    const configured: InstanceSheet = { id: 's', name: '表', mergeData: [
+      { startRow: 6, endRow: 6, startColumn: 3, endColumn: 10 },
+      { startRow: 7, endRow: 7, startColumn: 3, endColumn: 6 },
+      { startRow: 7, endRow: 7, startColumn: 7, endColumn: 10 },
+    ] };
+    const operation: WorkbookStructureOperation = { ...insert(8), type: 'INSERT_COLUMNS', count: 4 };
+    const copies = [{ source: 'D7:G22', target: 'H7:K22', rowOffset: 0, columnOffset: 4,
+      axis: 'COLUMN' as const, sourceIndex: 4, targetIndex: 8, size: 4 }];
+    expect(migratedWorkbookMerges(configured, operation, true, [], copies)).toEqual([
+      { startRow: 6, endRow: 6, startColumn: 3, endColumn: 14 },
+      { startRow: 7, endRow: 7, startColumn: 3, endColumn: 6 },
+      { startRow: 7, endRow: 7, startColumn: 11, endColumn: 14 },
+      { startRow: 7, endRow: 7, startColumn: 7, endColumn: 10 },
+    ]);
+  });
 });

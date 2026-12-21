@@ -13,17 +13,28 @@ class CompileUnifiedLabTemplates {
         var parser = new XlsxStructureParser(json);
         var canonical = new JsonCanonicalizer(json);
         var output = json.createArrayNode();
+        boolean activeMaterials = "--active-materials".equals(args[0]);
         boolean specialized = "--specialized".equals(args[0]) || "--specialized-materials".equals(args[0]);
         boolean materialColumns = "--specialized-materials".equals(args[0]) || "--small-molecule-materials".equals(args[0]);
         boolean molecule = "--small-molecule".equals(args[0]) || "--small-molecule-materials".equals(args[0]);
-        var codes = molecule ? java.util.List.of(com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SMALL_MOLECULE)
+        var codes = activeMaterials ? java.util.stream.Stream.concat(java.util.stream.Stream.of(UnifiedLabTemplateCatalog.TEST),
+                    com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.INITIAL_CODES.stream().sorted()).toList()
+                : molecule ? java.util.List.of(com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.SMALL_MOLECULE)
                 : specialized ? com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.INITIAL_CODES.stream().sorted().toList()
                 : java.util.List.of(UnifiedLabTemplateCatalog.SYNTHESIS, UnifiedLabTemplateCatalog.TEST);
         for (var code : codes) {
-            var path = materialColumns ? Path.of(args[1], com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.name(code)+".xlsx")
+            var path = activeMaterials ? (code.equals(UnifiedLabTemplateCatalog.TEST) ? Path.of(args[1], "test.xlsx")
+                    : Path.of(args[1], "material-columns", com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.name(code)+".xlsx"))
+                    : materialColumns ? Path.of(args[1], com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.name(code)+".xlsx")
                     : specialized || molecule ? Path.of(args[1],code+".xlsx") : Path.of(args[codes.indexOf(code)]);
             try (var stream = Files.newInputStream(path)) {
-                var pack = catalog.compile(code, parser.parseInstance(stream));
+                var parsed = parser.parseInstance(stream);
+                var pack = catalog.compile(code, parsed);
+                if (code.equals(UnifiedLabTemplateCatalog.TEST) && args.length > 3) {
+                    try (var context = Files.newInputStream(Path.of(args[3]))) {
+                        pack = catalog.compileContextTest(parser.parseInstance(context), pack.payload().path("snapshot"));
+                    }
+                }
                 var payload = pack.payload();
                 if (payload.path("versionNo").asInt() != 2) {
                     throw new IllegalArgumentException("Expected the revised blank templates");

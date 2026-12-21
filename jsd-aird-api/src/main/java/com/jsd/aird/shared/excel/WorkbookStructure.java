@@ -195,6 +195,7 @@ public final class WorkbookStructure {
         }
         var out = (ObjectNode) source.deepCopy();
         if (!out.path("model").path("fields").isArray() || !out.path("mapping").isArray()) throw invalid("实例字段与绑定定义无效");
+        normalizeMaterialColumnRegions(snapshot, out);
         var sheetIds = new HashSet<String>();
         for (var sheet : snapshot.path("sheets")) sheetIds.add(sheet.path("id").asText());
         var ids = new HashSet<String>(); var codes = new HashSet<String>();
@@ -244,19 +245,68 @@ public final class WorkbookStructure {
         var unbound=new HashSet<String>();
         for(var old:source.path("issues"))if(old.path("code").asText().equals("UNBOUND_VALUE")) {
             var r=range(old.path("address").asText());if(r==null)continue;
-            for(var sheet:snapshot.path("sheets"))if(sheet.path("id").equals(old.path("sheetId"))&&!cellValue(sheet,r[0],r[1]).asText("").isBlank()&&!covered(out,sheet.path("id").asText(),r[0],r[1])&&!isGroupHeading(out,sheet,r[0],r[1])){issues.add(old.deepCopy());unbound.add(sheet.path("id").asText()+":"+old.path("address").asText());}
+            for(var sheet:snapshot.path("sheets"))if(sheet.path("id").equals(old.path("sheetId"))&&!cellValue(sheet,r[0],r[1]).asText("").isBlank()&&!covered(out,sheet.path("id").asText(),r[0],r[1])&&!isGroupHeading(out,sheet,r[0],r[1])&&!com.jsd.aird.shared.lab.LabWorkbook.isStaticHeader(sheet,r[0]-1,r[1]-1)){issues.add(old.deepCopy());unbound.add(sheet.path("id").asText()+":"+old.path("address").asText());}
         }
         for(var sheet:snapshot.path("sheets")) {
             var iterator=sheet.path("cellData").fields();
             while(iterator.hasNext()){var row=iterator.next();int r=Integer.parseInt(row.getKey())+1;var columns=row.getValue().fields();
                 while(columns.hasNext()){var cell=columns.next();int c=Integer.parseInt(cell.getKey())+1;if(!cell.getValue().hasNonNull("f")&&cell.getValue().path("v").asText("").isBlank())continue;
                     boolean data=false;for(var b:out.path("mapping"))if(b.path("mappingKind").asText().equals("REPEAT_REGION")&&b.path("locator").path("sheetId").equals(sheet.path("id"))&&contains(range(first(b.path("locator"),"dataRange","address","range")),r,c)){data=true;break;}
-                    if(!data||covered(out,sheet.path("id").asText(),r,c)||isGroupHeading(out,sheet,r,c))continue;
+                    if(!data||covered(out,sheet.path("id").asText(),r,c)||isGroupHeading(out,sheet,r,c)
+                            ||com.jsd.aird.shared.lab.LabWorkbook.isStaticHeader(sheet,r-1,c-1))continue;
                     var address=address(r,c);if(unbound.add(sheet.path("id").asText()+":"+address))issues.addObject().put("code","UNBOUND_VALUE").put("sheetId",sheet.path("id").asText()).put("address",address).put("message","此处有内容但没有对应字段，请核对填写位置");
                 }
             }
         }
         out.set("issues",issues); attach(snapshot,out); return out;
+    }
+    private static void normalizeMaterialColumnRegions(JsonNode snapshot, ObjectNode instance) {
+        for (var sheet : snapshot.path("sheets")) {
+            var definition = sheet.path("custom").path("labTemplate");
+            if (definition.path("sampleColumnStride").asInt(1) != 4 || !definition.has("formulaStartRow")) continue;
+            int first = definition.path("firstSampleColumn").asInt() + 1;
+            int last = definition.path("lastSampleColumn").asInt() + 1;
+            int headerRow = definition.path("formulaStartRow").asInt();
+            String sheetId = sheet.path("id").asText();
+            for (var binding : instance.path("mapping")) {
+                if (!(binding instanceof ObjectNode object) || !binding.path("bindingId").asText().equals("comparison")
+                        || !binding.path("locator").path("sheetId").asText().equals(sheetId)) continue;
+                var locator = object.withObject("/locator");
+                var bounds = range(first(locator, "dataRange", "range"));
+                // Older templates ended the region at the last sample's first column.
+                if (bounds != null && bounds[1] == first && bounds[3] == last
+                        && binding.path("recordWidth").asInt(1) == 4) {
+                    for (var key : List.of("dataRange", "range")) {
+                        var existing = range(locator.path(key).asText());
+                        if (existing != null && existing[3] == last)
+                            locator.put(key, address(existing[0], existing[1]) + ":" + address(existing[2], last + 3));
+                    }
+                    for (var field : instance.path("model").path("fields"))
+                        if (field instanceof ObjectNode f && field.path("bindingId").equals(binding.path("bindingId")))
+                            f.set("locator", locator.deepCopy());
+                }
+            }
+            for (var projection : instance.path("execution").path("listProjections")) {
+                if (!(projection instanceof ObjectNode p) || !p.path("listProjectionId").asText().equals("formula-materials")
+                        || !projectionSheet(instance, p).equals(sheetId)) continue;
+                var bounds = range(p.path("valueRange").asText());
+                if (bounds != null && bounds[1] == first && bounds[3] == last)
+                    p.put("valueRange", address(bounds[0], first) + ":" + address(bounds[2], last + 3));
+            }
+            var staticRegions = instance.withObject("/model").withArray("/staticRegions");
+            String headerId = "lab-material-header:" + sheetId;
+            for (int i = staticRegions.size() - 1; i >= 0; i--)
+                if (staticRegions.get(i).path("id").asText().equals(headerId)) staticRegions.remove(i);
+            int offset = com.jsd.aird.shared.lab.LabWorkbook.materialQuantityOffset(definition);
+            var labels = offset == 0 ? List.of("数量", "批号", "纯度", "含水率") : List.of("批号", "数量", "纯度", "含水率");
+            boolean standard = headerRow > 0 && last >= first;
+            for (int column = first; standard && column <= last; column += 4)
+                for (int index = 0; index < 4; index++)
+                    standard &= cellValue(sheet, headerRow, column + index).asText().strip().equals(labels.get(index));
+            if (standard) staticRegions.addObject().put("id", headerId).put("sheetId", sheetId)
+                    .put("sheetName", sheet.path("name").asText()).put("address", address(headerRow, first) + ":" + address(headerRow, last + 3))
+                    .put("regionType", "STATIC_REFERENCE").put("displayName", "配方物料表头").put("source", "TEMPLATE_BASELINE");
+        }
     }
     private static boolean isGroupHeading(JsonNode instance,JsonNode sheet,int row,int col) {
         var value=cellValue(sheet,row,col).asText("").replaceAll("\\s","");
@@ -281,7 +331,11 @@ public final class WorkbookStructure {
             int stride=Math.max(size,parent.path("recordStride").asInt(1));
             if(rows ? col==value[1]&&(row-value[0])%stride==0 : row==value[0]&&(col-value[1])%stride==0)return true;
         }
-        for(var p:instance.path("execution").path("listProjections"))if(projectionSheet(instance,p).equals(sid))for(var key:List.of("labelRange","materialNameRange","valueRange","unitRange"))if(contains(range(p.path(key).asText()),row,col))return true;
+        for(var p:instance.path("execution").path("listProjections"))if(projectionSheet(instance,p).equals(sid)) {
+            for(var key:List.of("labelRange","materialNameRange","valueRange","unitRange"))if(contains(range(p.path(key).asText()),row,col))return true;
+            for(var columns:p.path("materialColumnRanges"))for(var column:columns)
+                if(contains(range(column.asText()),row,col))return true;
+        }
         for(var region:instance.path("model").path("staticRegions"))if(region.path("sheetId").asText().equals(sid)&&contains(range(region.path("address").asText()),row,col))return true;
         return false;
     }

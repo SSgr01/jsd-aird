@@ -20,6 +20,24 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 class AgentExperimentServiceTest {
+    @Test void exposesSampleSpecificMaterialDetailsToAi() {
+        var model = json.createObjectNode();
+        var samples = model.putArray("sampleGroups");
+        samples.addObject().put("sampleKey", "A").put("sourceIdentity", "样品A");
+        samples.addObject().put("sampleKey", "B").put("sourceIdentity", "样品B");
+        var items = model.putArray("formulaItems");
+        items.addObject().put("sampleKey", "A").put("materialCode", "M1").put("materialName", "树脂").put("actualQty", 10)
+                .put("materialBatchNo", "LOT-A").put("materialPurity", "98.10%").put("materialWaterContent", "0.12%");
+        items.addObject().put("sampleKey", "B").put("materialCode", "M1").put("materialName", "树脂").put("actualQty", 20)
+                .put("materialBatchNo", "LOT-B").put("materialPurity", "99.20%").put("materialWaterContent", "0.03%");
+        var projection = new AgentExperimentProjection(json);
+        var page = projection.page(experiment, version(model), json.createObjectNode().put("section", "formulaItems"));
+        assertThat(page.at("/records/0/values/0/materialBatchNo").asText()).isEqualTo("LOT-A");
+        assertThat(page.at("/records/0/values/1/materialPurity").asText()).isEqualTo("99.20%");
+        assertThat(page.at("/records/0/values/1/materialWaterContent").asText()).isEqualTo("0.03%");
+        assertThat(projection.modelText(page)).contains("物料批号", "物料纯度", "物料含水率", "LOT-A", "LOT-B", "98.10%", "0.03%");
+    }
+
     @Test void authorizesHistoricalExperimentVersionWithoutBuildingItsOverview() {
         var org = ActorContext.required().organizationId();
         var detail = mock(ExperimentRepository.Registration.class);

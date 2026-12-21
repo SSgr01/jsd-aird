@@ -23,7 +23,9 @@ export function projectionFieldRanges(projection: ExperimentListProjection, targ
 
 export function projectionFieldTargets(projection: ExperimentListProjection): ProjectionFieldTarget[] {
   const targets: ProjectionFieldTarget[] = projection.materialNameRange ? ['labelRange', 'materialNameRange'] : ['labelRange'];
-  return projection.materialColumnRanges ? [...targets, 'quantity', 'batch', 'purity', 'water'] : [...targets, 'valueRange'];
+  const materialTargets = (['quantity', 'batch', 'purity', 'water'] as const)
+    .filter(target => projection.materialColumnRanges?.[target]?.length);
+  return materialTargets.length ? [...targets, ...materialTargets] : [...targets, 'valueRange'];
 }
 
 function projectionFieldDetails(projection: ExperimentListProjection, target: ProjectionFieldTarget) {
@@ -74,6 +76,7 @@ export function projectionFieldViews(projections: ExperimentListProjection[], mo
     const ranges = projectionFieldRanges(projection, target);
     const range = ranges[0];
     const quantity = target === 'valueRange' || target === 'quantity';
+    const percentage = target === 'purity' || target === 'water';
     const { semantic, description } = projectionFieldDetails(projection, target);
     const locator = {
       sheetId: parent?.sheetId, sheetName: parent?.sheetName,
@@ -85,8 +88,8 @@ export function projectionFieldViews(projections: ExperimentListProjection[], mo
       id, bindingId: id, fieldCode: `${projection.domain}.${semantic}`,
       name: projectionFieldName(projection, target), groupId: projectionGroup(projection, model)?.id ?? '',
       kind: 'SCALAR', fieldType: 'TABLE_COLUMN', mappingKind: 'REPEAT_FIELD',
-      valueType: quantity ? 'number' : 'string', required: false,
-      unit: quantity ? projectionUnit(projection, model) : undefined,
+      valueType: quantity || percentage ? 'number' : 'string', required: false,
+      unit: quantity ? projectionUnit(projection, model) : percentage ? '%' : undefined,
       description,
       reviewStatus: range ? 'CONFIRMED' : 'NEEDS_CONFIRMATION', labelStatus: 'NOT_APPLICABLE',
       editability: 'EDITABLE', valueSource: 'USER_INPUT', locator,

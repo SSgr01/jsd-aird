@@ -3,7 +3,7 @@ import { instanceWorkbookView } from './instance-workbook-view';
 import { workbookCellInput, workbookCellValue } from './cell-format';
 import { createWorkbookInstance } from '@/features/template-workspace/workbook-instance';
 import { prepareImportWorkbook } from './import-workbook-preparation';
-import type { BusinessField, FieldModel, TemplateBinding } from '@/features/template-workspace/types';
+import type { BusinessField, ExperimentImportConfiguration, FieldModel, TemplateBinding } from '@/features/template-workspace/types';
 
 function shown(type: string, raw: unknown, pattern = 'General') {
   const field: BusinessField = { id: 'f', bindingId: 'f', fieldCode: 'LOCAL.f', name: '验收字段', groupId: 'g', kind: 'SCALAR', valueType: type, required: false, reviewStatus: 'CONFIRMED' };
@@ -12,6 +12,18 @@ function shown(type: string, raw: unknown, pattern = 'General') {
   return instanceWorkbookView({ styles: { style: { n: { pattern } } }, sheets: { s: { id: 's', name: '表', cellData: { 1: { 1: { v: raw, s: 'style' } } } } } }, createWorkbookInstance(model, [binding]), true).fields[0]!.effectiveValue;
 }
 describe('workbench field format matrix', () => {
+  it.each([false, true])('uses the material identifier when the recipe has no populated separate name column (%s)', (separateNames) => {
+    const model: FieldModel = { modelVersion: 4, groups: [{ id: 'formula', name: '配方', order: 0 }], fields: [], blocks: [], semanticAnnotations: [] };
+    const mapping: TemplateBinding[] = [{ bindingId: 'comparison', componentId: 'comparison', dataPath: '/samples', role: 'REPEAT_REGION', mappingKind: 'REPEAT_REGION', repeatAxis: 'COLUMN', locatorType: 'TABLE_REGION', syncDirection: 'TWO_WAY', primaryBinding: true, bindingStatus: 'VALID', locator: { sheetId: 's', dataRange: 'D8:D10' } }];
+    const execution: ExperimentImportConfiguration = { templateUsage: 'EXPERIMENT_DATA', identities: [], listProjections: [{ listProjectionId: 'materials', domain: 'FORMULA', componentId: 'comparison', parentBindingId: 'comparison', itemAxis: 'ROW', recordAxis: 'COLUMN', labelRange: 'B8:B10', valueRange: 'D8:D10', labelSemantic: 'MATERIAL_CODE', valueSemantic: 'ACTUAL_QTY', ...(separateNames ? { materialNameRange: 'C8:C10' } : {}) }] };
+    const snapshot = { sheets: { s: { id: 's', name: '实验', cellData: {
+      7: { 1: { v: 'JS-137' }, 2: { v: '树脂' }, 3: { v: 2 } },
+      8: { 1: { v: 1173 }, 2: { v: '   ' }, 3: { v: 0.3 } },
+      9: { 3: { v: 8 } },
+    } } } };
+    const result = instanceWorkbookView(snapshot, createWorkbookInstance(model, mapping, execution), true);
+    expect(result.fields.map(f => f.fieldName)).toEqual([separateNames ? '树脂' : 'JS-137', '1173', '未填写物料名称']);
+  });
   it('prepares snapshot fields without staged copies and keeps other sheets and formulas intact', () => {
     const model: FieldModel = { modelVersion: 4, groups: [{ id: 'g', name: '检测', order: 0 }],
       fields: [{ id: 'f', bindingId: 'f', fieldCode: 'LOCAL.f', name: '比例', groupId: 'g', kind: 'SCALAR', valueType: 'number', required: false, reviewStatus: 'CONFIRMED' }],

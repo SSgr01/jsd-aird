@@ -35,7 +35,7 @@ export interface ExperimentListProjection {
   itemAxis: 'ROW' | 'COLUMN';
   labelRange: string;
   materialNameRange?: string;
-  materialColumnRanges?: Record<'batch' | 'quantity' | 'purity' | 'water', string[]>;
+  materialColumnRanges?: Partial<Record<'batch' | 'quantity' | 'purity' | 'water', string[]>>;
   valueRange: string;
   unitRange?: string;
   totalRange?: string;

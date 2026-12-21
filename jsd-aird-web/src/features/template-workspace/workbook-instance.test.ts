@@ -135,6 +135,41 @@ describe('reusable workbook structure', () => {
     expect(next.mapping[1]?.locator.address).toBe('C12:H12');
     expect(structureCopies(source, op('INSERT_ROWS', 7, 2))).toHaveLength(2);
   });
+  it('moves every recipe detail range through row edits and complete sample group edits', () => {
+    const mapping = bindings('COLUMN');
+    Object.assign(mapping[0]!, { recordWidth: 4, recordStride: 4, locator: { sheetId: 's', dataRange: 'D3:K20' } });
+    const source = createWorkbookInstance(model, mapping, {
+      templateUsage: 'EXPERIMENT_DATA',
+      identities: [],
+      listProjections: [{
+        listProjectionId: 'formula-materials', componentId: 'table', parentBindingId: 'table', domain: 'FORMULA',
+        recordAxis: 'COLUMN', itemAxis: 'ROW', labelRange: 'B4:B6', materialNameRange: 'C4:C6', valueRange: 'D4:K6',
+        labelSemantic: 'MATERIAL_CODE', valueSemantic: 'ACTUAL_QTY',
+        materialColumnRanges: {
+          quantity: ['D4:D6', 'H4:H6'], batch: ['E4:E6', 'I4:I6'],
+          purity: ['F4:F6', 'J4:J6'], water: ['G4:G6', 'K4:K6'],
+        },
+      }],
+    });
+    const detail = (instance: typeof source) => instance.execution?.listProjections[0]?.materialColumnRanges;
+    expect(detail(migrateWorkbookInstance(source, op('INSERT_ROWS', 4)))?.batch).toEqual(['E4:E7', 'I4:I7']);
+    const rows = migrateWorkbookInstance(migrateWorkbookInstance(source, op('INSERT_ROWS', 5)), op('INSERT_ROWS', 8));
+    const columns = migrateWorkbookInstance(rows, op('INSERT_COLUMNS', 8, 4));
+    expect(detail(columns)).toEqual({
+      quantity: ['D4:D8', 'H4:H8', 'L4:L8'], batch: ['E4:E8', 'I4:I8', 'M4:M8'],
+      purity: ['F4:F8', 'J4:J8', 'N4:N8'], water: ['G4:G8', 'K4:K8', 'O4:O8'],
+    });
+    const appended = migrateWorkbookInstance(columns, op('INSERT_COLUMNS', 16, 4));
+    expect(detail(appended)?.water).toEqual(['G4:G8', 'K4:K8', 'O4:O8', 'S4:S8']);
+    const snapshot = { sheetOrder: ['s'], sheets: { s: { id: 's' } } };
+    writeWorkbookInstance(snapshot, appended);
+    const reloaded = readWorkbookInstance(snapshot);
+    expect(detail(reloaded!)).toEqual(detail(appended));
+    expect(detail(migrateWorkbookInstance(appended, op('DELETE_COLUMNS', 8, 4)))?.water).toEqual(['G4:G8', 'K4:K8', 'O4:O8']);
+    const partial = migrateWorkbookInstance(source, op('INSERT_COLUMNS', 5));
+    expect(partial.issues.map(issue => issue.code)).toContain('PARTIAL_RECORD');
+    expect(detail(partial)?.batch).toEqual(['F4:F6', 'J4:J6']);
+  });
   it('removes deleted identities and moves other bindings', () => {
     const source = createWorkbookInstance(model, bindings('COLUMN'));
     const deleted = source.records[1]!.id;

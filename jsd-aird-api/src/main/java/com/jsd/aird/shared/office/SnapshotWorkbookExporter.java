@@ -9,6 +9,8 @@ import java.util.Map;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jsd.aird.shared.lab.LabWorkbook;
 import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.FillPatternType;
@@ -88,7 +90,7 @@ public final class SnapshotWorkbookExporter {
                     var name = safeSheetName(source.path("name").asText("Sheet"));
                     var sheet = workbook.createSheet(name);
                     names.put(sheetId, name);
-                    copyCells(workbook, snapshot.path("styles"), styles, source, sheet);
+                    copyCells(workbook, snapshot.path("styles"), styles, source, sheet, conversionVersion == null);
                     copyGeometry(source, sheet);
                     var lab=source.path("custom").path(com.jsd.aird.shared.lab.LabWorkbook.DEFINITION);
                     if(lab.has("formulaTotalRow") && lab.path("formulaEndRow").asInt()>=lab.path("formulaStartRow").asInt()) {
@@ -96,12 +98,12 @@ public final class SnapshotWorkbookExporter {
                         int stride=lab.path("sampleColumnStride").asInt(1);
                         int last=lab.path("lastSampleColumn").asInt();
                         int offset=com.jsd.aird.shared.lab.LabWorkbook.materialQuantityOffset(lab);
-                        int step=stride==4?4:last-col+1;
+                        int step=stride>1?stride:last-col+1;
                         for(int sample=col;sample<=last;sample+=step) {
                             int quantity=sample+offset;
-                            addRecipeValidation(sheet,row,lab.path("formulaEndRow").asInt(),quantity,stride==4?quantity:last);
+                            addRecipeValidation(sheet,row,lab.path("formulaEndRow").asInt(),quantity,stride>1?quantity:last);
                             int total=lab.path("formulaTotalRow").asInt();
-                            addRecipeValidation(sheet,total,total,sample,stride==4?sample:last);
+                            addRecipeValidation(sheet,total,total,sample,stride>1?sample:last);
                         }
                     }
                 }
@@ -418,7 +420,8 @@ public final class SnapshotWorkbookExporter {
     }
 
     private void copyCells(XSSFWorkbook workbook, JsonNode workbookStyles, Map<String, XSSFCellStyle> styles,
-                           JsonNode source, XSSFSheet target) {
+                           JsonNode source, XSSFSheet target, boolean formatRecipe) {
+        var definition = source.path("custom").path(LabWorkbook.DEFINITION);
         var rows = source.path("cellData").fields();
         while (rows.hasNext()) {
             var rowEntry = rows.next();
@@ -466,13 +469,47 @@ public final class SnapshotWorkbookExporter {
                     if (text.isEmpty()) cell.setBlank();
                     else cell.setCellValue(text.replace("\r\n", "\n").replace('\r', '\n'));
                 }
-                var styleNode = sourceCell.path("s").isTextual()
-                        ? workbookStyles.path(sourceCell.path("s").asText()) : sourceCell.path("s");
+                var sourceStyle = resolveStyle(sourceCell, workbookStyles);
+                var styleNode = formatRecipe && definition.has("formulaTotalRow")
+                        ? recipeCellStyle(definition, rowEntry.getValue(), workbookStyles, row.getRowNum(),
+                                cell.getColumnIndex(), cell.getCellType() == CellType.BLANK, sourceStyle)
+                        : sourceStyle;
                 if (styleNode.isObject() && !styleNode.isEmpty()) {
                     cell.setCellStyle(styles.computeIfAbsent(styleNode.toString(), ignored -> createStyle(workbook, styleNode)));
                 }
             }
         }
+    }
+
+    private JsonNode recipeCellStyle(JsonNode definition, JsonNode rowCells, JsonNode workbookStyles,
+                                     int row, int column, boolean blank, JsonNode style) {
+        int totalRow = definition.path("formulaTotalRow").asInt();
+        if (row < definition.path("formulaStartRow").asInt() || row > totalRow) return style;
+        int first = definition.path("firstSampleColumn").asInt();
+        int stride = definition.path("sampleColumnStride").asInt(1);
+        if (column < first || column >= definition.path("lastSampleColumn").asInt() + stride) return style;
+        int offset = (column - first) % stride;
+        if (row == totalRow && offset != 0) return style;
+        int quantityOffset = row == totalRow ? 0 : LabWorkbook.materialQuantityOffset(definition);
+        String pattern = style.at("/n/pattern").asText();
+        boolean legacyDecimal = pattern.matches("0\\.#+");
+        boolean batch = row != totalRow && stride > 1 && offset == 1 - quantityOffset;
+        boolean percentage = row != totalRow && stride == 4 && offset >= 2;
+        String corrected = batch ? "@" : legacyDecimal && offset == quantityOffset ? "General"
+                : percentage && legacyDecimal && blank ? "0.00%" : pattern;
+        var border = percentage && style.path("bd").isEmpty()
+                ? resolveStyle(rowCells.path(Integer.toString(column - offset + quantityOffset)), workbookStyles).path("bd")
+                : null;
+        if (corrected.equals(pattern) && (border == null || border.isEmpty())) return style;
+        var updated = style instanceof ObjectNode object ? object.deepCopy() : objectMapper.createObjectNode();
+        if (!corrected.equals(pattern)) updated.withObject("/n").put("pattern", corrected);
+        if (border != null && !border.isEmpty()) updated.set("bd", border);
+        return updated;
+    }
+
+    private JsonNode resolveStyle(JsonNode cell, JsonNode styles) {
+        var style = cell.path("s");
+        return style.isTextual() ? styles.path(style.asText()) : style;
     }
 
     private void addRecipeValidation(XSSFSheet sheet,int firstRow,int lastRow,int firstColumn,int lastColumn) {

@@ -330,6 +330,40 @@ export function migrateWorkbookInstance(
           });
       }
     }
+    if (original.materialColumnRanges) {
+      const insertedRecords = insert && axis === projection.recordAxis
+        ? instance.records.filter(record => record.regionId === parent.bindingId
+          && record.sheetId === operation.sheetId && record.index >= index && record.index < index + count)
+        : [];
+      const originalRecords = source.records.filter(record => record.regionId === parent.bindingId
+        && record.sheetId === operation.sheetId);
+      projection.materialColumnRanges = Object.fromEntries(Object.entries(original.materialColumnRanges).map(([key, ranges]) => {
+        const moved = ranges.flatMap(address => {
+          const migrated = migrateRange(address, operation);
+          if (migrated.removed) return [];
+          const detail = parseRange(migrated.value);
+          if (detail && range && insert && rows && axis === projection.itemAxis) {
+            const previous = parseRange(address);
+            if (index === range.startRow && previous?.startRow === index) detail.startRow = index;
+            if (index === range.endRow + 1 && previous?.endRow === range.endRow) detail.endRow += count;
+          }
+          return detail ? [detail] : [];
+        });
+        if (!rows && insertedRecords.length) {
+          const detail = ranges.map(parseRange).find(Boolean);
+          const sample = detail && originalRecords.find(record =>
+            detail.startColumn >= record.index && detail.endColumn < record.index + record.size);
+          if (detail && sample) {
+            for (const record of insertedRecords) moved.push({
+              ...detail,
+              startColumn: detail.startColumn - sample.index + record.index,
+              endColumn: detail.endColumn - sample.index + record.index,
+            });
+          }
+        }
+        return [key, moved.sort((a, b) => a.startColumn - b.startColumn).map(formatRange)];
+      }));
+    }
   }
   // Child fields must grow with records appended at the outer boundary.
   for (const binding of instance.mapping.filter((b) => b.mappingKind === 'REPEAT_FIELD')) {
@@ -991,6 +1025,9 @@ export function copyWorkbookCells(
   return cells.map((row) =>
     row.map((source) => {
       const cell: WorkbookCell = source ? structuredClone(source) : {};
+      if (rowOffset && cell.custom?.lab && typeof cell.custom.lab === 'object' && 'lineId' in cell.custom.lab) {
+        delete cell.custom.lab.lineId;
+      }
       if (cell.f) cell.f = offsetWorkbookFormula(cell.f, columnOffset, rowOffset);
       else {
         // Univer coerces an empty string with a copied NUMBER/BOOLEAN type to 0.

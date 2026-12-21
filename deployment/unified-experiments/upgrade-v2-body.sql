@@ -13,8 +13,13 @@ INSERT INTO unified_upgrade_package VALUES ($unified_package$__PACKAGE_JSON__$un
 CREATE TEMP TABLE unified_upgrade_input ON COMMIT DROP AS
 SELECT :'organization_id'::uuid AS organization_id,
        :'actor_id'::uuid AS actor_id,
-       :'synthesis_version_id'::uuid AS synthesis_version_id,
-       :'test_version_id'::uuid AS test_version_id;
+\if :{?expected_versions}
+       :'expected_versions'::jsonb AS expected_versions,
+       ARRAY['EXP_TEST_UNIFIED','EXP_ACRYLIC_WATER','EXP_ACRYLIC_OIL','EXP_PU_WATER','EXP_PU_OIL','EXP_SILANE_HYDROLYSIS']::text[] AS expected_codes;
+\else
+       jsonb_build_object('EXP_SYNTHESIS_UNIFIED', :'synthesis_version_id'::uuid, 'EXP_TEST_UNIFIED', :'test_version_id'::uuid) AS expected_versions,
+       ARRAY['EXP_SYNTHESIS_UNIFIED','EXP_TEST_UNIFIED']::text[] AS expected_codes;
+\endif
 
 CREATE TEMP TABLE unified_upgrade_result (
     template_code text, previous_version_id uuid, current_version_id uuid, version_no integer, result text
@@ -31,6 +36,11 @@ DECLARE
     new_version_no integer;
 BEGIN
     SELECT * INTO STRICT input FROM unified_upgrade_input;
+    IF jsonb_typeof(input.expected_versions) <> 'object'
+        OR NOT input.expected_versions ?& input.expected_codes
+        OR (SELECT count(*) FROM jsonb_object_keys(input.expected_versions)) <> cardinality(input.expected_codes) THEN
+        RAISE EXCEPTION 'Expected version IDs must cover all templates in the upgrade';
+    END IF;
     IF NOT EXISTS (
         SELECT 1 FROM iam.app_user
         WHERE id = input.actor_id AND organization_id = input.organization_id
@@ -44,12 +54,11 @@ BEGIN
             (SELECT package FROM unified_upgrade_package)
         ) AS p(code text, hash text, payload jsonb) ORDER BY code
     LOOP
-        expected_version_id := CASE item.code
-            WHEN 'EXP_SYNTHESIS_UNIFIED' THEN input.synthesis_version_id
-            WHEN 'EXP_TEST_UNIFIED' THEN input.test_version_id
-        END;
+        expected_version_id := (input.expected_versions->>item.code)::uuid;
 
-        IF expected_version_id IS NULL OR (item.payload->>'versionNo')::int IS DISTINCT FROM 2
+        IF NOT item.code=ANY(input.expected_codes) OR expected_version_id IS NULL OR (item.payload->>'versionNo')::int IS DISTINCT FROM 2
+            OR item.payload->>'templateCode' IS DISTINCT FROM item.code
+            OR item.payload->>'workspaceHash' IS DISTINCT FROM item.hash
             OR (item.payload#>>'{contract,importContractVersion}')::int IS DISTINCT FROM 9 THEN
             RAISE EXCEPTION 'Unexpected template package for %', item.code;
         END IF;
@@ -147,8 +156,9 @@ BEGIN
         INSERT INTO unified_upgrade_result VALUES (item.code, current_version.id, new_version_id, new_version_no, 'PUBLISHED');
     END LOOP;
 
-    IF (SELECT count(DISTINCT template_code) FROM unified_upgrade_result) <> 2 THEN
-        RAISE EXCEPTION 'The upgrade must contain both standard templates';
+    IF (SELECT count(*) FROM unified_upgrade_result) <> cardinality(input.expected_codes)
+        OR (SELECT count(DISTINCT template_code) FROM unified_upgrade_result) <> cardinality(input.expected_codes) THEN
+        RAISE EXCEPTION 'The upgrade must contain all expected standard templates';
     END IF;
 END $upgrade$;
 

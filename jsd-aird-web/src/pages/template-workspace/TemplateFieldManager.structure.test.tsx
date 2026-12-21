@@ -68,6 +68,17 @@ describe('field structure for configured templates', () => {
     render(<InstanceFieldEditor initialView="properties" instance={createWorkbookInstance(model,mapping,configuration)} ownerId="empty" editable={false} onChange={vi.fn()} onFocus={vi.fn()} />);
     expect(screen.getByText('请先在字段结构或表格中选择字段')).toBeInTheDocument();
   });
+  it('opens a requested definition despite a stale Excel selection and can reopen the same field', () => {
+    const instance = createWorkbookInstance(model, mapping, configuration);
+    const props = { instance, ownerId: 'review', editable: false, onChange: vi.fn(), onFocus: vi.fn(), initialView: 'properties' as const };
+    const recipeSelection = { sheetId: 's', sheetName: '原表', address: 'D54' };
+    const { rerender } = render(<InstanceFieldEditor {...props} selection={recipeSelection} fieldSelectionRequest={{ fieldId: 'title' }} />);
+    expect(screen.getByRole('textbox', { name: '字段名称' })).toHaveValue('实验题目');
+    rerender(<InstanceFieldEditor {...props} selection={{ ...recipeSelection, address: 'D55' }} />);
+    expect(screen.getByRole('textbox', { name: '字段名称' })).toHaveValue('用量');
+    rerender(<InstanceFieldEditor {...props} selection={{ ...recipeSelection, address: 'D55' }} fieldSelectionRequest={{ fieldId: 'title' }} />);
+    expect(screen.getByRole('textbox', { name: '字段名称' })).toHaveValue('实验题目');
+  });
   it('has one navigation level and preserves the mounted structure while editing properties', () => {
     const { container } = render(<InstanceFieldEditor instance={createWorkbookInstance(model,mapping,configuration)} ownerId="flat" editable={false} onChange={vi.fn()} onFocus={vi.fn()} />);
     expect(screen.getAllByRole('tablist')).toHaveLength(1);

@@ -21,6 +21,7 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
   const [last, setLast] = useState<number | null>(1);
   const [view, setView] = useState<DocumentReadingView>('compare');
   const [page, setPage] = useState(1);
+  const [pageCount, setPageCount] = useState<number>();
   const [batch, setBatch] = useState<TranslationBatch | null>();
   const [pageStatus, setPageStatus] = useState<{ key: string; status: string }>();
   const [submitting, setSubmitting] = useState(false);
@@ -169,8 +170,10 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
     {error && <Alert type="error" message={error} action={<Button onClick={() => setRefresh(value => value + 1)}>重试</Button>} />}
     <DocumentComparisonViewer preferOriginal originalTitle="原文" resultTabLabel="译文"
       resultTitle={languageName(languages.targetLanguage)}
-      reader={{ hasResult: available, view, onViewChange: setView, labels: translationViewLabels(languages), context: `PDF 第 ${page} 页`, actions }}
+      reader={{ hasResult: available, view, onViewChange: setView, labels: translationViewLabels(languages),
+        context: `PDF 第 ${page} 页${pageCount ? ` / 共 ${pageCount} 页` : ''}`, actions }}
       original={<PdfViewer source={appEnv.apiBaseUrl + api.original} sourceNodes={[]} followPage={page}
+          onPageCount={setPageCount}
           onPageChange={showOriginal ? next => {
             if (!compare || !whole || (batch && next >= batch.firstPage && next <= batch.lastPage)) setPage(next);
           } : undefined} />}

@@ -35,6 +35,39 @@ class KnowledgeTranslationComparisonTest {
     @TempDir Path directory;
 
     @Test
+    void downloadsOnlyTheTranslatedPageWhenTheObjectSizeIsUnknown() throws Exception {
+        var translations = mock(KnowledgePdfTranslationService.class);
+        var knowledge = mock(KnowledgeService.class);
+        var documentId = UUID.randomUUID();
+        var versionId = UUID.randomUUID();
+        byte[] source;
+        byte[] translation;
+        try (var original = new PDDocument(); var translated = new PDDocument()) {
+            for (int page = 1; page <= 8; page++) addPage(original, page == 5 ? Color.RED : Color.GRAY, false);
+            addPage(translated, Color.BLUE, false);
+            source = bytes(original);
+            translation = bytes(translated);
+        }
+        when(knowledge.openVersionContent(documentId, versionId)).thenReturn(
+                new StoredFile(versionId, "paper.pdf", "application/pdf", source.length, null, new ByteArrayInputStream(source)));
+        when(translations.open(documentId, versionId, 5, Languages.DEFAULT)).thenReturn(
+                new ObjectStorage.StoredObject(new ByteArrayInputStream(translation), -1, "application/pdf"));
+        var response = new MockHttpServletResponse();
+        new KnowledgePdfTranslationController(translations, null, knowledge)
+                .pageComparison(documentId, versionId, 5, null, null, response);
+
+        assertThat(response.getHeader("Content-Disposition")).startsWith("attachment");
+        try (var comparison = Loader.loadPDF(response.getContentAsByteArray())) {
+            assertThat(comparison.getNumberOfPages()).isEqualTo(1);
+            var image = new PDFRenderer(comparison).renderImage(0);
+            assertThat(image.getRGB(12, 12)).isEqualTo(Color.RED.getRGB());
+            assertThat(image.getRGB(128, 60)).isEqualTo(Color.BLUE.getRGB());
+        }
+        org.mockito.Mockito.verify(translations).open(documentId, versionId, 5, Languages.DEFAULT);
+        org.mockito.Mockito.verifyNoMoreInteractions(translations);
+    }
+
+    @Test
     void pairsBatchPagesStartingAtPageTwoAndPreservesRotatedCrop() throws Exception {
         var translations = mock(KnowledgePdfTranslationService.class);
         var batches = mock(KnowledgePdfTranslationBatchService.class);

@@ -30,11 +30,29 @@ export function OriginalDocumentViewer(props: OriginalDocumentViewerProps) {
   return <div className="knowledge-viewer-state"><Empty image={<FileUnknownOutlined style={{ fontSize: 36 }} />} description="此格式首期仅提供解析文本对照，请下载原文件查看完整格式" /></div>;
 }
 
-export function PdfViewer({ source, selected, sourceNodes, onSourceSelect, followPage, onPageChange }: { source: Blob | string; selected?: SourceAnchor; sourceNodes: SourceNode[]; onSourceSelect?: (key: string) => void; followPage?: number; onPageChange?: (page: number) => void }) {
+export function PdfViewer({ source, selected, sourceNodes, onSourceSelect, followPage, onPageChange, onPageCount }: {
+  source: Blob | string; selected?: SourceAnchor; sourceNodes: SourceNode[]; onSourceSelect?: (key: string) => void;
+  followPage?: number; onPageChange?: (page: number) => void; onPageCount?: (count: number, source: Blob | string) => void;
+}) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>(); const [error, setError] = useState<string>();
   const parent = useRef<HTMLDivElement>(null);
+  const reportPageCount = useRef(onPageCount);
+  reportPageCount.current = onPageCount;
   const virtual = useVirtualizer({ count: pdf?.numPages ?? 0, getScrollElement: () => parent.current, estimateSize: () => 1080, overscan: 2 });
-  useEffect(() => { let active = true; setPdf(undefined); setError(undefined); const task = openPdf(source); void (async () => { const value = await task.promise; if (active) setPdf(value); })().catch(() => { if (active) setError('PDF 预览加载失败，请刷新后重试或下载原文件查看'); }); return () => { active = false; void task?.destroy(); }; }, [source]);
+  useEffect(() => {
+    let active = true;
+    setPdf(undefined);
+    setError(undefined);
+    const task = openPdf(source);
+    void task.promise.then(value => {
+      if (!active) return;
+      setPdf(value);
+      reportPageCount.current?.(value.numPages, source);
+    }).catch(() => {
+      if (active) setError('PDF 预览加载失败，请刷新后重试或下载原文件查看');
+    });
+    return () => { active = false; void task.destroy(); };
+  }, [source]);
   useEffect(() => { if (pdf && selected?.page && selected.page <= pdf.numPages) virtual.scrollToIndex(selected.page - 1, { align: 'start' }); }, [pdf, selected?.page, virtual]);
   const visiblePage = useRef(1);
   const requestedPage = useRef(followPage);

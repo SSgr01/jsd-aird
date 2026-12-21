@@ -568,14 +568,14 @@ public class XlsxStructureParser implements OfficeStructureParser, WorkbookInsta
                         result.put("t", 3);
                     }
                     case ERROR -> {
-                        result.put("v", "#ERROR");
+                        result.put("v", formulaError(cell));
                         result.put("t", 1);
                     }
                     default -> { }
                 }
             }
             case ERROR -> {
-                result.put("v", "#ERROR");
+                result.put("v", formulaError(cell));
                 result.put("t", 1);
             }
             case BLANK, _NONE -> { }
@@ -583,6 +583,11 @@ public class XlsxStructureParser implements OfficeStructureParser, WorkbookInsta
         var style = univerStyle(workbook, cell);
         if (!style.isEmpty()) result.set("s", style);
         return result;
+    }
+
+    private String formulaError(Cell cell) {
+        try { return org.apache.poi.ss.usermodel.FormulaError.forInt(cell.getErrorCellValue()).getString(); }
+        catch (RuntimeException unknown) { return "#ERROR"; }
     }
 
     private double snapshotNumber(XSSFWorkbook workbook, Cell cell, double value) {

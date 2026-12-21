@@ -50,9 +50,9 @@ class ClientTemplateTests(unittest.TestCase):
             recipe=dict(names=[f'B{r}' for r in range(4,14)],
                 amounts=[[f'{c}{r}' for c in 'CDEFGHIJ'] for r in range(4,14)],
                 totals=[f'{c}14' for c in 'CDEFGHIJ']),
-            writes=[dict(src='A1',dst='B1'),dict(src='A16',dst='B136')])
+            writes=[dict(src='A1',dst='B1'),dict(src='A16',dst='B189')])
         if distinct:spec['sample_groups']=[f'{c}2' for c in 'CDEFGHIJ']
-        if addition:spec['client_template_additions']=[dict(label_src='A15',after_template='B131',after_label='动摩擦系数',
+        if addition:spec['client_template_additions']=[dict(label_src='A15',after_template='B184',after_label='动摩擦系数',
             values=[f'{c}15' for c in 'CDEFGHIJ'],reason='explicit synthetic client template addition')]
         plan=dict(version=1,source='原始实验/测试实验/fixture.xlsx',kind='test',source_sha256=digest(self.source),
             template_sha256=digest(self.root/'标准模板/test.xlsx'),sheets=[spec],skipped=[])
@@ -69,23 +69,23 @@ class ClientTemplateTests(unittest.TestCase):
         try:
             ws=wb.active
             self.assertEqual(ws['C7'].value,'S1')
-            self.assertEqual(ws['C51'].value,'E1')
+            self.assertEqual(ws['C56'].value,'E1')
             self.assertEqual(ws['J7'].value,'S8')
-            self.assertEqual(ws['B134'].value,'客户新增体系接触角（°）')
-            self.assertEqual(ws['J134'].value,'observation 8')
-            self.assertEqual(ws['B133'].value,'动摩擦系数')
-            self.assertEqual(ws['B135'].value,'抗刮伤：指甲刮')
-            self.assertEqual(ws['B139'].value,'source conclusion')
-            self.assertEqual(ws.max_row,141)
-            self.assertIn('A66:A138',[str(x) for x in ws.merged_cells])
-            self.assertIn('$J$141',str(ws.print_area))
+            self.assertEqual(ws['B187'].value,'客户新增体系接触角（°）')
+            self.assertEqual(ws['J187'].value,'observation 8')
+            self.assertEqual(ws['B186'].value,'动摩擦系数')
+            self.assertEqual(ws['B188'].value,'抗刮伤：指甲刮')
+            self.assertEqual(ws['B192'].value,'source conclusion')
+            self.assertEqual(ws.max_row,194)
+            self.assertIn('A71:A191',[str(x) for x in ws.merged_cells])
+            self.assertIn('$J$194',str(ws.print_area))
             # Two additional recipe rows move the original frozen boundary by two.
             self.assertEqual(ws.freeze_panes,'A'+str(int(template.active.freeze_panes[1:])+2))
-            self.assertEqual(ws['B134']._style,ws['B133']._style)
-            self.assertEqual(ws['J62'].value,'=IF(COUNTA(J52:J61)=0,"",SUM(J52:J61))')
-            self.assertEqual(values.active['J62'].value,10)
+            self.assertEqual(ws['B187']._style,ws['B186']._style)
+            self.assertEqual(ws['J67'].value,10)
+            self.assertEqual(values.active['J67'].value,10)
             for c in 'CDEFGHIJ':
-                for r in range(52,62):
+                for r in range(57,67):
                     self.assertTrue(any(f'{c}{r}' in dv.sqref and dv.type=='custom' for dv in ws.data_validations.dataValidation))
                 self.assertTrue(any(f'{c}10' in dv.sqref and dv.type=='list' for dv in ws.data_validations.dataValidation))
             merges=list(ws.merged_cells)
@@ -102,42 +102,43 @@ class ClientTemplateTests(unittest.TestCase):
         wb=load_workbook(self.root/result['output'])
         try:
             self.assertEqual(wb.active['C7'].value,'E1')
-            self.assertEqual(wb.active['C51'].value,'E1')
-            self.assertEqual(wb.active['B133'].value,'动摩擦系数')
-            self.assertEqual(wb.active['B134'].value,'抗刮伤：指甲刮')
-            self.assertEqual(wb.active.max_row,140)
+            self.assertEqual(wb.active['C56'].value,'E1')
+            self.assertEqual(wb.active['B186'].value,'动摩擦系数')
+            self.assertEqual(wb.active['B187'].value,'抗刮伤：指甲刮')
+            self.assertEqual(wb.active.max_row,193)
             self.assertEqual(result['stage'],'validated')
         finally:wb.close()
 
-    def test_strict_total_rejection_is_preserved(self):
+    def test_reported_total_is_not_required_to_equal_the_recipe(self):
         self.fixture(mismatch=True)
-        with self.assertRaisesRegex(ValueError,'源合计与配方重算不一致'):
-            execute(self.root,self.plan_path)
-        self.assertFalse((self.root/'转换结果').exists())
+        result=execute(self.root,self.plan_path)
+        self.assertEqual(result['stage'],'validated')
+        wb=load_workbook(self.root/result['output'],data_only=True)
+        try:self.assertEqual(wb.active['C67'].value,99)
+        finally:wb.close()
 
-    def test_explicit_review_preserves_conflict_and_actual_total(self):
+    def test_preserves_source_total_and_its_evidence(self):
         plan=self.fixture(mismatch=True)
         plan['sheets'][0]['recipe']['source_total_policy']='report_conflicts'
         write_json(self.plan_path,plan)
         result=execute(self.root,self.plan_path,self.root/'_work/review.xlsx')
-        self.assertEqual(result['stage'],'review_required')
+        self.assertEqual(result['stage'],'validated')
         resumed=execute(self.root,self.plan_path,self.root/'_work/review.xlsx')
         self.assertTrue(resumed['cache_hit'])
-        self.assertEqual(resumed['stage'],'review_required')
+        self.assertEqual(resumed['stage'],'validated')
         report=json.loads((self.root/result['verification']).read_text(encoding='utf-8'))
-        self.assertEqual(report['source_conflicts'][0]['source_total'],99)
-        self.assertEqual(report['source_conflicts'][0]['computed_total'],10)
-        self.assertEqual(report['unplaced'][0]['value'],99)
+        self.assertEqual(report['reported_totals'][0]['raw_source_total'],99)
+        self.assertEqual(report['reported_totals'][0]['output_value'],99)
+        self.assertFalse(report['source_conflicts'])
         wb=load_workbook(self.root/result['output'],data_only=True)
-        try:self.assertEqual(wb.active['C62'].value,10)
+        try:self.assertEqual(wb.active['C67'].value,99)
         finally:wb.close()
 
-    def test_review_policy_cannot_produce_production_result(self):
+    def test_old_review_policy_no_longer_blocks_valid_source_totals(self):
         plan=self.fixture(mismatch=True)
         plan['sheets'][0]['recipe']['source_total_policy']='report_conflicts'
         write_json(self.plan_path,plan)
-        with self.assertRaisesRegex(ValueError,'只能输出到工作区_work'):
-            execute(self.root,self.plan_path)
+        self.assertEqual(execute(self.root,self.plan_path)['stage'],'validated')
 
     def test_missing_source_measurement_still_rejected(self):
         plan=self.fixture()

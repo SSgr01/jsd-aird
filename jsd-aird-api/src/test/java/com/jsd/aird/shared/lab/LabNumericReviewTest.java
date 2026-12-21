@@ -75,6 +75,28 @@ class LabNumericReviewTest {
         if(status.equals("MULTIPLE"))assertThat(p.path("candidates")).hasSize(2);
     }
 
+    @ParameterizedTest
+    @CsvSource({"9-10μm,μm,9,10", "1.03-1.35%,%,1.03,1.35", "9 μm–10 μm,μm,9,10",
+            "-10--5℃,℃,-10,-5"})
+    void retainsMeasurementBounds(String raw, String unit, String lower, String upper) {
+        var parsed = LabValues.parse(json, json.valueToTree(raw), field.put("domain", "TEST").put("unit", unit), "");
+        assertThat(parsed.path("rawValue").asText()).isEqualTo(raw);
+        assertThat(parsed.path("parseStatus").asText()).isEqualTo("RANGE");
+        assertThat(parsed.path("unit").asText()).isEqualTo(unit);
+        assertThat(parsed.at("/range/lower").decimalValue()).isEqualByComparingTo(lower);
+        assertThat(parsed.at("/range/upper").decimalValue()).isEqualByComparingTo(upper);
+        assertThat(parsed.path("trainingEligible").asBoolean()).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"10-9μm,CONFLICT", "9mm-10μm,CONFLICT", "9-10μm / 11-12μm,MULTIPLE"})
+    void flagsInvalidOrMultipleRanges(String raw, String status) {
+        var parsed = LabValues.parse(json, json.valueToTree(raw), field.put("domain", "TEST").put("unit", "μm"), "");
+        assertThat(parsed.path("parseStatus").asText()).isEqualTo(status);
+        assertThat(parsed.path("reviewRequired").asBoolean()).isTrue();
+        assertThat(parsed.has("range")).isFalse();
+    }
+
     @Test void confirmationIsBoundToOriginalMaterialAndReading() {
         field.put("unit","g").put("semantic","ACTUAL_QTY");
         var original=LabValues.parse(json,json.valueToTree("50g（补加）"),field,"").put("itemId","A");

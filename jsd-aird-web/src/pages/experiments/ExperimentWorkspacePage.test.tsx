@@ -1,16 +1,18 @@
 import { forwardRef, useEffect, useImperativeHandle, type ReactNode, type Ref } from 'react';
 import { App } from 'antd';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ExperimentWorkspacePage } from './ExperimentWorkspacePage';
 import type { ExperimentDetail } from '@/services/experiments/experiment-api';
+import { useAppStore } from '@/stores/app-store';
+import type { WorkbookTemplateInstance } from '@/features/template-workspace/workbook-instance';
 
 const api = vi.hoisted(() => ({ getExperiment: vi.fn(), listVersions: vi.fn(), getExperimentTemplateDataReview: vi.fn(),
   confirmExperimentTemplateData: vi.fn(), saveExperiment: vi.fn(), actExperiment: vi.fn(), getExperimentPresentation: vi.fn(),
   getExperimentImportLink: vi.fn(), listExperimentImports: vi.fn(), retryExperimentImport: vi.fn(), getExperimentImport: vi.fn(),
   listExperimentAnnotations: vi.fn(), createExperimentAnnotation: vi.fn(), updateExperimentAnnotation: vi.fn(),
   deleteExperimentAnnotation: vi.fn(), setExperimentAnnotationHandled: vi.fn() }));
-const editor = vi.hoisted(() => ({ revision: 0, mounts: 0 }));
+const editor = vi.hoisted(() => ({ revision: 0, mounts: 0, focusBinding: vi.fn(), focusCell: vi.fn() }));
 const permissions = vi.hoisted(() => new Set<string>());
 vi.mock('@/services/experiments/experiment-api', async importOriginal => ({ ...await importOriginal<object>(), ...api }));
 vi.mock('@/components/auth/usePermission', () => ({ usePermission: (code: string) => permissions.has(code) }));
@@ -22,14 +24,18 @@ vi.mock('@/features/data-workbench/field-presentation', () => ({ presentWorkbook
 vi.mock('@/features/experiment-workspace/template-workbench', () => ({ experimentTemplateWorkbook: () => ({ fields: [], records: [], regions: [] }) }));
 vi.mock('@/features/data-workbench/DataWorkbench', () => ({ DataWorkbenchShell: (props: {
   title: string; rootRef: Ref<HTMLElement>; meta: ReactNode; actions: ReactNode; navigation: ReactNode; canvas: ReactNode; panel: ReactNode; content: ReactNode;
-  children?: ReactNode;
-}) => <main ref={props.rootRef}><h1>{props.title}</h1>{props.meta}{props.actions}{props.navigation}{props.canvas}{props.panel}{props.content}{props.children}</main> }));
-vi.mock('./ExperimentTemplateDataPanel', () => ({ ExperimentTemplateDataPanel: ({ onConfirm, busy, editable }: { onConfirm: () => void; busy: boolean; editable: boolean }) =>
-  <button disabled={busy || !editable} onClick={onConfirm}>完成数据核对</button> }));
+  children?: ReactNode; notice?: ReactNode;
+}) => <main ref={props.rootRef}><h1>{props.title}</h1>{props.meta}{props.actions}{props.navigation}{props.notice}{props.canvas}{props.panel}{props.content}{props.children}</main> }));
+vi.mock('./ExperimentTemplateDataPanel', () => ({ ExperimentTemplateDataPanel: ({ onConfirm, busy, editable, fieldTab }: {
+  onConfirm: () => void; busy: boolean; editable: boolean; fieldTab?: { active: string };
+}) => <aside aria-label="字段管理" data-tab={fieldTab?.active}>
+  <button disabled={busy || !editable} onClick={onConfirm}>完成数据核对</button>
+</aside> }));
 vi.mock('@/features/template-workspace/editor-runtime', () => ({ SheetsEditor: forwardRef(function Editor({ snapshot, onDirty }: { snapshot: Record<string, unknown>; onDirty: () => void }, ref) {
   useEffect(() => { editor.mounts++; }, [snapshot]);
   useImperativeHandle(ref, () => ({ getSnapshot: () => snapshot, getContentRevision: () => editor.revision,
-    getSelection: () => ({ sheetId: 's', sheetName: '实验', address: 'B2' }), flushChanges: () => {} }), [snapshot]);
+    getSelection: () => ({ sheetId: 's', sheetName: '实验', address: 'B2' }), focusBinding: editor.focusBinding,
+    focusCell: editor.focusCell, flushChanges: () => {} }), [snapshot]);
   return <button onClick={() => { editor.revision++; onDirty(); }}>修改数据</button>;
 }), DocsEditor: () => null }));
 
@@ -90,6 +96,62 @@ it('opens the authoritative embedded workbook without loading history or the sam
   expect(api.listVersions).not.toHaveBeenCalled(); expect(api.getExperimentTemplateDataReview).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('tab', { name: '版本记录' }));
   await waitFor(() => expect(api.listVersions).toHaveBeenCalledTimes(1));
+});
+
+it('puts pending field confirmation above the workbook and opens field properties to edit', async () => {
+  const source = detail();
+  const snapshot = source.editModel.documentSnapshot as {
+    sheets: { s: { custom: { templateInstance: WorkbookTemplateInstance } } };
+  };
+  const instance = snapshot.sheets.s.custom.templateInstance;
+  const locator = { sheetId: 's', sheetName: '实验', labelRange: 'B2', valueRange: 'C2' };
+  instance.model.fields.push({
+    id: 'field-1', bindingId: 'binding-1', name: '新增指标', valueType: 'number',
+    groupId: 'test', kind: 'SCALAR', required: false,
+    fieldOrigin: 'INSTANCE_LOCAL', reviewStatus: 'NEEDS_CONFIRMATION', locator,
+  });
+  instance.mapping.push({
+    bindingId: 'binding-1', dataPath: '/fields/metric', locator,
+    role: 'FIELD', locatorType: 'CELL_RANGE', syncDirection: 'TWO_WAY', primaryBinding: true, bindingStatus: 'VALID',
+  });
+  api.getExperiment.mockResolvedValue(source);
+  useAppStore.setState({ fieldPanelCollapsed: true });
+
+  mount();
+  const review = await screen.findByRole('region', { name: '待确认字段定义' });
+  const edit = screen.getByRole('tab', { name: '编辑' });
+  const canvas = screen.getByRole('button', { name: '修改数据' });
+  const panel = screen.getByRole('complementary', { name: '字段管理' });
+  expect(edit.compareDocumentPosition(review) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(review.compareDocumentPosition(canvas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(panel).not.toContainElement(review);
+
+  fireEvent.click(screen.getByRole('button', { name: /^修改$/ }));
+  expect(panel).toHaveAttribute('data-tab', 'properties');
+  expect(editor.focusBinding).toHaveBeenCalledWith(expect.objectContaining({ bindingId: 'binding-1' }));
+  expect(useAppStore.getState().fieldPanelCollapsed).toBe(false);
+});
+
+it('locates individual readings in the compact preview', async () => {
+  const source = detail('COMPLETED');
+  (source.editModel as Record<string, unknown>).testResults = [
+    { itemId: 'one', testItem: '膜厚', rawValue: '10-9μm', parseStatus: 'CONFLICT',
+      sourceRefs: [{ sheetId: 's', cellRange: 'E36' }] },
+    { itemId: 'two', testItem: '膜厚', rawValue: '9mm-10μm', parseStatus: 'CONFLICT',
+      sourceRefs: [{ sheetId: 's', cellRange: 'F36' }] },
+  ];
+  api.getExperiment.mockResolvedValue(source);
+  api.getExperimentPresentation.mockResolvedValue({
+    revision: 1,
+    snapshot: source.editModel.documentSnapshot,
+    locationMap: { rows: { 35: 33 }, columns: { 4: 3, 5: 4 } },
+  });
+
+  mount();
+  const review = within(await screen.findByRole('region', { name: '待核对数据' }));
+  fireEvent.click(review.getByRole('button', { name: 'D34' }));
+  fireEvent.click(review.getByRole('button', { name: 'E34' }));
+  expect(editor.focusCell.mock.calls).toEqual([['s', 'D34'], ['s', 'E34']]);
 });
 
 it('restarts recognition using only the current experiment and its linked import', async () => {

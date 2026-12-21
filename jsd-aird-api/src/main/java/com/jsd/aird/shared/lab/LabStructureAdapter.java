@@ -107,6 +107,19 @@ final class LabStructureAdapter {
         instance=WorkbookStructure.validate(json,snapshot,instance);
         var sheet=LabWorkbook.sheet(snapshot);if(sheet==null)return;
         var definition=(ObjectNode)LabWorkbook.definition(snapshot);var fields=definition.withObject("/fields");
+        boolean testTemplate = UnifiedLabTemplateCodes.TEST.equals(definition.path("templateCode").asText());
+        var regionByGroup = new HashMap<String, String>();
+        if (testTemplate) {
+            var regionByName = new HashMap<String, String>();
+            for (var region : definition.path("regions")) {
+                regionByName.put(region.path("label").asText(), region.path("id").asText());
+            }
+            // Template editing can regenerate generic group IDs for the same named lab sections.
+            for (var group : instance.path("model").path("groups")) {
+                var region = regionByName.get(group.path("name").asText());
+                if (region != null) regionByGroup.put(group.path("id").asText(), region);
+            }
+        }
         int stride=definition.path("sampleColumnStride").asInt(1);
         var definitions=new HashMap<String,JsonNode>();
         for(var f:instance.path("model").path("fields"))definitions.put(f.path("bindingId").asText(),f);
@@ -125,12 +138,20 @@ final class LabStructureAdapter {
             var def=fields.path(code).isObject()?(ObjectNode)fields.path(code):fields.putObject(code)
                     .put("local",f.path("fieldOrigin").asText().equals("INSTANCE_LOCAL")).put("trainingEligible",false);
             var semantic=f.path("experimentField").isObject()?f.path("experimentField"):binding.path("experimentField");
-            def.put("fieldCode",code).put("label",f.path("name").asText()).put("groupId",f.path("groupId").asText()).put("unit",f.path("unit").asText()).put("valueType",f.path("valueType").asText("string")).put("confirmed",f.path("reviewStatus").asText().equals("CONFIRMED")).put("scope",sample?"SAMPLE":"EXPERIMENT").put("row",r[0]-1).put("column",r[1]-1);
+            var group = f.path("groupId").asText();
+            def.put("fieldCode",code).put("label",f.path("name").asText()).put("groupId",regionByGroup.getOrDefault(group,group)).put("unit",f.path("unit").asText()).put("valueType",f.path("valueType").asText("string")).put("confirmed",f.path("reviewStatus").asText().equals("CONFIRMED")).put("scope",sample?"SAMPLE":"EXPERIMENT").put("row",r[0]-1).put("column",r[1]-1);
             // Instance-local fields may start as text and be changed in the shared properties panel.
             // Keep their parser in sync while retaining specialized built-in grade/mixed parsers.
             if(def.path("local").asBoolean()||f.path("fieldOrigin").asText().equals("INSTANCE_LOCAL")||!def.has("resultKind"))
                 def.put("resultKind",code.startsWith("hardness.")?"HARDNESS":code.startsWith("adhesion.")?"ADHESION":java.util.Set.of("number","integer","duration").contains(f.path("valueType").asText())?"NUMBER":"TEXT");
             def.put("domain",semantic.path("domain").asText("OTHER")).put("semantic",semantic.path("field").asText("DYNAMIC_VALUE"));
+            if (testTemplate && sample && "TEST".equals(def.path("domain").asText()) && !def.path("local").asBoolean()
+                    && !def.path("resultKind").asText().matches("HARDNESS|ADHESION")) {
+                switch (def.path("valueType").asText()) {
+                    case "string" -> def.put("resultKind", "TEXT");
+                    case "number", "integer" -> def.put("resultKind", "NUMBER");
+                }
+            }
             for(var key:java.util.List.of("testCondition","baseMetric")) {
                 if(f.has(key))def.set(key,f.path(key).deepCopy());
             }

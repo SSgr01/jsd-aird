@@ -46,3 +46,10 @@
   min-height: 280px;
   flex-shrink: 0;
 }
+
+/* Keep the worksheet usable when field review pushes it below the viewport. */
+@media (min-width: 1200px) {
+  .experiment-data-workbench.workspace-frame > .data-workbench-grid:has(.sheet-editor-viewport) {
+    min-height: clamp(580px, 76dvh, 860px);
+  }
+}

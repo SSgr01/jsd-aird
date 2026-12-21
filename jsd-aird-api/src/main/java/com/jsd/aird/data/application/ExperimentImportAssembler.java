@@ -237,6 +237,11 @@ public class ExperimentImportAssembler {
                         item.put("testStage", wrapper.path("testStage").asText(""));
                         item.put("testCondition", label);
                         item.put("substrate", substrate(label));
+                        if (wrapper.path("range").isObject() || wrapper.path("reviewRequired").asBoolean()) {
+                            for (var property : List.of("range", "parseStatus", "reviewRequired", "trainingEligible")) {
+                                if (wrapper.has(property)) item.set(property, wrapper.get(property));
+                            }
+                        }
                     }
                     refs.add(sourceRef(source, record, wrapper, sourceGroupKey, sampleKey,
                             sourceIdentityType, sourceContextKey));

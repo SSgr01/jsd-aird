@@ -32,13 +32,14 @@ class UnifiedLabImportTest {
         var second=first.deepCopy();second.put("id","sheet-2").put("name","Second sheet");
         ((com.fasterxml.jackson.databind.node.ObjectNode)source.path("sheets")).set("sheet-2",second);
         ((com.fasterxml.jackson.databind.node.ArrayNode)source.path("sheetOrder")).add("sheet-2");
+        int localRow=LabWorkbook.findField(first,"resin.composition")[0];
         for(var sheet:List.of(first,second)) {
             boolean initial=sheet==first;var code=initial?"LOCAL_FIRST":"LOCAL_SECOND";var label=initial?"First only":"Second only";
             sheet.withObject("/custom/"+LabWorkbook.DEFINITION+"/fields").putObject(code)
                     .put("fieldCode",code).put("label",label).put("groupId","resin").put("scope","SAMPLE")
                     .put("domain","TEST").put("semantic","VALUE").put("resultKind","TEXT").put("local",true).put("confirmed",true);
-            LabWorkbook.cell(sheet,19,1).put("v",label).withObject("/custom/lab").put("role","LABEL").put("fieldCode",code);
-            LabWorkbook.cell(sheet,19,2).put("v",initial?99:22);
+            LabWorkbook.cell(sheet,localRow,1).put("v",label).withObject("/custom/lab").put("role","LABEL").put("fieldCode",code);
+            LabWorkbook.cell(sheet,localRow,2).put("v",initial?99:22);
         }
         var prepared=LabWorkbook.prepare(json,source,pack.path("snapshot"),"draft");
         var complete=com.jsd.aird.shared.excel.WorkbookStructure.seed(json,prepared,pack.path("schema"),pack.path("mapping"),"draft");
@@ -46,6 +47,7 @@ class UnifiedLabImportTest {
         com.jsd.aird.shared.excel.WorkbookStructure.attach(prepared,old);
         var org=UUID.randomUUID();var version=UUID.randomUUID();var repository=mock(TemplateRepository.class);
         var workspace=mock(TemplateRepository.TemplateWorkspace.class);
+        when(workspace.versionId()).thenReturn(version);
         when(repository.findWorkspace(org,version)).thenReturn(Optional.of(workspace));
         when(workspace.schema()).thenReturn(pack.path("schema"));when(workspace.mapping()).thenReturn(pack.path("mapping"));
         when(workspace.inlineSnapshot()).thenReturn(pack.path("snapshot"));when(workspace.templateCode()).thenReturn(UnifiedLabTemplateCatalog.TEST);
@@ -55,7 +57,8 @@ class UnifiedLabImportTest {
         var secondLocal=com.jsd.aird.shared.lab.LabWorkbookSheets.localInstance(json,upgraded,"sheet-2");
         assertThat(secondLocal.path("model").path("fields").findValuesAsText("fieldCode")).contains("LOCAL_SECOND").doesNotContain("LOCAL_FIRST");
         assertThat(secondLocal.path("mapping")).allSatisfy(binding->assertThat(binding.path("locator").path("sheetId").asText()).isEqualTo("sheet-2"));
-        assertThat(review.definition().fields().stream().filter(com.jsd.aird.tpl.api.TemplateDataImportFacade.FieldDefinition::required)).hasSize(6);
+        int requiredPerSheet=(int)java.util.stream.StreamSupport.stream(pack.path("mapping").spliterator(),false).filter(f->f.path("required").asBoolean()).count();
+        assertThat(review.definition().fields().stream().filter(com.jsd.aird.tpl.api.TemplateDataImportFacade.FieldDefinition::required)).hasSize(requiredPerSheet*2);
     }
     @Test void importsAndReopensEverySheetWithoutJoiningRepeatedExperimentNumbers() throws Exception {
         var json=new ObjectMapper();var parser=new XlsxStructureParser(json);var exporter=new SnapshotWorkbookExporter(json);
@@ -64,19 +67,22 @@ class UnifiedLabImportTest {
         var source=pack.path("snapshot").deepCopy();var first=LabWorkbook.sheet(source);
         LabWorkbook.cell(first,0,1).put("v","First experiment");LabWorkbook.cell(first,1,1).put("v","First author");
         LabWorkbook.cell(first,1,3).put("v","2026-09-01");
-        LabWorkbook.cell(first,50,2).put("v","SAME-NUMBER");
-        LabWorkbook.cell(first,51,1).put("v","MATERIAL-A");LabWorkbook.cell(first,51,2).put("v",40);
-        LabWorkbook.cell(first,52,1).put("v","MATERIAL-A");LabWorkbook.cell(first,52,2).put("v",60);
+        int identity=LabWorkbook.findField(first,"sample.experimentNo")[0];
+        int material=LabWorkbook.definition(source).path("formulaStartRow").asInt();
+        LabWorkbook.cell(first,identity,2).put("v","SAME-NUMBER");
+        LabWorkbook.cell(first,material,1).put("v","MATERIAL-A");LabWorkbook.cell(first,material,2).put("v",40);
+        LabWorkbook.cell(first,material+1,1).put("v","MATERIAL-A");LabWorkbook.cell(first,material+1,2).put("v",60);
         var second=first.deepCopy();second.put("id","sheet-2").put("name","Second sheet");
         LabWorkbook.cell(second,0,1).put("v","Second experiment");LabWorkbook.cell(second,1,1).put("v","Second author");
         LabWorkbook.cell(second,1,3).put("v","2026-10-02");
-        LabWorkbook.cell(second,51,2).put("v",15);LabWorkbook.cell(second,52,2).put("v",25);
+        LabWorkbook.cell(second,material,2).put("v",15);LabWorkbook.cell(second,material+1,2).put("v",25);
         ((com.fasterxml.jackson.databind.node.ObjectNode)source.path("sheets")).set("sheet-2",second);
         ((com.fasterxml.jackson.databind.node.ArrayNode)source.path("sheetOrder")).add("sheet-2");
         var bytes=exporter.export(source,json.createArrayNode(),json.createObjectNode(),null).content();
         var org=UUID.randomUUID();var version=UUID.randomUUID();var fileId=UUID.randomUUID();
         var repository=mock(TemplateRepository.class);var files=mock(FileObjectRepository.class);var storage=mock(ObjectStorage.class);
         var workspace=mock(TemplateRepository.TemplateWorkspace.class);
+        when(workspace.versionId()).thenReturn(version);
         when(repository.findWorkspace(org,version)).thenReturn(Optional.of(workspace));
         when(workspace.schema()).thenReturn(pack.path("schema"));when(workspace.mapping()).thenReturn(pack.path("mapping"));
         when(workspace.inlineSnapshot()).thenReturn(pack.path("snapshot"));when(workspace.templateCode()).thenReturn(UnifiedLabTemplateCatalog.TEST);
@@ -90,7 +96,8 @@ class UnifiedLabImportTest {
         assertThat(displayed).isEqualTo(execution.definition().schema().path("x-jsd-workbook-instance"));
         assertThat(displayed.path("mapping").findValuesAsText("sheetId")).contains(first.path("id").asText(),"sheet-2");
         var required=execution.definition().fields().stream().filter(com.jsd.aird.tpl.api.TemplateDataImportFacade.FieldDefinition::required).toList();
-        assertThat(required).hasSize(6);
+        int requiredPerSheet=(int)java.util.stream.StreamSupport.stream(pack.path("mapping").spliterator(),false).filter(f->f.path("required").asBoolean()).count();
+        assertThat(required).hasSize(requiredPerSheet*2);
         assertThat(required).allSatisfy(field -> {
             assertThat(field.fieldCode()).startsWith("s");
             assertThat(execution.bindings()).anySatisfy(binding -> assertThat(binding.fieldCode()).isEqualTo(field.fieldCode()));
@@ -133,6 +140,7 @@ class UnifiedLabImportTest {
         var fileId = UUID.randomUUID();
         var repository = mock(TemplateRepository.class);
         var workspace = mock(TemplateRepository.TemplateWorkspace.class);
+        when(workspace.versionId()).thenReturn(version);
         when(repository.findWorkspace(org, version)).thenReturn(Optional.of(workspace));
         when(workspace.schema()).thenReturn(pack.path("schema"));
         when(workspace.inlineSnapshot()).thenReturn(pack.path("snapshot"));
@@ -175,6 +183,7 @@ class UnifiedLabImportTest {
         var org = UUID.randomUUID(); var version = UUID.randomUUID();
         var repository = mock(TemplateRepository.class);
         var workspace = mock(TemplateRepository.TemplateWorkspace.class);
+        when(workspace.versionId()).thenReturn(version);
         when(repository.findWorkspace(org, version)).thenReturn(Optional.of(workspace));
         when(workspace.schema()).thenReturn(pack.path("schema"));
         when(workspace.mapping()).thenReturn(pack.path("mapping"));
@@ -199,12 +208,14 @@ class UnifiedLabImportTest {
     }
     @Test void importsAllSixSynthesisIdentitiesAndMergedTitleFieldsFromTheCustomerExample()throws Exception {
         var json=new ObjectMapper();var parser=new XlsxStructureParser(json);var exporter=new SnapshotWorkbookExporter(json);
-        var pack=new UnifiedLabTemplateCatalog(json).compile(UnifiedLabTemplateCatalog.SYNTHESIS,
-                parser.parseInstance(getClass().getResourceAsStream("/templates/unified/synthesis.xlsx"))).payload();
         var bytes=getClass().getResourceAsStream("/unified-lab/synthesis-example.xlsx").readAllBytes();
+        // This historical fixture uses the original synthesis layout. Select its matching template.
+        var pack=new UnifiedLabTemplateCatalog(json).compile(UnifiedLabTemplateCatalog.SYNTHESIS,
+                parser.parseInstance(new ByteArrayInputStream(bytes))).payload();
         var org=UUID.randomUUID();var version=UUID.randomUUID();var fileId=UUID.randomUUID();
         var repository=mock(TemplateRepository.class);var files=mock(FileObjectRepository.class);var storage=mock(ObjectStorage.class);
         var workspace=mock(TemplateRepository.TemplateWorkspace.class);
+        when(workspace.versionId()).thenReturn(version);
         when(repository.findWorkspace(org,version)).thenReturn(Optional.of(workspace));
         when(workspace.schema()).thenReturn(pack.path("schema"));when(workspace.mapping()).thenReturn(pack.path("mapping"));
         when(workspace.inlineSnapshot()).thenReturn(pack.path("snapshot"));when(workspace.templateCode()).thenReturn(UnifiedLabTemplateCatalog.SYNTHESIS);
@@ -222,20 +233,26 @@ class UnifiedLabImportTest {
                 .containsExactly("SIM-SYN-001","SIM-SYN-002","SIM-SYN-003","SIM-SYN-004","SIM-SYN-005","SIM-SYN-006");
         assertThat(result.rows().getLast().rawValues().path("b_plancontent").asText()).contains("85℃").contains("平行实验2");
     }
-    @Test void recomputesGramTotalsInsteadOfTrustingAnArrayFormulaCache()throws Exception {
+    @Test void calculatesTheCustomerTotalFormulaAndRetainsInvalidRecipeTextForReview()throws Exception {
         var json=new ObjectMapper();var exporter=new SnapshotWorkbookExporter(json);var parser=new XlsxStructureParser(json);
         var pack=new UnifiedLabTemplateCatalog(json).compile(UnifiedLabTemplateCatalog.TEST,
                 parser.parseInstance(getClass().getResourceAsStream("/templates/unified/test.xlsx"))).payload();
         var source=pack.path("snapshot").deepCopy();var sheet=LabWorkbook.sheet(source);
         LabWorkbook.cell(sheet,0,1).put("v","Live import");LabWorkbook.cell(sheet,1,1).put("v","Tester");
         LabWorkbook.cell(sheet,1,3).put("v","2026-10-24");
-        LabWorkbook.cell(sheet,51,1).put("v","MAT-001");LabWorkbook.cell(sheet,51,2).put("v","90g");
-        LabWorkbook.cell(sheet,52,1).put("v","MAT-002");LabWorkbook.cell(sheet,52,2).put("v","10");
-        LabWorkbook.cell(sheet,59,2).put("v",99999); // deliberately stale cache
+        int first = LabWorkbook.definition(source).path("formulaStartRow").asInt();
+        int totalRow = LabWorkbook.definition(source).path("formulaTotalRow").asInt();
+        int identity = LabWorkbook.findField(sheet,"sample.experimentNo")[0];
+        LabWorkbook.cell(sheet,identity,2).put("v","S001");
+        LabWorkbook.cell(sheet,first,1).put("v","MAT-001");LabWorkbook.cell(sheet,first,2).put("v",90);
+        LabWorkbook.cell(sheet,first+1,1).put("v","MAT-002");LabWorkbook.cell(sheet,first+1,2).put("v","10g");
+        String customerFormula = "=SUM("+LabWorkbook.address(first,2)+")";
+        LabWorkbook.cell(sheet,totalRow,2).put("f",customerFormula).put("v",99999); // deliberately stale cache
         var bytes=exporter.export(source,json.createArrayNode(),json.createObjectNode(),null).content();
         var org=UUID.randomUUID();var version=UUID.randomUUID();var fileId=UUID.randomUUID();
         var repository=mock(TemplateRepository.class);var files=mock(FileObjectRepository.class);var storage=mock(ObjectStorage.class);
         var workspace=mock(TemplateRepository.TemplateWorkspace.class);
+        when(workspace.versionId()).thenReturn(version);
         when(repository.findWorkspace(org,version)).thenReturn(Optional.of(workspace));
         when(workspace.schema()).thenReturn(pack.path("schema"));when(workspace.inlineSnapshot()).thenReturn(pack.path("snapshot"));
         when(workspace.templateCode()).thenReturn(UnifiedLabTemplateCatalog.TEST);
@@ -243,11 +260,13 @@ class UnifiedLabImportTest {
         when(storage.get("fixture")).thenAnswer(call->new ObjectStorage.StoredObject(new ByteArrayInputStream(bytes),bytes.length,"application/octet-stream"));
         var facade=new TemplateDataImportFacadeImpl(repository,files,storage,new GenericTabularStructureParser(),mock(StandardFieldService.class),exporter,json,parser);
         var execution=facade.prepareImport(org,version,fileId);var parsed=execution.parsed().sheets().getFirst();
-        assertThat(parsed.rows().get(59).get(2)).isEqualTo("100");
+        assertThat(parsed.rows().get(totalRow).get(2)).isEqualTo("90");
         var total=java.util.stream.StreamSupport.stream(parsed.layoutIr().path("cells").spliterator(),false)
-                .filter(cell->cell.path("address").asText().equals("C60")).findFirst().orElseThrow();
+                .filter(cell->cell.path("address").asText().equals(LabWorkbook.address(totalRow,2))).findFirst().orElseThrow();
         assertThat(total.path("calculationStatus").asText()).isEqualTo("VALID");
-        assertThat(total.path("calculationSource").asText()).isEqualTo("UNIFIED_LAB_RECALCULATED");
+        assertThat(total.path("calculationSource").asText()).isEqualTo("RECALCULATED");
+        assertThat(execution.issues()).anyMatch(issue -> com.jsd.aird.shared.lab.LabRecipeValues.INVALID.equals(issue.path("code").asText())
+                && issue.path("address").asText().equals(LabWorkbook.address(first+1,2)));
         assertThat(parsed.rows().getFirst().get(1)).isEqualTo("Live import");
         var resolved=new BindingLabelResolver(json).resolve(execution.bindings(),execution.definition().fields(),execution.parsed().sheets());
         var extracted=new StructuredDataExtractor(json).extract(parsed,execution.definition().fields(),resolved.executableBindings(),1,parsed.lastRow(),9,execution.definition().importContract()).orElseThrow();
@@ -264,7 +283,8 @@ class UnifiedLabImportTest {
         verify(experiments).createPrepared(created.capture(),anyString(),anyString());
         assertThat(created.getValue().editModel().path("sourceGroups")).hasSize(1);
         assertThat(created.getValue().editModel().path("formulaItems").get(0).path("actualQty").asInt()).isEqualTo(90);
-        assertThat(created.getValue().editModel().path("templateInstance").path("issues")).isEmpty();
+        assertThat(created.getValue().editModel().path("templateInstance").path("issues")).anyMatch(issue -> com.jsd.aird.shared.lab.LabRecipeValues.INVALID.equals(issue.path("code").asText()));
+        assertThat(LabWorkbook.cell(LabWorkbook.sheet(created.getValue().editModel().path("documentSnapshot")),totalRow,2).path("f").asText()).isEqualTo(customerFormula);
     }
     @Test void rebuildsV9LocationsForExpandedAndCompactFilesBeforeDataExtraction()throws Exception {
         var folder=System.getProperty("lab.browser.snapshots");
@@ -281,6 +301,7 @@ class UnifiedLabImportTest {
                 var org=UUID.randomUUID();var version=UUID.randomUUID();var fileId=UUID.randomUUID();
                 var repository=mock(TemplateRepository.class);var files=mock(FileObjectRepository.class);var storage=mock(ObjectStorage.class);
                 var workspace=mock(TemplateRepository.TemplateWorkspace.class);
+                when(workspace.versionId()).thenReturn(version);
                 when(repository.findWorkspace(org,version)).thenReturn(Optional.of(workspace));
                 when(workspace.schema()).thenReturn(pack.path("schema"));when(workspace.mapping()).thenReturn(pack.path("mapping"));when(workspace.inlineSnapshot()).thenReturn(pack.path("snapshot"));
                 when(workspace.templateCode()).thenReturn(code);when(workspace.name()).thenReturn(kind);when(workspace.format()).thenReturn(TemplateFormat.XLSX);

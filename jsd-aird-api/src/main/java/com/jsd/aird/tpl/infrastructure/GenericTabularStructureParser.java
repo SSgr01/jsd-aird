@@ -191,9 +191,12 @@ public class GenericTabularStructureParser implements TabularStructureParser {
             var evaluated = evaluator.evaluate(cell);
             if (evaluated != null && evaluated.getCellType() != CellType.ERROR) {
                 item.put("cachedValue", evaluated.formatAsString())
+                        .put("calculatedValueType", evaluated.getCellType().name())
                         .put("calculationSource", "RECALCULATED")
                         .put("calculationStatus", "VALID")
                         .put("formulaTrustStatus", "TRUSTED_RECALCULATED");
+                if (evaluated.getCellType() == CellType.NUMERIC)
+                    item.put("rawNumericValue", java.math.BigDecimal.valueOf(evaluated.getNumberValue()).stripTrailingZeros().toPlainString());
                 return;
             }
         } catch (RuntimeException ignored) {

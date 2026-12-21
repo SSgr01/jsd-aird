@@ -1,4 +1,5 @@
 import type { TemplateBinding } from '@/features/template-workspace/types';
+import { parseRange } from '@/features/template-workspace/structure-migration';
 
 export interface LabField {
   fieldCode: string;
@@ -30,6 +31,8 @@ export interface LabDefinition {
   formulaStartRow?: number;
   formulaMaterialColumn?: number;
   formulaMaterialCodeColumn?: number;
+  sampleColumnStride?: number;
+  materialQuantityOffset?: number;
   fields: Record<string, LabField>;
   regions: Array<{ id: string; label: string; startRow: number; endRow: number }>;
 }
@@ -123,45 +126,50 @@ export function labBindings(snapshot?: Record<string, unknown>): TemplateBinding
   return bindings;
 }
 
-export function labMassFormula(column: number, firstRow: number, lastRow: number, materialColumn = 1): string {
-  if (firstRow > lastRow) return '=""';
-  const values = `${labAddress(firstRow, column)}:${labAddress(lastRow, column)}`;
-  const materialLetter = labAddress(0, materialColumn).slice(0, -1);
-  // Scalar terms work in both the online sheet and Excel. Any invalid row blanks the total.
-  const terms: string[] = [];
-  for (let row = firstRow; row <= lastRow; row++) {
-    const quantity = labAddress(row, column);
-    const label = `$${materialLetter}$${row + 1}`;
-    const trimmed = `TRIM(${quantity})`;
-    const grams = `--IF(RIGHT(LOWER(${trimmed}),1)="g",LEFT(${trimmed},LEN(${trimmed})-1),${trimmed})`;
-    terms.push(`IF(${trimmed}="/",0,IF(${label}="",IF(${trimmed}="",0,NA()),IF(OR(${trimmed}="",ISNUMBER(SEARCH("%",${quantity})),ISNUMBER(SEARCH("/",${quantity}))),NA(),IF(${grams}<0,NA(),${grams}))))`);
-  }
-  return `=IF(COUNTA(${values})=0,"",IFERROR(SUM(${terms.join(',')}),""))`;
+export function labMassFormula(column: number, firstRow: number, lastRow: number): string {
+  if (firstRow > lastRow) return '=SUM(0)';
+  return `=SUM(${labAddress(firstRow, column)}:${labAddress(lastRow, column)})`;
 }
 
-/** Rebuild generated totals after range changes and upgrade the older generated formulas. */
-export function compatibleLabTotalFormula(formula: string, column: number, sheet?: Pick<LabSheet, 'cellData'>): string {
-  const range = /^=IF\(COUNTA\([A-Z]+(\d+):[A-Z]+(\d+)\)=0,/.exec(formula);
-  const generated = formula.includes('IFERROR(--SUBSTITUTE(')
-    || formula.includes('MIN(IFERROR(IF(') || formula.includes('IFERROR(SUM(IF(TRIM(');
-  if (!range || !generated || !formula.includes('LOWER(TRIM(')) return formula;
-  const letters = /\$([A-Z]+)\$\d+/.exec(formula)?.[1] ?? 'B';
-  const materialColumn = [...letters].reduce((value, letter) => value * 26 + letter.charCodeAt(0) - 64, 0) - 1;
-  const firstRow = Number(range[1]) - 1;
-  const hasHeader = materialColumn === 2 && sheet?.cellData?.[firstRow]?.[materialColumn]?.v === '物料名称';
-  return labMassFormula(column, firstRow + (hasHeader ? 1 : 0), Number(range[2]) - 1, materialColumn);
+export function isDefaultLabTotalFormula(formula: string, column: number, changes: Array<{before:string;after:string;axis:'ROW'|'COLUMN'}>) {
+  return changes.some(change => change.axis === 'ROW' && [change.before, change.after].some(address => {
+    const range = parseRange(address);
+    return !!range && column + 1 >= range.startColumn && column + 1 <= range.endColumn
+      && formula.toUpperCase() === labMassFormula(column, range.startRow - 1, range.endRow - 1);
+  }));
 }
 
-export function compatibleLabTotals(snapshot: Record<string, unknown>): Record<string, unknown> {
-  const next = structuredClone(snapshot);
-  for (const sheet of Object.values((next.sheets ?? {}) as Record<string, LabSheet>)) {
-    if (!sheet.custom?.labTemplate) continue;
-    for (const cells of Object.values(sheet.cellData ?? {})) for (const [column, cell] of Object.entries(cells)) {
-      if (cell.custom?.lab?.fieldCode !== 'formula.total' || !cell.f) continue;
-      cell.f = compatibleLabTotalFormula(cell.f, Number(column), sheet);
-    }
+export function invalidRecipeMutation(snapshot: Record<string, unknown>, params?: object): string | undefined {
+  const input = params as { subUnitId?: string; cellValue?: Record<string, Record<string, Cell | null>> } | undefined;
+  if (!input?.subUnitId || !input.cellValue) return;
+  const sheet = (snapshot.sheets as Record<string, LabSheet> | undefined)?.[input.subUnitId];
+  const definition = sheet?.custom?.labTemplate;
+  if (!sheet || !definition) return;
+  const total = labFieldPosition(sheet, 'formula.total');
+  const identity = labFieldPosition(sheet, 'sample.experimentNo');
+  const firstSample = definition.firstSampleColumn;
+  const stride = definition.sampleColumnStride ?? 1;
+  const quantityOffset = stride === 4 && definition.materialQuantityOffset !== 0 ? 1 : 0;
+  let start = identity ? identity.row + 1 : definition.formulaStartRow;
+  if (start !== undefined && (definition.formulaMaterialColumn ?? 1) > 1
+      && sheet.cellData?.[start]?.[definition.formulaMaterialColumn!]?.v === '物料名称') start++;
+  for (const [row, cells] of Object.entries(input.cellValue)) for (const [column, next] of Object.entries(cells ?? {})) {
+    if (!next || typeof next !== 'object' || !('v' in next || 'p' in next || 'f' in next)) continue;
+    const previous = sheet.cellData?.[row]?.[column];
+    const meta = previous?.custom?.lab;
+    const offset = total !== undefined && +row === total.row ? 0 : quantityOffset;
+    const sampleColumn = +column - offset;
+    const recipe = meta?.role === 'MATERIAL_QTY' || meta?.fieldCode === 'formula.total'
+      || (start !== undefined && total !== undefined && +row >= start && +row <= total.row
+        && sampleColumn >= firstSample && sampleColumn <= labLastColumn(sheet)
+        && (sampleColumn - firstSample) % stride === 0);
+    if (!recipe || next.f) continue;
+    const document = next.p as { body?: { dataStream?: string } } | undefined;
+    const value = next.v ?? document?.body?.dataStream?.trim();
+    if (value === null || value === undefined || value === '' || typeof value === 'string' && ['','/'].includes(value.trim())) continue;
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) continue;
+    return `${labAddress(+row,+column)}：用量仅允许非负数字、空白或 /，请直接填写克数`;
   }
-  return next;
 }
 
 export { copyWorkbookCells as copyLabCells } from '@/features/template-workspace/workbook-instance';

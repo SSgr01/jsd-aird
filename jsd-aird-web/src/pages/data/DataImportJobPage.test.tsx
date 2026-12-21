@@ -75,6 +75,19 @@ it('keeps task information visible on snapshot failure and retries the workbook'
   expect(screen.queryByText('加载失败，请重试')).not.toBeInTheDocument();
 });
 
+it('shows a failed experiment template message once with the file selection action', async () => {
+  const base = preview();
+  const errorMessage = '无法确认实验编号与配方合计边界，请恢复对应行或确认选择的模板';
+  api.preview.mockResolvedValue({
+    ...base,
+    job: { ...base.job, status: 'FAILED', errorMessage },
+    issues: [{ id: 'structure', severity: 'BLOCKER', issueType: 'INSTANCE_STRUCTURE_UNCONFIRMED', message: errorMessage, detail: {}, status: 'OPEN' }],
+  });
+  mount('EXPERIMENT');
+  expect(await screen.findAllByText(errorMessage)).toHaveLength(1);
+  expect(screen.getByRole('button', { name: '重新选择模板或文件' })).toBeVisible();
+});
+
 it('cancels speculative workbook loading while the import is parsing', async () => {
   api.preview.mockResolvedValue({ ...preview(), job: { ...preview().job, status: 'PARSING' } });
   mount();

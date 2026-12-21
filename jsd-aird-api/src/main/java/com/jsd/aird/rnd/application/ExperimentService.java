@@ -346,7 +346,9 @@ public class ExperimentService {
             var reviews=new com.jsd.aird.shared.lab.LabNumericReviews(current.editModel(),
                     command.editModel().path("numericReviewRequests"),actor.userId().toString());
             model.remove("numericReviewRequests");
-            model=com.jsd.aird.shared.lab.LabWorkbook.extract(json,working,model,id.toString(),reviews);
+            var previousWorkbook = current.editModel().path("documentSnapshot");
+            model=com.jsd.aird.shared.lab.LabWorkbook.extract(json,working,model,id.toString(),reviews,current.editModel());
+            validateNewRecipeValues(current.editModel(),model,previousWorkbook,true);
             reviews.validate();
         }
         if(!confirmingData && com.jsd.aird.shared.excel.WorkbookStructure.instance(model.path("documentSnapshot")).isObject())
@@ -470,7 +472,9 @@ public class ExperimentService {
         var current = detail(id);
         requireQuantities(current.editModel());
         if (current.summary().revision() != revision) throw validation("实验版本已变化，请刷新后确认数据");
-        if(current.editModel().path("templateInstance").path("issues").size()>0)throw validation("配方或字段仍有待确认内容，请修正后确认数据");
+        for(var issue:current.editModel().path("templateInstance").path("issues"))
+            if(!com.jsd.aird.shared.lab.LabRecipeValues.TOTAL_WARNING.equals(issue.path("code").asText()))
+                throw validation("配方或字段仍有待确认内容，请修正后确认数据");
         if ("EXCEL_IMPORT".equals(current.summary().sourceType()) || isTemplateImport(current)) {
             var model = (ObjectNode) current.editModel().deepCopy();
             var snapshot = model.path("documentSnapshot");
@@ -734,8 +738,29 @@ public class ExperimentService {
     }
 
     private void requireQuantities(JsonNode model) {
+        for(var issue:model.path("templateInstance").path("issues"))
+            if(com.jsd.aird.shared.lab.LabRecipeValues.INVALID.equals(issue.path("code").asText()))
+                throw validation(issue.path("sheetName").asText()+"!"+issue.path("address").asText()+"："+com.jsd.aird.shared.lab.LabRecipeValues.MESSAGE);
         for(var entry:model.path("formulaItems"))if(entry.path("reviewRequired").asBoolean())
             throw validation("请在数值识别中确认配方用量："+entry.path("sourceRefs").path(0).path("cellRange").asText());
+    }
+
+    /** A value saved before strict recipe validation remains historical evidence until the user edits it. */
+    private void validateNewRecipeValues(JsonNode previous, ObjectNode model, JsonNode previousWorkbook, boolean editing) {
+        var oldValues=com.jsd.aird.shared.lab.LabRecipeValues.invalidValues(json,previousWorkbook);
+        var oldBlockers=new java.util.HashSet<String>();
+        for(var issue:previous.path("templateInstance").path("issues"))
+            if(com.jsd.aird.shared.lab.LabRecipeValues.INVALID.equals(issue.path("code").asText())) oldBlockers.add(issue.path("recipeKey").asText());
+        if(!(model.path("templateInstance").path("issues") instanceof com.fasterxml.jackson.databind.node.ArrayNode issues))return;
+        for(int i=issues.size()-1;i>=0;i--) {
+            var issue=issues.get(i);
+            if(!com.jsd.aird.shared.lab.LabRecipeValues.INVALID.equals(issue.path("code").asText()))continue;
+            var key=issue.path("recipeKey").asText();
+            var old=oldValues.get(key);
+            if(editing && !com.jsd.aird.shared.lab.LabRecipeValues.sameInvalidValue(old,issue))
+                throw validation(issue.path("sheetName").asText()+"!"+issue.path("address").asText()+"："+com.jsd.aird.shared.lab.LabRecipeValues.MESSAGE);
+            if(!oldBlockers.contains(key))issues.remove(i);
+        }
     }
 
     public Detail publish(UUID id, long revision) {
@@ -970,8 +995,10 @@ public class ExperimentService {
             com.jsd.aird.shared.excel.WorkbookStructure.validate(json, model.path("documentSnapshot"), structure);
             if (com.jsd.aird.shared.lab.LabWorkbook.supported(detail.templateSnapshot())) {
                 var snapshot = com.jsd.aird.shared.lab.LabWorkbook.prepare(json, model.path("documentSnapshot"), detail.templateSnapshot(), detail.summary().id().toString());
+                var previousModel=model;
                 model = com.jsd.aird.shared.lab.LabWorkbook.extract(json, snapshot, model, detail.summary().id().toString(),
-                        new com.jsd.aird.shared.lab.LabNumericReviews(model,null,""));
+                        new com.jsd.aird.shared.lab.LabNumericReviews(model,null,""),previousModel);
+                validateNewRecipeValues(previousModel,(ObjectNode)model,previousModel.path("documentSnapshot"),false);
             }
             model = com.jsd.aird.shared.excel.WorkbookStructure.project(json, model.path("documentSnapshot"), model);
         }

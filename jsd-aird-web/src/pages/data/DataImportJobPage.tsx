@@ -57,7 +57,7 @@ import { buildImportWorkbookView } from '@/features/data-workbench/import-workbo
 import { workbookCellValue } from '@/features/data-workbench/cell-format';
 import { AutoSaveFieldInput } from '@/features/data-workbench/AutoSaveFieldInput';
 import { DataReviewFooter } from '@/features/data-workbench/DataReviewFooter';
-import { FieldDefinitionReview } from '@/features/data-workbench/FieldDefinitionReview';
+import { FieldDefinitionReview, WorkbookIssueRow } from '@/features/data-workbench/FieldDefinitionReview';
 import {
   deduplicateFieldDefinitionIssues,
   definitionReviewItems,
@@ -617,6 +617,28 @@ export function DataImportJobPage({
   };
 
   const compatibility = preview.job.compatibilityStatus || 'LEGACY';
+  const experimentMode = workspaceMode === 'EXPERIMENT';
+  const chooseFile = () => navigate(experimentMode ? '/experiments/upload' : '/data/upload');
+  const blockReason = !processing && preview.job.status !== 'COMPLETED'
+    ? confirmationBlockReason(preview, displayedIssues) : undefined;
+  const locateIssue = (issue: DataPreview['issues'][number]) => {
+    if (isFieldDefinitionIssue(issue) && instance) {
+      const location = fieldDefinitionIssueLocation(issue, instance, preview.sheets);
+      if (location) {
+        setSelectedCell(location);
+        setActiveTab('properties');
+        editorRef.current?.focusCell?.(location.sheetId, location.address);
+      } else setActiveTab('structure');
+      return;
+    }
+    if (issue.issueType === 'INSTANCE_STRUCTURE_UNCONFIRMED') { setActiveTab('structure'); return; }
+    if (issue.sheetId && issue.address && !requiresTemplateChange(issue.issueType)) {
+      editorRef.current?.focusCell?.(issue.sheetId, issue.address);
+      setActiveTab('data');
+      return;
+    }
+    chooseFile();
+  };
   const saveProjectRelations = async () => {
     setSaving(true);
     try {
@@ -643,6 +665,7 @@ export function DataImportJobPage({
 
   return (
     <DataWorkbenchShell
+      className={workspaceMode === 'EXPERIMENT' ? 'experiment-data-workbench' : undefined}
       maximizable={workspaceMode === 'EXPERIMENT'}
       editorFullscreen={workspaceMode === 'EXPERIMENT'}
       breadcrumb={workspaceMode === 'EXPERIMENT' ? '实验中心 / 导入确认' : '数据中心 / 导入确认'}
@@ -665,12 +688,13 @@ export function DataImportJobPage({
         {canAssign && canUpdate ? <Button icon={<LinkOutlined />} onClick={() => setRelationOpen(true)}>关联项目</Button> : null}
       </>}
       notice={<>
-        {workbookError || loadError ? <Alert
-          showIcon
-          type={workbookError ? 'error' : 'warning'}
+        {(workbookError || loadError) && <ImportStatusNotice
+          experimentMode={experimentMode}
+          tone={workbookError ? 'error' : 'warning'}
+          title={loadError?.startsWith('草稿保存失败：') ? '草稿保存失败' : '加载失败'}
           message={loadError?.startsWith('草稿保存失败：') ? '草稿保存失败，当前修改仍保留' : '加载失败，请重试'}
-          action={<Button icon={<ReloadOutlined />} loading={loading || workbookLoading} onClick={() => void load()}>重试</Button>}
-        /> : null}
+          action={<Button size={experimentMode ? 'small' : undefined} icon={<ReloadOutlined />} loading={loading || workbookLoading} onClick={() => void load()}>重试</Button>}
+        />}
         <FieldDefinitionReview
           items={definitionReviews}
           busy={saving || Boolean(savingCell)}
@@ -678,24 +702,15 @@ export function DataImportJobPage({
           onConfirm={confirmFieldDefinition}
           onConfirmAll={confirmAllFieldDefinitions}
         />
-        <WorkbenchNotice preview={preview} issues={issuesOutsideDefinition} processing={processing} onIssue={(issue) => {
-          if (isFieldDefinitionIssue(issue) && instance) {
-            const location = fieldDefinitionIssueLocation(issue, instance, preview.sheets);
-            if (location) {
-              setSelectedCell(location);
-              setActiveTab('properties');
-              editorRef.current?.focusCell?.(location.sheetId, location.address);
-            } else setActiveTab('structure');
-            return;
-          }
-          if(issue.issueType === 'INSTANCE_STRUCTURE_UNCONFIRMED') { setActiveTab('structure'); return; }
-          if (issue.sheetId && issue.address && !requiresTemplateChange(issue.issueType)) { editorRef.current?.focusCell?.(issue.sheetId, issue.address); setActiveTab('data'); }
-          else navigate(workspaceMode === 'EXPERIMENT' ? '/experiments/upload' : '/data/upload');
-        }} />
-        {!processing && preview.job.status !== 'COMPLETED' && confirmationBlockReason(preview, displayedIssues) && <Alert type="warning" showIcon
-          message={confirmationBlockReason(preview, displayedIssues)} action={<Button onClick={() => navigate(workspaceMode === 'EXPERIMENT' ? '/experiments/upload' : '/data/upload')}>重新选择模板或文件</Button>} />}
-        {structureDirty && <Alert type="info" showIcon message="工作簿还有未保存的修改，可继续编辑或点击“保存草稿”。" />}
-        {Object.keys(documentCorrections).length > 0 && <Alert type="info" showIcon message="字段修改正在自动保存，也可点击“保存草稿”立即保存。" />}
+        <WorkbenchNotice preview={preview} issues={issuesOutsideDefinition} processing={processing} onIssue={locateIssue}
+          experimentMode={experimentMode} blockReason={blockReason} onChooseFile={chooseFile}
+          hasDefinitionReviews={definitionReviews.length > 0} workbook={workbook} />
+        {!experimentMode && blockReason && <Alert type="warning" showIcon
+          message={blockReason} action={<Button onClick={chooseFile}>重新选择模板或文件</Button>} />}
+        {structureDirty && <ImportStatusNotice experimentMode={experimentMode} tone="info" title="修改未保存"
+          message="工作簿还有未保存的修改，可继续编辑或点击“保存草稿”。" />}
+        {Object.keys(documentCorrections).length > 0 && <ImportStatusNotice experimentMode={experimentMode} tone="info" title="正在保存"
+          message="字段修改正在自动保存，也可点击“保存草稿”立即保存。" />}
       </>}
       canvas={['DOC', 'DOCX', 'IMAGE'].includes(preview.job.sourceFormat) ? <OriginalDocumentCanvas file={sourceFile} /> : workbookError && !workbook ? null : <DataWorkbookCanvas
         ref={editorRef}
@@ -799,8 +814,56 @@ function formatImportValue(value: unknown): string {
   return '';
 }
 
-function WorkbenchNotice({ preview, issues, processing, onIssue }: { preview: DataPreview; issues: DataPreview['issues']; processing: boolean; onIssue: (issue: DataPreview['issues'][number]) => void }) {
-  if (processing) return <Alert banner showIcon type="info" message="系统正在读取工作簿并校验字段，完成后自动更新。" />;
+function ImportStatusNotice({ experimentMode, tone, title, message, action, banner }: {
+  experimentMode: boolean;
+  tone: 'error' | 'warning' | 'info';
+  title: string;
+  message: string;
+  action?: React.ReactNode;
+  banner?: boolean;
+}) {
+  if (!experimentMode) return <Alert banner={banner} showIcon type={tone} message={message} action={action} />;
+  return <FieldDefinitionReview items={[]} reviewTitle={title} tone={tone}
+    readings={[<WorkbookIssueRow key="status" title={message} action={action} />]} />;
+}
+
+function WorkbenchNotice({ preview, issues, processing, onIssue, experimentMode, blockReason, onChooseFile, hasDefinitionReviews, workbook }: {
+  preview: DataPreview;
+  issues: DataPreview['issues'];
+  processing: boolean;
+  onIssue: (issue: DataPreview['issues'][number]) => void;
+  experimentMode: boolean;
+  blockReason?: string;
+  onChooseFile: () => void;
+  hasDefinitionReviews: boolean;
+  workbook?: DataWorkbookSnapshot;
+}) {
+  if (processing) return <ImportStatusNotice experimentMode={experimentMode} banner tone="info" title="正在解析"
+    message="系统正在读取工作簿并校验字段，完成后自动更新。" />;
+  if (experimentMode) {
+    const failed = preview.job.status === 'FAILED';
+    const incompatible = preview.job.compatibilityStatus === 'INCOMPATIBLE';
+    const needsTemplateReview = incompatible || preview.job.compatibilityStatus === 'REVIEW_REQUIRED';
+    const statusMessage = failed || needsTemplateReview || (!hasDefinitionReviews && !issues.some(isImportBlocker))
+      ? blockReason : undefined;
+    return <>
+      {statusMessage && <ImportStatusNotice experimentMode tone={failed || incompatible ? 'error' : 'warning'}
+        title={failed || incompatible ? '导入失败' : '待核对数据'} message={statusMessage}
+        action={<Button size="small" onClick={onChooseFile}>重新选择模板或文件</Button>} />}
+      <DataImportQualityNotice issues={issues.filter(issue => issue.message !== statusMessage)} sheets={preview.sheets}
+        onLocate={onIssue} experimentDraft issueFieldName={issue => {
+          const definition = issue.fieldCode && workbook?.fieldDefinitions?.find(field => field.fieldCode === issue.fieldCode);
+          if (definition) return definition.displayName;
+          if (!workbook || !issue.sheetId || !issue.address) return undefined;
+          const sheet = workbook.sheets.find(sheet => sheet.sheetId === issue.sheetId);
+          return importFieldForCell(workbook.fields, {
+            sheetId: issue.sheetId,
+            sheetName: sheet?.sheetName ?? '',
+            address: issue.address,
+          })?.fieldName;
+        }} />
+    </>;
+  }
   const statusNotice = preview.job.status === 'FAILED'
     ? <Alert banner showIcon type="error" message={preview.job.errorMessage || '文件处理失败，请检查原文件。'} />
     : preview.job.compatibilityStatus === 'INCOMPATIBLE'

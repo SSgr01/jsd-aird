@@ -3,9 +3,27 @@ import { useId, useState } from 'react';
 
 import type { FieldDefinitionReviewItem } from './field-definition-review';
 
+export function WorkbookIssueRow({ title, description, location, action }: {
+  title: string;
+  description?: string;
+  location?: React.ReactNode;
+  action?: React.ReactNode;
+}) {
+  return <article className="data-field-definition-review-row workbook-issue-row">
+    <div className="data-field-definition-review-identity">
+      <strong title={title}>{title}</strong>
+      {description && <span className="workbook-issue-description">{description}</span>}
+    </div>
+    <div className="workbook-issue-location">{location}</div>
+    {action && <div className="workbook-issue-action">{action}</div>}
+  </article>;
+}
+
 export function FieldDefinitionReview({
   items,
   readings = [],
+  reviewTitle,
+  tone = 'warning',
   busy,
   onEdit,
   onConfirm,
@@ -13,6 +31,8 @@ export function FieldDefinitionReview({
 }: {
   items: FieldDefinitionReviewItem[];
   readings?: React.ReactNode[];
+  reviewTitle?: string;
+  tone?: 'error' | 'warning' | 'info';
   busy?: boolean;
   onEdit?: (item: FieldDefinitionReviewItem) => void;
   onConfirm?: (item: FieldDefinitionReviewItem) => Promise<void>;
@@ -23,9 +43,10 @@ export function FieldDefinitionReview({
   const listId = useId();
   if (!items.length && !readings.length) return null;
   return (
-    <section className="data-field-definition-review" aria-label={readings.length ? '字段确认' : '待确认字段定义'}>
+    <section className="data-field-definition-review" data-tone={tone}
+      aria-label={reviewTitle ?? (readings.length ? '字段确认' : '待确认字段定义')}>
       <header className="data-field-definition-review-head">
-        <strong>{readings.length ? `字段确认（${items.length + readings.length} 项）` : `${items.length} 个新增字段需要确认`}</strong>
+        <strong>{reviewTitle ?? (readings.length ? `字段确认（${items.length + readings.length} 项）` : `${items.length} 个新增字段需要确认`)}</strong>
         {!readings.length && <span>字段值已通过。请核对类型和单位，有误可直接修改。</span>}
         <Button
           type="text"

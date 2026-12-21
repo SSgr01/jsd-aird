@@ -35,8 +35,8 @@ import org.springframework.util.FileSystemUtils;
 @Service
 public class KnowledgePdfTranslationService implements AsyncJobHandler {
     private static final String JOB = "KB_TRANSLATE_PDF_PAGE";
-    private static final long MAX_SOURCE_BYTES = 128L * 1024 * 1024;
-    private static final long MAX_OUTPUT_BYTES = 32L * 1024 * 1024;
+    public static final long MAX_SOURCE_BYTES = 128L * 1024 * 1024;
+    public static final long MAX_OUTPUT_BYTES = 32L * 1024 * 1024;
     private static final String PDF = "application/pdf";
     private static final int MAX_ATTEMPTS = 3;
 

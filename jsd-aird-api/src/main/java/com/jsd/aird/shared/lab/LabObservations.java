@@ -13,6 +13,8 @@ final class LabObservations {
     private static final Pattern TOKEN = Pattern.compile(NUMBER);
     private static final Pattern GROUPED = Pattern.compile("(?i)^[+-]?[1-9]\\d{0,2}(?:,\\d{3})+(?:\\.\\d+)?(?=\\s*(?:cps?|mPa[·.]s|rpm|ppm|nm|μm)(?:$|[\\s,;(。]))");
     private static final Pattern UNIT = Pattern.compile("(?i)^(?:m[jw]/cm2|[jw]/cm2|[μu]S/cm|mN/m|g/ml|m?Pa[·.]s|°C|℃|%RH|%|°|cps?|GU|KU|rpm|ppm|mpa|nm|[μu]m|mm|cm|min|小时|分钟|秒|次|mg|kg|ml|g|s|h|V|Ω)(?![a-zA-Z/])");
+    private static final Pattern RANGE = Pattern.compile("^(" + NUMBER + ")\\s*([^\\d+~—–至,;()\\s-]*)"
+            + "\\s*[-~—–至]\\s*(" + NUMBER + ")\\s*([^\\d+~—–至,;()\\s-]*)$");
     private static final Pattern LIMIT = Pattern.compile("(?:>=|<=|≥|≤|>|<|不低于|不高于|大于|小于|至少|至多)$");
     private static final Pattern APPROX = Pattern.compile("约|大概|大致|估[计算]|左右|接近|近似|≈|上下|大约|~|±|不确定");
     private static final Pattern EXCLUDED = Pattern.compile("编号|批号|编码|型号|牌号|名称|备注|说明|描述|日期|等级|硬度|附着力|实验内容|样品号|配方号");
@@ -46,6 +48,33 @@ final class LabObservations {
         if(text.length()>4096)return false;
         var grouped=GROUPED.matcher(text);
         if(!material && grouped.find())text=grouped.group().replace(",","")+text.substring(grouped.end());
+        boolean testMeasurement = !material && "TEST".equals(field.path("domain").asText())
+                && "NUMBER".equals(field.path("resultKind").asText());
+        var bounds = RANGE.matcher(text);
+        if (testMeasurement && bounds.matches()) {
+            String lowerUnit = bounds.group(2), upperUnit = bounds.group(4);
+            var lower = LabValues.scalar(json, json.getNodeFactory().textNode(bounds.group(1)
+                    + (lowerUnit.isEmpty() ? upperUnit : lowerUnit)), field, "");
+            var upper = LabValues.scalar(json, json.getNodeFactory().textNode(bounds.group(3)
+                    + (upperUnit.isEmpty() ? lowerUnit : upperUnit)), field, "");
+            out.set("value", out.path("rawValue"));
+            out.put("trainingEligible", false);
+            if ((!lowerUnit.isEmpty() && !upperUnit.isEmpty()
+                    && !LabValues.canonicalUnit(lowerUnit).equals(LabValues.canonicalUnit(upperUnit)))
+                    || !lower.path("value").isNumber() || !upper.path("value").isNumber()
+                    || !"EXACT".equals(lower.path("parseStatus").asText())
+                    || !"EXACT".equals(upper.path("parseStatus").asText())
+                    || lower.path("value").decimalValue().compareTo(upper.path("value").decimalValue()) > 0) {
+                out.put("parseStatus", "CONFLICT").put("reviewRequired", true);
+            } else {
+                out.put("parseStatus", "RANGE").put("unit", lower.path("unit").asText())
+                        .put("rawUnit", lowerUnit.isEmpty() ? upperUnit : lowerUnit);
+                var range = out.putObject("range");
+                range.set("lower", lower.path("value"));
+                range.set("upper", upper.path("value"));
+            }
+            return true;
+        }
         var tokens=TOKEN.matcher(text);
         if(!tokens.find()) return false;
         int start=tokens.start(), end=tokens.end();
@@ -68,7 +97,7 @@ final class LabObservations {
                 if(range && candidates.size()==1 && part.startsWith("-") && !between.endsWith("~") && !between.endsWith("至") && !between.endsWith("-"))part=part.substring(1);
                 candidates.addObject().put("value",part).put("unit",tail.find()?tail.group():"").put("offset",all.start());
             }
-            if(range && candidates.size()==2 && !material) out.put("parseStatus","RANGE");
+            if (range && candidates.size() == 2 && !material && !testMeasurement) out.put("parseStatus", "RANGE");
             else out.put("parseStatus",material?"CONFLICT":"MULTIPLE").put("reviewRequired",true);
             return true;
         }

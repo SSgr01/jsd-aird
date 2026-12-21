@@ -170,6 +170,15 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                                            String scope, UUID categoryId, String lifecycleStatus, String reviewStatus,
                                            java.util.Set<UUID> allowedDocumentIds, int page, int size,
                                            com.jsd.aird.iam.api.RecordDataScope dataScope) {
+        return listDocuments(organizationId, keyword, status, scope, categoryId, lifecycleStatus, reviewStatus,
+                null, allowedDocumentIds, page, size, dataScope);
+    }
+
+    @Override
+    public List<DocumentRow> listDocuments(UUID organizationId, String keyword, String status,
+                                           String scope, UUID categoryId, String lifecycleStatus, String reviewStatus,
+                                           Boolean translated, Set<UUID> allowedDocumentIds, int page, int size,
+                                           com.jsd.aird.iam.api.RecordDataScope dataScope) {
         if (allowedDocumentIds != null && allowedDocumentIds.isEmpty()) return List.of();
         var normalizedKeyword = blankToNull(keyword);
         var normalizedStatus = blankToNull(status);
@@ -194,7 +203,7 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                   AND (CAST(? AS uuid) IS NULL OR d.category_id = ?)
                   AND (CAST(? AS text) IS NULL OR d.lifecycle_status = ?)
                   AND (CAST(? AS text) IS NULL OR v.review_status = ?)
-                """ + dataScopeClause + "\n" + projectClause + DOCUMENT_ORDER + """
+                """ + dataScopeClause + translationClause(translated) + "\n" + projectClause + DOCUMENT_ORDER + """
 
                     LIMIT ? OFFSET ?
                 )
@@ -229,6 +238,15 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                                String scope, UUID categoryId, String lifecycleStatus, String reviewStatus,
                                java.util.Set<UUID> allowedDocumentIds,
                                com.jsd.aird.iam.api.RecordDataScope dataScope) {
+        return countDocuments(organizationId, keyword, status, scope, categoryId, lifecycleStatus, reviewStatus,
+                null, allowedDocumentIds, dataScope);
+    }
+
+    @Override
+    public long countDocuments(UUID organizationId, String keyword, String status,
+                               String scope, UUID categoryId, String lifecycleStatus, String reviewStatus,
+                               Boolean translated, Set<UUID> allowedDocumentIds,
+                               com.jsd.aird.iam.api.RecordDataScope dataScope) {
         if (allowedDocumentIds != null && allowedDocumentIds.isEmpty()) return 0;
         var normalizedKeyword = blankToNull(keyword);
         var normalizedStatus = blankToNull(status);
@@ -251,7 +269,19 @@ public class JdbcKnowledgeRepository implements KnowledgeRepository {
                   AND (CAST(? AS uuid) IS NULL OR d.category_id = ?)
                   AND (CAST(? AS text) IS NULL OR d.lifecycle_status = ?)
                   AND (CAST(? AS text) IS NULL OR v.review_status = ?)
-                """ + dataScopeClause + "\n" + documentIdClause(allowedDocumentIds), Long.class, args.toArray());
+                """ + dataScopeClause + translationClause(translated) + "\n" + documentIdClause(allowedDocumentIds), Long.class, args.toArray());
+    }
+
+    private String translationClause(Boolean translated) {
+        if (translated == null) return "";
+        return (translated ? " AND EXISTS " : " AND NOT EXISTS ") + """
+                (SELECT 1 FROM ops.async_job j
+                 WHERE j.organization_id = d.organization_id
+                   AND j.job_type IN ('KB_TRANSLATE_FILE', 'KB_TRANSLATE_PDF_PAGE')
+                   AND j.status = 'SUCCEEDED'
+                   AND j.payload_jsonb->>'document' = d.id::text
+                   AND j.payload_jsonb->>'version' = v.id::text)
+                """;
     }
 
     private String documentIdClause(java.util.Set<UUID> allowedDocumentIds) {

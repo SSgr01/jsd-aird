@@ -1147,10 +1147,32 @@ a:active,
 }
 
 .data-field-definition-review {
+  --review-border: #f0d58b;
+  --review-divider: #f4e3b4;
+  --review-background: #fffdf5;
+  --review-heading: #8a6115;
+  --review-caption: #9b8047;
+
   overflow: hidden;
-  border: 1px solid #f0d58b;
+  border: 1px solid var(--review-border);
   border-radius: 8px;
-  background: #fffdf5;
+  background: var(--review-background);
+}
+
+.data-field-definition-review[data-tone='error'] {
+  --review-border: #e8bec3;
+  --review-divider: #f1d8db;
+  --review-background: var(--app-danger-soft);
+  --review-heading: var(--app-danger);
+  --review-caption: var(--app-danger);
+}
+
+.data-field-definition-review[data-tone='info'] {
+  --review-border: var(--app-border);
+  --review-divider: var(--app-row-rule);
+  --review-background: var(--app-primary-soft);
+  --review-heading: var(--app-text);
+  --review-caption: var(--app-text-secondary);
 }
 
 .data-field-definition-review-head {
@@ -1159,16 +1181,16 @@ a:active,
   gap: 8px;
   flex-wrap: wrap;
   padding: 10px 12px;
-  border-bottom: 1px solid #f4e3b4;
+  border-bottom: 1px solid var(--review-divider);
 }
 
 .data-field-definition-review-head strong {
-  color: #8a6115;
+  color: var(--review-heading);
   font-size: 13px;
 }
 
 .data-field-definition-review-head > span {
-  color: #9b8047;
+  color: var(--review-caption);
   font-size: 12px;
 }
 
@@ -1274,6 +1296,43 @@ a:active,
 .data-import-quality-notice li .ant-btn {
   flex: 0 0 auto;
   margin-left: auto;
+}
+
+.workbook-issue-row {
+  grid-template-columns: minmax(0, 1fr) 4rem minmax(0, 13rem);
+}
+
+.workbook-issue-row .data-field-definition-review-identity strong {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.workbook-issue-location .ant-btn-link {
+  padding-inline: 0;
+}
+
+.workbook-issue-description {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.workbook-issue-action {
+  justify-self: end;
+  min-width: 0;
+}
+
+.workbook-issue-action:has(.ant-space-compact) {
+  justify-self: stretch;
+}
+
+@media (max-width: 720px) {
+  .workbook-issue-row {
+    grid-template-columns: minmax(0, 1fr) 4rem;
+  }
+
+  .workbook-issue-action {
+    grid-column: 1 / -1;
+  }
 }
 
 .data-field-autosave-indicator {

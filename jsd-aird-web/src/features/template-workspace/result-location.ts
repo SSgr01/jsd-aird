@@ -2,17 +2,21 @@ import type { TemplateBinding } from './types';
 import { locatorLabelRange, locatorValueRange, synchronizeLocatorCoordinates } from './locator';
 import { formatRange, parseRange } from './structure-migration';
 
-/** A display-only projection. Never write these locators into the complete instance. */
-export function resultBinding(binding: TemplateBinding, snapshot: Record<string, unknown>, locationMap: Record<string, unknown>) {
+/** Translate source coordinates to the result sheet. An empty map preserves the authored layout. */
+export function resultAddress(address: string, locationMap: Record<string, unknown>) {
+  const range = parseRange(address.replaceAll('$', ''));
+  if (!range) return '';
   const rows = locationMap.rows as Record<string, number> | undefined;
   const columns = locationMap.columns as Record<string, number> | undefined;
-  const project = (address: string) => {
-    const range = parseRange(address);
-    if (!range || !rows || !columns) return '';
-    const rr = Object.entries(rows).filter(([r]) => +r >= range.startRow - 1 && +r <= range.endRow - 1).map(([, r]) => r + 1);
-    const cc = Object.entries(columns).filter(([c]) => +c >= range.startColumn - 1 && +c <= range.endColumn - 1).map(([, c]) => c + 1);
-    return rr.length && cc.length ? formatRange({ startRow: Math.min(...rr), endRow: Math.max(...rr), startColumn: Math.min(...cc), endColumn: Math.max(...cc) }) : '';
-  };
+  if (!rows || !columns) return formatRange(range);
+  const rr = Object.entries(rows).filter(([r]) => +r >= range.startRow - 1 && +r <= range.endRow - 1).map(([, r]) => r + 1);
+  const cc = Object.entries(columns).filter(([c]) => +c >= range.startColumn - 1 && +c <= range.endColumn - 1).map(([, c]) => c + 1);
+  return rr.length && cc.length ? formatRange({ startRow: Math.min(...rr), endRow: Math.max(...rr), startColumn: Math.min(...cc), endColumn: Math.max(...cc) }) : '';
+}
+
+/** A display-only projection. Never write these locators into the complete instance. */
+export function resultBinding(binding: TemplateBinding, snapshot: Record<string, unknown>, locationMap: Record<string, unknown>) {
+  const project = (address: string) => resultAddress(address, locationMap);
   const sheets = snapshot.sheets as Record<string, { id: string; name: string; cellData?: Record<string, Record<string, { custom?: { lab?: { fieldCode?: string; role?: string } } }>> }> | undefined;
   const sheet = Object.values(sheets ?? {}).find((s) => s.id === binding.locator.sheetId || s.name === binding.locator.sheetName);
   let valueRange = project(locatorValueRange(binding.locator));

@@ -21,8 +21,6 @@ def candidate_rows(documents, task):
     for document in documents:
         source = document['source']
         for record in document['experiments']:
-            conflicts = {x.get('sourceGroupKey') for x in document.get('issues', [])
-                         if x['code'] == 'SOURCE_TOTAL_CONFLICT'}
             for observation in record['testResults']:
                 if observation.get('semanticKey') != target_key:
                     continue
@@ -39,8 +37,6 @@ def candidate_rows(documents, task):
                     reasons.append('目标单位与任务不一致')
                 if not observation['unit']:
                     reasons.append('目标单位尚未明确，不能假定不同来源同量纲')
-                if group in conflicts:
-                    reasons.append('该组源配方合计存在冲突')
                 context = observation.get('conditions', {})
                 features = {}
                 for name in required:
@@ -78,6 +74,9 @@ def candidate_rows(documents, task):
                             value = 0
                         elif kind == 'NUMBER':
                             value = item['value']
+                            if value < 0:
+                                reasons.append('配方用量不能为负数：' + str(name))
+                                continue
                         else:
                             reasons.append('配方用量未明确数值化：' + str(name))
                             continue

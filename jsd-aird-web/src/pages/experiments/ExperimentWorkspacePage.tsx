@@ -108,6 +108,8 @@ import { ExperimentImportDataPanel } from './ExperimentImportDataPanel';
 import { labDefinition, labBindings } from '@/features/experiment-workspace/lab-template';
 import { InstanceFieldEditor } from '@/features/template-workspace/InstanceFieldEditor';
 import type { FieldPanelView } from '@/features/template-workspace/field-definition-selection';
+import { FieldDefinitionReview, WorkbookIssueRow } from '@/features/data-workbench/FieldDefinitionReview';
+import { useAppStore } from '@/stores/app-store';
 import { labWorkbookInstance } from '@/features/experiment-workspace/lab-structure-adapter';
 import {
   readWorkbookInstance,
@@ -116,7 +118,7 @@ import {
   type InstanceIssue,
 } from '@/features/template-workspace/workbook-instance';
 import { resolveInstanceDefinition } from '@/features/template-workspace/instance-definition';
-import { resultBinding } from '@/features/template-workspace/result-location';
+import { resultAddress, resultBinding } from '@/features/template-workspace/result-location';
 import { projectionFieldViews } from '@/features/template-workspace/list-projection';
 import { DataWorkbenchShell } from '@/features/data-workbench/DataWorkbench';
 import { experimentTemplateWorkbook } from '@/features/experiment-workspace/template-workbench';
@@ -222,6 +224,7 @@ export function ExperimentWorkspacePage({
   const [selectedVersion, setSelectedVersion] = useState<ExperimentVersion>();
   const presentationGeneration = useRef(0);
   const [view, setView] = useState<WorkspaceView>('preview');
+  const [fieldTab, setFieldTab] = useState<FieldPanelView | 'mapping'>('data');
   const [workbenchSelection, setWorkbenchSelection] = useState<EditorSelection>();
   const workbookSyncFrame = useRef<number>();
   useEffect(
@@ -610,6 +613,8 @@ export function ExperimentWorkspacePage({
       ? presentationSnapshot
       : (editModel.documentSnapshot ?? snapshot);
   const fullSource = editModel.documentSnapshot ?? snapshot;
+  const activeLocationMap = view === 'preview' && presentationSnapshot ? presentationLocations : undefined;
+  const displayedAddress = (address: string) => activeLocationMap ? resultAddress(address, activeLocationMap) : address;
   const currentInstance = useMemo(() => labWorkbookInstance(fullSource ?? {},
     readWorkbookInstance(fullSource ?? {}) ?? resolveInstanceDefinition(fullSource ?? {}, templateReview?.templateInstance)),
   [fullSource, templateReview?.templateInstance]);
@@ -634,18 +639,22 @@ export function ExperimentWorkspacePage({
     const definitionReviews = definitionReviewItems(structureInstance, issues);
     const remainingIssues = issues.filter(issue => !issueRepresentedByDefinition(issue, definitionReviews));
     const editable = !statusLocked && canEdit && isDesktop && view === 'edit';
+    const locations = [
+      ...remainingIssues.map(issue => ({ ...issue, address: issue.address ?? '' })),
+      ...pendingReadings(editModel).map(r => ({
+        sheetId: r.sourceRefs[0].sheetId, address: r.sourceRefs[0].cellRange,
+        code: r.reviewRequired ? 'FORMULA_INCOMPLETE' : 'VALUE_CONFLICT',
+        message: '数值待核对',
+      })),
+    ].flatMap(issue => {
+      const address = activeLocationMap ? resultAddress(issue.address, activeLocationMap) : issue.address;
+      return address ? [{ ...issue, address }] : [];
+    });
     const workbook = measureProcessing('experiment-fields', () => presentWorkbookFields(experimentTemplateWorkbook(
-      visibleSnapshot, editable, [
-        ...remainingIssues.map(issue => ({ ...issue, address: issue.address ?? '' })),
-        ...pendingReadings(editModel).map(r => ({
-          sheetId: r.sourceRefs[0].sheetId, address: r.sourceRefs[0].cellRange,
-          code: r.reviewRequired ? 'FORMULA_INCOMPLETE' : 'VALUE_CONFLICT',
-          message: r.reviewRequired ? '用量待确认' : '单位或数值异常',
-        })),
-      ],
+      visibleSnapshot, editable, locations,
     ), structureInstance));
     return { structureInstance, definitionReviews, remainingIssues, workbook };
-  }, [fullSource, view, presentationSnapshot, snapshot, currentInstance, editModel.importProcessingMode,
+  }, [fullSource, view, presentationSnapshot, activeLocationMap, currentInstance, editModel.importProcessingMode,
     editModel, statusLocked, canEdit, isDesktop]);
   const handleRecognizedValue = (binding: TemplateBinding, value: unknown) => {
     if (value === undefined || !binding.dataPath) return;
@@ -1655,6 +1664,8 @@ export function ExperimentWorkspacePage({
     if (displayed) editorRef.current?.focusBinding(displayed);
   };
   const editInstanceFieldDefinition = (item: FieldDefinitionReviewItem) => {
+    useAppStore.getState().setFieldPanelCollapsed(false);
+    setFieldTab('properties');
     const binding = currentInstance?.mapping.find(candidate => candidate.bindingId === item.bindingId);
     if (binding) focusInstanceBinding(binding);
   };
@@ -2002,6 +2013,15 @@ export function ExperimentWorkspacePage({
   );
   if (unifiedDefinition && unifiedWorkbench) {
     const { definitionReviews, remainingIssues, workbook } = unifiedWorkbench;
+    const cellLink = (sheet?: string, address?: string) => {
+      if (!address) return undefined;
+      const target = displayedAddress(address);
+      const sheetId = sheet ?? (workbook.sheets?.length === 1 ? workbook.sheets[0]?.sheetId : undefined);
+      if (!target) return <span title="该位置在编辑视图中显示">原表 {address}</span>;
+      if (!sheetId) return <span>{target}</span>;
+      return <Button type="link" size="small" title={target === address ? undefined : `原表 ${address}`}
+        onClick={() => editorRef.current?.focusCell?.(sheetId, target)}>{target}</Button>;
+    };
     const selectField = (field: DataFieldValueView) => {
       if (field.sheetId && field.address)
         editorRef.current?.focusCell?.(field.sheetId, field.address);
@@ -2027,8 +2047,48 @@ export function ExperimentWorkspacePage({
         throw error;
       }
     };
+    const fieldReview = view !== 'versions' && (definitionReviews.length > 0 || notices.length > 0 || rows.length > 0) ? <>
+      <FieldDefinitionReview
+        items={definitionReviews}
+        busy={busy}
+        onEdit={editInstanceFieldDefinition}
+        onConfirm={confirmInstanceFieldDefinition}
+      />
+      <FieldDefinitionReview
+        items={[]}
+        reviewTitle="待核对数据"
+        readings={[...notices.map(issue => {
+          const field = currentInstance?.model.fields.find(field => field.id === issue.fieldId);
+          return <WorkbookIssueRow
+            key={JSON.stringify([issue.code, issue.fieldId, issue.sheetId, issue.address, issue.message])}
+            title={field?.name ?? issue.message}
+            description={field ? issue.message : undefined}
+            location={cellLink(issue.sheetId, issue.address)}
+          />;
+        }), ...rows.map(row => (
+          <ExperimentNumericReview
+            location={cellLink(row.sourceRefs[0].sheetId, row.sourceRefs[0].cellRange)}
+            key={JSON.stringify([row.itemId, row.rawValue])}
+            row={row}
+            onCorrect={correctCell}
+            editable={editable}
+            disabled={busy || saveState !== 'SAVED'}
+            onConfirm={async (numericReviewRequests) => {
+              const model = { ...draftModelRef.current(), numericReviewRequests };
+              const updated = await persistDraft(model, '已确认数值并重新计算配方');
+              if (updated) {
+                setEditModel(updated.editModel);
+                setSnapshot(updated.editModel.documentSnapshot);
+              }
+              return !!updated;
+            }}
+          />
+        ))]}
+      />
+    </> : undefined;
     return (
       <DataWorkbenchShell
+        className="experiment-data-workbench"
         maximizable
         editorFullscreen
         rootRef={workspaceRootRef}
@@ -2046,6 +2106,7 @@ export function ExperimentWorkspacePage({
         }
         actions={workspaceActions}
         navigation={workspaceNavigation}
+        notice={fieldReview}
         content={
           view === 'versions' ? (
             selectedVersion ? (
@@ -2064,7 +2125,8 @@ export function ExperimentWorkspacePage({
         panelExtra={<Tag color={(importedData ? importDataConfirmed : templateDataConfirmed) ? 'success' : 'warning'}>{(importedData ? importDataConfirmed : templateDataConfirmed) ? '已核对' : '待核对'}</Tag>}
         panel={
           <ExperimentTemplateDataPanel
-                    structureEditor={instanceStructureEditor}
+            structureEditor={instanceStructureEditor}
+            fieldTab={{ active: fieldTab, onChange: setFieldTab }}
             embedded
             workbook={workbook}
             review={templateReview}
@@ -2073,51 +2135,13 @@ export function ExperimentWorkspacePage({
             confirmed={importedData ? importDataConfirmed : templateDataConfirmed}
             busy={busy}
             confirmationBlocked={definitionReviews.length > 0 || remainingIssues.length > 0 || rows.length > 0}
-            numericReview={rows.map(row => (
-              <ExperimentNumericReview
-                onLocate={(sheet,address) => editorRef.current?.focusCell?.(sheet,address)}
-                key={JSON.stringify([row.itemId,row.rawValue])}
-                row={row}
-                onCorrect={correctCell}
-                editable={editable && view === 'edit'}
-                disabled={busy || saveState !== 'SAVED'}
-
-                onConfirm={async (numericReviewRequests) => {
-                  const model = { ...draftModelRef.current(), numericReviewRequests };
-                  const updated = await persistDraft(model, '已确认数值并重新计算配方');
-                  if (updated) {
-                    setEditModel(updated.editModel);
-                    setSnapshot(updated.editModel.documentSnapshot);
-                  }
-                  return !!updated;
-                }}
-              />
-            ))}
-            definitionReviews={definitionReviews}
+            definitionIssueCount={definitionReviews.length}
             selectedCell={workbenchSelection}
             onChange={changeTemplateValue}
             onFocus={() => undefined}
             onSelectField={selectField}
             onWriteValue={writeField}
-            onEditDefinition={editInstanceFieldDefinition}
-            onConfirmDefinition={confirmInstanceFieldDefinition}
             onConfirm={() => void confirmTemplateData()}
-            notice={notices.length ? (
-              <Alert
-                type="warning"
-                showIcon
-                message={`${notices.length} 项数据需要处理`}
-                description={
-                  <ul className="experiment-data-issue-list">
-                    {notices.slice(0, 5).map(issue => (
-                      <li key={[issue.code, issue.fieldId, issue.address, issue.message].join('|')}>
-                        {issue.address ? `${issue.address}：` : ''}{issue.message}
-                      </li>
-                    ))}
-                  </ul>
-                }
-              />
-            ) : undefined}
           />
         }
       >

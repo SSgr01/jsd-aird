@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { useEffect } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 
@@ -12,8 +13,14 @@ vi.mock('@/services/http/client', () => ({
 vi.mock('@/services/files/file-api', () => ({ triggerNativeDownload: vi.fn() }));
 vi.mock('@/components/knowledge-document/OriginalDocumentViewer', () => ({
   OriginalDocumentViewer: () => null,
-  PdfViewer: ({ source, followPage }: { source: string; followPage: number }) =>
-    <span data-testid="pdf-viewer" data-source={source} data-page={followPage} />,
+  PdfViewer: ({ source, followPage, onPageCount }: {
+    source: string; followPage: number; onPageCount?: (count: number, source: string) => void;
+  }) => {
+    useEffect(() => {
+      onPageCount?.(source.includes('/original?') ? 12 : 1, source);
+    }, [source, onPageCount]);
+    return <span data-testid="pdf-viewer" data-source={source} data-page={followPage} />;
+  },
 }));
 
 it('offers one icon-only download when the translated format cannot be previewed', async () => {
@@ -47,7 +54,7 @@ it('reads another completed page from the same reader and returns to the filtere
   fireEvent.mouseDown(await screen.findByRole('combobox', { name: '已完成的译文页' }));
   expect(screen.queryByTitle('第 2 页')).not.toBeInTheDocument();
   fireEvent.click(await screen.findByTitle('第 3 页'));
-  expect(screen.getByText('PDF 第 3 页')).toBeVisible();
+  expect(screen.getByText('PDF 第 3 页 / 共 12 页')).toBeVisible();
   expect(screen.getAllByTestId('pdf-viewer').some(viewer => {
     const url = new URL(viewer.dataset.source!, 'http://localhost');
     return url.pathname.endsWith('/content') && url.searchParams.get('firstPage') === '3'

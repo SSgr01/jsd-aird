@@ -142,7 +142,7 @@ python -X utf8 scripts/history_training.py --root ROOT --task TASK.json --input 
 
 task明确`targetSemanticKey`、`targetUnit`、`requiredConditions`、`conditionEquals`，必要时指定`testMethod`和`testStage`。`conditionUnits`可限定条件单位，`dimensionlessConditions`须明确列出无量纲数值条件；其他数值条件缺单位或同一输入特征混用单位时排除，不自动换算。涉及配方时还要给出任务内明确的`materialVocabulary`、`compositionBasis`、`formulaUnit`。脚本不从相似名称匹配物料，不推断计量基准。
 
-候选筛选保留来源及`splitGroupKey`，排除单位/条件不一致、目标非标量、合计冲突及未核对图片转录。重复投料保留阶段，不自动相加；`/`只有显式`notUsedAsZero=true`才可在候选特征中表达不用量0，原始事实保持NOT_USED。缺失物料不能自动补0。
+候选筛选保留来源及`splitGroupKey`，排除单位/条件不一致、目标非标量、无效物料用量及未核对图片转录。源合计与全部投料之和不同仅保留对照证据，候选特征基于有效物料明细。重复投料保留阶段，不自动相加；`/`只有显式`notUsedAsZero=true`才可在候选特征中表达不用量0，原始事实保持NOT_USED。缺失物料不能自动补0。
 
 输出candidates.csv、candidates.json（含排除原因）、task.json，始终`approval=NOT_GRANTED`。这不是训练动作或人工审批。正式训练仅接入现有已完成实验事实和有权限的数据集；复用系统的同实验/相同输入分组验证，不直接训练本地提取草稿。理论值、设计值、计算值与实测值必须分开选择。
 

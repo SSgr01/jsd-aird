@@ -52,6 +52,12 @@ export function TranslationResultPage({ embedded = false }: { embedded?: boolean
   const singlePage = Boolean(pdfApi && (page < first || page > last));
   const selectedQuery = singlePage ? translationQuery({ ...item, batchId: null, firstPage: page, lastPage: page }) : query;
   const originalUrl = `${endpoint}/original?${query}`;
+  const originalSource = appEnv.apiBaseUrl + originalUrl;
+  const [originalPages, setOriginalPages] = useState<{ source: Blob | string; count: number }>();
+  const pageCount = originalPages?.source === originalSource ? originalPages.count : undefined;
+  const reportOriginalPages = useCallback((count: number, source: Blob | string) => {
+    setOriginalPages({ count, source });
+  }, []);
   const resultUrl = `${endpoint}/content?${selectedQuery}`;
   const compareUrl = `${endpoint}/comparison?${selectedQuery}`;
   const [translated, setTranslated] = useState<Blob>();
@@ -128,7 +134,8 @@ export function TranslationResultPage({ embedded = false }: { embedded?: boolean
   const resultType = translated?.type || '';
   const resultName = resultType.startsWith('image/') ? '译文.png'
     : transcript ? '译文.txt' : name.replace(/\.doc$/i, '.docx');
-  const original = pdf ? <PdfViewer source={appEnv.apiBaseUrl + originalUrl} sourceNodes={[]} followPage={page}
+  const original = pdf ? <PdfViewer source={originalSource} sourceNodes={[]} followPage={page}
+    onPageCount={reportOriginalPages}
     onPageChange={(next) => { if ((next >= first && next <= last) || completedPages.includes(next)) setPage(next); }} />
     : presentation.test(name) || /\.doc$/i.test(name)
       ? <div className="knowledge-viewer-state">此格式暂不支持预览</div>
@@ -148,7 +155,8 @@ export function TranslationResultPage({ embedded = false }: { embedded?: boolean
     <DocumentComparisonViewer preferOriginal originalTitle={labels?.source ?? '原文'}
       resultTitle={labels?.result ?? '译文'} resultTabLabel={labels?.result ?? '译文'}
       original={original} result={result}
-      reader={{hasResult: true, view, onViewChange: setView, compact: embedded, context: pdf && !embedded ? `PDF 第 ${page} 页` : undefined,
+      reader={{hasResult: true, view, onViewChange: setView, compact: embedded,
+        context: pdf ? `PDF 第 ${page} 页${pageCount ? ` / 共 ${pageCount} 页` : ''}` : undefined,
         labels, actions:
         <div className="knowledge-translation-result-actions">
         <TranslatedPdfPages pages={completedPages} page={page} onChange={next => {

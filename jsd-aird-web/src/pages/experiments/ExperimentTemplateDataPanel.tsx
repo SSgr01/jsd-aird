@@ -13,10 +13,6 @@ import type { FieldPanelView } from '@/features/template-workspace/field-definit
 import { findFieldForCell } from '@/features/data-workbench/field-cell-selection';
 import { AutoSaveFieldInput } from '@/features/data-workbench/AutoSaveFieldInput';
 import { DataReviewFooter } from '@/features/data-workbench/DataReviewFooter';
-import { FieldDefinitionReview } from '@/features/data-workbench/FieldDefinitionReview';
-import type { FieldDefinitionReviewItem } from '@/features/data-workbench/field-definition-review';
-
-export type { FieldDefinitionReviewItem } from '@/features/data-workbench/field-definition-review';
 
 interface Props {
   review?: ExperimentTemplateDataReview;
@@ -34,11 +30,9 @@ interface Props {
   onSelectField?: (field: DataFieldValueView) => void;
   onWriteValue?: (field: DataFieldValueView, value: string) => Promise<void>;
   notice?: ReactNode;
-  numericReview?: ReactNode[];
   confirmationBlocked?: boolean;
-  definitionReviews?: FieldDefinitionReviewItem[];
-  onEditDefinition?: (item: FieldDefinitionReviewItem) => void;
-  onConfirmDefinition?: (item: FieldDefinitionReviewItem) => Promise<void>;
+  definitionIssueCount?: number;
+  fieldTab?: { active: FieldPanelView | 'mapping'; onChange: (view: FieldPanelView | 'mapping') => void };
   structureEditor?: (view: FieldPanelView, onViewChange: (view: 'structure' | 'properties') => void) => ReactNode;
 }
 
@@ -131,14 +125,14 @@ export function ExperimentTemplateDataPanel({
   onSelectField,
   onWriteValue,
   notice,
-  numericReview,
   confirmationBlocked,
-  definitionReviews = [],
-  onEditDefinition,
-  onConfirmDefinition,
+  definitionIssueCount,
+  fieldTab,
   structureEditor,
 }: Props) {
-  const [activeTab, setActiveTab] = useState<FieldPanelView | 'mapping'>('data');
+  const [localTab, setLocalTab] = useState<FieldPanelView | 'mapping'>('data');
+  const activeTab = fieldTab?.active ?? localTab;
+  const setActiveTab = fieldTab?.onChange ?? setLocalTab;
   const [selectedBindingId, setSelectedBindingId] = useState<string>();
   const [selectedFieldKey, setSelectedFieldKey] = useState<string>();
   const [corrections, setCorrections] = useState<Record<string, string>>({});
@@ -282,7 +276,7 @@ export function ExperimentTemplateDataPanel({
   };
   const content = (
     <>
-      {missingCount || notice || definitionReviews.length || numericReview?.length ? <div className="data-workbench-panel-notice">
+      {missingCount || notice ? <div className="data-workbench-panel-notice">
         {missingCount ? (
           <Alert
             type="warning"
@@ -294,17 +288,6 @@ export function ExperimentTemplateDataPanel({
             }
           />
         ) : null}
-        <FieldDefinitionReview
-          items={definitionReviews}
-          readings={numericReview}
-          busy={busy}
-          onEdit={(item) => {
-            setActiveTab('properties');
-            setSelectedBindingId(item.bindingId);
-            onEditDefinition?.(item);
-          }}
-          onConfirm={onConfirmDefinition}
-        />
         {notice}
       </div> : null}
       <Tabs
@@ -321,7 +304,7 @@ export function ExperimentTemplateDataPanel({
       {activeTab === 'data' ? (
         <DataFieldDataBrowser
           workbook={workbook}
-          definitionIssueCount={definitionReviews.length}
+          definitionIssueCount={definitionIssueCount}
           selectedFieldKey={selectedFieldKey}
           selectedCell={selectedCell}
           onSelectField={select}

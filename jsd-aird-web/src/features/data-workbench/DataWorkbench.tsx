@@ -35,6 +35,7 @@ import { fieldMatchesSheet, normalizeCellAddress, selectionAnchor } from './fiel
 interface ShellProps {
   maximizable?: boolean;
   editorFullscreen?: boolean;
+  className?: string;
   rootRef?: Ref<HTMLElement>;
   panelClassName?: string;
   panelTitle?: string;
@@ -54,9 +55,9 @@ interface ShellProps {
   children?: ReactNode;
 }
 
-export function DataWorkbenchShell({ maximizable = false, editorFullscreen = false, rootRef, panelClassName, panelTitle = '字段数据', panelExtra, breadcrumb, title, canvasLabel = 'Excel 工作区', leading, meta, actions, navigation, content, notice, canvas, panel, footer, children }: ShellProps) {
+export function DataWorkbenchShell({ maximizable = false, editorFullscreen = false, className, rootRef, panelClassName, panelTitle = '字段数据', panelExtra, breadcrumb, title, canvasLabel = 'Excel 工作区', leading, meta, actions, navigation, content, notice, canvas, panel, footer, children }: ShellProps) {
   return (
-    <WorkspaceFrame maximizable={maximizable} editorFullscreen={editorFullscreen} ref={rootRef} className="data-workbench" aria-label={`${title}数据工作台`}>
+    <WorkspaceFrame maximizable={maximizable} editorFullscreen={editorFullscreen} ref={rootRef} className={className ? `data-workbench ${className}` : 'data-workbench'} aria-label={`${title}数据工作台`}>
       <header className="data-workbench-header">
         <div className="data-workbench-header-main">
           {leading ? <div className="data-workbench-leading">{leading}</div> : null}

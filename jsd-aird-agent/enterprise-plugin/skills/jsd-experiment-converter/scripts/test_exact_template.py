@@ -5,6 +5,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 from exact_template import prepare
+from template_ops import layout
 from workflow import digest, read_json, semantic_handoff, write_json
 
 
@@ -18,9 +19,13 @@ class ExactTemplateTests(unittest.TestCase):
         template = Path(__file__).parent.parent / 'templates/test.xlsx'
         shutil.copyfile(template, self.root / '标准模板/test.xlsx')
         shutil.copyfile(template, self.source)
+        workbook=load_workbook(template)
+        info=layout(workbook.active,'test')
+        workbook.close()
+        self.first, self.total, self.identity=info['first'],info['total'],info['recipe_id_row']
         self.edit({'B1': 'synthetic title', 'C7': 'sample-a', 'D7': 'sample-b',
-            'C51': 'experiment-a', 'D51': 'experiment-b', 'B52': 'material',
-            'C52': 2, 'D52': 3, 'C60': 2, 'D60': 3, 'C104': '80–82°', 'D104': '90–92°'})
+            f'C{self.identity}': 'experiment-a', f'D{self.identity}': 'experiment-b', f'B{self.first}': 'material',
+            f'C{self.first}': 2, f'D{self.first}': 3, f'C{self.total}': 2, f'D{self.total}': 3, 'C104': '80–82°', 'D104': '90–92°'})
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -39,12 +44,12 @@ class ExactTemplateTests(unittest.TestCase):
         self.assertEqual(result['human_review'], 'pending')
         workbook = load_workbook(self.root / result['result']['output'], data_only=True)
         self.assertEqual(workbook.worksheets[0]['C104'].value, '80–82°')
-        self.assertEqual(workbook.worksheets[0]['C60'].value, 2)
+        self.assertEqual(workbook.worksheets[0][f'C{self.total}'].value, 2)
         workbook.close()
         self.assertTrue(prepare(self.root)['result']['cache_hit'])
 
     def test_changed_label_or_unlabelled_data_falls_back_without_output(self):
-        for change in ({'B104': 'different metric'}, {'C48': 99}):
+        for change in ({'B104': 'different metric'}, {'C250': 99}):
             with self.subTest(change=change):
                 original = self.source.read_bytes()
                 self.edit(change)
@@ -52,10 +57,18 @@ class ExactTemplateTests(unittest.TestCase):
                 self.assertFalse((self.root / '转换结果').exists())
                 self.source.write_bytes(original)
 
-    def test_missing_cache_in_active_group_still_blocks(self):
-        self.edit({'C60': '=IF(COUNTA(C52:C59)=0,"",SUM(C52:C59))'})
-        with self.assertRaisesRegex(ValueError, '源公式缺缓存'):
-            prepare(self.root)
+    def test_customer_subset_formula_survives_without_source_cache(self):
+        self.edit({f'B{self.first+1}':'excluded',f'C{self.first+1}':8,
+                   f'C{self.total}':f'=SUM(C{self.first})'})
+        result=prepare(self.root)
+        self.assertTrue(result['eligible'])
+        self.assertEqual(result['result']['stage'],'validated')
+        with_formula=load_workbook(self.root/result['result']['output'])
+        with_values=load_workbook(self.root/result['result']['output'],data_only=True)
+        try:
+            self.assertEqual(with_formula.active[f'C{self.total}'].value,f'=SUM(C{self.first})')
+            self.assertEqual(with_values.active[f'C{self.total}'].value,2)
+        finally:with_formula.close();with_values.close()
 
     def test_semantic_fallback_exposes_reusable_inputs_and_fingerprint_bound_plans(self):
         self.edit({'B104': 'different metric'})
@@ -75,10 +88,21 @@ class ExactTemplateTests(unittest.TestCase):
         self.assertEqual(second['existing_plans'], ['.dsh/cache/jsd-experiment-converter/plans/current.json'])
         self.assertEqual(read_json(cache / 'semantic-handoff.json')['semantic'], second)
 
-    def test_wrong_total_still_blocks(self):
-        self.edit({'C60': 999})
-        with self.assertRaises(ValueError):
-            prepare(self.root)
+    def test_customer_total_does_not_need_to_match_all_materials(self):
+        self.edit({f'C{self.total}':999})
+        result=prepare(self.root)
+        self.assertEqual(result['result']['stage'],'validated')
+        workbook=load_workbook(self.root/result['result']['output'],data_only=True)
+        try:self.assertEqual(workbook.active[f'C{self.total}'].value,999)
+        finally:workbook.close()
+
+    def test_invalid_text_is_preserved_for_review(self):
+        self.edit({f'C{self.first}':'10g'})
+        result=prepare(self.root)
+        self.assertEqual(result['result']['stage'],'review_required')
+        workbook=load_workbook(self.root/result['result']['output'])
+        try:self.assertEqual(workbook.active[f'C{self.first}'].value,'10g')
+        finally:workbook.close()
 
 
 if __name__ == '__main__':

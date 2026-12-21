@@ -885,13 +885,15 @@ public class DataImportService {
         for(var sheet:sourceSheets)if(sheet.selected())for(var pending:sheet.structure().path("labParseIssues")) {
             var code=pending.path("code").asText("INSTANCE_STRUCTURE_UNCONFIRMED");
             // Per-value quantity validation below supplies the specific warning.
-            if(code.equals("FORMULA_INCOMPLETE"))continue;
+            if(code.equals("FORMULA_INCOMPLETE") || code.equals(com.jsd.aird.shared.lab.LabRecipeValues.INVALID)
+                    || code.equals(com.jsd.aird.shared.lab.LabRecipeValues.TOTAL_WARNING))continue;
             // Prefer the located warning when the parser also returns its field-level precursor.
             if(draft!=null && pending.path("address").asText().isBlank()
                     && duplicatesParsedWorkbookIssue(draft.instance(),pending,sourceSheets,true))continue;
             issues.add(new DataRepository.Issue(null,sheet.sheetId(),null,"WARNING",code,null,null,pending.path("address").asText(null),pending.path("message").asText("数据待核对"),pending.deepCopy(),"OPEN"));
         }
         if(draft!=null)for(var pending:draft.instance().path("issues")) {
+            if(Set.of(com.jsd.aird.shared.lab.LabRecipeValues.INVALID,com.jsd.aird.shared.lab.LabRecipeValues.TOTAL_WARNING).contains(pending.path("code").asText()))continue;
             boolean included=duplicatesParsedWorkbookIssue(draft.instance(),pending,sourceSheets);
             if(!included)issues.add(new DataRepository.Issue(null,pending.path("sheetId").asText(null),null,"WARNING","INSTANCE_STRUCTURE_UNCONFIRMED",null,null,pending.path("address").asText(null),pending.path("message").asText("结构或字段待确认"),pending.deepCopy(),"OPEN"));
         }
@@ -957,8 +959,30 @@ public class DataImportService {
                 var labField=definition.schema().path("x-jsd-lab-template").path("fields").path(mapping.fieldCode());
                 var observation=labField.isObject() && !"FORMULA".equals(labField.path("domain").asText())
                         ? parseLabInput(effectiveInput,labField,mapping,row) : null;
-                var normalizedValue = observation==null ? normalize(effectiveInput, mapping, row, issues)
-                        : observation.path("value").asText("");
+                var sourceCell = row.sourceMetadata() == null ? objectMapper.createObjectNode() : row.sourceMetadata().path("cells").path(entry.getKey());
+                boolean labWorkbook = definition.schema().path("x-jsd-lab-template").isObject();
+                boolean labTotal = labWorkbook && com.jsd.aird.shared.lab.LabRecipeValues.isTotal(mapping.fieldCode());
+                boolean labQuantity = labWorkbook && "LIST_PROJECTION".equals(mapping.detail().path("mappingKind").asText())
+                        && "FORMULA".equals(mapping.detail().path("experimentField").path("domain").asText())
+                        && "ACTUAL_QTY".equals(mapping.detail().path("experimentField").path("field").asText());
+                boolean correctedInput = correction != null && correction.has("correctedValue");
+                boolean unverifiedTotal = labTotal && !correctedInput && "FORMULA".equals(sourceCell.path("valueSource").asText())
+                        && !"VALID".equals(sourceCell.path("calculationStatus").asText());
+                JsonNode recipeInput = null;
+                if (labTotal || labQuantity) {
+                    if (correctedInput || sourceCell.path("cellValueType").asText().isBlank())
+                        recipeInput = com.jsd.aird.shared.lab.LabRecipeValues.correction(objectMapper,effectiveInput);
+                    else if (sourceCell.hasNonNull("rawNumericValue"))
+                        recipeInput = com.jsd.aird.shared.lab.LabRecipeValues.correction(objectMapper,sourceCell.path("rawNumericValue").asText());
+                    else recipeInput = objectMapper.getNodeFactory().textNode(effectiveInput);
+                }
+                boolean invalidRecipeValue = recipeInput != null && !unverifiedTotal && !com.jsd.aird.shared.lab.LabRecipeValues.allowed(recipeInput);
+                if (invalidRecipeValue) {
+                    issues.add(issue(row,mapping,"BLOCKER",com.jsd.aird.shared.lab.LabRecipeValues.INVALID,com.jsd.aird.shared.lab.LabRecipeValues.MESSAGE));
+                    rowBlocked = true;
+                }
+                var normalizedValue = recipeInput != null ? (recipeInput.isNumber() ? recipeInput.decimalValue().stripTrailingZeros().toPlainString() : recipeInput.asText())
+                        : observation==null ? normalize(effectiveInput, mapping, row, issues) : observation.path("value").asText("");
                 var value = objectMapper.createObjectNode().put("rawValue", raw)
                         .put("rawUnit", mapping.sourceUnit() == null ? "" : mapping.sourceUnit())
                         .put("normalizedValue", normalizedValue)
@@ -972,18 +996,16 @@ public class DataImportService {
                         .put("dataPath", valuePath)
                         .put("trainingEligible", mapping.detail().path("trainingEligible").asBoolean(true));
                 if(observation!=null) {
-                    for(var property:List.of("parseStatus","valueStatus","valueType","rawUnit","operator","gradeOrder","observationNote","candidates","reviewRequired"))
+                    for(var property:List.of("parseStatus","valueStatus","valueType","rawUnit","operator","gradeOrder","observationNote","candidates","range","reviewRequired"))
                         if(observation.has(property))value.set(property,observation.path(property));
                     value.put("normalizedUnit",observation.path("unit").asText());
                     if(!observation.path("trainingEligible").asBoolean(true)
                             || observation.path("parseStatus").asText().matches("LIMIT|RANGE|CONFLICT|ESTIMATED|MULTIPLE|EMPTY|TEXT_ONLY"))
                         value.put("trainingEligible",false);
-                    if("CONFLICT".equals(observation.path("parseStatus").asText()))
-                        issues.add(issue(row,mapping,"WARNING","VALUE_CONFLICT","字段类型或单位不符，请核对原文"));
                 }
                 for(var metadataKey:List.of("materialId","materialCode","compositionBasis","testMethod","testStage"))
                     if(mapping.detail().hasNonNull(metadataKey))value.set(metadataKey,mapping.detail().get(metadataKey).deepCopy());
-                var cell = row.sourceMetadata() == null ? null : row.sourceMetadata().path("cells").path(entry.getKey());
+                var cell = sourceCell;
                 if (cell != null && cell.isObject()) {
                     for (var key : List.of("bindingId", "parentBindingId", "valuePath", "labelPath", "valueSource",
                             "calculationSource", "calculationStatus", "formulaTrustStatus", "formulaExpression",
@@ -999,7 +1021,7 @@ public class DataImportService {
                         && "ACTUAL_QTY".equals(value.path("experimentField").path("field").asText())
                         && "LIST_PROJECTION".equals(mapping.detail().path("mappingKind").asText())) {
                     var quantityField=objectMapper.createObjectNode().put("semantic","ACTUAL_QTY").put("resultKind","NUMBER").put("unit","g");
-                    var parsedQuantity=com.jsd.aird.shared.lab.LabValues.parse(objectMapper,objectMapper.getNodeFactory().textNode(effectiveInput),quantityField,"");
+                    var parsedQuantity=com.jsd.aird.shared.lab.LabValues.parse(objectMapper,recipeInput==null?objectMapper.getNodeFactory().textNode(effectiveInput):recipeInput,quantityField,"");
                     value.put("rawUnit",parsedQuantity.path("rawUnit").asText(""));
                     value.put("parseStatus",parsedQuantity.path("parseStatus").asText());
                     if("CONFLICT".equals(parsedQuantity.path("parseStatus").asText())) {
@@ -1010,16 +1032,27 @@ public class DataImportService {
                             && !effectiveInput.isBlank()) value.put("valueStatus","WARNING").put("trainingEligible",false);
                 }
                 var address=cell==null?"":cell.path("cellAddress").asText("");
+                boolean reportedValueConflict = false;
                 for(var sheet:sourceSheets)if(sheet.sheetId().equals(row.sheetId()))for(var pending:sheet.structure().path("labParseIssues")) {
                     var at=pending.path("address").asText("");var code=pending.path("code").asText("");
-                    if(code.equals("FORMULA_INCOMPLETE"))continue;
+                    if(code.equals("FORMULA_INCOMPLETE") || code.equals(com.jsd.aird.shared.lab.LabRecipeValues.INVALID))continue;
                     boolean same=at.equalsIgnoreCase(address);
                     if(!same&&Set.of("DUPLICATE_FIELD","MATERIAL_CODE_MISSING","FIELD_UNCONFIRMED").contains(code)) {
                         var left=at.replaceAll("^[A-Za-z]+","");var right=address.replaceAll("^[A-Za-z]+","");
                         same=!left.isBlank()&&left.equals(right);
                     }
                     if(same)value.put("valueStatus","WARNING").put("trainingEligible",false);
+                    reportedValueConflict |= same && "VALUE_CONFLICT".equals(code);
                 }
+                if (!reportedValueConflict && observation != null
+                        && ("CONFLICT".equals(observation.path("parseStatus").asText())
+                        || ("TEST".equals(labField.path("domain").asText()) && "NUMBER".equals(labField.path("resultKind").asText())
+                            && observation.path("reviewRequired").asBoolean()))) {
+                    issues.add(issue(row,mapping,"WARNING","VALUE_CONFLICT","请核对测量值、单位或范围"));
+                }
+                if (invalidRecipeValue) value.put("valueStatus","WARNING").put("trainingEligible",false);
+                if (labTotal) value.put("trainingEligible",false);
+                if ((labTotal || labQuantity) && correctedInput) value.put("valueSource","INPUT");
                 var valueSource = value.path("valueSource").asText("INPUT").toUpperCase(Locale.ROOT);
                 if (Set.of("FORMULA", "DERIVED").contains(valueSource)) value.put("trainingEligible", false);
                 if ("FORMULA".equals(valueSource)) {
@@ -1028,12 +1061,14 @@ public class DataImportService {
                             "VALID".equals(calculationStatus) ? "TRUSTED_RECALCULATED"
                                     : "STALE_POSSIBLE".equals(calculationStatus) ? "UNVERIFIED_CACHE" : "MISSING_RESULT");
                     value.put("formulaTrustStatus", trustStatus);
-                    if (raw.trim().startsWith("=") || normalizedValue.trim().startsWith("=")) {
+                    if (labTotal && !"VALID".equals(calculationStatus)) {
+                        issues.add(issue(row,mapping,"WARNING",com.jsd.aird.shared.lab.LabRecipeValues.TOTAL_WARNING,"合计公式结果待核对，请检查公式或直接填写合计"));
+                    } else if (raw.trim().startsWith("=") || normalizedValue.trim().startsWith("=")) {
                         issues.add(issue(row, mapping, "BLOCKER", "FORMULA_EXPRESSION_AS_VALUE",
                                 "公式表达式不能作为正式业务值，请重新计算并保存文件"));
                         rowBlocked = true;
                     }
-                    if (!"VALID".equals(calculationStatus)) {
+                    if (!labTotal && !"VALID".equals(calculationStatus)) {
                         issues.add(issue(row, mapping, "BLOCKER", "FORMULA_RESULT_UNTRUSTED",
                                 "公式结果缺失或缓存可信度不足，请在 Excel 中重新计算并保存"));
                         rowBlocked = true;
@@ -1248,7 +1283,8 @@ public class DataImportService {
         var target = findNormalizedValue(row.normalizedValues(), bindingId, valuePath)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.NOT_FOUND, "待修正字段不存在"));
         var valueSource = target.path("valueSource").asText("INPUT").toUpperCase(Locale.ROOT);
-        if (Set.of("FORMULA", "DERIVED", "STATIC").contains(valueSource)) {
+        if (Set.of("FORMULA", "DERIVED", "STATIC").contains(valueSource)
+                && !com.jsd.aird.shared.lab.LabRecipeValues.isTotal(target.path("fieldCode").asText())) {
             throw new ApiException(ApiErrorCode.BAD_REQUEST, "公式、派生值和静态说明不能直接修改");
         }
         repository.correctValue(actor.organizationId(), importJobId, recordId, bindingId, valuePath,

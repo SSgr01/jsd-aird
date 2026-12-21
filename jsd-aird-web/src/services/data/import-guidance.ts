@@ -72,5 +72,8 @@ export function isFieldDefinitionIssue(issue: DataIssue) {
 }
 
 export function importIssueMessage(issueType: string, message: string) {
+  if (issueType === 'FORMULA_RESULT_UNTRUSTED') {
+    return '这个单元格的公式没有可导入的计算结果。请在 Excel 中检查公式，算出结果后保存文件，再重新上传。';
+  }
   return requiresTemplateChange(issueType) ? '该处内容无法按所选模板可靠读取，请重新选择模板或文件。' : message;
 }

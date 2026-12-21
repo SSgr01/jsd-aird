@@ -3,8 +3,15 @@ import { useState } from 'react';
 
 import type { DataIssue, DataSheet } from '@/services/data/data-api';
 import { distinctRequiredNotices, importIssueMessage, requiresTemplateChange } from '@/services/data/import-guidance';
+import { FieldDefinitionReview, WorkbookIssueRow } from './FieldDefinitionReview';
 
-export function DataImportQualityNotice({ issues, sheets, onLocate, experimentDraft = false }: { issues: DataIssue[]; sheets: DataSheet[]; onLocate?: (issue: DataIssue) => void; experimentDraft?: boolean }) {
+export function DataImportQualityNotice({ issues, sheets, onLocate, experimentDraft = false, issueFieldName }: {
+  issues: DataIssue[];
+  sheets: DataSheet[];
+  onLocate?: (issue: DataIssue) => void;
+  experimentDraft?: boolean;
+  issueFieldName?: (issue: DataIssue) => string | undefined;
+}) {
   const required = distinctRequiredNotices(issues);
   const [requiredPage, setRequiredPage] = useState(1);
   const page = Math.min(requiredPage, Math.max(1, Math.ceil(required.length / 20)));
@@ -15,7 +22,7 @@ export function DataImportQualityNotice({ issues, sheets, onLocate, experimentDr
   const warnings = openIssues.filter((issue) => issue.severity === 'WARNING').length;
   const type = blockers ? 'error' : warnings ? 'warning' : 'info';
   const message = blockers
-    ? `${blockers} 项问题会阻止提交，另有 ${openIssues.length - blockers} 项提示`
+    ? `${blockers} 项问题会阻止提交${openIssues.length > blockers ? `，另有 ${openIssues.length - blockers} 项提示` : ''}`
     : warnings
       ? `${warnings} 项数据需要核对`
       : `${openIssues.length} 项导入提示`;
@@ -36,7 +43,19 @@ export function DataImportQualityNotice({ issues, sheets, onLocate, experimentDr
       {required.length > 20 && <Pagination size="small" current={page} pageSize={20} total={required.length} showSizeChanger={false} onChange={setRequiredPage} />}
       </details>
     </div>}
-    {openIssues.length > 0 && <Alert
+    {openIssues.length > 0 && (issueFieldName ? <FieldDefinitionReview items={[]} reviewTitle="待核对数据" tone={type}
+      readings={openIssues.map((issue, index) => {
+        const sheetName = sheets.find(sheet => sheet.sheetId === issue.sheetId)?.sheetName;
+        const address = issue.address || (issue.rowNumber ? `${issue.rowNumber} 行` : undefined);
+        const name = issueFieldName(issue) || sheetName;
+        const text = importIssueMessage(issue.issueType, issue.message);
+        const action = requiresTemplateChange(issue.issueType) ? '重新选择模板或文件'
+          : issue.issueType === 'INSTANCE_STRUCTURE_UNCONFIRMED' ? '查看字段' : undefined;
+        const canLocate = onLocate && issue.sheetId && issue.address && !action;
+        return <WorkbookIssueRow key={issue.id || index} title={name || text} description={name ? text : undefined}
+          location={canLocate ? <Button type="link" size="small" title={sheetName} onClick={() => onLocate(issue)}>{address}</Button> : address}
+          action={onLocate && action && <Button size="small" onClick={() => onLocate(issue)}>{action}</Button>} />;
+      })} /> : <Alert
       banner
       showIcon
       type={type}
@@ -64,7 +83,7 @@ export function DataImportQualityNotice({ issues, sheets, onLocate, experimentDr
           <Typography.Text type="secondary">修改会自动保存到本次记录，原文件保持不变。</Typography.Text>
         </div>
       )}
-    />}
+    />)}
     </>
   );
 }

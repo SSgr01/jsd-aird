@@ -127,7 +127,7 @@ public class KnowledgePdfTranslationController {
             var input = Files.createTempFile("aird-comparison-", ".pdf");
             try {
                 try (var stream = Files.newOutputStream(input)) {
-                    BoundedStreams.copy(source.stream(), stream, source.size(), null);
+                    BoundedStreams.copy(source.stream(), stream, KnowledgePdfTranslationService.MAX_SOURCE_BYTES, null);
                 }
                 try (var original = Loader.loadPDF(input.toFile())) {
                     if (first < 1 || last > original.getNumberOfPages()) {
@@ -138,10 +138,10 @@ public class KnowledgePdfTranslationController {
                         OpenAccessReadingPdf.removeNotice(original);
                     }
                     var layers = new LayerUtility(output);
-                    appendComparison(output, layers, original, first, firstTranslation.stream(), firstTranslation.size());
+                    appendComparison(output, layers, original, first, firstTranslation.stream());
                     for (int page = first + 1; page <= last; page++) {
                         try (var translation = translations.open(documentId, versionId, page, languages)) {
-                            appendComparison(output, layers, original, page, translation.stream(), translation.size());
+                            appendComparison(output, layers, original, page, translation.stream());
                         }
                     }
                 }
@@ -159,8 +159,8 @@ public class KnowledgePdfTranslationController {
     }
 
     private static void appendComparison(PDDocument output, LayerUtility layers, PDDocument original, int page,
-            java.io.InputStream input, long size) throws IOException {
-        try (var translated = Loader.loadPDF(BoundedStreams.readBytes(input, size))) {
+            java.io.InputStream input) throws IOException {
+        try (var translated = Loader.loadPDF(BoundedStreams.readBytes(input, KnowledgePdfTranslationService.MAX_OUTPUT_BYTES))) {
             if (translated.getNumberOfPages() != 1) throw new IOException("译文页数异常");
             KnowledgeTranslationComparison.append(output, layers, original, page - 1, translated, 0);
         }

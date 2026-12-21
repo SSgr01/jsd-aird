@@ -20,7 +20,8 @@ class JdbcKnowledgeDocumentPaginationPostgresTest {
         try (var db = new IsolatedPostgres(Map.of(
                 "kb.document", "document", "kb.document_version", "version", "kb.document_bibliography", "bibliography",
                 "kb.document_category", "category", "kb.publication", "publication",
-                "kb.document_ai_grant", "ai_grant", "kb.document_review_revision", "review_revision"))) {
+                "kb.document_ai_grant", "ai_grant", "kb.document_review_revision", "review_revision",
+                "ops.async_job", "async_job"))) {
             db.table("document", """
                     id uuid PRIMARY KEY, organization_id uuid, title text, status text DEFAULT 'READY', scan_status text,
                     current_version_no int DEFAULT 1, parse_error text, created_at timestamptz DEFAULT now(),
@@ -37,6 +38,7 @@ class JdbcKnowledgeDocumentPaginationPostgresTest {
             db.table("publication", "id uuid PRIMARY KEY, status text, publication_no int");
             db.table("ai_grant", "document_id uuid PRIMARY KEY, status text");
             db.table("review_revision", "organization_id uuid, document_version_id uuid, status text, revision_no int");
+            db.table("async_job", "organization_id uuid, job_type text, status text, payload_jsonb jsonb");
             db.jdbc.execute("CREATE INDEX ON kb.document (organization_id, updated_at DESC)");
             db.jdbc.execute("CREATE INDEX ON kb.document_review_revision (organization_id, document_version_id, revision_no DESC)");
 
@@ -110,6 +112,30 @@ class JdbcKnowledgeDocumentPaginationPostgresTest {
             assertThat(limited).isEqualTo(List.of(target));
             assertThat(repo.countDocuments(org, "unique citation", "READY", "INTERNAL", category, "ACTIVE", "PUBLISHED", allowed, scope)).isEqualTo(1);
             assertThat(repo.listDocuments(org, null, null, null, null, null, null, allowed, 2, 1, scope)).isEmpty();
+
+            db.jdbc.update("""
+                    INSERT INTO ops.async_job
+                    SELECT CASE WHEN title = 'Document 6' THEN ? ELSE organization_id END,
+                           CASE WHEN title = 'Document 2' THEN 'KB_TRANSLATE_FILE' ELSE 'KB_TRANSLATE_PDF_PAGE' END,
+                           CASE WHEN title = 'Document 3' THEN 'FAILED'
+                                WHEN title = 'Document 4' THEN 'RUNNING' ELSE 'SUCCEEDED' END,
+                           jsonb_build_object('document', id, 'version', CASE WHEN title = 'Document 5' THEN gen_random_uuid() ELSE id END)
+                    FROM kb.document
+                    WHERE organization_id = ? AND title IN ('Document 1', 'Document 2', 'Document 3',
+                                                            'Document 4', 'Document 5', 'Document 6')
+                    """, otherOrg, org);
+            // Multiple successful pages in the same document must still count as one document.
+            db.jdbc.execute("INSERT INTO ops.async_job SELECT * FROM ops.async_job WHERE status = 'SUCCEEDED' AND job_type = 'KB_TRANSLATE_PDF_PAGE'");
+            var allScope = RecordDataScope.all();
+            assertThat(repo.countDocuments(org, null, "READY", "INTERNAL", category, "ACTIVE", "PUBLISHED", true, null, allScope)).isEqualTo(2);
+            assertThat(repo.countDocuments(org, null, "READY", "INTERNAL", category, "ACTIVE", "PUBLISHED", false, null, allScope)).isEqualTo(24998);
+            var firstTranslated = repo.listDocuments(org, null, null, null, null, null, null, true, null, 1, 1, allScope);
+            var secondTranslated = repo.listDocuments(org, null, null, null, null, null, null, true, null, 2, 1, allScope);
+            assertThat(List.of(firstTranslated.getFirst().title(), secondTranslated.getFirst().title()))
+                    .containsExactlyInAnyOrder("Document 1", "Document 2");
+            assertThat(repo.listDocuments(org, null, null, null, null, null, null, true, null, 3, 1, allScope)).isEmpty();
+            assertThat(repo.countDocuments(org, "unique citation", null, null, null, null, null, true, allowed, scope)).isEqualTo(1);
+            assertThat(repo.countDocuments(org, "unique citation", null, null, null, null, null, false, allowed, scope)).isZero();
         }
     }
 }

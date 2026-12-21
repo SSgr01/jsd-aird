@@ -1,4 +1,5 @@
 import type { PDFDocumentLoadingTask } from 'pdfjs-dist';
+import type { renderAsync as renderDocxAsync } from 'docx-preview';
 
 async function fingerprint(bytes: ArrayBuffer) {
   const hash = await globalThis.crypto?.subtle?.digest('SHA-256', bytes);
@@ -39,9 +40,17 @@ export function openPdf(source: Blob | string) {
     pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
     let entry = documents.get(key);
     if (!entry) {
-      const task = pdfjs.getDocument(typeof source === 'string'
+      const assetBase = new URL(`${import.meta.env.BASE_URL}assets/pdfjs/${pdfjs.version}/`, document.baseURI).href;
+      const assetOptions = {
+        wasmUrl: assetBase + 'wasm/',
+        cMapUrl: assetBase + 'cmaps/',
+        standardFontDataUrl: assetBase + 'standard_fonts/',
+        iccUrl: assetBase + 'iccs/',
+      };
+      const input = typeof source === 'string'
         ? { url: source, withCredentials: true, disableStream: true, disableAutoFetch: true, rangeChunkSize: 524288 }
-        : { data: new Uint8Array(bytes!) });
+        : { data: new Uint8Array(bytes!) };
+      const task = pdfjs.getDocument({ ...assetOptions, ...input });
       entry = { task, users: 0 };
       if (key) documents.set(key, entry);
       else if (versionCheck) {
@@ -85,7 +94,7 @@ function copy(container: HTMLElement) {
 }
 
 export async function renderWord(blob: Blob, body: HTMLElement, styles: HTMLElement,
-  options: Parameters<typeof import('docx-preview').renderAsync>[3]) {
+  options: Parameters<typeof renderDocxAsync>[3]) {
   const hash = blob.size <= 12 * 1024 * 1024 && typeof blob.arrayBuffer === 'function' && await fingerprint(await blob.arrayBuffer());
   const key = hash && hash + JSON.stringify(options);
   if (key && word?.key === key) {

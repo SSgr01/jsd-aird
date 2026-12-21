@@ -10,10 +10,132 @@ import java.util.*;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class DynamicLabRowsTest {
     private final ObjectMapper json=new ObjectMapper();
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void validatesOnlyQuantitiesAndTotalsInFourColumnMaterialLayout(int quantityOffset) {
+        var sheet = json.createObjectNode().put("id", "sheet-1");
+        sheet.putObject("custom").putObject(LabWorkbook.DEFINITION)
+                .put("firstSampleColumn", 3).put("lastSampleColumn", 7)
+                .put("sampleColumnStride", 4).put("materialQuantityOffset", quantityOffset)
+                .put("formulaStartRow", 10).put("formulaEndRow", 11).put("formulaTotalRow", 12);
+        LabWorkbook.cell(sheet, 10, 3 + quantityOffset).put("v", 2);
+        LabWorkbook.cell(sheet, 10, 3 + 1 - quantityOffset).put("v", "LOT-001");
+        LabWorkbook.cell(sheet, 10, 5).put("v", "95%");
+        LabWorkbook.cell(sheet, 10, 6).put("v", "0.1%");
+        LabWorkbook.cell(sheet, 10, 7 + quantityOffset).put("v", "10g");
+        LabWorkbook.cell(sheet, 12, 3).put("v", 1);
+        LabWorkbook.cell(sheet, 12, 7).put("v", -1);
+        assertThat(LabRecipeValues.issues(json, sheet).findValuesAsText("address"))
+                .containsExactly(LabWorkbook.address(10, 7 + quantityOffset), "H13");
+    }
+
+    @Test void validatesRecipeValuesWithoutReplacingCustomerTotalsOrHistoricalCaches() throws Exception {
+        var parser = new XlsxStructureParser(json);
+        var base = new UnifiedLabTemplateCatalog(json).compile(UnifiedLabTemplateCodes.TEST,
+                parser.parseInstance(getClass().getResourceAsStream("/templates/unified/test.xlsx"))).payload().path("snapshot");
+        var snapshot = base.deepCopy();
+        var sheet = LabWorkbook.sheet(snapshot);
+        var def = LabWorkbook.definition(snapshot);
+        int start = def.path("formulaStartRow").asInt(), total = def.path("formulaTotalRow").asInt();
+        int first = def.path("firstSampleColumn").asInt();
+        int identity = LabWorkbook.findField(sheet,"sample.experimentNo")[0];
+        assertThat(LabWorkbook.cell(sheet,total,first).path("f").asText()).isEqualTo(LabWorkbook.massFormula(first,start,total-1,1));
+        LabWorkbook.cell(sheet,identity,first).put("v","S1");
+        LabWorkbook.cell(sheet,identity,first+1).put("v","S2");
+        LabWorkbook.cell(sheet,start,1).put("v","MAT-A");
+        LabWorkbook.cell(sheet,start+1,1).put("v","MAT-B");
+        LabWorkbook.cell(sheet,start,first).put("v",10);
+        LabWorkbook.cell(sheet,start+1,first).put("v",20);
+        LabWorkbook.cell(sheet,start,first+1).put("v","10g");
+        LabWorkbook.cell(sheet,start+1,first+1).put("v",-1);
+        String custom = "=SUM("+LabWorkbook.address(start,first)+")";
+        LabWorkbook.cell(sheet,total,first).put("f",custom).put("v",999);
+        LabWorkbook.cell(sheet,total,first+1).remove("f");
+        LabWorkbook.cell(sheet,total,first+1).put("v",7);
+        var prepared = LabWorkbook.prepare(json,snapshot,base,"recipe-values");
+        var model = LabWorkbook.extract(json,prepared,json.createObjectNode(),"recipe-values");
+        var preparedSheet = LabWorkbook.sheet(prepared);
+        assertThat(LabWorkbook.cell(preparedSheet,total,first).path("f").asText()).isEqualTo(custom);
+        assertThat(LabWorkbook.cell(preparedSheet,total,first).path("v").asInt()).isEqualTo(10);
+        assertThat(LabWorkbook.cell(preparedSheet,total,first+1).path("v").asInt()).isEqualTo(7);
+        assertThat(model.path("sourceGroups")).hasSize(2);
+        assertThat(model.path("sourceGroups").get(0).path("calculatedTotal").asInt()).isEqualTo(30);
+        assertThat(model.at("/templateInstance/issues").findValuesAsText("code")).contains(LabRecipeValues.INVALID);
+        assertThat(LabRecipeValues.invalidValues(json,prepared)).hasSize(2);
+        assertThat(model.path("formulaItems")).anySatisfy(item -> {
+            assertThat(item.path("rawValue").asText()).isEqualTo("10g");
+            assertThat(item.path("actualQty").isNull()).isTrue();
+            assertThat(item.path("trainingEligible").asBoolean()).isFalse();
+        });
+        var historical = prepared.deepCopy();
+        LabWorkbook.cell(LabWorkbook.sheet(historical),total,first).put("v",123);
+        var unchanged = historical.deepCopy();
+        LabRecipeValues.evaluateFormulas(unchanged,historical);
+        assertThat(LabWorkbook.cell(LabWorkbook.sheet(unchanged),total,first).path("v").asInt()).isEqualTo(123);
+        var savedHistorical=json.createObjectNode();savedHistorical.set("documentSnapshot",historical);
+        var historicalModel=LabWorkbook.extract(json,unchanged,json.createObjectNode(),"history",new LabNumericReviews(null,null,""),savedHistorical);
+        assertThat(historicalModel.path("formulaItems")).anySatisfy(item -> {
+            assertThat(item.path("rawValue").asText()).isEqualTo("10g");
+            assertThat(item.path("actualQty").asInt()).isEqualTo(10);
+        });
+        assertThat(historicalModel.at("/templateInstance/issues").findValuesAsText("code")).doesNotContain(LabRecipeValues.INVALID);
+        LabWorkbook.cell(preparedSheet,total,first).put("f","=1/0");
+        var withError=LabWorkbook.extract(json,prepared,json.createObjectNode(),"recipe-values");
+        assertThat(withError.at("/templateInstance/issues").findValuesAsText("code")).contains(LabRecipeValues.TOTAL_WARNING);
+        assertThat(LabWorkbook.cell(preparedSheet,total,first).path("f").asText()).isEqualTo("=1/0");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"涂层性能", "性能测试"})
+    void importsCompactTestWithEmptyWorksheets(String performanceHeading) throws Exception {
+        var parser = new XlsxStructureParser(json);
+        var base = new UnifiedLabTemplateCatalog(json).compile(UnifiedLabTemplateCodes.TEST,
+                parser.parseInstance(getClass().getResourceAsStream("/templates/unified/test.xlsx"))).payload().path("snapshot");
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(); var output = new java.io.ByteArrayOutputStream()) {
+            workbook.createSheet("Blank first");
+            var sheet = workbook.createSheet("Experiment");
+            var identity = sheet.createRow(19);
+            identity.createCell(0).setCellValue("实验配方");
+            identity.createCell(1).setCellValue("实验编号");
+            identity.createCell(2).setCellValue("S1");
+            var material = sheet.createRow(20);
+            material.createCell(1).setCellValue("MAT-1");
+            material.createCell(2).setCellValue(2);
+            var total = sheet.createRow(21);
+            total.createCell(1).setCellValue("用量合计（g）");
+            total.createCell(2).setCellFormula("SUM(C21:C21)");
+            var performance = sheet.createRow(22);
+            performance.createCell(0).setCellValue(performanceHeading);
+            performance.createCell(1).setCellValue("耐溶剂擦");
+            performance.createCell(2).setCellValue("轻微溶蚀");
+            var blank = workbook.createSheet("Blank last");
+            blank.createRow(0).createCell(0).setCellStyle(workbook.createCellStyle());
+            workbook.write(output);
+            var source = parser.parseSnapshot(new java.io.ByteArrayInputStream(output.toByteArray()));
+            var prepared = LabWorkbook.prepare(json, source, base, "compact-test");
+            assertThat(LabWorkbookSheets.businessSheets(prepared)).hasSize(1);
+            var target = LabWorkbook.sheet(prepared);
+            assertThat(target.path("name").asText()).isEqualTo("Experiment");
+            assertThat(LabWorkbook.findField(target, "sample.experimentNo")).startsWith(19);
+            assertThat(LabWorkbook.findField(target, "formula.total")).startsWith(21);
+            var model = LabWorkbook.extract(json, prepared, json.createObjectNode(), "compact-test");
+            assertThat(model.path("formulaItems").findValuesAsText("materialCode")).containsExactly("MAT-1");
+            assertThat(LabWorkbook.definition(prepared).path("fields").findValuesAsText("label")).contains("耐溶剂擦");
+            assertThat(LabWorkbook.value(target,22,0)).isEqualTo(performanceHeading);
+            assertThat(model.path("testResults")).anySatisfy(result -> {
+                assertThat(result.path("value").asText()).isEqualTo("轻微溶蚀");
+                assertThat(result.path("sourceRefs").get(0).path("cellRange").asText()).isEqualTo("C23");
+            });
+            assertThat(model.at("/templateInstance/issues").findValuesAsText("code")).doesNotContain("UNBOUND_VALUE");
+        }
+    }
 
     @Test void synthesisMaterialNamesStayWithTheirQuantitiesAcrossFormulaEditsAndRoundTrip() throws Exception {
         var code = "EXP_ACRYLIC_OIL";

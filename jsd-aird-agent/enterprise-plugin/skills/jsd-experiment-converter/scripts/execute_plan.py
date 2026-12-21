@@ -6,6 +6,7 @@ All populated source cells must be mapped, explicitly structural, or unplaced.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -24,6 +25,45 @@ def same(a, b):
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         return math.isclose(a, b, rel_tol=1e-10, abs_tol=1e-9)
     return a == b
+
+
+def relocate_total_formula(formula, references):
+    """Relocate only explicit SUM ranges with a complete source-to-target mapping."""
+    from openpyxl.utils.cell import range_boundaries, get_column_letter
+    matched = re.fullmatch(r'=SUM\(([^()]*)\)', formula, re.I)
+    if not matched: return None
+    arguments = []
+    for argument in matched.group(1).split(','):
+        address = argument.strip().replace('$', '').upper()
+        if not re.fullmatch(r'[A-Z]+[1-9]\d*(?::[A-Z]+[1-9]\d*)?', address): return None
+        c1, r1, c2, r2 = range_boundaries(address)
+        if c1 != c2 or r2 - r1 + 1 > len(references): return None
+        mapped = [references.get(f'{get_column_letter(c1)}{row}') for row in range(r1, r2 + 1)]
+        if any(value is None for value in mapped): return None
+        from openpyxl.utils.cell import coordinate_to_tuple
+        points = [coordinate_to_tuple(value) for value in mapped]
+        contiguous = all(col == points[0][1] and row == points[0][0] + i for i, (row, col) in enumerate(points))
+        arguments.extend([mapped[0]+':'+mapped[-1]] if len(mapped)>1 and contiguous else mapped)
+    return '=SUM('+','.join(arguments)+')'
+
+
+def evaluate_sum_total(ws, formula):
+    """Calculate only the SUM expressions whose target references are known."""
+    from openpyxl.utils.cell import range_boundaries
+    from decimal import Decimal
+    matched = re.fullmatch(r'=SUM\(([^()]*)\)', formula, re.I)
+    if not matched: return None
+    values = []
+    for argument in matched.group(1).split(','):
+        ref = argument.strip().replace('$','').upper()
+        if not re.fullmatch(r'[A-Z]+[1-9]\d*(?::[A-Z]+[1-9]\d*)?',ref): return None
+        c1,r1,c2,r2 = range_boundaries(ref)
+        if (r2-r1+1)*(c2-c1+1)>10000:return None
+        for row in ws.iter_rows(min_row=r1,max_row=r2,min_col=c1,max_col=c2):
+            for cell in row:
+                if cell.data_type in ('f','e'):return None
+                if type(cell.value) in (int,float):values.append(Decimal(str(cell.value)))
+    return float(sum(values,Decimal(0)))
 
 
 def check_inline_lists(ws):
@@ -245,7 +285,7 @@ def execute(root, plan_path, output=None):
     from openpyxl.utils.cell import coordinate_to_tuple, get_column_letter
     from openpyxl.workbook.properties import CalcProperties
     from template_ops import (pristine_sheet, expand_recipe, expand_groups, insert_client_test_rows,
-                              append_single_group_test, total_formula_and_value, cache_totals, layout, fit_written_text)
+                              append_single_group_test, total_formula_and_value, allowed_recipe_amount, cache_totals, layout, fit_written_text)
     wf = None if docx else load_workbook(source, data_only=False)
     wv = None if docx else load_workbook(source, data_only=True)
     wb = load_workbook(template)
@@ -321,7 +361,7 @@ def execute(root, plan_path, output=None):
                     raise ValueError("docx 段落处置与原文不一致：" + text[:30])
         expected, protected, caches, details, unplaced, coverage = {}, {}, {}, [], [], []
         source_accounted = {name: set() for name in set(selected) | set(context_names)}
-        source_conflicts, recipe_conversions, recipe_name_conversions, derived_fields = [], [], [], []
+        source_conflicts, recipe_conversions, recipe_name_conversions, derived_fields, reported_totals = [], [], [], [], []
         for index, spec in enumerate(plan["sheets"]):
             name = spec["source_sheet"]
             src = tables[name] if docx else wf[name]
@@ -378,7 +418,7 @@ def execute(root, plan_path, output=None):
                     )
                     empty_total = (cell.row == info['total']
                         and cell.column >= info['first_col'] and cell.column <= info['last_col']
-                        and (cell.value == f'=IF(COUNTA({area})=0,"",SUM({area}))'
+                        and (cell.value == f'=SUM({area})' or cell.value == f'=IF(COUNTA({area})=0,"",SUM({area}))'
                              or cell.value == blank[coord].value and cell.value.startswith(f'=IF(COUNTA({area})=0,"",'))
                         and src.cell(info['total'], 2).value == ('用量合计（g）' if kind == 'test' else '质量合计（g）')
                         and all(src.cell(row, cell.column).value is None for row in range(info['first'], info['last'] + 1))
@@ -452,11 +492,6 @@ def execute(root, plan_path, output=None):
                 or identity_role=='SAMPLE' and kind!='test'
                 or metadata_sheets and identity_role!='EXPERIMENT'):
                 raise ValueError('分组身份须为对应本地模板的EXPERIMENT、SAMPLE或PLAN；不改变系统隐藏绑定')
-            total_policy = recipe.get('source_total_policy', 'strict')
-            if total_policy not in ('strict', 'report_conflicts'):
-                raise ValueError('源合计策略只能是strict或report_conflicts')
-            if total_policy == 'report_conflicts' and not is_within(output, root / '_work'):
-                raise ValueError('源合计冲突的审阅模式只能输出到工作区_work，不能作为正式validated结果')
             # Entries explicitly describe each group's material/value pairs. A
             # missing material stays blank; it is never read from a fake cell.
             name_transforms = recipe.get('name_transforms', {})
@@ -666,11 +701,22 @@ def execute(root, plan_path, output=None):
                 row = info["first"]+i
                 put(f"{get_column_letter(info['material_col'])}{row}", label)
                 for j, coord in enumerate(amount_refs[i]):
-                    raw_value = get(coord) if coord is not None else None
+                    if coord is not None and not docx and src[coord].data_type == 'f' and cached[coord].value is None:
+                        used.add(coord)
+                        raw_value = src[coord].value
+                    else:
+                        raw_value = get(coord) if coord is not None else None
                     transform = entry_amount_transforms.get((i,j), amount_transforms.get(coord, recipe.get('amount_transform')))
-                    value = convert_value(raw_value, transform) if coord is not None else None
+                    value = raw_value
+                    if coord is not None and (allowed_recipe_amount(raw_value) or transform):
+                        try: value = convert_value(raw_value, transform)
+                        except ValueError:
+                            if allowed_recipe_amount(raw_value): raise
                     target = f"{get_column_letter(info['first_col']+j)}{row}"
                     put(target, value)
+                    if not allowed_recipe_amount(value):
+                        source_conflicts.append({'sheet':name,'src':coord,'raw_value':raw_value,'output_cell':target,
+                            'reason':'用量仅允许非负数字、空白或 /，保留原值待校对'})
                     if value != raw_value or type(value) is not type(raw_value):
                         recipe_conversions.append({'sheet':name,'src':coord,'raw_value':raw_value,
                             'value':value,'target':target,'transform':transform})
@@ -765,24 +811,48 @@ def execute(root, plan_path, output=None):
                     continue
                 formula, value = total_formula_and_value(ws, col, info["first"], info["last"])
                 coord = f"{get_column_letter(col)}{info['total']}"
-                ws[coord] = formula
-                expected[title][coord] = formula
-                total_cache[coord] = value
                 offset = col-info["first_col"]
+                output_value = formula
+                output_formula = True
                 if offset < len(groups) and recipe.get("totals"):
-                    raw_source_total = get(recipe["totals"][offset])
-                    source_total = convert_value(raw_source_total, recipe.get('amount_transform'))
-                    if source_total is not None and not same(source_total, value):
-                        message = f"源合计与配方重算不一致：{name} 组{group_values[offset]}: {source_total} != {value}"
-                        if total_policy == 'strict':
-                            raise ValueError(message)
-                        ref = recipe['totals'][offset]
-                        source_conflicts.append({'sheet': name, 'group': group_values[offset], 'src': ref,
-                            'source_total': source_total, 'raw_source_total': raw_source_total, 'computed_total': value, 'output_cell': coord,
-                            'amount_sources': [row[offset] for row in amount_refs], 'reason': message})
-                        unplaced.append({'sheet': name, 'src': ref, 'value': raw_source_total,
-                            'reason': message+'；原值不覆盖真实用量合计，需核对原始记录',
-                            'suggested_field': '源报告合计-待核对'})
+                    ref = recipe['totals'][offset]
+                    source_cell = src[ref]
+                    source_formula = source_cell.value if source_cell.data_type == 'f' else None
+                    if source_formula:
+                        used.add(ref)
+                        raw_source_total = cached[ref].value if cached is not None else None
+                        references = {line[offset]: f"{get_column_letter(col)}{info['first']+i}"
+                                      for i,line in enumerate(amount_refs) if line[offset] is not None}
+                        if plan.get('strategy') == 'exact-template-layout-v1' and ref == coord and '!' not in source_formula and all(k == v for k,v in references.items()):
+                            output_value = source_formula
+                        else:
+                            output_value = relocate_total_formula(source_formula, references)
+                        if output_value is None:
+                            output_value = None if cached is not None and cached[ref].data_type=='e' else raw_source_total
+                            output_formula = False
+                            source_conflicts.append({'sheet':name,'src':ref,'source_formula':source_formula,
+                                'raw_source_total':raw_source_total,'output_cell':coord,'reason':'公式引用无法完整迁移，保留原报告合计待核对'})
+                        else:
+                            value = evaluate_sum_total(ws,output_value)
+                            if value is None:
+                                value = raw_source_total if type(raw_source_total) in (int,float) else None
+                                source_conflicts.append({'sheet':name,'src':ref,'source_formula':source_formula,
+                                    'raw_source_total':raw_source_total,'output_cell':coord,'reason':'合计公式结果待核对'})
+                    else:
+                        raw_source_total=get(ref)
+                        output_value=raw_source_total
+                        output_formula=False
+                    if not allowed_recipe_amount(raw_source_total) and not source_formula:
+                        source_conflicts.append({'sheet':name,'src':ref,'raw_source_total':raw_source_total,
+                            'output_cell':coord,'reason':'合计仅允许非负数字、空白或 /，保留原值待校对'})
+                    reported_totals.append({'sheet':name,'src':ref,'source_formula':source_formula,
+                        'raw_source_total':raw_source_total,'output_cell':coord,'output_value':output_value})
+                ws[coord] = output_value
+                if output_formula:
+                    total_cache[coord] = value
+                elif isinstance(output_value,str) and output_value.startswith('='):
+                    ws[coord].data_type='s'
+                expected[title][coord] = output_value
             relevant = populated & scope if scope is not None else populated
             missing = sorted(relevant-used)
             if missing:
@@ -874,12 +944,13 @@ def execute(root, plan_path, output=None):
                   "source_sha256": sha, "template_sha256": template_sha,
                   "plan_sha256": plan_sha, "output_sha256": digest(candidate),
                   "human_review": "pending",
-                  'source_conflicts': source_conflicts, 'recipe_conversions': recipe_conversions,
+                  'source_conflicts': source_conflicts, 'reported_totals': reported_totals, 'recipe_conversions': recipe_conversions,
                   'recipe_name_conversions': recipe_name_conversions,
                   'derived_fields': derived_fields,
                   "limitations": "逐格核对验证计划的执行，不证明人工语义映射正确；仅对生成的数字 SUM 合计构建缓存，不是通用公式引擎。"}
         # Each receipt must retain its own report when the same source is mapped again.
-        verification_path = job / "verifications" / (plan_sha + "-" + report["output_sha256"] + ".json")
+        receipt_key = hashlib.sha256((plan_sha + ":" + report["output_sha256"]).encode('ascii')).hexdigest()
+        verification_path = job / "verifications" / (receipt_key + ".json")
         if verification_path.exists():
             if read_json(verification_path) != report:
                 raise ValueError("相同产物指纹的既有核验报告不一致，停止覆盖")

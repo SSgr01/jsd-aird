@@ -11,6 +11,80 @@ import java.io.ByteArrayInputStream;
 import static org.assertj.core.api.Assertions.*;
 
 class LabStructureCompatibilityTest {
+    @Test void publishesTheCurrentTemplateWithoutTheProjectNumberRow() throws Exception {
+        var json = new ObjectMapper();
+        var parser = new XlsxStructureParser(json);
+        var raw = parser.parseInstance(getClass().getResourceAsStream("/templates/unified/test.xlsx"));
+        var pack = new UnifiedLabTemplateCatalog(json).compile(UnifiedLabTemplateCatalog.TEST, raw).payload();
+        var sheet = LabWorkbook.sheet(pack.path("snapshot"));
+        assertThat(LabWorkbook.value(sheet, 2, 0)).isEqualTo("关联项目");
+        assertThat(LabWorkbook.value(sheet, 3, 0)).isEqualTo("实验背景");
+        assertThat(LabWorkbook.findField(sheet, "basic.projectNo")).isNull();
+        assertThat(pack.path("mapping").findValuesAsText("fieldCode")).doesNotContain("basic.projectNo");
+        assertThat(pack.path("mapping").get(0).at("/locator/range").asText()).startsWith("B6:");
+        assertThat(LabWorkbook.findField(sheet, "formula.total")[0]).isEqualTo(63);
+    }
+
+    @Test void importsAReportWithOnlySampleNumbersAndTestResults() throws Exception {
+        var json = new ObjectMapper();
+        var parser = new XlsxStructureParser(json);
+        var catalog = new UnifiedLabTemplateCatalog(json);
+        var baseline = catalog.compile(UnifiedLabTemplateCatalog.TEST, parser.parseInstance(
+                getClass().getResourceAsStream("/templates/unified/test.xlsx"))).payload().path("snapshot");
+        var source = json.createObjectNode();
+        source.putArray("sheetOrder").add("s");
+        var sheet = source.withObject("/sheets/s").put("id", "s").put("name", "测试实验")
+                .put("rowCount", 30).put("columnCount", 10);
+        LabWorkbook.cell(sheet, 0, 0).put("v", "实验题目");
+        LabWorkbook.cell(sheet, 0, 1).put("v", "无配方的性能报告");
+        LabWorkbook.cell(sheet, 5, 0).put("v", "实验条件");
+        LabWorkbook.cell(sheet, 5, 1).put("v", "样品/方案编号");
+        LabWorkbook.cell(sheet, 5, 2).put("v", "S-01");
+        LabWorkbook.cell(sheet, 7, 0).put("v", "涂层性能");
+        LabWorkbook.cell(sheet, 7, 1).put("v", "膜厚（μm）");
+        LabWorkbook.cell(sheet, 7, 2).put("v", 9.5);
+
+        var prepared = LabWorkbook.prepare(json, source, baseline, "no-recipe");
+        var result = LabWorkbook.extract(json, prepared, json.createObjectNode(), "no-recipe");
+        assertThat(result.path("sourceGroups").findValuesAsText("sourceIdentity")).containsExactly("S-01");
+        assertThat(result.path("sourceGroups").get(0).has("filledAmountSubtotal")).isFalse();
+        assertThat(result.path("formulaItems")).isEmpty();
+        assertThat(result.path("testResults")).hasSize(1);
+        var pack = catalog.describe(UnifiedLabTemplateCatalog.TEST, prepared, json.createObjectNode()).payload();
+        var config = pack.path("schema").path("x-jsd-experiment-import");
+        assertThat(config.at("/identities/0/bindingId").asText()).isEqualTo("sample.number");
+        assertThat(config.path("listProjections")).isEmpty();
+        assertThat(LabWorkbook.prepare(json, LabWorkbook.present(json, prepared).snapshot(), baseline, "no-recipe"))
+                .isNotNull();
+
+        LabWorkbook.cell(sheet, 6, 0).put("v", "实验配方");
+        assertThatThrownBy(() -> LabWorkbook.prepare(json, source, baseline, "broken-recipe"))
+                .hasMessageContaining("配方合计边界");
+    }
+
+    @Test void retainsTheLabSectionWhenTheEditorRegeneratesGroupIds() throws Exception {
+        var json = new ObjectMapper();
+        var parser = new XlsxStructureParser(json);
+        var raw = parser.parseInstance(getClass().getResourceAsStream("/templates/unified/test.xlsx"));
+        var pack = new UnifiedLabTemplateCatalog(json).compile(UnifiedLabTemplateCatalog.TEST, raw).payload();
+        var snapshot = pack.path("snapshot").deepCopy();
+        var instance = WorkbookStructure.seed(json, snapshot, pack.path("schema"), pack.path("mapping"), "revision");
+        for (var group : instance.path("model").path("groups")) {
+            if ("film".equals(group.path("id").asText())) ((ObjectNode) group).put("id", "group-custom-film");
+        }
+        for (var field : instance.path("model").path("fields")) {
+            if ("film".equals(field.path("groupId").asText())) ((ObjectNode) field).put("groupId", "group-custom-film");
+            if ("film.thickness".equals(field.path("fieldCode").asText())) ((ObjectNode) field).put("valueType", "string");
+        }
+        WorkbookStructure.attach(snapshot, instance);
+
+        var prepared = LabWorkbook.prepare(json, raw.snapshot(), snapshot, "upload");
+        var field = LabWorkbook.definition(prepared).at("/fields/film.thickness");
+        assertThat(field.path("groupId").asText()).isEqualTo("film");
+        assertThat(field.path("resultKind").asText()).isEqualTo("TEXT");
+        assertThat(LabWorkbook.findField(LabWorkbook.sheet(prepared), "film.thickness")).isNotNull();
+    }
+
     @Test void inheritsPublishedHardnessDefinitionAfterLegacyMetadataDrifts() throws Exception {
         var json=new ObjectMapper();var parser=new XlsxStructureParser(json);
         var raw=parser.parseInstance(getClass().getResourceAsStream("/templates/unified/test.xlsx")).snapshot();
@@ -290,7 +364,7 @@ class LabStructureCompatibilityTest {
         var snapshot=pack.path("snapshot").deepCopy();var sheet=LabWorkbook.sheet(snapshot);
         LabWorkbook.cell(sheet,0,1).put("v","Generic test");LabWorkbook.cell(sheet,1,1).put("v","Tester");LabWorkbook.cell(sheet,1,3).put("v","2026-10-25");
         int start=LabWorkbook.definition(snapshot).path("formulaStartRow").asInt();
-        LabWorkbook.cell(sheet,6,2).put("v","S001");LabWorkbook.cell(sheet,start,1).put("v","MAT-A");LabWorkbook.cell(sheet,start,2).put("v","100g");
+        LabWorkbook.cell(sheet,6,2).put("v","S001");LabWorkbook.cell(sheet,start,1).put("v","MAT-A");LabWorkbook.cell(sheet,start,2).put("v",100);
         LabWorkbook.cell(sheet,138,1).put("v","临时耐湿热");LabWorkbook.cell(sheet,138,2).put("v","轻微发白");
         var instance=WorkbookStructure.seed(json,snapshot,pack.path("schema"),pack.path("mapping"),"instance");
         instance.withArray("/model/fields").addObject().put("id","new-field").put("bindingId","new-binding").put("fieldCode","INSTANCE_LOCAL.test.FIELD_generic").put("name","临时耐湿热").put("groupId","film").put("kind","SCALAR").put("valueType","string").put("fieldOrigin","INSTANCE_LOCAL").put("reviewStatus","CONFIRMED").withObject("/experimentField").put("domain","TEST").put("field","VALUE");

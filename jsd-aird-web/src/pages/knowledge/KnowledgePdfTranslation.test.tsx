@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { useEffect } from 'react';
 import { expect, it, vi } from 'vitest';
 
 import { httpClient } from '@/services/http/client';
@@ -6,8 +7,12 @@ import { KnowledgePdfTranslation } from './KnowledgePdfTranslation';
 
 vi.mock('@/services/http/client', () => ({ httpClient: { get: vi.fn() } }));
 vi.mock('@/components/knowledge-document/OriginalDocumentViewer', () => ({
-  PdfViewer: ({ source, followPage }: { source: string | Blob; followPage: number }) =>
-    <div data-testid={typeof source === 'string' ? 'original' : 'translation'} data-page={followPage} />,
+  PdfViewer: ({ source, followPage, onPageCount }: {
+    source: string | Blob; followPage: number; onPageCount?: (count: number) => void;
+  }) => {
+    useEffect(() => { onPageCount?.(typeof source === 'string' ? 12 : 1); }, [source, onPageCount]);
+    return <div data-testid={typeof source === 'string' ? 'original' : 'translation'} data-page={followPage} />;
+  },
 }));
 
 it.each([true, false])('switches completed pages with an unfinished or partially failed batch (%s)', async (processing) => {
@@ -25,7 +30,7 @@ it.each([true, false])('switches completed pages with an unfinished or partially
   expect(screen.queryByTitle('第 2 页')).not.toBeInTheDocument();
   fireEvent.click(await screen.findByTitle('第 3 页'));
 
-  expect(screen.getByText('PDF 第 3 页')).toBeVisible();
+  expect(screen.getByText('PDF 第 3 页 / 共 12 页')).toBeVisible();
   expect(screen.getByTestId('original')).toHaveAttribute('data-page', '3');
   expect(await screen.findByTestId('translation')).toHaveAttribute('data-page', '1');
   expect(httpClient.get).toHaveBeenCalledWith(expect.stringContaining('/pdf-translation/3/content'), expect.anything());

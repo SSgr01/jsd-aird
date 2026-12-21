@@ -30,6 +30,15 @@ describe('knowledge API', () => {
     expect(httpMock.post).toHaveBeenCalledWith('/api/v1/knowledge/documents', input);
   });
 
+  it.each([true, false])('requests the translation filter %s before pagination', async (translated) => {
+    const params = { translated, page: 2, size: 20 };
+    const result = { items: [], page: 2, size: 20, total: 0, totalPages: 0 };
+    httpMock.get.mockResolvedValueOnce({ data: { data: result } });
+
+    expect(await knowledgeApi.list(params)).toEqual(result);
+    expect(httpMock.get).toHaveBeenCalledWith('/api/v1/knowledge/documents', { params, signal: undefined });
+  });
+
   it('reads and updates upload records through the server API', async () => {
     const task = { id: 'task-1', fileName: 'report.pdf', size: 1024, status: 'QUEUED', progress: 100 };
     const params = { page: 2, size: 20, filter: 'PROCESSING' } as const;

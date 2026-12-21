@@ -175,6 +175,18 @@ def expand_groups(ws, info, count):
                 updated.append(str(rg))
             dv.sqref = " ".join(updated)
     info["output_last_col"] = max(end, old)
+    # Validation follows both the expanded recipe and its independently editable total.
+    from openpyxl.worksheet.datavalidation import DataValidation
+    ws.data_validations.dataValidation = [dv for dv in ws.data_validations.dataValidation
+        if dv.type != 'custom' or not any(r.max_row in (info['last'], info['total']) for r in dv.ranges.ranges)]
+    for first, last in [(info['first'], info['last']), (info['total'], info['total'])]:
+        a = f"{get_column_letter(info['first_col'])}{first}"
+        b = f"{get_column_letter(info['output_last_col'])}{last}"
+        rule = DataValidation(type='custom', formula1=f'IFERROR(OR({a}="",{a}="/",AND(ISNUMBER({a}),{a}>=0)),TRUE)',
+                              allow_blank=True, showErrorMessage=True, errorStyle='stop',
+                              errorTitle='请核对用量', error='用量仅允许非负数字、空白或 /，请直接填写克数')
+        ws.add_data_validation(rule)
+        rule.add(f'{a}:{b}')
     ws.print_area = f"A1:{get_column_letter(info['output_last_col'])}{ws.max_row}"
 
 
@@ -287,18 +299,19 @@ def append_single_group_test(ws, values):
     return written
 
 
+def allowed_recipe_amount(value):
+    from math import isfinite
+    return (value is None or isinstance(value, str) and value.strip() in ('', '/')
+            or type(value) in (int, float) and isfinite(value) and value >= 0)
+
+
 def total_formula_and_value(ws, col, first, last):
-    values = [ws.cell(r, col).value for r in range(first, last+1)]
-    for v in values:
-        if v is not None and v != "/" and (isinstance(v, bool) or not isinstance(v, (int, float))):
-            raise ValueError(f"配方用量须为数字、空白或 /；发现 {v!r}；需在计划中明确单位转换")
-        if isinstance(v, (int, float)) and v < 0:
-            raise ValueError("配方用量不能为负")
+    cells = [ws.cell(r, col) for r in range(first, last+1)]
+    values = [cell.value for cell in cells]
     span = f"{get_column_letter(col)}{first}:{get_column_letter(col)}{last}"
-    formula = f'=IF(COUNTA({span})=0,"",SUM({span}))'
-    if all(v is None for v in values):
-        return formula, None
-    nums = [v for v in values if isinstance(v, (int, float))]
+    formula = f'=SUM({span})'
+    if any(cell.data_type == 'e' for cell in cells): return formula, None
+    nums = [v for v in values if type(v) in (int, float)]
     # Separate Decimal and binary-float computations guard cache construction.
     value = float(sum((Decimal(str(v)) for v in nums), Decimal(0)))
     if abs(value-fsum(nums)) > 1e-8:

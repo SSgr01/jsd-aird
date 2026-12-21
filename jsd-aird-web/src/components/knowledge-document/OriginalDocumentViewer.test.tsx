@@ -7,6 +7,7 @@ const pdfMock = vi.hoisted(() => {
 });
 
 vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
+  version: '6.2.108',
   GlobalWorkerOptions: { workerSrc: '' },
   getDocument: pdfMock.getDocument,
 }));
@@ -44,6 +45,10 @@ describe('OriginalDocumentViewer', () => {
       disableStream: true,
       disableAutoFetch: true,
       rangeChunkSize: 524288,
+      wasmUrl: new URL('/assets/pdfjs/6.2.108/wasm/', document.baseURI).href,
+      cMapUrl: new URL('/assets/pdfjs/6.2.108/cmaps/', document.baseURI).href,
+      standardFontDataUrl: new URL('/assets/pdfjs/6.2.108/standard_fonts/', document.baseURI).href,
+      iccUrl: new URL('/assets/pdfjs/6.2.108/iccs/', document.baseURI).href,
     }));
     expect(load).not.toHaveBeenCalled();
   });

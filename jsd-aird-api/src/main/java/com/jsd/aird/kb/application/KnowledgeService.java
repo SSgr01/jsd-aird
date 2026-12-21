@@ -297,6 +297,12 @@ public class KnowledgeService implements KnowledgeSearchFacade {
     public PageResponse<DocumentView> list(String keyword, String status, String scope, UUID categoryId,
                                            String lifecycleStatus, String reviewStatus, UUID projectId,
                                            int page, int size) {
+        return list(keyword, status, scope, categoryId, lifecycleStatus, reviewStatus, projectId, null, page, size);
+    }
+
+    public PageResponse<DocumentView> list(String keyword, String status, String scope, UUID categoryId,
+                                           String lifecycleStatus, String reviewStatus, UUID projectId,
+                                           Boolean translated, int page, int size) {
         var actor = ActorContext.required();
         var safePage = Math.max(1, page);
         var safeSize = Math.min(100, Math.max(1, size));
@@ -304,10 +310,10 @@ public class KnowledgeService implements KnowledgeSearchFacade {
         var allowed = projectId == null || projectResources == null ? null
                 : projectResources.resourceIdsForProject(actor, ResourceType.KNOWLEDGE_DOCUMENT, projectId);
         var items = repository.listDocuments(actor.organizationId(), keyword, status, scope, categoryId,
-                        lifecycleStatus, reviewStatus, allowed, safePage, safeSize, dataScope)
+                        lifecycleStatus, reviewStatus, translated, allowed, safePage, safeSize, dataScope)
                 .stream().map(this::view).toList();
         var total = repository.countDocuments(actor.organizationId(), keyword, status, scope, categoryId,
-                lifecycleStatus, reviewStatus, allowed, dataScope);
+                lifecycleStatus, reviewStatus, translated, allowed, dataScope);
         items = withProjects(actor, items);
         return new PageResponse<>(items, safePage, safeSize, total, (total + safeSize - 1) / safeSize);
     }

@@ -95,7 +95,7 @@ function loadContentBlob(path: string): Promise<Blob> {
 
 export const knowledgeApi = {
   async visibilityOptions() { return (await httpClient.get<ApiResponse<KnowledgeVisibilityOptions>>('/api/v1/knowledge/visibility-options')).data.data; },
-  async list(params: { keyword?: string; status?: string; scope?: string; categoryId?: string; lifecycleStatus?: string; reviewStatus?: string; projectId?: string; page?: number; size?: number } = {}, signal?: AbortSignal) { const response = await httpClient.get<ApiResponse<PageResponse<KnowledgeDocument>>>('/api/v1/knowledge/documents', { params, signal }); return response.data.data; },
+  async list(params: { keyword?: string; status?: string; scope?: string; categoryId?: string; lifecycleStatus?: string; reviewStatus?: string; projectId?: string; translated?: boolean; page?: number; size?: number } = {}, signal?: AbortSignal) { const response = await httpClient.get<ApiResponse<PageResponse<KnowledgeDocument>>>('/api/v1/knowledge/documents', { params, signal }); return response.data.data; },
   async translationStates(versionIds: string[], signal?: AbortSignal) {
     const response = await httpClient.get<ApiResponse<KnowledgeTranslationState[]>>('/api/v1/knowledge/documents/translation-states', {
       params: { versionIds: versionIds.join(',') }, signal,

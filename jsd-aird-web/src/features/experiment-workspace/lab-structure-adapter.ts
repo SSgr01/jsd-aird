@@ -57,11 +57,13 @@ export function labWorkbookInstance(
   const last = labLastColumn(sheet),
     fields: BusinessField[] = [],
     mapping: TemplateBinding[] = [];
-  const firstIdentity = labFieldPosition(sheet, 'sample.experimentNo');
+  const experimentIdentity = labFieldPosition(sheet, 'sample.experimentNo');
+  const firstIdentity = experimentIdentity ?? labFieldPosition(sheet, 'sample.number');
   const total = labFieldPosition(sheet, 'formula.total');
   const lastRow = Math.max(...Object.keys(sheet.cellData ?? {}).map(Number));
-  if (!firstIdentity || !total) return undefined;
+  if (!firstIdentity) return undefined;
   const first = def.firstSampleColumn;
+  const firstDataRow = (def.regions.find(region => region.id === 'basic')?.endRow ?? 5) + 1;
   const formulaStart = def.formulaStartRow ?? firstIdentity.row + 1;
   const parent: TemplateBinding = {
     bindingId: 'comparison',
@@ -78,8 +80,8 @@ export function labWorkbookInstance(
     locator: {
       sheetId: sheet.id,
       sheetName: sheet.name,
-      range: `B7:${labAddress(lastRow, last)}`,
-      dataRange: `${labAddress(6, first)}:${labAddress(lastRow, last)}`,
+      range: `${labAddress(firstDataRow, 1)}:${labAddress(lastRow, last)}`,
+      dataRange: `${labAddress(firstDataRow, first)}:${labAddress(lastRow, last)}`,
       structureType: 'COLUMN_TABLE',
       componentId: 'comparison',
     },
@@ -181,13 +183,13 @@ export function labWorkbookInstance(
     recordMode: 'SINGLE_FILE',
     identities: [
       {
-        identityType: 'EXPERIMENT_NO',
+        identityType: experimentIdentity ? 'EXPERIMENT_NO' : 'SAMPLE_NO',
         sourceKind: 'BINDING',
         componentId: 'comparison',
-        bindingId: 'sample.experimentNo',
+        bindingId: experimentIdentity ? 'sample.experimentNo' : 'sample.number',
       },
     ],
-    listProjections: [
+    listProjections: total ? [
       {
         listProjectionId: 'formula-materials',
         displayName: '实验配方',
@@ -207,7 +209,7 @@ export function labWorkbookInstance(
         ...(def.formulaMaterialCodeColumn !== undefined ? { labelField: { name: '物料编号' } } : {}),
         valueSemantic: 'ACTUAL_QTY',
       },
-    ],
+    ] : [],
   };
   const instance = createWorkbookInstance(model, mapping, execution);
   for (const record of instance.records)

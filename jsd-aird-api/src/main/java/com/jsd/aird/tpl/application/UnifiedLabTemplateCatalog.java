@@ -69,7 +69,7 @@ public final class UnifiedLabTemplateCatalog {
             rows(fields,sheet,latest?20:18,resin,"resin","TEST");
             rows(fields,sheet,latest?53:48,new String[]{"plan.detail","plan.variable"},"plan","PROCESS");
             sample(fields,sheet,"sample.experimentNo",latest?55:50,"formula","BASIC","SOURCE_IDENTITY");
-            sample(fields,sheet,"formula.total",latest?64:59,"formula","FORMULA","ACTUAL_QTY").put("valueSource","FORMULA");
+            sample(fields,sheet,"formula.total",latest?64:59,"formula","FORMULA","ACTUAL_QTY").put("valueSource","FORMULA").put("trainingEligible",false);
             rows(fields,sheet,latest?65:60,new String[]{"coating.appearance","coating.solids","coating.viscosity"},"coating","TEST");
             String[] film={"film.curing","film.appearance","film.thickness","optical.gloss20","optical.gloss60","optical.gloss85","optical.haze","optical.transmittance","hardness.1000g","hardness.750g","hardness.500g","adhesion.abs_pc","adhesion.abs","adhesion.pc","adhesion.pet","adhesion.pmma","adhesion.glass","adhesion.tinplate","adhesion.aluminum","adhesion.steel","adhesion.pp","adhesion.nylon","adhesion.tpu","adhesion.pvc","adhesion.afterBoiling.pc","adhesion.afterBoiling.pet","adhesion.afterBoiling.pmma","optical.deltaE","optical.b","optical.l","abrasion.steel300g1cm","abrasion.steel500g1cm","abrasion.steel1000g1cm","abrasion.steel300g2cm","abrasion.steel500g2cm","abrasion.steel1000g2cm","abrasion.rca","abrasion.taberHaze","abrasion.taberTransmittance","abrasion.eraser","contact.water","contact.hexadecane","contact.diiodomethane","boiling.appearance","boiling.contactWater","boiling.contactHexadecane","boiling.contactDiiodomethane","marker.blue","marker.black","marker.double","marker.fluorescent","marker.dyne","mechanical.flexibility","mechanical.curvature","chemical.rain","chemical.solvent","chemical.mustard","chemical.sunscreen","aging.deltaE","aging.quvDeltaE","mechanical.resistance","mechanical.tensile","mechanical.elongation","mechanical.peel","mechanical.coatingElongation","repair.time","friction.static","friction.dynamic","scratch.nail","scratch.copper"};
             if(latest) {
@@ -86,7 +86,7 @@ public final class UnifiedLabTemplateCatalog {
             // Merged A:B label bands are independent of the recipe header.
             sample(fields,sheet,"plan.content",7,"plan","PROCESS","APPLICATION_CONDITION");
             sample(fields,sheet,"sample.experimentNo",8,"plan","BASIC","SOURCE_IDENTITY");
-            sample(fields,sheet,"formula.total",23,"formula","FORMULA","ACTUAL_QTY").put("valueSource","FORMULA");
+            sample(fields,sheet,"formula.total",23,"formula","FORMULA","ACTUAL_QTY").put("valueSource","FORMULA").put("trainingEligible",false);
             if(layout!=null) {
                 rows(fields,sheet,24,SynthesisLayout.codes("design",layout.designFields()),"design","PROCESS");
                 rows(fields,sheet,layout.process()-1,SynthesisLayout.codes("process",layout.processFields()),"process","PROCESS");
@@ -113,6 +113,8 @@ public final class UnifiedLabTemplateCatalog {
         def.set("adhesionGrades",json.valueToTree(LabValues.ADHESION));def.set("hardnessGrades",json.valueToTree(LabValues.HARDNESS));
         sheet.withObject("/custom").set(LabWorkbook.DEFINITION,def);
         var prepared=LabWorkbook.prepare(json,snapshot,snapshot,code);
+        if(latest)LabWorkbook.omitTemplateProjectNumber(json,prepared);
+        LabWorkbook.initializeDefaultTotals(prepared);
         return describe(code,prepared,parsed.structureSummary());
     }
     public Package describe(String code,JsonNode source,JsonNode physicalLayout) {
@@ -134,11 +136,13 @@ public final class UnifiedLabTemplateCatalog {
         int ordinal=0;for(var region:regions)fg.addObject().put("id",region.path("id").asText()).put("name",region.path("label").asText()).put("order",ordinal++);
         var mapping=json.createArrayNode();
         var root=mapping.addObject().put("bindingId","comparison").put("componentId","comparison").put("dataPath","/samples").put("role","REPEAT_REGION").put("mappingKind","REPEAT_REGION").put("repeatAxis","COLUMN").put("recordWidth",1).put("recordHeight",1).put("recordStride",1).put("locatorType","TABLE_REGION").put("syncDirection","TWO_WAY").put("primaryBinding",true).put("bindingStatus","VALID");
-        int lastColumn=def.path("lastSampleColumn").asInt(7),sampleLastRow=6;
+        int sampleFirstRow = LabWorkbook.firstDataRow(def);
+        int lastColumn=def.path("lastSampleColumn").asInt(7),sampleLastRow=sampleFirstRow;
         int stride=def.path("sampleColumnStride").asInt(1);
         root.put("recordWidth",stride).put("recordStride",stride);
         for(var f:fields)if(f.path("scope").asText().equals("SAMPLE"))sampleLastRow=Math.max(sampleLastRow,f.path("row").asInt());
-        root.set("locator",json.createObjectNode().put("sheetId",sheet.path("id").asText()).put("sheetName",sheet.path("name").asText()).put("range","B7:"+LabWorkbook.address(sampleLastRow,lastColumn)).put("dataRange",LabWorkbook.address(6,first)+":"+LabWorkbook.address(sampleLastRow,lastColumn)).put("componentId","comparison").put("structureType","COLUMN_TABLE"));
+        var endAddress = LabWorkbook.address(sampleLastRow, lastColumn);
+        root.set("locator",json.createObjectNode().put("sheetId",sheet.path("id").asText()).put("sheetName",sheet.path("name").asText()).put("range",LabWorkbook.address(sampleFirstRow,1)+":"+endAddress).put("dataRange",LabWorkbook.address(sampleFirstRow,first)+":"+endAddress).put("componentId","comparison").put("structureType","COLUMN_TABLE"));
         root.set("termination",json.createObjectNode().put("type","UNTIL_REGION_END"));
         root.set("diagnostic",json.createObjectNode().put("kind","COLUMN_TABLE").put("businessName","实验对照组"));
         for(var entry:iterable(fields.fields())) {
@@ -158,27 +162,31 @@ public final class UnifiedLabTemplateCatalog {
             for(var property:List.of("baseMetric","testCondition","duplicateOf","supplemental"))if(f.has(property))businessField.set(property,f.path(property).deepCopy());
         }
         var config=schema.putObject("x-jsd-experiment-import").put("templateUsage","EXPERIMENT_DATA").put("recordMode","SINGLE_FILE");
-        config.putArray("identities").addObject().put("identityType","EXPERIMENT_NO").put("sourceKind","BINDING").put("componentId","comparison").put("bindingId","sample.experimentNo");
+        boolean experimentNo=fields.has("sample.experimentNo");
+        config.putArray("identities").addObject().put("identityType",experimentNo?"EXPERIMENT_NO":"SAMPLE_NO")
+                .put("sourceKind","BINDING").put("componentId","comparison").put("bindingId",experimentNo?"sample.experimentNo":"sample.number");
         int start=def.path("formulaStartRow").asInt(),end=def.path("formulaEndRow").asInt();
         int materialCode = def.path("formulaMaterialCodeColumn").asInt(material);
-        config.putArray("listProjections").addObject().put("listProjectionId","formula-materials").put("domain","FORMULA").put("componentId","comparison").put("parentBindingId","comparison").put("recordAxis","COLUMN").put("itemAxis","ROW").put("labelRange",LabWorkbook.address(start,materialCode)+":"+LabWorkbook.address(end,materialCode)).put("valueRange",LabWorkbook.address(start,first)+":"+LabWorkbook.address(end,lastColumn)).put("labelSemantic","MATERIAL_CODE").put("valueSemantic","ACTUAL_QTY");
-        var projection=(ObjectNode)config.path("listProjections").get(0);
-        projection.put("displayName",test?"实验配方":"配方").put("unit","g");
-        projection.putObject("labelField").put("name",def.has("formulaMaterialCodeColumn")?"物料编号":"物料编码");
-        if (materialCode != material) {
-            projection.put("materialNameRange", LabWorkbook.address(start, material) + ":" + LabWorkbook.address(end, material));
-        }
-        projection.putObject("valueField").put("name","用量");
-        if (def.path("sampleColumnStride").asInt(1) == 4) {
-            var ranges = projection.putObject("materialColumnRanges");
-            var order = LabWorkbook.materialQuantityOffset(def) == 0
-                    ? List.of("quantity", "batch", "purity", "water")
-                    : List.of("batch", "quantity", "purity", "water");
-            for (var field : order) {
-                int offset = ranges.size();
-                var columns = ranges.putArray(field);
-                for (int col = first + offset; col <= lastColumn + offset; col += 4)
-                    columns.add(LabWorkbook.address(start, col) + ":" + LabWorkbook.address(end, col));
+        var projections=config.putArray("listProjections");
+        if(def.has("formulaTotalRow") && start<=end) {
+            var projection=projections.addObject().put("listProjectionId","formula-materials").put("domain","FORMULA").put("componentId","comparison").put("parentBindingId","comparison").put("recordAxis","COLUMN").put("itemAxis","ROW").put("labelRange",LabWorkbook.address(start,materialCode)+":"+LabWorkbook.address(end,materialCode)).put("valueRange",LabWorkbook.address(start,first)+":"+LabWorkbook.address(end,lastColumn)).put("labelSemantic","MATERIAL_CODE").put("valueSemantic","ACTUAL_QTY");
+            projection.put("displayName",test?"实验配方":"配方").put("unit","g");
+            projection.putObject("labelField").put("name",def.has("formulaMaterialCodeColumn")?"物料编号":"物料编码");
+            if (materialCode != material) {
+                projection.put("materialNameRange", LabWorkbook.address(start, material) + ":" + LabWorkbook.address(end, material));
+            }
+            projection.putObject("valueField").put("name","用量");
+            if (def.path("sampleColumnStride").asInt(1) == 4) {
+                var ranges = projection.putObject("materialColumnRanges");
+                var order = LabWorkbook.materialQuantityOffset(def) == 0
+                        ? List.of("quantity", "batch", "purity", "water")
+                        : List.of("batch", "quantity", "purity", "water");
+                for (var field : order) {
+                    int offset = ranges.size();
+                    var columns = ranges.putArray(field);
+                    for (int col = first + offset; col <= lastColumn + offset; col += 4)
+                        columns.add(LabWorkbook.address(start, col) + ":" + LabWorkbook.address(end, col));
+                }
             }
         }
         var layout=(ObjectNode)physicalLayout.deepCopy();layout.set("initialSnapshot",prepared);

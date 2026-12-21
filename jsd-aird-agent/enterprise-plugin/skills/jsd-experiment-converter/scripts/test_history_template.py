@@ -68,20 +68,34 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(result['status'],'PROJECTED');self.assertEqual(result['approval'],'NOT_GRANTED')
         out=load_workbook(self.root/result['output'],data_only=True)
         try:
-            s=out.active;self.assertEqual(s['C104'].value,100);self.assertEqual(s['D104'].value,101)
-            self.assertEqual(s['C22'].value,.2);self.assertEqual(s['C60'].value,3);self.assertEqual(s['D60'].value,5)
-            self.assertEqual(s['C8'].value,'PET');self.assertEqual(s['C51'].value,'G1')
-            self.assertEqual(s['B104'].value,'水接触角（°）')
+            s=out.active;self.assertEqual(s['C157'].value,100);self.assertEqual(s['D157'].value,101)
+            self.assertEqual(s['C24'].value,.2);self.assertEqual(s['C65'].value,3);self.assertEqual(s['D65'].value,5)
+            self.assertEqual(s['C8'].value,'PET');self.assertEqual(s['C56'].value,'G1')
+            self.assertEqual(s['B157'].value,'水接触角（°）')
         finally:out.close()
         self.assertTrue(project(self.root,history)['cache_hit'])
+
+    def test_projected_reported_total_is_independent_of_material_subtotal(self):
+        from template_ops import layout
+        record=self.fixture()
+        self.edit_source({'B9':99})
+        record['totals']=[{'group':'g0','value':{'ref':'raw!B9','parse':'number','unit':'g','unitRef':'raw!A8'}}]
+        result=project(self.root,self.extract())
+        self.assertEqual(result['status'],'PROJECTED',result.get('reasons'))
+        workbook=load_workbook(self.root/result['output'],data_only=True)
+        try:
+            info=layout(workbook.active,'test')
+            self.assertEqual(workbook.active.cell(info['total'],info['first_col']).value,99)
+            self.assertEqual(workbook.active.cell(info['total'],info['first_col']+1).value,5)
+        finally:workbook.close()
 
     def test_two_axis_expansion_uses_blank_template_and_moves_result_rows(self):
         self.fixture(groups=8,materials=10);result=project(self.root,self.extract())
         self.assertEqual(result['status'],'PROJECTED')
         out=load_workbook(self.root/result['output'],data_only=True)
         try:
-            s=out.active;self.assertEqual(s['J106'].value,107);self.assertEqual(s['C62'].value,55)
-            self.assertEqual(s['B61'].value,'M10');self.assertIn('$J$',str(s.print_area))
+            s=out.active;self.assertEqual(s['J159'].value,107);self.assertEqual(s['C67'].value,55)
+            self.assertEqual(s['B66'].value,'M10');self.assertIn('$J$',str(s.print_area))
         finally:out.close()
 
     def test_synthesis_projection_uses_synthesis_fields(self):
@@ -89,8 +103,10 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(result['status'],'PROJECTED')
         b=load_workbook(self.root/result['output'],data_only=True)
         try:
-            s=b.active;self.assertEqual(s['C24'].value,3);self.assertEqual(s['C48'].value,1.4)
-            self.assertEqual(s['C47'].value,.2 if '%' in s['C47'].number_format else 20)
+            s=b.active;self.assertEqual(s['D24'].value,3);self.assertEqual(s['D49'].value,1.4)
+            self.assertEqual(s['D48'].value,.2 if '%' in s['D48'].number_format else 20)
+            self.assertEqual(s['C11'].value,'M1')
+            self.assertEqual(s['E2'].value,'2026-09-20')
         finally:b.close()
 
     def test_source_change_is_rejected_before_any_workbook(self):
@@ -155,8 +171,8 @@ class ProjectionTests(unittest.TestCase):
         self.assertIn('history',result)
         w=load_workbook(self.root/result['output'],data_only=True)
         self.assertEqual(w.active['C7'].value,'G1')
-        self.assertIsNone(w.active['C51'].value);self.assertIsNone(w.active['C60'].value)
-        self.assertEqual(w.active['C104'].value,100);w.close()
+        self.assertIsNone(w.active['C56'].value);self.assertIsNone(w.active['C65'].value)
+        self.assertEqual(w.active['C157'].value,100);w.close()
 
     def test_partial_flag_does_not_allow_condition_loss(self):
         record=self.fixture();self.edit_source({'A30':'time h','B30':20})
@@ -173,8 +189,8 @@ class ProjectionTests(unittest.TestCase):
             observation['semanticKey']='resin_viscosity_verbatim'
             observation['value']={'ref':observation['value']['ref']}
         result=project(self.root,self.extract());self.assertEqual(result['status'],'PROJECTED')
-        w=load_workbook(self.root/result['output']);self.assertEqual(w.active['C24'].value,'8S/2#')
-        self.assertEqual(w.active['D24'].value,'3040cps');w.close()
+        w=load_workbook(self.root/result['output']);self.assertEqual(w.active['C26'].value,'8S/2#')
+        self.assertEqual(w.active['D26'].value,'3040cps');w.close()
 
 
 if __name__=='__main__':unittest.main()

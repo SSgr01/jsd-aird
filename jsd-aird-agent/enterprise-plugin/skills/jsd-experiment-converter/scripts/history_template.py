@@ -45,7 +45,7 @@ SYNTHESIS_FIELDS = {
     'measured_solids': ('固含（%）', {'%'}, ('固含','固含（%）','实测固含','测量固含')),
     'refractive_index': ('折光率', {''}, ('折光率','折射率')),
 }
-METADATA = {'title':'B1','experimentName':'B1','operator':'B2','date':'D2',
+METADATA = {'title':'B1','experimentName':'B1','operator':'B2',
             'project':'B3','projectNumber':'B4','background':'B5','purpose':'B6'}
 
 
@@ -111,7 +111,7 @@ def verify_input(root, history):
             reasons.append('有文件级原文说明，当前模板未声明其完整对应位置')
         if data['templateAssessment']['decision'] != 'POSSIBLE':
             reasons.append(data['templateAssessment']['reason'])
-        if compiler.issues:reasons.append('提取数据包含类型问题或源合计冲突')
+        if any(issue['code']!='SOURCE_TOTAL_CONFLICT' for issue in compiler.issues):reasons.append('提取数据包含待核对的类型问题')
         if remaining or explicit_unplaced or data['unplaced']:
             reasons.append('仍有未落位来源，不能声称标准模板完整表达了实验')
         if source.images:reasons.append('存在原图或图片转录，须先完成人工对照，当前不自动生成标准稿')
@@ -162,8 +162,11 @@ def build_sheet(workbook, blank, record, kind, sheet_name):
             raise NotSuitable('来源单位不能直接对应模板字段：'+label+' / '+str(field['unit']))
         row=find_label(ws,label,2).row;coord=get_column_letter(col)+str(row)
         put(coord,display(field,ws[coord].number_format),field['sourceRefs'],shared)
+    date_label=next(cell for cell in ws[2] if norm(cell.value)=='日期')
+    date_coord=ws.cell(2,date_label.column+1).coordinate
     for key,field in record['metadata'].items():
         coord=METADATA.get(key)
+        if key=='date':coord=date_coord
         if key=='conclusion':coord='B136' if kind=='test' else 'B53'
         if key=='plan' and kind=='synthesis':coord='B7'
         if coord is None:
@@ -180,12 +183,12 @@ def build_sheet(workbook, blank, record, kind, sheet_name):
         for name,value in group.get('properties',{}).items():
             if name=='plan' and kind=='test':at_label('具体方案',col,value)
             elif name=='date':
-                put('D2',display(value,ws['D2'].number_format),value['sourceRefs'],shared=True)
+                put(date_coord,display(value,ws[date_coord].number_format),value['sourceRefs'],shared=True)
             else:raise NotSuitable('样品属性尚无明确模板位置：'+name)
         amounts={v['materialName']:v for v in recipe[key]}
         for n,name in enumerate(materials):
             row=info['first']+n
-            if index==0:put('B'+str(row),name,amounts[name]['sourceRefs'] if name in amounts else next(v['sourceRefs'] for v in record['formulaItems'] if v['materialName']==name))
+            if index==0:put(get_column_letter(info['material_col'])+str(row),name,amounts[name]['sourceRefs'] if name in amounts else next(v['sourceRefs'] for v in record['formulaItems'] if v['materialName']==name))
             if name in amounts:put(letter+str(row),display(amounts[name]),amounts[name]['sourceRefs'])
         steps=[s for s in record['processSteps'] if s['sourceGroupKey']==key]
         if len(steps)>1:raise NotSuitable('多个工艺步骤不能合并进单次固化/反应参数')
@@ -250,8 +253,20 @@ def build_sheet(workbook, blank, record, kind, sheet_name):
             formula,value=total_formula_and_value(ws,col,info['first'],info['last'])
             ws[coordinate]=formula;writes[coordinate]=formula;caches[coordinate]=value
         else:ws[coordinate]=None;writes[coordinate]=None
+    total_groups=set()
+    group_columns={group['sourceGroupKey']:info['first_col']+i for i,group in enumerate(groups)}
     for total in record.get('sourceTotals',[]):
-        if total['comparison']!='MATCH' or total['unit']!='g':raise NotSuitable('源配方合计未按g计量核对一致')
+        group=total['sourceGroupKey']
+        if group not in group_columns or group in total_groups:
+            raise NotSuitable('同组存在多个源合计，不能自动选择一个合计口径')
+        if total['unit']!='g' or total['normalized']['kind'] not in {'NUMBER','NOT_USED'}:
+            raise NotSuitable('源合计的数值或克数单位需要确认')
+        amount=display(total)
+        if isinstance(amount,(int,float)) and amount<0:raise NotSuitable('源合计不能为负数')
+        total_groups.add(group)
+        coordinate=get_column_letter(group_columns[group])+str(info['total'])
+        ws[coordinate]=amount;writes[coordinate]=amount;caches.pop(coordinate,None)
+        evidence.append({'target':coordinate,'value':amount,'sourceRefs':total['sourceRefs']})
     fit_written_text(ws,writes)
     check_inline_lists(ws)
     return {'sheet':sheet_name,'recordKey':record['recordKey'],'writes':writes,

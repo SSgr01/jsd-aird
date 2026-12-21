@@ -42,6 +42,9 @@ public interface KnowledgeRepository {
         return listDocuments(organizationId, keyword, status, scope, categoryId, lifecycleStatus,
                 reviewStatus, allowedDocumentIds, page, size);
     }
+    List<DocumentRow> listDocuments(UUID organizationId, String keyword, String status,
+                                    String scope, UUID categoryId, String lifecycleStatus, String reviewStatus,
+                                    Boolean translated, Set<UUID> allowedDocumentIds, int page, int size, RecordDataScope dataScope);
     long countDocuments(UUID organizationId, String keyword, String status,
                         String scope, UUID categoryId, String lifecycleStatus, String reviewStatus);
     default long countDocuments(UUID organizationId, String keyword, String status,
@@ -57,6 +60,9 @@ public interface KnowledgeRepository {
         return countDocuments(organizationId, keyword, status, scope, categoryId,
                 lifecycleStatus, reviewStatus, allowedDocumentIds);
     }
+    long countDocuments(UUID organizationId, String keyword, String status,
+                        String scope, UUID categoryId, String lifecycleStatus, String reviewStatus,
+                        Boolean translated, Set<UUID> allowedDocumentIds, RecordDataScope dataScope);
 
     List<CategoryRow> listCategories(UUID organizationId, String scope);
     default List<CategoryRow> listCategories(UUID organizationId, String scope, RecordDataScope dataScope) {

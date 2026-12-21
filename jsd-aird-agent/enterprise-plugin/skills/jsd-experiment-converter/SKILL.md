@@ -60,7 +60,7 @@ description: 整理历史研发实验，按原文提取配方、工艺、多条�
 - 脚本与参考文件实际在 `.conversion-tools/jsd-experiment-converter/`。下面的 `scripts/`、`references/` 均相对于此目录；不分发业务样例计划，每份源文件都需独立生成指纹绑定的计划。不要从宿主操作系统目录取文件，不使用 Windows JS 启动片段。
 - 使用 `/usr/local/bin/python3` 和原生 bash，在既有 Linux 沙箱执行；openpyxl 已配置。不安装依赖、不重写转换器，不改写原件、模板和随包执行脚本。
 - **仅原上传模式**：先保存映射计划 JSON。执行后分别调用 `artifact_save(path=...)` 登记结果 XLSX、原映射 JSON、`.dsh/cache/jsd-experiment-converter/<源SHA256>/verification.json`。保留三个真实 `id`（可用 `present` 展示），调用 `experiment_conversion(action=stage,conversion_id=任务ID,result_artifact_id=结果ID,plan_artifact_id=计划ID,report_artifact_id=报告ID)`。
-- `validated` 仅表示脚本核对通过；`review_required` 保留源冲突，工作副本留在 `_work/`。原上传模式送待人工核对，文件夹模式只保存文件与问题说明。阻塞时用当前模式的 `action=fail` 保存原因，不因失败重复创建任务。不得确认导入或发布。
+- `validated` 仅表示脚本核对通过；`review_required` 保留需要核对的原值和公式，并送入待人工校对。文件夹模式保存文件与问题说明。阻塞时用当前模式的 `action=fail` 保存原因，不因失败重复创建任务。不得确认导入或发布。
 - 文件夹模式使用批次绑定的服务器模板；原上传模式使用随包模板并按任务绑定的已发布模板检查导入兼容性。模板不匹配须保留具体原因，不能调整源数据绕过。
 
 
@@ -100,7 +100,7 @@ description: 整理历史研发实验，按原文提取配方、工艺、多条�
    python -X utf8 scripts/execute_plan.py --root ROOT --plan PLAN.json
    ```
 
-   格式、坐标及现有样本计划见 [execution.md](references/execution.md)。文件名含 `-review` 的匹配计划只能显式输出到 `_work/`，源冲突保留为 `review_required`，不能称为校验通过。源/模板指纹变化必须重新核对计划。新文件结构只补充映射；确需新能力时只改对应脚本并跑回归。
+   格式、坐标及现有样本计划见 [execution.md](references/execution.md)。待核对的文字用量或无法迁移的公式保留为 `review_required`，不能称为校验通过。源/模板指纹变化必须重新核对计划。新文件结构只补充映射；确需新能力时只改对应脚本并跑回归。
 6. 按 [qa.md](references/qa.md) 检查。成功后记录输出及校验指纹；新会话沿清点状态继续。只报告文件、已转换表/组数、扩容、未落位项及阻塞；未处理部分必须给出数量，不把部分成功说成全量完成。
 
 ## 数据约束

@@ -194,7 +194,7 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
         }
         return new PublishedExperimentTemplate(workspace.templateId(), workspace.versionId(),
                 workspace.templateCode(), workspace.name(), workspace.versionNo(), workspace.snapshotHash(),
-                readSnapshot(organizationId, workspace).deepCopy(), workspace.mapping().deepCopy(),
+                readLabImportBaseline(organizationId, workspace).deepCopy(), workspace.mapping().deepCopy(),
                 contract.deepCopy());
     }
 
@@ -437,16 +437,15 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
                     ? officeNormalization.readNormalizedXls(organizationId, file.originalName(), stored.stream(), file.sha256(),
                             converted -> workbookInstanceParser.parseExperimentSnapshot(converted, organizationId, fileId))
                     : workbookInstanceParser.parseExperimentSnapshot(stored.stream(), organizationId, fileId);
-            var prepared=com.jsd.aird.shared.lab.LabWorkbook.prepare(objectMapper,source,readSnapshot(organizationId,workspace),fileId.toString());
+            var baseline = readLabImportBaseline(organizationId, workspace);
+            var prepared=com.jsd.aird.shared.lab.LabWorkbook.prepare(objectMapper,source,baseline,fileId.toString());
             var missingImages = source.path("custom").path("missingWorkbookImages");
-            // Recompute mass totals from the raw g inputs. POI cannot evaluate all of
-            // Univer's array formulas, and an uploaded formula cache is not evidence.
             var labModel=com.jsd.aird.shared.lab.LabWorkbook.extract(objectMapper,prepared,objectMapper.createObjectNode(),fileId.toString());
             var pack=new UnifiedLabTemplateCatalog(objectMapper).describe(workspace.templateCode(),prepared,objectMapper.createObjectNode()).payload();
             var reviewedInstance = pack.path("schema").path("x-jsd-workbook-instance");
             if (fieldDefinitionReviews != null && fieldDefinitionReviews.apply(organizationId, versionId, reviewedInstance)) {
                 com.jsd.aird.shared.excel.WorkbookStructure.validate(objectMapper, prepared, reviewedInstance);
-                prepared = com.jsd.aird.shared.lab.LabWorkbook.prepare(objectMapper, prepared, readSnapshot(organizationId, workspace), fileId.toString());
+                prepared = com.jsd.aird.shared.lab.LabWorkbook.prepare(objectMapper, prepared, baseline, fileId.toString());
                 labModel = com.jsd.aird.shared.lab.LabWorkbook.extract(objectMapper, prepared, objectMapper.createObjectNode(), fileId.toString());
                 pack = new UnifiedLabTemplateCatalog(objectMapper).describe(workspace.templateCode(), prepared, objectMapper.createObjectNode()).payload();
             }
@@ -462,11 +461,9 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
             com.jsd.aird.shared.excel.WorkbookStructure.attach(prepared,
                     pack.path("schema").path("x-jsd-workbook-instance"));
             var tabularSnapshot=prepared.deepCopy();
-            removeLabTotalFormulas(tabularSnapshot);
             if (missingImages.isArray()) prepared.withObject("/custom").set("missingWorkbookImages", missingImages.deepCopy());
             var bytes=workbookExporter.exportForImport(tabularSnapshot).content();
             var parsed=parser.parseExperiment(new java.io.ByteArrayInputStream(bytes),"experiment.xlsx");
-            markLabTotals(parsed,prepared);
             parsed=instanceParsedSheets(parsed,prepared);
             return new ImportExecution(definition,bindings(contractBindings(contract),contract),parsed,labModel.path("templateInstance").path("issues"),prepared);
         }catch(ApiException ex){throw ex;}catch(Exception ex){throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"实验文件解析失败："+ex.getMessage());}
@@ -513,18 +510,26 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
         var workspace=repository.findWorkspace(organizationId,versionId).orElseThrow(()->new ApiException(ApiErrorCode.NOT_FOUND,"模板版本不存在"));
         var snapshot=(ObjectNode)source.deepCopy();
         var instance=prepared?(ObjectNode)provided.deepCopy():com.jsd.aird.shared.excel.WorkbookStructure.validate(objectMapper,snapshot,provided);
+        boolean testTemplate = com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.TEST.equals(workspace.templateCode());
+        if (testTemplate) {
+            applyPublishedFieldTypes(workspace.schema(), instance);
+            com.jsd.aird.shared.excel.WorkbookStructure.attach(snapshot, instance);
+        }
         if (fieldDefinitionReviews != null && fieldDefinitionReviews.apply(organizationId, versionId, instance)) {
             instance = com.jsd.aird.shared.excel.WorkbookStructure.validate(objectMapper, snapshot, instance);
         }
         JsonNode labIssues=instance.path("issues");
         if(!prepared && com.jsd.aird.shared.lab.LabWorkbook.supported(snapshot)) {
-            snapshot=com.jsd.aird.shared.lab.LabWorkbook.prepare(objectMapper,snapshot,readSnapshot(organizationId,workspace),versionId.toString());
+            snapshot=com.jsd.aird.shared.lab.LabWorkbook.prepare(objectMapper,snapshot,readLabImportBaseline(organizationId,workspace),versionId.toString());
             com.jsd.aird.shared.excel.WorkbookStructure.seed(objectMapper,snapshot,workspace.schema(),workspace.mapping(),versionId.toString());
             instance=com.jsd.aird.shared.excel.WorkbookStructure.validate(objectMapper,snapshot,com.jsd.aird.shared.excel.WorkbookStructure.instance(snapshot));
             var labModel=com.jsd.aird.shared.lab.LabWorkbook.extract(objectMapper,snapshot,objectMapper.createObjectNode(),versionId.toString());
             labIssues=labModel.path("templateInstance").path("issues");
         }
         var schema=(ObjectNode)workspace.schema().deepCopy();schema.set("x-jsd-field-model",instance.path("model").deepCopy());schema.set("x-jsd-workbook-instance",instance.deepCopy());
+        if (testTemplate && com.jsd.aird.shared.lab.LabWorkbook.supported(snapshot)) {
+            schema.set("x-jsd-lab-template", com.jsd.aird.shared.lab.LabWorkbook.definition(snapshot).deepCopy());
+        }
         if(instance.path("execution").isObject())schema.set("x-jsd-experiment-import",instance.path("execution").deepCopy());
         var mappings=objectMapper.createArrayNode();var valid=new java.util.HashSet<String>();
         var fieldsByBinding=new java.util.HashMap<String,JsonNode>();
@@ -562,39 +567,19 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
         var definition=new DataTemplateDefinition(workspace.templateId(),versionId,workspace.templateCode(),workspace.name(),null,workspace.versionNo(),"XLSX",schema,mappings,List.copyOf(fields.values()),compiled.importContractVersion(),compiled.layoutStructureVersion(),compiled.contractHash(),compiled.contract());
         if (!extractRows) return new ImportExecution(definition,bindings(contractBindings(compiled.contract()),compiled.contract()),null,labIssues,snapshot);
         var tabular=snapshot.deepCopy();
-        removeLabTotalFormulas(tabular);
         try {
             var bytes=workbookExporter.export(tabular,objectMapper.createArrayNode(),objectMapper.createObjectNode(),null).content();
             var parsed=parser.parse(new java.io.ByteArrayInputStream(bytes),"workbook.xlsx");
-            markLabTotals(parsed,snapshot);
             parsed=instanceParsedSheets(parsed,snapshot);
             return new ImportExecution(definition,bindings(contractBindings(compiled.contract()),compiled.contract()),parsed,labIssues,snapshot);
         }catch(Exception ex){if(ex instanceof ApiException api)throw api;throw new ApiException(ApiErrorCode.VALIDATION_ERROR,"工作簿草稿解析失败："+ex.getMessage());}
     }
 
-    private void removeLabTotalFormulas(JsonNode snapshot) {
-        for(var sheet:com.jsd.aird.shared.lab.LabWorkbookSheets.businessSheets(snapshot)) {
-            var def=sheet.path("custom").path(com.jsd.aird.shared.lab.LabWorkbook.DEFINITION);
-            if(!def.has("formulaTotalRow"))continue;
-            for(var cell:sheet.path("cellData").path(""+def.path("formulaTotalRow").asInt()))if(cell instanceof ObjectNode object)object.remove("f");
-        }
-    }
-
-    private void markLabTotals(ParsedTabularFile parsed,JsonNode snapshot) {
-        var byName=new java.util.HashMap<String,JsonNode>();
-        for(var sheet:com.jsd.aird.shared.lab.LabWorkbookSheets.businessSheets(snapshot))byName.put(sheet.path("name").asText(),sheet);
-        for(var parsedSheet:parsed.sheets()) {
-            var original=byName.get(parsedSheet.sheetName());if(original==null)continue;
-            var def=original.path("custom").path(com.jsd.aird.shared.lab.LabWorkbook.DEFINITION);
-            if(!def.has("formulaTotalRow"))continue;
-            int totalRow=def.path("formulaTotalRow").asInt();
-            for(var cell:parsedSheet.layoutIr().path("cells"))if(cell.path("row").asInt()==totalRow+1&&cell.path("column").asInt()>=3&&cell instanceof ObjectNode object)
-                if(original.path("cellData").path(""+totalRow).path(""+(cell.path("column").asInt()-1)).hasNonNull("f"))object.put("valueSource","FORMULA").put("calculationSource","UNIFIED_LAB_RECALCULATED").put("calculationStatus","VALID").put("formulaTrustStatus","TRUSTED_RECALCULATED");
-        }
-    }
-
     private ParsedTabularFile instanceParsedSheets(ParsedTabularFile parsed,JsonNode snapshot) {
-        return new ParsedTabularFile(parsed.format(),parsed.parserVersion(),parsed.sheets().stream().filter(s->!s.sheetName().startsWith("_JSD")).map(s->{
+        var labSheets = new java.util.HashSet<String>();
+        if (com.jsd.aird.shared.lab.LabWorkbook.supported(snapshot))
+            for (var sheet : com.jsd.aird.shared.lab.LabWorkbookSheets.businessSheets(snapshot)) labSheets.add(sheet.path("name").asText());
+        return new ParsedTabularFile(parsed.format(),parsed.parserVersion(),parsed.sheets().stream().filter(s->!s.sheetName().startsWith("_JSD") && (labSheets.isEmpty() || labSheets.contains(s.sheetName()))).map(s->{
             String instanceSheetId=s.sheetId();
             for(var actual:snapshot.path("sheets"))if(actual.path("name").asText().equals(s.sheetName())){instanceSheetId=actual.path("id").asText(s.sheetId());break;}
             return new ParsedSheet(instanceSheetId,s.sheetName(),s.sheetOrder(),s.firstRow(),s.lastRow(),s.firstColumn(),s.lastColumn(),s.headerCandidates(),s.suggestedHeaderRow(),s.suggestedDataStartRow(),s.rows(),s.layoutIr(),s.structureFingerprint());
@@ -653,6 +638,35 @@ public class TemplateDataImportFacadeImpl implements TemplateDataImportFacade, P
                 contract == null ? null : contract.contract());
     }
 
+
+    private JsonNode readLabImportBaseline(UUID organizationId, TemplateRepository.TemplateWorkspace workspace) {
+        var snapshot = readSnapshot(organizationId, workspace);
+        if (!com.jsd.aird.shared.lab.UnifiedLabTemplateCodes.TEST.equals(workspace.templateCode())
+                || !com.jsd.aird.shared.lab.LabWorkbook.supported(snapshot)) return snapshot;
+        var baseline = snapshot.deepCopy();
+        var instance = com.jsd.aird.shared.excel.WorkbookStructure.seed(objectMapper, baseline, workspace.schema(),
+                workspace.mapping(), workspace.versionId().toString());
+        applyPublishedFieldTypes(workspace.schema(), instance);
+        com.jsd.aird.shared.excel.WorkbookStructure.attach(baseline, instance);
+        return baseline;
+    }
+
+    private static void applyPublishedFieldTypes(JsonNode schema, JsonNode instance) {
+        var definitions = new java.util.HashMap<String, JsonNode>();
+        for (var field : schema.path("x-jsd-field-model").path("fields")) {
+            String code = field.path("fieldCode").asText();
+            if (!code.isBlank() && !"REGION".equals(field.path("displayRole").asText())
+                    && !"INSTANCE_LOCAL".equals(field.path("fieldOrigin").asText())) definitions.put(code, field);
+        }
+        for (var field : instance.path("model").path("fields")) {
+            var published = definitions.get(field.path("fieldCode").asText());
+            if (published == null || !(field instanceof ObjectNode editable)
+                    || "INSTANCE_LOCAL".equals(field.path("fieldOrigin").asText())) continue;
+            for (String property : List.of("valueType", "unit")) {
+                if (published.hasNonNull(property)) editable.set(property, published.get(property));
+            }
+        }
+    }
 
     private JsonNode readSnapshot(UUID organizationId, TemplateRepository.TemplateWorkspace workspace) {
         var inline = workspace.inlineSnapshot();

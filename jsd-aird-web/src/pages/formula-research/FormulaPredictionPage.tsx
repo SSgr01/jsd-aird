@@ -1,5 +1,5 @@
 import { ExperimentOutlined, ReloadOutlined } from '@ant-design/icons'
-import { Alert, Button, Collapse, Input, InputNumber, Select, Spin, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Collapse, Input, InputNumber, Select, Spin, Table, Tag } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -181,7 +181,7 @@ function FormulaPredictionWorkbench({ storageKey, permission }: { storageKey?: s
   const resultStatus = completed ? busy ? '上次结果' : changed ? '需重新生成' : completed.run.executionStatus === 'FAILED' ? '未完成' : completed.run.outcomeStatus === 'BLOCKED' ? '无可行方案' : completed.run.outcomeStatus === 'PARTIAL' ? '部分完成' : '已完成' : ''
   const stageText = ({ QUEUED: '等待生成', CHECKING_CONDITIONS: '检查输入', SEARCHING: '生成配方', RULE_CHECKING: '检查方案' } as Record<string, string>)[running?.currentStage ?? ''] ?? '正在生成配方'
   return <main className="formula-prediction-page">
-    <header className="formula-prediction-header"><Typography.Title level={2}>AI配方预测</Typography.Title><Link to="/assistant/model-center">模型中心</Link></header>
+    <header className="formula-prediction-header"><Link to="/assistant/model-center">模型中心</Link></header>
     <section className="formula-target-panel" aria-label="目标选择"><label htmlFor="formula-targets">目标性能</label><Select id="formula-targets" aria-label="目标性能" mode="multiple" value={form.targets} options={options} maxTagCount="responsive" showSearch optionFilterProp="label" optionLabelProp="selectedLabel" placeholder="选择要达到的性能，可多选" disabled={busy || inputModelBusy} loading={catalogLoading} onChange={targets => { patchForm({ targets }); setTouched({}) }} />
       {catalogError && <Alert type="error" showIcon message={catalogError} action={<Button size="small" onClick={() => setRefresh(value => value + 1)}>重试</Button>} />}
       {!catalogLoading && !catalogError && !knownTargets.some(target => target.available) && !form.targets.length && <small className="formula-field-hint">当前没有可用于配方预测的指标，请在模型中心检查对应模型。</small>}

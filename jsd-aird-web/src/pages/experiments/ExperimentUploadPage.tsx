@@ -303,9 +303,6 @@ export function ExperimentUploadPage() {
       showSubmit={canUpload}
       breadcrumbs={[{ title: '电子实验记录本' }, { title: '实验数据导入' }]}
       title="文件导入"
-      headerActions={<Space>
-        <Button type="primary" onClick={() => navigate('/experiments/list')}>实验查看</Button>
-      </Space>}
       classification={<Form layout="vertical" component={false}>
         <Form.Item label="导入方式"><Radio.Group value={mode} disabled={uploading} onChange={(e) => { setMode(e.target.value); setFiles([]); }} options={[{value:'TEMPLATE',label:'按模板导入'},{value:'CONTENT_ONLY',label:'无模板导入'},...(canAI ? [{value:'CONVERSION',label:'专家转换'}] : [])]} optionType="button" /></Form.Item>
 

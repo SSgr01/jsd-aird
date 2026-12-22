@@ -14,6 +14,8 @@ export interface FilterField {
   key: string;
   label: string;
   control: ReactNode;
+  action?: ReactNode;
+  detail?: ReactNode;
   wide?: boolean;
   advanced?: boolean;
   active?: boolean;
@@ -31,6 +33,8 @@ interface ListFilterBarProps {
   onReset?: () => void;
   actions?: ReactNode;
   className?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 function formatValue(value: unknown): string {
@@ -51,8 +55,10 @@ function getSelection(field: FilterField) {
   return { key: field.key, label: `${field.label}：${label}`, clear: field.onClear || (onChange ? () => onChange(undefined as never) : undefined) };
 }
 
-export function ListFilterBar({ search, fields, title = '筛选条件', onReset, actions, className = '' }: ListFilterBarProps) {
-  const [open, setOpen] = useState(false);
+export function ListFilterBar({ search, fields, title = '筛选条件', onReset, actions, className = '', open: controlledOpen, onOpenChange }: ListFilterBarProps) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (nextOpen: boolean) => { setInternalOpen(nextOpen); onOpenChange?.(nextOpen); };
   const selected = fields.map(getSelection).filter((item): item is NonNullable<typeof item> => item !== null);
   const clearFilters = () => {
     if (selected.every(item => item.clear)) selected.forEach(item => item.clear?.());
@@ -62,7 +68,7 @@ export function ListFilterBar({ search, fields, title = '筛选条件', onReset,
     <strong className="list-filter-popover-title">{title}</strong>
     <div className="list-filter-popover-fields">
       {fields.map(field => <div className="list-filter-popover-field" role="group" aria-label={field.label} data-wide={field.wide || undefined} key={field.key}>
-        <label>{field.label}</label>{field.control}
+        <label>{field.label}</label><div className="list-filter-field-control">{field.control}{field.action}</div>{field.detail}
       </div>)}
     </div>
     {selected.length > 0 && <Button className="list-filter-popover-clear" type="link" size="small" onClick={clearFilters}>清除筛选</Button>}
@@ -71,7 +77,7 @@ export function ListFilterBar({ search, fields, title = '筛选条件', onReset,
   return <div className={`list-filter-bar ${className}`}>
     <div className="list-filter-toolbar">
       <div className="list-filter-search">{search}</div>
-      {fields.length > 0 && <Popover content={content} trigger="click" placement="bottomLeft" open={open} onOpenChange={setOpen} rootClassName="list-filter-popover" arrow={false}>
+      {fields.length > 0 && <Popover content={content} trigger="click" placement="bottomLeft" open={open} onOpenChange={setOpen} rootClassName="list-filter-popover" arrow={false} fresh>
         <Button className="list-filter-toggle" icon={<FilterOutlined />} aria-label="筛选" aria-expanded={open}>
           筛选{selected.length > 0 && <span className="list-filter-count">{selected.length}</span>}
         </Button>

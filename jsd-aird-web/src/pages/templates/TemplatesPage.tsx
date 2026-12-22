@@ -7,8 +7,8 @@ import {
   CopyOutlined,
   DeleteOutlined,
   DownloadOutlined,
+  EditOutlined,
   FileExcelOutlined,
-  FileTextOutlined,
   FileWordOutlined,
   FolderAddOutlined,
   HistoryOutlined,
@@ -27,14 +27,13 @@ import type { RangePickerProps } from 'antd/es/date-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { CategoryCardGrid, CategoryDeleteModal, CatalogListPanel, type CatalogCategoryCard } from '@/components/catalog-workspace';
+import { CatalogListPanel } from '@/components/catalog-workspace';
 import { useAuthStore } from '@/stores/auth-store';
 import type { TemplateFormat, TemplateListItem, TemplateStatus } from '@/features/template-workspace/types';
 import {
   templateApi,
   type CreateTemplateInput,
   type TemplateCategory,
-  type TemplateFacetSummary,
 } from '@/services/templates/template-api';
 
 const { RangePicker } = DatePicker;
@@ -74,6 +73,10 @@ function templateVersion(record: TemplateListItem) {
   return <>V{record.versionNo}</>;
 }
 
+function workspaceVersionId(record: TemplateListItem) {
+  return record.hasDraft ? record.draftVersionId ?? record.versionId : record.versionId;
+}
+
 export function TemplatesPage() {
   const permissions = useAuthStore((state) => state.user?.permissions ?? []);
   const can = (action: string) => permissions.includes(`template.view.${action}`);
@@ -98,6 +101,9 @@ export function TemplatesPage() {
   const [createMode, setCreateMode] = useState<CreateMode>('BLANK');
   const [creating, setCreating] = useState(false);
   const [categoryEditor, setCategoryEditor] = useState<TemplateCategory | 'NEW'>();
+  const [categoryName, setCategoryName] = useState('');
+  const [categoryOptionsOpen, setCategoryOptionsOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [deletingCategory, setDeletingCategory] = useState<TemplateCategory>();
   const [replacementCategoryId, setReplacementCategoryId] = useState<string>();
   const [movingTemplate, setMovingTemplate] = useState<TemplateListItem>();
@@ -112,23 +118,13 @@ export function TemplatesPage() {
   const [batchMoveOpen, setBatchMoveOpen] = useState(false);
   const [batchCategoryId, setBatchCategoryId] = useState<string>();
   const [form] = Form.useForm<CreateTemplateInput>();
-  const [categoryForm] = Form.useForm<{ name: string; description?: string | null }>();
-  const [facets, setFacets] = useState<TemplateFacetSummary>({
-    totalCount: 0, uncategorizedCount: 0, categoryCounts: [],
-  });
   const listRequestSequence = useRef(0);
-  const facetRequestSequence = useRef(0);
 
   const listParams = useMemo(() => ({
     keyword: keyword.trim() || undefined, categoryId, uncategorized: uncategorized || undefined, format, status, createdBy,
     updatedFrom: updatedRange?.[0]?.startOf('day').toISOString(), updatedTo: updatedRange?.[1]?.endOf('day').toISOString(),
     sortBy: 'UPDATED_AT' as const, sortDirection: 'DESC' as const, page, size: pageSize,
   }), [categoryId, createdBy, format, keyword, page, pageSize, status, uncategorized, updatedRange]);
-
-  const facetParams = useMemo(() => ({
-    keyword: keyword.trim() || undefined, format, status, createdBy,
-    updatedFrom: updatedRange?.[0]?.startOf('day').toISOString(), updatedTo: updatedRange?.[1]?.endOf('day').toISOString(),
-  }), [createdBy, format, keyword, status, updatedRange]);
 
   const load = useCallback(async () => {
     const requestSequence = ++listRequestSequence.current;
@@ -147,18 +143,6 @@ export function TemplatesPage() {
     }
   }, [listParams, message]);
 
-  const loadFacets = useCallback(async () => {
-    const requestSequence = ++facetRequestSequence.current;
-    try {
-      const result = await templateApi.listFacets(facetParams);
-      if (requestSequence === facetRequestSequence.current) setFacets(result);
-    } catch (error) {
-      if (requestSequence === facetRequestSequence.current) {
-        void message.error(error instanceof Error ? error.message : '模板分类统计加载失败');
-      }
-    }
-  }, [facetParams, message]);
-
   const loadOptions = useCallback(async () => {
     try {
       const [categories, creators] = await Promise.all([
@@ -171,21 +155,11 @@ export function TemplatesPage() {
   }, [message]);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { void loadFacets(); }, [loadFacets]);
   useEffect(() => { void loadOptions(); }, [loadOptions]);
 
   const clearSelection = () => setSelectedRecords({});
   const changeFilter = (change: () => void) => { change(); setPage(1); clearSelection(); };
   const selected = Object.values(selectedRecords);
-
-  const categoryCards = useMemo<CatalogCategoryCard[]>(() => {
-    const counts = new Map(facets.categoryCounts.map((item) => [item.categoryId, item.count]));
-    return [
-      { id: 'ALL', name: '全部模板', count: facets.totalCount, description: '每个模板仅展示一条记录', icon: <FileTextOutlined />, tone: 'blue' },
-      ...categoryItems.map((item) => ({ id: item.id, name: item.name, count: counts.get(item.id) ?? 0, description: item.description, icon: <FileTextOutlined />, tone: 'blue' as const, editable: true, allowedActions: item.allowedActions })),
-      { id: 'UNCATEGORIZED', name: '未分类', count: facets.uncategorizedCount, description: '尚未归档的模板', icon: <FolderAddOutlined />, tone: 'teal' as const },
-    ];
-  }, [categoryItems, facets]);
 
   const applySearch = (value: string) => {
     changeFilter(() => setKeyword(value));
@@ -198,7 +172,7 @@ export function TemplatesPage() {
   };
 
   const refreshCatalog = async () => {
-    await Promise.all([load(), loadFacets(), loadOptions()]);
+    await Promise.all([load(), loadOptions()]);
   };
 
   const exportTemplates = async () => {
@@ -258,15 +232,16 @@ export function TemplatesPage() {
     },
   });
 
-  const saveCategory = async (values?: { name: string; description?: string | null }) => {
-    const formValues = values ?? await categoryForm.validateFields();
+  const saveCategory = async () => {
+    const name = categoryName.trim();
+    if (!name || savingCategory) return;
     const editor = categoryEditor; setSavingCategory(true);
     try {
-      const value = { name: formValues.name.trim(), description: formValues.description?.trim() || null };
+      const value = { name, description: editor && editor !== 'NEW' ? editor.description : null };
       if (editor === 'NEW') await templateApi.createCategory(value);
       else if (editor) await templateApi.renameCategory(editor.id, { ...value, revision: editor.revision });
       void message.success(editor === 'NEW' ? '分类已创建' : '分类已保存');
-      setCategoryEditor(undefined); categoryForm.resetFields(); await refreshCatalog();
+      setCategoryEditor(undefined); setCategoryName(''); await refreshCatalog();
     } catch (error) { void message.error(error instanceof Error ? error.message : '分类保存失败'); }
     finally { setSavingCategory(false); }
   };
@@ -278,6 +253,7 @@ export function TemplatesPage() {
       if (categoryId === deletingCategory.id) setCategoryId(undefined);
       setDeletingCategory(undefined); setReplacementCategoryId(undefined); setPage(1);
       await refreshCatalog();
+      void message.success('分类已删除');
     } catch (error) { void message.error(error instanceof Error ? error.message : '分类删除失败'); }
     finally { setSavingCategory(false); }
   };
@@ -331,19 +307,19 @@ export function TemplatesPage() {
 
   const columns: TableColumnsType<TemplateListItem> = [
     {
-      title: '模板', dataIndex: 'name', width: 300, ellipsis: true,
-      render: (_, record) => <Space>{record.format === 'XLSX' ? <FileExcelOutlined /> : <FileWordOutlined />}<Typography.Link strong title={record.name} onClick={(event) => { event.stopPropagation(); navigate(`/templates/${record.versionId}/workspace`); }}>{record.name}</Typography.Link></Space>,
+      title: '模板', dataIndex: 'name', width: '23%', ellipsis: true,
+      render: (_, record) => <Space>{record.format === 'XLSX' ? <FileExcelOutlined /> : <FileWordOutlined />}<Typography.Link strong title={record.name} onClick={(event) => { event.stopPropagation(); navigate(`/templates/${workspaceVersionId(record)}/workspace`); }}>{record.name}</Typography.Link></Space>,
     },
-    { title: '分类', dataIndex: 'category', render: (_, record) => record.category || '未分类' },
-    { title: '文件格式', dataIndex: 'format', width: 105, render: (value: TemplateFormat) => value === 'XLSX' ? 'Excel' : value === 'DOCX' ? 'Word' : '—' },
-    { title: '状态', key: 'status', render: (_, record) => templateStatus(record) },
-    { title: '版本', key: 'version', render: (_, record) => templateVersion(record) },
-    { title: '创建人', dataIndex: 'createdByName', responsive: ['md'], render: (_, record) => record.createdByName || '—' },
-    { title: '最近更新', dataIndex: 'updatedAt', responsive: ['sm'], render: (_, record) => new Date(record.updatedAt).toLocaleString('zh-CN') },
+    { title: '分类', dataIndex: 'category', width: '11%', render: (_, record) => record.category || '未分类' },
+    { title: '文件格式', dataIndex: 'format', width: '8%', render: (value: TemplateFormat) => value === 'XLSX' ? 'Excel' : value === 'DOCX' ? 'Word' : '—' },
+    { title: '状态', key: 'status', width: '8%', render: (_, record) => templateStatus(record) },
+    { title: '版本', key: 'version', width: '7%', render: (_, record) => templateVersion(record) },
+    { title: '创建人', dataIndex: 'createdByName', width: '11%', responsive: ['md'], render: (_, record) => record.createdByName || '—' },
+    { title: '最近更新', dataIndex: 'updatedAt', width: '18%', responsive: ['sm'], render: (_, record) => new Date(record.updatedAt).toLocaleString('zh-CN') },
     {
-      title: '操作', key: 'actions', fixed: 'right', width: 120, render: (_, record) => <Space size={0} onClick={(event) => event.stopPropagation()}>
+      title: '操作', key: 'actions', width: '10%', render: (_, record) => <Space size={0} onClick={(event) => event.stopPropagation()}>
         {/* 打开工作台属于查看动作，草稿能否保存由工作台内的编辑权限决定 */}
-        {can('view') && <Button type="link" onClick={() => navigate(`/templates/${record.versionId}/workspace`)}>{record.hasDraft || record.status === 'DRAFT' ? '编辑' : '查看'}</Button>}
+        {can('view') && <Button type="link" onClick={() => navigate(`/templates/${workspaceVersionId(record)}/workspace`)}>{record.hasDraft || record.status === 'DRAFT' ? '编辑' : '查看'}</Button>}
         <Dropdown trigger={['click']} menu={{ items: [
           ...(can('copy') ? [{ key: 'copy', icon: <CopyOutlined />, label: '复制模板' }] : []),
           ...(can('update') ? [{ key: 'rename', label: '重命名' }, { key: 'move', icon: <FolderAddOutlined />, label: '移动分类' }] : []),
@@ -364,7 +340,6 @@ export function TemplatesPage() {
       <div className="cm-customer-page-actions">
         {selected.length > 0 && <div className="catalog-heading-bulk-actions">
           <span className="pm-selected" role="status">已选 {selected.length} 项</span>
-          <Button type="link" size="small" onClick={clearSelection}>清除已选</Button>
           {can('copy') && <Button icon={<CopyOutlined />} loading={batchOperating} onClick={() => void runBatch('COPY')}>批量复制</Button>}
           {can('update') && <Button icon={<FolderAddOutlined />} disabled={batchOperating} onClick={() => setBatchMoveOpen(true)}>移动分类</Button>}
           {can('delete') && <Button danger icon={<DeleteOutlined />} disabled={!selected.some((item) => item.allowedActions?.includes('DELETE'))} loading={batchOperating} onClick={() => void runBatch('DELETE_DRAFT')}>删除纯草稿</Button>}
@@ -374,18 +349,23 @@ export function TemplatesPage() {
         {can('create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>新建模板</Button>}
       </div>
     </div>
-    <CategoryCardGrid variant="compact" categories={categoryCards} activeId={uncategorized ? 'UNCATEGORIZED' : categoryId ?? 'ALL'}
-      onSelect={(id) => changeFilter(() => { setCategoryId(id === 'ALL' || id === 'UNCATEGORIZED' ? undefined : id); setUncategorized(id === 'UNCATEGORIZED'); })}
-      onCreate={canCategory('create') ? () => { categoryForm.resetFields(); setCategoryEditor('NEW'); } : undefined}
-      onRename={canCategory('update') ? (item) => { const target = categoryItems.find((value) => value.id === item.id); if (target) { categoryForm.setFieldsValue(target); setCategoryEditor(target); } } : undefined}
-      onDelete={canCategory('delete') ? (item) => setDeletingCategory(categoryItems.find((value) => value.id === item.id)) : undefined}
-      countLabel="个模板" />
-
     <CatalogListPanel title="模板列表" showSummary={false}
-      filters={<DesktopListFilters responsive labels={["模板分类","文件格式","模板状态","创建人","更新时间"]} advancedAfter={2}><Space wrap size={10}>
+      filters={<DesktopListFilters responsive labels={["模板分类","文件格式","模板状态","创建人","更新时间"]} advancedAfter={2} open={filtersOpen} onOpenChange={setFiltersOpen} fieldActions={canCategory('create') ? { 0: <Button aria-label="新建分类" title="新建分类" icon={<PlusOutlined />} onClick={() => { setCategoryOptionsOpen(false); setDeletingCategory(undefined); setCategoryName(''); setCategoryEditor('NEW'); }} /> } : undefined} fieldDetails={categoryEditor ? { 0: <div className="template-category-inline-editor">
+        <Input autoFocus aria-label="分类名称" placeholder="输入分类名称" maxLength={120} value={categoryName} onChange={(event) => setCategoryName(event.target.value)} onPressEnter={() => void saveCategory()} disabled={savingCategory} />
+        <Button type="primary" size="small" loading={savingCategory} disabled={!categoryName.trim()} onClick={() => void saveCategory()}>保存</Button>
+        <Button size="small" onClick={() => setCategoryEditor(undefined)}>取消</Button>
+      </div> } : deletingCategory ? { 0: <div className="template-category-inline-delete">
+        <Typography.Text>删除“{deletingCategory.name}”后，模板移至：</Typography.Text>
+        <Select aria-label="迁移目标" placeholder="未分类" value={replacementCategoryId} onChange={setReplacementCategoryId} options={categoryItems.filter((item) => item.id !== deletingCategory.id).map((item) => ({ value: item.id, label: item.name }))} />
+        <Space size={6}><Button danger size="small" loading={savingCategory} onClick={() => void deleteCategory()}>删除并迁移</Button><Button size="small" onClick={() => { setDeletingCategory(undefined); setReplacementCategoryId(undefined); }}>取消</Button></Space>
+      </div> } : undefined}><Space wrap size={10}>
         <Input allowClear prefix={<SearchOutlined />} placeholder="搜索模板名称" value={keyword}
           onChange={(event) => applySearch(event.target.value)} style={{ width: 230 }} />
-        <Select allowClear placeholder="全部分类" value={uncategorized ? 'UNCATEGORIZED' : categoryId} onChange={(value) => changeFilter(() => { setUncategorized(value === 'UNCATEGORIZED'); setCategoryId(value === 'UNCATEGORIZED' ? undefined : value); })} options={[...categoryItems.map((item) => ({ value: item.id, label: item.name })), { value: 'UNCATEGORIZED', label: '未分类' }]} style={{ width: 150 }} />
+        <Select allowClear placeholder="全部分类" value={uncategorized ? 'UNCATEGORIZED' : categoryId} open={categoryOptionsOpen} onOpenChange={setCategoryOptionsOpen} onChange={(value) => changeFilter(() => { setUncategorized(value === 'UNCATEGORIZED'); setCategoryId(value === 'UNCATEGORIZED' ? undefined : value); })} options={[...categoryItems.map((item) => ({ value: item.id, label: item.name })), { value: 'UNCATEGORIZED', label: '未分类' }]} style={{ width: 150 }}
+          optionRender={(option) => <Space style={{ width: '100%', justifyContent: 'space-between' }}><span>{option.label}</span>{option.value !== 'UNCATEGORIZED' && <Space size={0} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
+            {canCategory('update') && <Button type="text" size="small" aria-label={`重命名${option.label}`} icon={<EditOutlined />} onClick={() => { const target = categoryItems.find((item) => item.id === option.value); if (target) { setCategoryOptionsOpen(false); setDeletingCategory(undefined); setCategoryName(target.name); setCategoryEditor(target); } }} />}
+            {canCategory('delete') && <Button type="text" size="small" aria-label={`删除${option.label}`} icon={<DeleteOutlined />} onClick={() => { setCategoryOptionsOpen(false); setCategoryEditor(undefined); setReplacementCategoryId(undefined); setDeletingCategory(categoryItems.find((item) => item.id === option.value)); }} />}
+          </Space>}</Space>} />
         <Select allowClear placeholder="全部格式" value={format} onChange={(value) => changeFilter(() => setFormat(value))} options={[{ value: 'XLSX', label: 'Excel' }, { value: 'DOCX', label: 'Word' }]} style={{ width: 130 }} />
         <Select allowClear placeholder="全部状态" value={status} onChange={(value) => changeFilter(() => setStatus(value))} options={Object.entries(statusLabels).map(([value, item]) => ({ value, label: item.label }))} style={{ width: 130 }} />
         <Select allowClear placeholder="创建人" value={createdBy} onChange={(value) => changeFilter(() => setCreatedBy(value))} options={creatorOptions.map((item) => ({ value: item.id, label: item.displayName }))} style={{ width: 140 }} />
@@ -394,13 +374,13 @@ export function TemplatesPage() {
       </Space></DesktopListFilters>}
     >
       <Table className="catalog-template-table" rowKey="templateId" loading={loading} dataSource={items}
-        scroll={{ x: 980 }} locale={{ emptyText: <ListEmptyState filtered={Boolean(keyword || categoryId || uncategorized || format || status || createdBy || updatedRange)} onReset={resetFilters} description={keyword || categoryId || uncategorized || format || status || createdBy || updatedRange ? '没有符合筛选条件的模板' : '暂无模板'} /> }} pagination={tablePagination}
-        rowSelection={{ selectedRowKeys: Object.keys(selectedRecords), preserveSelectedRowKeys: true,
+        tableLayout="fixed" locale={{ emptyText: <ListEmptyState filtered={Boolean(keyword || categoryId || uncategorized || format || status || createdBy || updatedRange)} onReset={resetFilters} description={keyword || categoryId || uncategorized || format || status || createdBy || updatedRange ? '没有符合筛选条件的模板' : '暂无模板'} /> }} pagination={tablePagination}
+        rowSelection={{ columnWidth: '4%', selectedRowKeys: Object.keys(selectedRecords), preserveSelectedRowKeys: true,
           onChange: (keys, rows) => setSelectedRecords((current) => {
             const next = { ...current }; const currentPageIds = new Set(items.map((item) => item.templateId));
             currentPageIds.forEach((id) => { if (!keys.includes(id)) delete next[id]; }); rows.forEach((item) => { next[item.templateId] = item; }); return next;
           }) }}
-        onRow={(record) => ({ onDoubleClick: () => navigate(`/templates/${record.versionId}/workspace`) })}
+        onRow={(record) => ({ onDoubleClick: () => navigate(`/templates/${workspaceVersionId(record)}/workspace`) })}
         columns={columns} />
     </CatalogListPanel>
 
@@ -412,27 +392,6 @@ export function TemplatesPage() {
         <Form.Item name="category" label="分类"><Select allowClear options={categoryItems.map((item) => ({ value: item.name, label: item.name }))} /></Form.Item>
       </Form> : <Typography.Paragraph type="secondary">选择分类并上传 XLSX 或 DOCX 模板文件。</Typography.Paragraph>}
     </FormModal>
-
-    <FormModal form={categoryForm} title={categoryEditor === 'NEW' ? '新建分类' : '编辑分类'} open={Boolean(categoryEditor)} confirmLoading={savingCategory} onOk={async () => saveCategory(await categoryForm.validateFields())} onCancel={() => { setCategoryEditor(undefined); categoryForm.resetFields(); }} forceRender>
-      <Form form={categoryForm} layout="vertical" onFinish={(values) => void saveCategory(values)}>
-        <Form.Item name="name" label="分类名称" rules={[{ required: true, whitespace: true, message: '请输入分类名称' }]}><Input maxLength={120} /></Form.Item>
-        <Form.Item name="description" label="分类简介"><Input.TextArea rows={3} maxLength={240} showCount /></Form.Item>
-      </Form>
-    </FormModal>
-
-    <CategoryDeleteModal
-      open={Boolean(deletingCategory)}
-      title={deletingCategory ? `删除分类“${deletingCategory.name}”` : '删除分类'}
-      description="模板不会被删除。请选择迁移目标，留空则移到未分类。"
-      confirmLoading={savingCategory}
-      replacement={{
-        value: replacementCategoryId,
-        onChange: setReplacementCategoryId,
-        options: categoryItems.filter((item) => item.id !== deletingCategory?.id).map((item) => ({ value: item.id, label: item.name })),
-      }}
-      onCancel={() => { setDeletingCategory(undefined); setReplacementCategoryId(undefined); }}
-      onConfirm={() => void deleteCategory()}
-    />
 
     <Modal title={movingTemplate ? `移动“${movingTemplate.name}”` : '移动模板'} open={Boolean(movingTemplate)} footer={null} onCancel={() => setMovingTemplate(undefined)}><Space direction="vertical" style={{ width: '100%' }}><Button block onClick={() => void moveTemplate(undefined)}>移到未分类</Button>{categoryItems.map((item) => <Button block key={item.id} onClick={() => void moveTemplate(item.id)}>{item.name}</Button>)}</Space></Modal>
 

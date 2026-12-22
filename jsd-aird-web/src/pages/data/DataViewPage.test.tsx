@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { AppProviders } from '@/app/providers/AppProviders';
@@ -31,6 +31,9 @@ const listSourceFilesMock = vi.mocked(dataApi.listSourceFiles);
 const listCategoriesMock = vi.mocked(dataApi.listCategories);
 const sourceFacetsMock = vi.mocked(dataApi.sourceFacets);
 const listTemplatesMock = vi.mocked(dataApi.listTemplates);
+const createCategoryMock = vi.mocked(dataApi.createCategory);
+const renameCategoryMock = vi.mocked(dataApi.renameCategory);
+const deleteCategoryMock = vi.mocked(dataApi.deleteCategory);
 const testRouterFuture = { v7_startTransition: true, v7_relativeSplatPath: true } as const;
 
 describe('DataViewPage source-file list', () => {
@@ -62,9 +65,9 @@ describe('DataViewPage source-file list', () => {
     expect(await screen.findByText('检测报告.xlsx')).toBeInTheDocument();
     expect(screen.getAllByText('检测标准').length).toBeGreaterThan(0);
     expect(screen.getByText('检测模板 · test · V1')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /全部来源文件/ })).toHaveTextContent('23');
-    expect(screen.getByRole('button', { name: /未分类/ })).toHaveTextContent('6');
-    expect(screen.getByRole('button', { name: /检测标准/ })).toHaveTextContent('17');
+    expect(document.querySelector('.catalog-category-grid')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '筛选' }));
+    expect(screen.getByText('全部分类')).toBeInTheDocument();
     expect(screen.getByText('解析进度', { selector: 'th' })).toBeInTheDocument();
     expect(screen.getByText('100%')).toBeInTheDocument();
     expect(screen.queryByText('工作表', { selector: 'th' })).not.toBeInTheDocument();
@@ -87,7 +90,33 @@ describe('DataViewPage source-file list', () => {
     expect(await screen.findByText('检测报告.xlsx')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByText(/分类或筛选项|暂无权限查看此内容|重试/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button',{name:/全部来源文件/})).toHaveTextContent('23');
+    fireEvent.click(screen.getByRole('button',{name:'筛选'}));
+    expect(screen.getByText('全部分类')).toBeInTheDocument();
+  });
+
+  it('manages categories inside the filter panel without opening category dialogs', async () => {
+    useAuthStore.setState({ user: { ...testUser, permissions: [...testUser.permissions, 'data.category.create', 'data.category.update', 'data.category.delete'] }, status: 'authenticated' });
+    listCategoriesMock.mockResolvedValue([{ id: 'cat-1', revision: 'a'.repeat(64), name: '检测标准', sortOrder: 1, sourceCount: 17, description: '原说明', allowedActions: ['DELETE'] }]);
+    render(<AppProviders><MemoryRouter future={testRouterFuture}><DataViewPage /></MemoryRouter></AppProviders>);
+    await screen.findByText('检测报告.xlsx');
+    fireEvent.click(screen.getByRole('button', { name: '筛选' }));
+    fireEvent.click(screen.getByRole('button', { name: '新增归档分类' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '分类名称' }), { target: { value: '新分类' } });
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
+    await waitFor(() => expect(createCategoryMock).toHaveBeenCalledWith({ name: '新分类' }));
+
+    fireEvent.mouseDown(screen.getByText('全部分类'));
+    fireEvent.click(await screen.findByRole('button', { name: '编辑检测标准' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '分类名称' }), { target: { value: '更新标准' } });
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
+    await waitFor(() => expect(renameCategoryMock).toHaveBeenCalledWith('cat-1', { revision: 'a'.repeat(64), name: '更新标准', description: '原说明' }));
+
+    fireEvent.mouseDown(screen.getByText('全部分类'));
+    fireEvent.click(await screen.findByRole('button', { name: '删除检测标准' }));
+    expect(screen.queryByText('删除分类“检测标准”', { selector: '.ant-modal-title' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: '归档分类' })).getAllByRole('combobox')[0]).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: /删除并迁移/ }));
+    await waitFor(() => expect(deleteCategoryMock).toHaveBeenCalledWith('cat-1', 'a'.repeat(64), undefined));
   });
 
   it('retains cached rows and offers a retry after a background read fails', async () => {

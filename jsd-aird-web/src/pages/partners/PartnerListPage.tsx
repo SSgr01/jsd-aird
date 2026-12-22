@@ -36,6 +36,8 @@ const statusTagClassMap: Record<string, string> = {
 };
 const statusTagClass = (value?: string) => `pm-tag ${statusTagClassMap[value ?? ''] ?? 'status-not_started'}`;
 const DEFAULT_PAGE_SIZE = 10;
+const CUSTOMER_TABLE_MIN_WIDTH = 1180;
+const CUSTOMER_TABLE_MIN_VIEWPORT_WIDTH = 1440;
 
 type PartnerFilterOptions = {
   industries: string[];
@@ -77,6 +79,24 @@ export function PartnerListPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedPartnersById, setSelectedPartnersById] = useState<Record<string, BusinessPartner>>({});
   const [viewMode, setViewMode] = useState<'table' | 'card'>('table');
+  const listRef = useRef<HTMLDivElement>(null);
+  const [compactView, setCompactView] = useState(true);
+  const effectiveViewMode = compactView ? 'card' : viewMode;
+  useEffect(() => {
+    const element = listRef.current;
+    if (!element) return;
+    const updateView = () => setCompactView(
+      element.clientWidth < CUSTOMER_TABLE_MIN_WIDTH || window.innerWidth < CUSTOMER_TABLE_MIN_VIEWPORT_WIDTH,
+    );
+    const observer = new ResizeObserver(updateView);
+    observer.observe(element);
+    window.addEventListener('resize', updateView);
+    updateView();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateView);
+    };
+  }, []);
   const { message: msg } = App.useApp();
   const query = useMemo(() => ({
     keyword: keyword || undefined,
@@ -262,7 +282,7 @@ export function PartnerListPage() {
         负责人: (x.ownerNames ?? []).join('、'),
         合作状态: x.cooperationStatus || '',
         关联项目: x.projectCount ?? 0,
-        最近沟通: x.latestFollowUpAt
+        最近沟通时间: x.latestFollowUpAt
           ? dayjs(x.latestFollowUpAt).format('YYYY-MM-DD HH:mm')
           : '',
       }));
@@ -280,31 +300,31 @@ export function PartnerListPage() {
 
   const columns: ColumnsType<BusinessPartner> = [
     {
-      key: 'selection', width: 50, fixed: 'left',
+      key: 'selection', width: '3%',
       title: <Checkbox checked={allVisibleSelected} indeterminate={someVisibleSelected} onChange={(e) => toggleAllVisible(e.target.checked)} aria-label="全选当前页" />,
       render: (_, partner) => <Checkbox checked={selectedIds.includes(partner.id)} disabled={partner.status === 'INACTIVE'} onChange={(e) => toggleOne(partner.id, e.target.checked)} aria-label={`选择${partner.name}`} />,
     },
     {
-      title: '客户', key: 'customer', width: 300, fixed: 'left',
+      title: '客户', key: 'customer', width: '20%',
       render: (_, partner) => <>
         {can('view') ? <Link className="cm-customer-link" to={`/partners/${partner.id}`}>{partner.name}</Link> : partner.name}
         <small className="cm-customer-code">{partner.partnerCode}</small>
       </>,
     },
-    { title: '所属行业', dataIndex: 'industry', width: 170, render: (value?: string) => value || '—' },
-    { title: '客户等级', dataIndex: 'customerLevel', width: 150, render: (value?: string) => value ? <Tag color={levelColorMap[value] ?? 'default'}>{value}</Tag> : '—' },
+    { title: '所属行业', dataIndex: 'industry', width: '11%', render: (value?: string) => value || '—' },
+    { title: '客户等级', dataIndex: 'customerLevel', width: '9%', render: (value?: string) => value ? <Tag color={levelColorMap[value] ?? 'default'}>{value}</Tag> : '—' },
     {
-      title: '负责人', key: 'owners', width: 180,
+      title: '负责人', key: 'owners', width: '16%',
       render: (_, partner) => {
         const owners = partner.ownerNames?.length ? partner.ownerNames : [partner.contacts[0]?.name].filter(Boolean) as string[];
         return <span className="cm-owner-names" title={owners.join('、')}>{owners.length ? owners.join('、') : '—'}</span>;
       },
     },
-    { title: '合作状态', dataIndex: 'cooperationStatus', width: 150, render: (value?: string) => value ? <span className={statusTagClass(value)}>{value}</span> : '—' },
-    { title: '关联项目', dataIndex: 'projectCount', width: 120, render: (value?: number) => `${value ?? 0} 个` },
-    { title: '最近跟进', dataIndex: 'latestFollowUpAt', width: 180, render: (value?: string) => value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '—' },
+    { title: '合作状态', dataIndex: 'cooperationStatus', width: '9%', render: (value?: string) => value ? <span className={statusTagClass(value)}>{value}</span> : '—' },
+    { title: '关联项目', dataIndex: 'projectCount', width: '8%', render: (value?: number) => `${value ?? 0} 个` },
+    { title: '最近沟通时间', dataIndex: 'latestFollowUpAt', width: '15%', render: (value?: string) => value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '—' },
     {
-      title: '操作', key: 'actions', width: 120, fixed: 'right', className: 'table-action-column',
+      title: '操作', key: 'actions', width: '9%', className: 'table-action-column',
       render: (_, partner) => <div className="cm-row-actions management-table-actions">
         {can('view') && <Link to={`/partners/${partner.id}`}>查看</Link>}
         {can('delete') && <Popconfirm title="删除该公司？" description="历史关联数据不会被删除。" onConfirm={() => void removePartners([partner])}>
@@ -323,11 +343,6 @@ export function PartnerListPage() {
         </div>
         <div className="cm-customer-page-actions">
           {selectedIds.length > 0 && <span className="pm-selected" role="status">已选 {selectedIds.length} 项</span>}
-          {selectedIds.length > 0 && (
-            <Button type="link" size="small" onClick={() => setSelectedIds([])}>
-              清除已选
-            </Button>
-          )}
           {can('view') && <Button icon={<DownloadOutlined />} onClick={() => void exportRows()} loading={exporting}>
             导出
           </Button>}
@@ -350,18 +365,19 @@ export function PartnerListPage() {
           <Space.Compact>
             <Tooltip title="卡片视图">
               <Button
-                className={viewMode === 'card' ? 'cm-view-btn active' : 'cm-view-btn'}
+                className={effectiveViewMode === 'card' ? 'cm-view-btn active' : 'cm-view-btn'}
                 aria-label="卡片视图"
-                aria-pressed={viewMode === 'card'}
+                aria-pressed={effectiveViewMode === 'card'}
                 icon={<AppstoreOutlined />}
                 onClick={() => setViewMode('card')}
               />
             </Tooltip>
             <Tooltip title="表格视图">
               <Button
-                className={viewMode === 'table' ? 'cm-view-btn active' : 'cm-view-btn'}
+                className={effectiveViewMode === 'table' ? 'cm-view-btn active' : 'cm-view-btn'}
                 aria-label="表格视图"
-                aria-pressed={viewMode === 'table'}
+                aria-pressed={effectiveViewMode === 'table'}
+                disabled={compactView}
                 icon={<UnorderedListOutlined />}
                 onClick={() => setViewMode('table')}
               />
@@ -429,15 +445,15 @@ export function PartnerListPage() {
       </div></DesktopListFilters>
 
       <ListFeedback loading={loading} hasData={listLoaded} error={listError} onRetry={() => void load()} />
-      <div className="cm-table-card" aria-busy={loading}>
-        {viewMode === 'table' ? (
+      <div className="cm-table-card" ref={listRef} aria-busy={loading}>
+        {effectiveViewMode === 'table' ? (
           visible.length > 0 && <Table<BusinessPartner>
             className="cm-customer-ant-table"
             rowKey="id"
+            tableLayout="fixed"
             columns={columns}
             dataSource={visible}
             pagination={false}
-            scroll={{ x: 1420 }}
           />
         ) : (
           <div className="cm-customer-cards">
@@ -485,7 +501,7 @@ export function PartnerListPage() {
                     </div>
                     <div className="cm-customer-card-owner">
                       <span className="cm-muted">负责人</span>
-                      <span className="cm-customer-card-owner-value">
+                      <span className="cm-customer-card-owner-value" title={owners.length > 0 ? owners.join('、') : undefined}>
                         {owners.length > 0 ? owners.join('、') : '—'}
                       </span>
                     </div>
@@ -494,7 +510,7 @@ export function PartnerListPage() {
                     </div>
                     <div className="cm-customer-card-foot">
                       <span className="cm-muted">
-                        最近沟通：{x.latestFollowUpAt ? dayjs(x.latestFollowUpAt).format('YYYY-MM-DD HH:mm') : '—'}
+                        最近沟通时间：{x.latestFollowUpAt ? dayjs(x.latestFollowUpAt).format('YYYY-MM-DD HH:mm') : '—'}
                       </span>
                       <Space size={8}>
                         {can('view') && <Link className="cm-link-button" to={`/partners/${x.id}`}>查看</Link>}

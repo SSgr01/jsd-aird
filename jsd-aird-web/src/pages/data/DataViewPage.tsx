@@ -7,16 +7,13 @@ import { ListQueryFeedback } from '@/components/loading/ListQueryFeedback';
 import { useListPageBounds } from '@/services/query/use-list-page-bounds';
 import { useBusinessQuery } from '@/services/query/use-business-query';
 import { useListKeyword, useListUrl } from '@/services/query/use-list-url';
-import { DatabaseOutlined, DownloadOutlined, EyeOutlined, LinkOutlined, RedoOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons';
+import { DatabaseOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, LinkOutlined, PlusOutlined, RedoOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons';
 import { App, Button, Dropdown, Input, Progress, Select, Space, Table, Tag, Typography } from 'antd';
 import { DataPublicationPanel } from '@/features/data-workbench/DataPublicationPanel';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { CategoryCardGrid, type CatalogCategoryCard } from '@/components/catalog-workspace/CategoryCardGrid';
 import { CatalogListPanel } from '@/components/catalog-workspace/CatalogListPanel';
-import { CategoryDeleteModal } from '@/components/catalog-workspace/CategoryDeleteModal';
-import { CategoryEditorModal, type CategoryEditorValue } from '@/components/catalog-workspace/CategoryEditorModal';
 import { FilePreviewModal, downloadPreviewFile, type FilePreviewDescriptor } from '@/components/file-preview';
 import { Can } from '@/components/auth/Can';
 import { usePermission } from '@/components/auth/usePermission';
@@ -51,6 +48,9 @@ export function DataViewPage() {
   const [status, setStatus] = url.field<string | undefined>('status', undefined);
   const [previewFile, setPreviewFile] = useState<FilePreviewDescriptor>();
   const [editor, setEditor] = useState<{ mode: 'NEW' | 'EDIT'; item?: DataCategory }>();
+  const [categoryName, setCategoryName] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [categoryOptionsOpen, setCategoryOptionsOpen] = useState(false);
   const [deleteItem, setDeleteItem] = useState<DataCategory>();
   const [replacementId, setReplacementId] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -70,22 +70,14 @@ export function DataViewPage() {
   const listQuery = useBusinessQuery('data', filters, signal => dataApi.listSourceFiles(filters, signal), { keepPage:true });
   useListPageBounds(url, listQuery, 20);
   const categoryQuery = useBusinessQuery('data', {kind:'categories'}, signal => dataApi.listCategories(signal), {dictionary:true,live:true});
-  const facetsQuery = useBusinessQuery('data', {kind:'facets'}, signal => dataApi.sourceFacets(signal));
   const templateQuery = useBusinessQuery('data', {kind:'templates'}, signal => dataApi.listTemplates(signal), {dictionary:true});
   const projectQuery = useBusinessQuery('projects', {kind:'options',page:1,size:100}, signal => getProjects({page:1,size:100},signal), {dictionary:true});
   const items = listQuery.data?.items ?? [];
-  const categories = (categoryQuery.data ?? []).map(item => ({...item, sourceCount: facetsQuery.data?.categories.find(facet => facet.id === item.id)?.sourceCount ?? item.sourceCount}));
+  const categories = categoryQuery.data ?? [];
   const templates = templateQuery.data ?? []; const projects = projectQuery.data?.items ?? [];
-  const allSourceCount = facetsQuery.data?.totalSourceCount ?? 0; const uncategorizedSourceCount = facetsQuery.data?.uncategorizedSourceCount ?? 0;
   const [page,setPage] = url.pagination(listQuery.data?.total ?? 0);
   const loading = listQuery.isPending;
-  const load = async () => { await Promise.all([listQuery.refetch(),categoryQuery.refetch(),facetsQuery.refetch()]); };
-
-  const cards = useMemo<CatalogCategoryCard[]>(() => [
-    { id: 'ALL', name: '全部来源文件', count: allSourceCount, description: '按文件和导入批次查看', icon: <DatabaseOutlined />, tone: 'blue' },
-    { id: UNCATEGORIZED_CATEGORY_ID, name: '未分类', count: uncategorizedSourceCount, description: '尚未归入业务分类的来源文件', icon: <DatabaseOutlined />, tone: 'blue' },
-    ...categories.map((item) => ({ id: item.id, name: item.name, count: item.sourceCount, description: item.description, icon: <DatabaseOutlined />, tone: 'blue' as const, editable: true, allowedActions: item.allowedActions })),
-  ], [allSourceCount, categories, uncategorizedSourceCount]);
+  const load = async () => { await Promise.all([listQuery.refetch(),categoryQuery.refetch()]); };
 
   const resolveFile = (item: DataSourceFile): FilePreviewDescriptor => {
     if (!item.fileObjectId) throw new Error('该导入记录没有关联来源文件')
@@ -109,13 +101,14 @@ export function DataViewPage() {
     setProjectId(undefined);
     setPage((current) => ({ ...current, current: 1 }));
   };
-  const saveCategory = async (value: CategoryEditorValue) => {
+  const saveCategory = async () => {
+    const name = categoryName.trim();
+    if (!name || !editor || saving) return;
     setSaving(true);
     try {
-      const description = value.description?.trim() || undefined;
-      if (editor?.mode === 'NEW') await dataApi.createCategory({ name: value.name.trim(), description });
-      else if (editor?.item) await dataApi.renameCategory(editor.item.id, { revision: editor.item.revision, name: value.name.trim(), description });
-      setEditor(undefined); await load(); void message.success('分类已保存');
+      if (editor.mode === 'NEW') await dataApi.createCategory({ name });
+      else if (editor.item) await dataApi.renameCategory(editor.item.id, { revision: editor.item.revision, name, description: editor.item.description });
+      setEditor(undefined); setCategoryName(''); await load(); void message.success('分类已保存');
     } catch (error) { void message.error(error instanceof Error ? error.message : '分类保存失败'); }
     finally { setSaving(false); }
   };
@@ -146,25 +139,25 @@ export function DataViewPage() {
         {canUpload && <Button type="primary" icon={<UploadOutlined />} onClick={() => navigate('/data/upload')}>数据上传</Button>}
       </div>
     </div>
-    <CategoryCardGrid variant="compact" categories={cards} activeId={categoryId} countLabel="个文件"
-      onSelect={(id) => { setCategoryId(id); setPage((value) => ({ ...value, current: 1 })); }}
-      onCreate={canCategoryCreate ? () => setEditor({ mode: 'NEW' }) : undefined}
-      onRename={canCategoryUpdate ? (item) => setEditor({ mode: 'EDIT', item: categories.find((candidate) => candidate.id === item.id) }) : undefined}
-      onDelete={canCategoryDelete ? (item) => { const category = categories.find((candidate) => candidate.id === item.id); if (category?.allowedActions?.includes('DELETE')) setDeleteItem(category); } : undefined} />
     <CatalogListPanel title="来源文件" count={page.total} showSummary={false}
       feedback={listQuery.data !== undefined ? <ListQueryFeedback query={listQuery} /> : undefined}
-      filters={<DesktopListFilters responsive labels={["所属项目","文件状态"]} advancedAfter={2}><Space wrap><Input allowClear prefix={<SearchOutlined />} placeholder="搜索来源文件名" value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage((value) => ({ ...value, current: 1 })); }} /><Select allowClear showSearch optionFilterProp="label" popupMatchSelectWidth={false} classNames={{ popup: { root: 'project-relation-picker-dropdown' } }} placeholder="全部项目" value={projectId} onChange={(value) => { setProjectId(value); setPage((current) => ({ ...current, current: 1 })); }} options={projects.map((project) => ({ value: project.id, label: `${project.projectCode} · ${project.name}` }))} /><Select allowClear placeholder="全部状态" value={status} onChange={(value) => { setStatus(value); setPage((value) => ({ ...value, current: 1 })); }} options={[{ label: '审核发布状态', options: ['DRAFT', 'CONFIRMED', 'PENDING_REVIEW', 'RETURNED', 'APPROVED', 'PUBLISHED', 'DISABLED'].map((value) => ({ value: `PUB_${value}`, label: formalStatusLabels[value]?.[0] || value })) }, { label: '文件处理状态', options: Object.entries(statusLabels).map(([value, item]) => ({ value, label: item[0] })) }]} /><Button icon={<RedoOutlined />} onClick={resetFilters}>重置</Button></Space></DesktopListFilters>}
+      filters={<DesktopListFilters responsive labels={['归档分类','所属项目','文件状态']} advancedAfter={2} open={filtersOpen} onOpenChange={setFiltersOpen}
+        fieldActions={canCategoryCreate ? { 0: <Button aria-label="新增归档分类" title="新增归档分类" icon={<PlusOutlined />} onClick={() => { setCategoryOptionsOpen(false); setDeleteItem(undefined); setCategoryName(''); setEditor({ mode: 'NEW' }); }} /> } : undefined}
+        fieldDetails={editor ? { 0: <div className="data-category-inline-editor"><Input autoFocus aria-label="分类名称" placeholder="输入分类名称" maxLength={120} value={categoryName} onChange={(event) => setCategoryName(event.target.value)} onPressEnter={() => void saveCategory()} disabled={saving} /><Button type="primary" size="small" loading={saving} disabled={!categoryName.trim()} onClick={() => void saveCategory()}>保存</Button><Button size="small" onClick={() => setEditor(undefined)}>取消</Button></div> } : deleteItem ? { 0: <div className="data-category-inline-delete"><Typography.Text>删除“{deleteItem.name}”后，来源文件移至：</Typography.Text><Select aria-label="迁移目标" placeholder="未分类" value={replacementId} onChange={setReplacementId} options={categories.filter((item) => item.id !== deleteItem.id).map((item) => ({ value: item.id, label: item.name }))} /><Space size={6}><Button danger size="small" loading={saving} onClick={() => void removeCategory()}>删除并迁移</Button><Button size="small" onClick={() => { setDeleteItem(undefined); setReplacementId(undefined); }}>取消</Button></Space></div> } : undefined}>
+        <Space wrap><Input allowClear prefix={<SearchOutlined />} placeholder="搜索来源文件名" value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage((value) => ({ ...value, current: 1 })); }} />
+          <Select allowClear showSearch optionFilterProp="label" placeholder="全部分类" value={categoryId === 'ALL' ? undefined : categoryId} open={categoryOptionsOpen} onOpenChange={setCategoryOptionsOpen} onChange={(value) => { setCategoryId(value || 'ALL'); setPage((current) => ({ ...current, current: 1 })); }} options={[...categories.map((item) => ({ value: item.id, label: item.name })), { value: UNCATEGORIZED_CATEGORY_ID, label: '未分类' }]} optionRender={(option) => <Space style={{ width: '100%', justifyContent: 'space-between' }}><span>{option.label}</span>{option.value !== UNCATEGORIZED_CATEGORY_ID && <Space size={0} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>{canCategoryUpdate && <Button type="text" size="small" aria-label={`编辑${typeof option.label === 'string' ? option.label : ''}`} icon={<EditOutlined />} onClick={() => { const item = categories.find((candidate) => candidate.id === option.value); if (item) { setCategoryOptionsOpen(false); setDeleteItem(undefined); setCategoryName(item.name); setEditor({ mode: 'EDIT', item }); } }} />}{canCategoryDelete && categories.some((item) => item.id === option.value && item.allowedActions?.includes('DELETE')) && <Button type="text" size="small" aria-label={`删除${typeof option.label === 'string' ? option.label : ''}`} icon={<DeleteOutlined />} onClick={() => { const item = categories.find((candidate) => candidate.id === option.value); if (item) { setCategoryOptionsOpen(false); setEditor(undefined); setReplacementId(undefined); setDeleteItem(item); } }} />}</Space>}</Space>} />
+          <Select allowClear showSearch optionFilterProp="label" popupMatchSelectWidth={false} classNames={{ popup: { root: 'project-relation-picker-dropdown' } }} placeholder="全部项目" value={projectId} onChange={(value) => { setProjectId(value); setPage((current) => ({ ...current, current: 1 })); }} options={projects.map((project) => ({ value: project.id, label: `${project.projectCode} · ${project.name}` }))} /><Select allowClear placeholder="全部状态" value={status} onChange={(value) => { setStatus(value); setPage((value) => ({ ...value, current: 1 })); }} options={[{ label: '审核发布状态', options: ['DRAFT', 'CONFIRMED', 'PENDING_REVIEW', 'RETURNED', 'APPROVED', 'PUBLISHED', 'DISABLED'].map((value) => ({ value: `PUB_${value}`, label: formalStatusLabels[value]?.[0] || value })) }, { label: '文件处理状态', options: Object.entries(statusLabels).map(([value, item]) => ({ value, label: item[0] })) }]} /><Button icon={<RedoOutlined />} onClick={resetFilters}>重置</Button></Space></DesktopListFilters>}
       loading={loading} error={listQuery.isError && !listQuery.data ? (listQuery.error instanceof Error ? listQuery.error.message : '请稍后重试') : undefined} onRetry={() => void load()}>
-      <Table className="catalog-data-table" scroll={{ x: 1660 }} rowKey="importJobId" dataSource={items} pagination={{ current: page.current, pageSize: page.pageSize, total: page.total, showSizeChanger: true, onChange: (current, pageSize) => setPage({ current, pageSize, total: page.total }) }} locale={{ emptyText: <ListEmptyState filtered={Boolean(keyword || projectId || status || (categoryId && categoryId !== 'ALL'))} onReset={resetFilters} description={keyword || projectId || status ? '没有符合筛选条件的来源文件' : '当前分类暂无来源文件'} /> }} onRow={(record) => ({ onDoubleClick: () => navigate(sourceRoute(record)) })} columns={[
-        { title: '来源文件', dataIndex: 'originalName', width: 280, ellipsis: true, render: (value: string, record: DataSourceFile) => <Space><DatabaseOutlined /><Typography.Text strong ellipsis={{ tooltip: value }}>{value}</Typography.Text><Typography.Text type="secondary">{record.sourceFormat}</Typography.Text></Space> },
-        { title: '数据核对', dataIndex: 'formalStatus', width: 150, render: (value: string) => <StatusTag status={value} label={formalStatusLabels[value]?.[0]} /> },
-        { title: '归档分类', dataIndex: 'categoryName', width: 150, ellipsis: true, render: (value?: string) => value || '未分类' },
-        { title: '关联项目', width: 260, render: (_: unknown, record: DataSourceFile) => <Space size={[0, 4]} wrap>{record.relatedProjects?.length ? record.relatedProjects.map((relation) => <Tag color="blue" key={`${relation.projectId}-${relation.stageId || ''}-${relation.taskId || ''}`} onClick={() => navigate(`/projects/${relation.projectId}`)} style={{ cursor: 'pointer' }}>{relation.projectName}{relation.stageName ? ` / ${relation.stageName}` : ''}{relation.taskName ? ` / ${relation.taskName}` : ''}</Tag>) : '—'}</Space> },
-        { title: '识别方式', dataIndex: 'templateVersionId', width: 320, ellipsis: true, render: (value: string | undefined, record: DataSourceFile) => { if (record.recognitionMode === 'FREEFORM') return '历史自由识别（只读）'; const item = templates.find((candidate) => candidate.versionId === value); return item ? `${item.name} · ${item.templateCode} · V${item.versionNo}` : value ? `版本 ${value.slice(0, 8)}` : '—'; } },
-        { title: '导入任务', dataIndex: 'status', width: 130, render: (value: string) => <StatusTag status={value} label={statusLabels[value]?.[0]} /> },
-        { title: '解析进度', dataIndex: 'progress', width: 170, render: (_: number, record: DataSourceFile) => { const percent = dataParseProgress(record); return <Progress percent={percent} size="small" status={record.status === 'FAILED' ? 'exception' : percent === 100 ? 'success' : 'active'} format={(value) => `${value ?? 0}%`} />; } },
-        { title: '最近更新', dataIndex: 'updatedAt', width: 180, render: (value: string) => new Date(value).toLocaleString('zh-CN') },
-        { title: '操作', fixed: 'right' as const, width: 120, render: (_: unknown, record: DataSourceFile) => {
+      <Table className="catalog-data-table" tableLayout="fixed" rowKey="importJobId" dataSource={items} pagination={{ current: page.current, pageSize: page.pageSize, total: page.total, showSizeChanger: true, onChange: (current, pageSize) => setPage({ current, pageSize, total: page.total }) }} locale={{ emptyText: <ListEmptyState filtered={Boolean(keyword || projectId || status || (categoryId && categoryId !== 'ALL'))} onReset={resetFilters} description={keyword || projectId || status ? '没有符合筛选条件的来源文件' : '当前分类暂无来源文件'} /> }} onRow={(record) => ({ onDoubleClick: () => navigate(sourceRoute(record)) })} columns={[
+        { title: '来源文件', dataIndex: 'originalName', width: '20%', ellipsis: true, render: (value: string, record: DataSourceFile) => <Space className="data-source-identity"><DatabaseOutlined /><Typography.Text strong ellipsis={{ tooltip: value }}>{value}</Typography.Text><Typography.Text type="secondary">{record.sourceFormat}</Typography.Text></Space> },
+        { title: '数据核对', dataIndex: 'formalStatus', width: '8%', render: (value: string) => <StatusTag status={value} label={formalStatusLabels[value]?.[0]} /> },
+        { title: '归档分类', dataIndex: 'categoryName', width: '8%', ellipsis: true, render: (value?: string) => value || '未分类' },
+        { title: '关联项目', width: '12%', render: (_: unknown, record: DataSourceFile) => <Space size={[0, 4]} wrap>{record.relatedProjects?.length ? record.relatedProjects.map((relation) => <Tag color="blue" key={`${relation.projectId}-${relation.stageId || ''}-${relation.taskId || ''}`} onClick={() => navigate(`/projects/${relation.projectId}`)} style={{ cursor: 'pointer' }}>{relation.projectName}{relation.stageName ? ` / ${relation.stageName}` : ''}{relation.taskName ? ` / ${relation.taskName}` : ''}</Tag>) : '—'}</Space> },
+        { title: '识别方式', dataIndex: 'templateVersionId', width: '10%', ellipsis: true, render: (value: string | undefined, record: DataSourceFile) => { if (record.recognitionMode === 'FREEFORM') return '历史自由识别（只读）'; const item = templates.find((candidate) => candidate.versionId === value); return item ? `${item.name} · ${item.templateCode} · V${item.versionNo}` : value ? `版本 ${value.slice(0, 8)}` : '—'; } },
+        { title: '导入任务', dataIndex: 'status', width: '8%', render: (value: string) => <StatusTag status={value} label={statusLabels[value]?.[0]} /> },
+        { title: '解析进度', dataIndex: 'progress', width: '10%', render: (_: number, record: DataSourceFile) => { const percent = dataParseProgress(record); return <Progress percent={percent} size="small" status={record.status === 'FAILED' ? 'exception' : percent === 100 ? 'success' : 'active'} format={(value) => `${value ?? 0}%`} />; } },
+        { title: '最近更新', dataIndex: 'updatedAt', width: '10%', ellipsis: true, render: (value: string) => new Date(value).toLocaleString('zh-CN') },
+        { title: '操作', className: 'data-actions-column', width: '14%', render: (_: unknown, record: DataSourceFile) => {
           const historicalFreeform = record.recognitionMode === 'FREEFORM';
           return <RowActions primary={<Button type="link" title={historicalFreeform ? '查看历史结果' : '查看导入'} onClick={() => navigate(sourceRoute(record))}>查看</Button>}>
             <DataPublicationPanel lazy readOnly={historicalFreeform} permissionPrefix="data.view" jobId={record.importJobId}
@@ -183,20 +176,6 @@ export function DataViewPage() {
         } },
       ]} />
     </CatalogListPanel>
-    <CategoryEditorModal open={Boolean(editor)} title={editor?.mode === 'NEW' ? '新增归档分类' : '编辑归档分类'} initialValue={editor?.item ? { name: editor.item.name, description: editor.item.description } : { name: '' }} confirmLoading={saving} onCancel={() => setEditor(undefined)} onSubmit={(value) => void saveCategory(value)} />
-    {deleteItem && <CategoryDeleteModal
-      open
-      title={`删除分类“${deleteItem.name}”`}
-      description="来源文件不会被删除。请选择迁移目标，留空则移到未分类。"
-      confirmLoading={saving}
-      replacement={{
-        value: replacementId,
-        onChange: setReplacementId,
-        options: categories.filter((item) => item.id !== deleteItem.id).map((item) => ({ value: item.id, label: item.name })),
-      }}
-      onCancel={() => { setDeleteItem(undefined); setReplacementId(undefined); }}
-      onConfirm={() => void removeCategory()}
-    />}
     <FilePreviewModal open={Boolean(previewFile)} file={previewFile} onClose={() => setPreviewFile(undefined)} showSpreadsheetMerges={false} />
     <FormModal draft={relationEditor?.targets} open={Boolean(relationEditor)} title="维护数据任务关联项目" width={760} okText="保存" confirmLoading={saving} onCancel={() => setRelationEditor(undefined)} onOk={() => saveRelations()}>{relationEditor && <ProjectRelationPicker value={relationEditor.targets} onChange={(targets) => setRelationEditor((current) => current ? { ...current, targets } : current)} />}</FormModal>
   </div>;

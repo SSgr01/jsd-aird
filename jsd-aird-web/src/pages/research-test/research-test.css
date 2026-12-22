@@ -57,7 +57,7 @@
 }
 .pm-unified-list-page :is(.research-test-report-table, .research-test-standard-table) .ant-table-content {
   max-height: none;
-  overflow-x: auto !important;
+  overflow-x: hidden !important;
   overflow-y: hidden !important;
   overscroll-behavior-y: auto;
 }
@@ -130,14 +130,14 @@
   padding-top: 12px;
   border-top: 1px solid var(--app-border);
 }
-.research-test-card-list .ant-list-items > .ant-row {
+.research-test-card-list .ant-list-items {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: 16px;
   margin: 0;
 }
-.research-test-card-list .ant-list-items > .ant-row > .ant-list-item {
-  width: auto !important;
+.research-test-card-list .ant-list-items > .ant-list-item {
+  width: 100%;
   max-width: none;
   min-width: 0;
   padding: 0;
@@ -288,6 +288,36 @@
   display: flex;
   align-items: center;
 }
+.research-test-card-list .ant-list-items { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 14px; }
+.research-test-report-card { position: relative; min-height: 0; gap: 10px; padding: 16px 16px 14px; border-radius: 8px; box-shadow: none; }
+.research-test-card-head { padding-right: 30px; }
+.research-test-card-check { position: absolute; top: 16px; right: 16px; }
+.research-test-card-tags { gap: 6px; }
+.research-test-card-tags .ant-tag { margin: 0; }
+.research-test-card-info-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.research-test-card-info-item { flex-direction: row; align-items: baseline; gap: 6px; }
+.research-test-card-info-label { flex: none; }
+.research-test-card-info-value { flex: 1; }
+.research-test-card-info-item:last-child { padding: 8px 10px; border-radius: 6px; background: var(--app-surface-subtle); }
+.research-test-card-actions { gap: 8px; padding-top: 8px; border-top-style: dashed; }
+.research-test-card-date { margin-right: auto; color: var(--app-text-secondary); font-size: 12px; }
+.research-test-card-actions .ant-btn-text { width: 28px; height: 28px; padding: 0; }
+.research-test-card-list { padding: 10px 12px 0; box-shadow: none; }
+.research-test-card-list .ant-list-items { align-items: start; gap: 10px; }
+.research-test-card-list .ant-list-items > .ant-list-item { display: block; }
+.research-test-card-list .ant-list-item .research-test-report-card { height: auto; gap: 0; padding: 11px 12px 10px; border-radius: 8px; }
+.research-test-card-head { margin-bottom: 6px; }
+.research-test-card-code { margin-top: 2px; }
+.research-test-card-info-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin-bottom: 8px; padding: 6px 8px; border-radius: 8px; background: var(--app-surface-subtle); }
+.research-test-card-info-item { flex-direction: column; align-items: stretch; gap: 2px; }
+.research-test-card-info-item-wide { grid-column: 1 / -1; }
+.research-test-card-info-item:last-child { padding: 0; border-radius: 0; background: transparent; }
+.research-test-card-info-value { min-width: 0; }
+.research-test-card-info-item-wide .pm-relation-path { width: 100%; }
+.research-test-card-tags { gap: 6px; margin-bottom: 6px; }
+.research-test-card-actions { justify-content: flex-end; margin-top: 0; gap: 8px; padding-top: 6px; border-top: 0; }
+.research-test-card-actions .ant-btn-link { font-size: 12px; }
+.research-test-standard-card { height: auto; }
 @media (max-width: 600px) {
   .research-test-report-card {
     min-height: 0;
@@ -402,13 +432,31 @@
   text-align: left;
 }
 .pm-unified-list-page .research-test-report-table .ant-table table {
-  min-width: 1458px;
+  width: 100%;
+  min-width: 0;
   table-layout: fixed;
 }
 .pm-unified-list-page .research-test-standard-table .ant-table table {
   width: 100%;
   min-width: 0;
   table-layout: fixed;
+}
+.app-shell .research-test-page .research-test-list-table .ant-table :is(th, td) {
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app-shell .research-test-page .research-test-list-table :is(th, td):is(.research-test-name-column, .research-test-project-column, .research-test-category-column, .research-test-scope-column) {
+  width: auto;
+  max-width: none;
+  white-space: nowrap !important;
+}
+.app-shell .research-test-page .research-test-list-table .research-test-name-column .ant-btn,
+.app-shell .research-test-page .research-test-list-table .research-test-project-column .project-relation-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pm-unified-list-page .research-test-standard-table .ant-table-thead > tr > th.research-test-category-column,
 .pm-unified-list-page .research-test-standard-table .ant-table-tbody > tr > td.research-test-category-column,
@@ -497,12 +545,12 @@
   /* Keep list columns readable on phones.  The table itself is intentionally
      wider than the viewport and Ant Design provides the touch scroll area. */
   .pm-unified-list-page .research-test-table-wrap {
-    overflow-x: auto;
+    overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
   }
   .pm-unified-list-page .research-test-standard-table .ant-table table {
-    width: 1280px;
-    min-width: 1280px;
+    width: 100%;
+    min-width: 0;
     table-layout: fixed;
   }
   .pm-unified-list-page .research-test-standard-table .research-test-name-column,

@@ -1,14 +1,28 @@
 .app-shell .cm-customer-list-page .cm-customer-ant-table .ant-table-content {
   max-height: none;
-  overflow-x: auto;
+  overflow-x: hidden;
   overflow-y: hidden !important;
   overscroll-behavior-y: auto;
   scrollbar-gutter: auto;
 }
 
 .app-shell .cm-customer-list-page .cm-customer-ant-table .ant-table {
+  width: 100%;
+  min-width: 0;
   background: var(--app-surface);
   font-size: var(--app-font-size-label);
+}
+
+.app-shell .cm-customer-list-page .cm-customer-ant-table table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.app-shell .cm-customer-list-page .cm-customer-ant-table :is(th, td) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .app-shell .pm-unified-list-page.cm-customer-list-page .cm-customer-ant-table .ant-table .ant-table-thead > tr > th {

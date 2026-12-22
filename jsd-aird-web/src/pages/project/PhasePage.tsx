@@ -4,7 +4,7 @@ import { ListPagination } from '@/components/list-controls/ListPagination';
 import { AppstoreOutlined, ReloadOutlined, SearchOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import { Button, DatePicker, Empty, Input, Popconfirm, Progress, Select, Space, Spin, Table, Tooltip, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import dayjs from '@/utils/dayjs';
 import { Can } from '@/components/auth/Can';
@@ -17,6 +17,7 @@ import './project-work-list.css';
 import '@/styles/management-list.css';
 
 const DEFAULT_PAGE_SIZE = 10;
+const PHASE_TABLE_MIN_WIDTH = 1260;
 type RangeValue = Parameters<NonNullable<React.ComponentProps<typeof DatePicker.RangePicker>['onChange']>>[0];
 type ViewMode = 'card' | 'list';
 
@@ -28,6 +29,20 @@ export function PhasePage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [view, setView] = useState<ViewMode>('list');
+  const listRef = useRef<HTMLElement>(null);
+  const [compactView, setCompactView] = useState(false);
+  const effectiveView = compactView ? 'card' : view;
+  useEffect(() => {
+    const element = listRef.current;
+    if (!element) return;
+    const updateView = () => {
+      if (element.clientWidth > 0) setCompactView(element.clientWidth < PHASE_TABLE_MIN_WIDTH);
+    };
+    const observer = new ResizeObserver(updateView);
+    observer.observe(element);
+    updateView();
+    return () => observer.disconnect();
+  }, []);
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState<string>();
   const [listLoaded, setListLoaded] = useState(false);
@@ -74,23 +89,23 @@ export function PhasePage() {
   };
 
   const columns: ColumnsType<ProjectStage> = [
-    { title: '阶段编号', dataIndex: 'stageCode', className: 'pm-code-column', width: 200 },
-    { title: '阶段名称', dataIndex: 'name', className: 'pm-name-column', render: (value: string, row) => <Button type="link" onClick={() => navigate(`/projects/${row.projectId}?section=stages&stageId=${row.id}`)}>{value}</Button> },
-    { title: '所属项目', dataIndex: 'projectName', className: 'pm-project-column', render: (value: string) => <div className="pm-phase-project">{value}</div> },
-    { title: '序号', dataIndex: 'orderNo', align: 'right', width: 100, render: (value: number) => `第 ${value} 阶段` },
-    { title: '负责人', dataIndex: 'owner', width: 120, render: (value?: string) => value || '—' },
-    { title: '开始日期', dataIndex: 'plannedStart', align: 'center', width: 130, render: (value?: string) => value ? dayjs(value).format('YYYY-MM-DD') : '—' },
-    { title: '任务完成', key: 'tasks', align: 'right', width: 110, render: (_, row) => {
+    { title: '阶段编号', dataIndex: 'stageCode', className: 'pm-code-column', width: '10%' },
+    { title: '阶段名称', dataIndex: 'name', className: 'pm-name-column', width: '17%', render: (value: string, row) => <Button type="link" onClick={() => navigate(`/projects/${row.projectId}?section=stages&stageId=${row.id}`)}>{value}</Button> },
+    { title: '所属项目', dataIndex: 'projectName', className: 'pm-project-column', width: '15%', render: (value: string) => <div className="pm-phase-project">{value}</div> },
+    { title: '序号', dataIndex: 'orderNo', align: 'right', width: '6%', render: (value: number) => `第 ${value} 阶段` },
+    { title: '负责人', dataIndex: 'owner', width: '9%', render: (value?: string) => value || '—' },
+    { title: '开始日期', dataIndex: 'plannedStart', align: 'center', width: '10%', render: (value?: string) => value ? dayjs(value).format('YYYY-MM-DD') : '—' },
+    { title: '任务完成', key: 'tasks', align: 'right', width: '8%', render: (_, row) => {
       const completed = Math.max(0, row.taskCount - row.openTaskCount);
       return `${completed} / ${row.taskCount}`;
     } },
-    { title: '进度', key: 'progress', width: 160, render: (_, row) => {
+    { title: '进度', key: 'progress', width: '8%', render: (_, row) => {
       const completed = Math.max(0, row.taskCount - row.openTaskCount);
       const percent = row.taskCount > 0 ? Math.round((completed / row.taskCount) * 100) : 0;
       return <Progress percent={percent} size="small" />;
     } },
-    { title: '状态', dataIndex: 'status', width: 110, render: (value: StageStatus) => <StatusTag status={value} label={formatStageStatus(value)} /> },
-    { title: '操作', fixed: 'right' as const, key: 'actions', width: 120, render: (_, row) => (
+    { title: '状态', dataIndex: 'status', width: '7%', render: (value: StageStatus) => <StatusTag status={value} label={formatStageStatus(value)} /> },
+    { title: '操作', key: 'actions', width: '10%', render: (_, row) => (
       <Space className="management-table-actions" size={0}>
         <Button type="link" onClick={() => navigate(`/projects/${row.projectId}?section=stages&stageId=${row.id}`)}>查看</Button>
         <Can permission="project.stage.delete"><Popconfirm
@@ -123,7 +138,8 @@ export function PhasePage() {
             <Tooltip title="卡片视图">
               <Button
                 aria-label="卡片视图"
-                className={view === 'card' ? 'pm-view-btn active' : 'pm-view-btn'}
+                className={effectiveView === 'card' ? 'pm-view-btn active' : 'pm-view-btn'}
+                aria-pressed={effectiveView === 'card'}
                 icon={<AppstoreOutlined />}
                 onClick={() => setView('card')}
               />
@@ -131,7 +147,8 @@ export function PhasePage() {
             <Tooltip title="列表视图">
               <Button
                 aria-label="列表视图"
-                className={view === 'list' ? 'pm-view-btn active' : 'pm-view-btn'}
+                className={effectiveView === 'list' ? 'pm-view-btn active' : 'pm-view-btn'}
+                aria-pressed={effectiveView === 'list'}
                 icon={<UnorderedListOutlined />}
                 onClick={() => setView('list')}
               />
@@ -139,7 +156,7 @@ export function PhasePage() {
           </Space.Compact>
         </div>
       </div>
-      <section className="pm-list-surface" aria-label="阶段筛选与记录">
+      <section ref={listRef} className="pm-list-surface" aria-label="阶段筛选与记录">
       <DesktopListFilters responsive title="筛选阶段" labels={['所属项目', '阶段状态', '负责人', '计划日期']}><div className="pm-phase-filters">
         <Input prefix={<SearchOutlined />} placeholder="搜索阶段、项目名称或编号" value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage(1); }} allowClear />
         <Select placeholder="全部项目" value={projectId} options={projects} onChange={(value) => { setProjectId(value); setPage(1); }} allowClear showSearch optionFilterProp="label" />
@@ -150,7 +167,7 @@ export function PhasePage() {
       </div></DesktopListFilters>
       <div className="pm-phase-content">
         <ListFeedback loading={loading && listLoaded} hasData={listLoaded} error={listError} onRetry={() => void load()} />
-        {view === 'card' ? (
+        {effectiveView === 'card' ? (
           <Spin spinning={loading}>
             <div className="pm-card-grid pm-phase-card-grid">
               {rows.map((row) => {
@@ -208,7 +225,7 @@ export function PhasePage() {
           </Spin>
         ) : (
           <div className="pm-table-scroll">
-            <Table<ProjectStage> rowKey="id" columns={columns} dataSource={rows} loading={loading} size="small" scroll={{ x: 1510 }}
+            <Table<ProjectStage> rowKey="id" columns={columns} dataSource={rows} loading={loading} size="small"
               locale={{ emptyText: listError ? <span /> : <Empty description={keyword || projectId || status || owner || dates ? '暂无符合条件的阶段' : '暂无阶段'} /> }}
               pagination={false} />
           </div>

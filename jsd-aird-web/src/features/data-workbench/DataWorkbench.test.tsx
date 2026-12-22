@@ -68,7 +68,7 @@ describe('DataWorkbench', () => {
     raf.mockRestore(); bounds.mockRestore();
   });
   it('collapses and restores the shared panel without losing its content or selection', () => {
-    render(<DataWorkbenchShell breadcrumb="实验中心 / 导入确认" title="测试.xlsx"
+    render(<DataWorkbenchShell title="测试.xlsx"
       canvas={<div>工作表</div>} panelTitle="本次实验数据"
       panel={<input aria-label="保留填写值" defaultValue="90g" />} />);
     fireEvent.click(screen.getByRole('button', { name: '收起字段面板' }));
@@ -82,7 +82,7 @@ describe('DataWorkbench', () => {
       const toggleFullscreen = useContext(WorkspaceFullscreenContext);
       return <><button onClick={() => toggleFullscreen?.()}>表格全屏</button><input aria-label="单元格" defaultValue="90g" /></>;
     }
-    render(<DataWorkbenchShell maximizable editorFullscreen breadcrumb="实验中心 / 导入确认" title="测试.xlsx"
+    render(<DataWorkbenchShell maximizable editorFullscreen title="测试.xlsx"
       notice={<FieldDefinitionReview items={[{ fieldId: 'hardness', name: '硬度', valueType: 'TEXT' }]} />}
       canvas={<SheetEditorViewport><Editor /></SheetEditorViewport>} panel={<div>字段</div>} />);
 
@@ -133,7 +133,6 @@ describe('DataWorkbench', () => {
 
   it('renders the shared spreadsheet and field panel shell', () => {
     render(<DataWorkbenchShell
-      breadcrumb="数据中心 / 导入确认"
       title="原料数据.xlsx"
       canvas={<div>Excel 内容</div>}
       panel={<div>字段面板</div>}

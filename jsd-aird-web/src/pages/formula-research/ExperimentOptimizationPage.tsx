@@ -76,7 +76,6 @@ function OptimizationTaskList() {
 
   return <main className="optimization-tasks">
     <header className="optimization-heading">
-      <h1>实验优化</h1>
       <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate(`${base}?new=1`)}>新建优化任务</Button>
     </header>
     <div className={layout === 'cards' ? 'optimization-list-panel optimization-list-cards' : 'optimization-list-panel'}>

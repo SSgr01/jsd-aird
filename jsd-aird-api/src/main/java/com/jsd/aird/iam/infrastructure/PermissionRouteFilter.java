@@ -665,6 +665,7 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             if (path.contains("/export")) return permission(operationPrefix + "export", "RESEARCH_TEST", "READ");
             if (read) return permission(prefix + "view", "RESEARCH_TEST", "READ");
             if (path.endsWith("/submit-review")) return permission(operationPrefix + "submit", "RESEARCH_TEST", "WRITE");
+            if (path.endsWith("/review-draft")) return permission(operationPrefix + "approve", "RESEARCH_TEST", "WRITE");
             if (path.endsWith("/approve") || path.endsWith("/return")) return permission(operationPrefix + "approve", "RESEARCH_TEST", "WRITE");
             if (path.endsWith("/archive")) return permission(operationPrefix + "archive", "RESEARCH_TEST", "WRITE");
             if (path.endsWith("/publish")) return permission(operationPrefix + "publish", "RESEARCH_TEST", "WRITE");

@@ -4,6 +4,14 @@
 .app-shell .stocktake-detail-page .pm-page-actions .ant-space { justify-content:flex-end; }
 .stocktake-page .ant-table-content { max-height:none;overflow-x:auto!important;overflow-y:hidden!important;overscroll-behavior-y:auto; }
 .stocktake-review .ant-table-content { overflow-x:scroll!important; }
+.app-shell .stocktake-page .inventory-fit-table .ant-table-content { overflow-x:hidden!important; }
+.app-shell .stocktake-page .inventory-fit-table .ant-table table { width:100%;min-width:0;table-layout:fixed; }
+.app-shell .stocktake-page .inventory-fit-table .ant-table col:not(.ant-table-selection-col):not(:last-child) { width:auto!important; }
+.app-shell .stocktake-page .inventory-fit-table .ant-table col:last-child { width:112px!important; }
+.app-shell .stocktake-page .inventory-fit-table .ant-table :is(th,td) { min-width:0;padding-inline:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.app-shell .stocktake-page .inventory-fit-table .ant-table :is(th,td):last-child { overflow:visible; }
+.app-shell .stocktake-page .inventory-fit-table .ant-input-number { width:100%;min-width:0; }
+.app-shell .stocktake-detail-page .stocktake-review .inventory-fit-table .ant-table :is(th,td) { padding-inline:8px; }
 .app-shell .stocktake-page .stocktake-list-filters > .ant-picker,
 .app-shell .stocktake-page .stocktake-list-filters > .ant-select { width: 180px; min-width: 150px; max-width: 220px; flex: 0 1 180px; }
 .app-shell .stocktake-page .stocktake-list-filters > .ant-picker,

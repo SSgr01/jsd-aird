@@ -20,13 +20,12 @@ interface VersionHistoryPanelProps<T extends VersionHistoryItem> {
 export function VersionHistoryPanel<T extends VersionHistoryItem>({
   versions,
   onSelect,
-  description = '每次发布都会保留完整数据快照，可追溯发布人和发布时间。',
+  description = '选择版本查看当时保存的内容。',
   emptyDescription = '暂无版本记录',
   getLabel = () => '发布版本',
 }: VersionHistoryPanelProps<T>) {
   return (
     <section className="version-history-panel">
-      <Typography.Title level={4}>版本记录</Typography.Title>
       <Typography.Text type="secondary">{description}</Typography.Text>
       {versions.length ? (
         <div className="version-history-list">

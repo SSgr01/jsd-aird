@@ -58,7 +58,7 @@ it('offers bulk actions after selecting records and clears them with the selecti
   fireEvent.click(screen.getByRole('checkbox', { name: '选择项目 原项目' }));
   expect(screen.getByRole('button', { name: /复制/ })).toBeEnabled();
   expect(screen.getByRole('status')).toHaveTextContent('已选 1 项');
-  fireEvent.click(screen.getByRole('button', { name: '清除已选' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: '选择项目 原项目' }));
   expect(screen.queryByRole('button', { name: /复制/ })).not.toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: '选择项目 原项目' })).not.toBeChecked();
 });

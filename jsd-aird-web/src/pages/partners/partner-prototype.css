@@ -285,8 +285,9 @@
 }
 .cm-customer-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  align-items: start;
+  gap: 10px;
 }
 .cm-customer-card {
   position: relative;
@@ -294,8 +295,8 @@
   container-type: inline-size;
   background: var(--app-surface);
   border: 1px solid var(--app-border);
-  border-radius: 10px;
-  padding: 16px 16px 14px;
+  border-radius: 8px;
+  padding: 11px 12px 10px;
   transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
   box-shadow:var(--app-shadow);
 }
@@ -315,7 +316,7 @@
 }
 .cm-customer-card-head {
   padding-right: 36px;
-  margin-bottom: 10px;
+  margin-bottom: 6px;
 }
 .cm-customer-card-titleline {
   display: flex;
@@ -364,23 +365,29 @@
   align-items: baseline;
   gap: 6px;
   min-width: 0;
-  margin-bottom: 10px;
+  margin-bottom: 6px;
   font-size: 13px;
 }
+.cm-customer-card-owner > .cm-muted {
+  flex: none;
+  white-space: nowrap;
+}
 .cm-customer-card-owner-value {
+  flex: 1;
   min-width: 0;
   color: var(--app-text);
   font-weight: 600;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cm-customer-card-stats {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 10px;
-  margin-bottom: 12px;
-  padding: 8px 10px;
+  margin-bottom: 6px;
+  padding: 6px 8px;
   background: var(--app-surface-subtle);
   border-radius: 8px;
   font-size: 12px;
@@ -392,7 +399,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding-top: 10px;
+  padding-top: 6px;
   border-top: 1px dashed var(--app-border);
   font-size: 12px;
 }
@@ -658,12 +665,12 @@
 }
 
 .pm-unified-list-page.cm-customer-list-page .cm-customer-cards {
-  padding: 16px;
+  padding: 10px 12px 12px;
 }
 
 .pm-unified-list-page.cm-customer-list-page .cm-customer-card {
   border-color: var(--app-border);
-  border-radius: var(--app-radius-card);
+  border-radius: 8px;
   background: var(--app-surface-elevated);
   box-shadow: var(--app-shadow);
 }

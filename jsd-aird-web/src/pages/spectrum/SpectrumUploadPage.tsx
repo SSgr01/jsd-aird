@@ -4,10 +4,9 @@ import {
   MessageOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { App, Button, Collapse, Form, Input, Modal, Select, Space, Typography } from 'antd';
+import { App, Button, Collapse, Form, Input, Modal, Select, Typography } from 'antd';
 import type { UploadFile } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 
 import {
   FilePreviewModal,
@@ -39,7 +38,6 @@ export function SpectrumUploadPage() {
   const canUpload = usePermission('spectrum.upload.create');
   const canDeleteUpload = usePermission('spectrum.upload.delete');
   const { message, modal } = App.useApp();
-  const navigate = useNavigate();
   const [categories, setCategories] = useState<SpectrumCategory[]>([]);
   const [categoryId, setCategoryId] = useState<string>();
   const [fileList, setFileList] = useState<UploadFile[]>([]);
@@ -384,10 +382,7 @@ export function SpectrumUploadPage() {
         breadcrumbs={[{ title: 'AI图谱中心' }, { title: '图谱上传' }]}
         title="图谱上传"
         description="上传图谱文件并补充样品信息，保存后即可开始 AI 分析。"
-        headerActions={<Space>
-          {stopPendingUploads && <Typography.Text type="secondary">正在停止后续文件…</Typography.Text>}
-          <Button type="primary" onClick={() => navigate('/spectrum/view')}>图谱查看</Button>
-        </Space>}
+        headerActions={stopPendingUploads ? <Typography.Text type="secondary">正在停止后续文件…</Typography.Text> : undefined}
         classification={
           <UploadMetadataFields primaryLabels={['图谱分类', '样品名称', '批号']} summary="实验、项目与测试条件"><Form layout="vertical" component={false}>
             <Form.Item label="图谱分类" required>

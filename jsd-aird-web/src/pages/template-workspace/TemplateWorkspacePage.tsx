@@ -12,9 +12,7 @@ import { markPerformance } from '@/services/performance/metrics';
 import { editorUnchanged, flushEditorChanges, mergeAcknowledgement, pauseWorkspaceInputs, snapshotBlob, useSaveSession } from '@/features/template-workspace/editor-save';
 import { useLatestRequest } from '@/services/query/use-request-guard';
 import {
-  ArrowLeftOutlined,
   CheckCircleOutlined,
-  CloudUploadOutlined,
   DownloadOutlined,
   DownOutlined,
   ExclamationCircleOutlined,
@@ -22,7 +20,6 @@ import {
   FileExcelOutlined,
   FileWordOutlined,
   HistoryOutlined,
-  LoadingOutlined,
   PlusOutlined,
   ReloadOutlined,
   RobotOutlined,
@@ -34,13 +31,13 @@ import {
   Alert,
   App,
   Button,
+  Drawer,
   Dropdown,
   Input,
   Modal,
   Progress,
   Result,
   Space,
-  Tabs,
   Tag,
   Timeline,
   Typography,
@@ -143,22 +140,8 @@ import { normalizeAddress, validateAddress } from './coordinates';
 
 
 type SaveState = 'SAVED' | 'DIRTY' | 'SAVING' | 'FAILED' | 'CONFLICT';
-type WorkspaceView = 'preview' | 'edit' | 'versions';
+type WorkspaceView = 'preview' | 'edit';
 type ReviewSyncState = PublishReviewSyncState;
-
-/**
- * 审核入口对拥有审核权限的人始终可见，只有「待审核」版本可点。不可点时用
- * 提示说明原因，避免把「未提交审核」误认为「没有审核权限」。
- */
-function reviewActionHint(status?: TemplateVersionReview['status']) {
-  switch (status) {
-    case 'SUBMITTED': return undefined;
-    case 'NOT_SUBMITTED': return '模板尚未提交审核，提交人提交后即可审核';
-    case 'APPROVED': return '模板已通过审核，无需重复审核';
-    case 'REJECTED': return '模板已被驳回，重新提交审核后即可再次审核';
-    default: return '审核状态尚未加载，请点击“刷新审核状态”后重试';
-  }
-}
 
 export function TemplateWorkspacePage() {
   // 页面操作码是新的授权方式，旧配置页与内置角色发放的模块级码（
@@ -212,9 +195,8 @@ export function TemplateWorkspacePage() {
   });
   const [data, setData] = useState<Record<string, unknown>>({});
   const requestedView = searchParams.get('view');
-  const [view, setView] = useState<WorkspaceView>(
-    requestedView === 'versions' || requestedView === 'preview' ? requestedView : 'edit',
-  );
+  const [view, setView] = useState<WorkspaceView>(requestedView === 'preview' ? 'preview' : 'edit');
+  const [versionDrawerOpen, setVersionDrawerOpen] = useState(requestedView === 'versions');
   const [selectedFieldId, setSelectedFieldId] = useState<string>();
   const [selectedRecognitionItemId, setSelectedRecognitionItemId] = useState<string>();
   const [saveState, setSaveState] = useState<SaveState>('SAVED');
@@ -368,9 +350,9 @@ export function TemplateWorkspacePage() {
         setSnapshot(loadedSnapshot);
         savedEditorRef.current = undefined;
         savedGenerationRef.current = 0;
-        setView(requestedView === 'versions' ? 'versions'
-          : requestedView === 'preview' ? 'preview'
+        setView(requestedView === 'preview' ? 'preview'
             : model.status === 'DRAFT' && canUpdate ? 'edit' : 'preview');
+        setVersionDrawerOpen(requestedView === 'versions');
         setSaveState('SAVED');
         setRecognitionActions({});
         setRecognitionAlternativeSelections({});
@@ -1756,7 +1738,6 @@ export function TemplateWorkspacePage() {
 
   const changeView = (next: WorkspaceView) => {
     if (next === 'edit' && (!canUpdate || workspace?.status !== 'DRAFT')) return;
-    if (next === 'versions' && editorRef.current) setSnapshot(editorRef.current.getSnapshot());
     setPicking(undefined);
     if (next !== 'edit') setFieldManagerTab('structure');
     if (next === 'edit' && recognitionReview?.recognitionRunId) {
@@ -1801,17 +1782,7 @@ export function TemplateWorkspacePage() {
     >
       <header className="workspace-header">
         <div className="workspace-identity">
-          <Button
-            type="text"
-            icon={<ArrowLeftOutlined />}
-            onClick={() => navigate('/templates/library')}
-          >
-            返回
-          </Button>
           <div className="workspace-title-block">
-            <Typography.Text type="secondary" className="workspace-breadcrumb">
-              模板中心 / 模板管理
-            </Typography.Text>
             <h1 className="workspace-document-title" title={workspace.name}>{workspace.name}</h1></div>
           <span className="workspace-meta-item">V{workspace.versionNo}</span>
           {configuredFieldCount > 0 && (
@@ -1836,7 +1807,14 @@ export function TemplateWorkspacePage() {
           />
         </div>
         <Space wrap className="workspace-header-actions">
-          {view === 'edit' && !showRecognitionStatus && (
+          <div className="template-view-actions" role="group" aria-label="模板视图">
+            {canUpdate && workspace.status === 'DRAFT' && (
+              <Button size="small" type={view === 'edit' ? 'primary' : 'default'} onClick={() => changeView('edit')}>编辑</Button>
+            )}
+            <Button size="small" type={view === 'preview' ? 'primary' : 'default'} icon={<EyeOutlined />} onClick={() => changeView('preview')}>预览</Button>
+            <Button size="small" icon={<HistoryOutlined />} onClick={() => setVersionDrawerOpen(true)}>版本记录</Button>
+          </div>
+          {!showRecognitionStatus && (Boolean(recognitionReview?.recognitionRunId) || (canUpdate && workspace.status === 'DRAFT')) && (
             <Dropdown menu={{
               items: [
                 ...(recognitionReview?.recognitionRunId ? [{ key: 'review', label: '查看识别结果' }] : []),
@@ -1850,46 +1828,29 @@ export function TemplateWorkspacePage() {
               <Button size="small">字段识别 <DownOutlined /></Button>
             </Dropdown>
           )}
-          {canUpdate && ['PUBLISHED', 'RETIRED'].includes(workspace.status) && (
+          {canUpdate && workspace.status === 'DRAFT' && (workspace.format === 'XLSX' || workspace.format === 'DOCX') && (
             <Button
-              size="small"
-              icon={<PlusOutlined />}
-              loading={revisionBusy}
-              onClick={() => void createOrOpenRevision()}
+              type="default"
+              className="workspace-save-button"
+              icon={<SaveOutlined />}
+              disabled={!isDesktop || !['NOT_SUBMITTED', 'REJECTED'].includes(templateReview?.status ?? '') || saveState === 'SAVED'}
+              loading={saveState === 'SAVING'}
+              onClick={() => void save()}
             >
-              {versionHistory.some((item) => item.status === 'DRAFT') ? '打开修订草稿' : '创建修订版'}
+              保存草稿
             </Button>
           )}
-            {templateReview && <Button size="small" icon={<HistoryOutlined />} onClick={() => setReviewHistoryOpen(true)}>审核记录</Button>}
-             <SaveStateIndicator
-               state={saveState}
-               reviewSyncState={reviewSyncState}
-               reviewStatus={templateReview?.status}
-               recognitionBlocksPublish={recognitionBlocksPublish}
-               workspaceStatus={workspace.status}
-             />
-            {reviewSyncState === 'STALE' && (
-             <Button
-               type="link"
-               size="small"
-               icon={<ReloadOutlined />}
-               onClick={() => void refreshRecognitionReview(true)}
-             >
-               刷新审核状态
-              </Button>
-            )}
-            {canSubmit && workspace.status === 'DRAFT' && templateReview && templateReview.status !== 'SUBMITTED' && templateReview.status !== 'APPROVED' && (
-              <Button onClick={() => void submitTemplateReview()}>
+            {canSubmit && workspace.status === 'DRAFT' && templateReview && ['NOT_SUBMITTED', 'REJECTED'].includes(templateReview.status) && (
+              <Button type="primary" onClick={() => void submitTemplateReview()}>
                 {templateReview.status === 'REJECTED' ? '再次提交审核' : '提交审核'}
               </Button>
             )}
-            {workspace.status === 'DRAFT' && (canReview || canReject) && (
+            {workspace.status === 'DRAFT' && templateReview?.status === 'SUBMITTED' && (canReview || canReject) && (
               <>
                 {canReview && (
                   <Button
+                    type="primary"
                     onClick={() => void approveTemplateReview()}
-                    disabled={templateReview?.status !== 'SUBMITTED'}
-                    title={reviewActionHint(templateReview?.status)}
                   >
                     审核通过
                   </Button>
@@ -1898,26 +1859,38 @@ export function TemplateWorkspacePage() {
                   <Button
                     danger
                     onClick={() => setRejectReviewOpen(true)}
-                    disabled={templateReview?.status !== 'SUBMITTED'}
-                    title={reviewActionHint(templateReview?.status)}
                   >
                     驳回
                   </Button>
                 )}
               </>
             )}
-            {canUpdate && view === 'edit' && (workspace.format === 'XLSX' || workspace.format === 'DOCX') && (
-             <Button
-              type={saveState === 'DIRTY' || saveState === 'SAVING' ? 'primary' : 'default'}
-              className="workspace-save-button"
-              icon={<SaveOutlined />}
-              disabled={!editable || saveState === 'SAVED'}
-              loading={saveState === 'SAVING'}
-              onClick={() => void save()}
-            >
-              保存草稿
-            </Button>
-          )}
+           {canPublish && workspace.status === 'DRAFT' && templateReview?.status === 'APPROVED' && <Button
+             type="primary"
+             className="workspace-publish-button"
+             icon={<SendOutlined />}
+             disabled={publishBusy || recognitionBlocksPublish}
+             title={recognitionBlocksPublish
+               ? '识别结果尚未完成确认，请先处理识别确认中的待办项'
+               : templateReview?.status === 'APPROVED' ? '发布已通过审核且已保存的模板' : '模板审核通过后才能发布'}
+             loading={publishBusy}
+             onClick={requestPublish}
+           >
+             发布
+           </Button>}
+           {canUpdate && ['PUBLISHED', 'RETIRED'].includes(workspace.status) && (
+             <Button size="small" icon={<PlusOutlined />} loading={revisionBusy}
+               onClick={() => void createOrOpenRevision()}>
+               {versionHistory.some((item) => item.status === 'DRAFT') ? '打开修订草稿' : '创建修订版'}
+             </Button>
+           )}
+           {templateReview && <Button size="small" icon={<HistoryOutlined />} onClick={() => setReviewHistoryOpen(true)}>审核记录</Button>}
+           {reviewSyncState === 'STALE' && (
+             <Button type="link" size="small" icon={<ReloadOutlined />}
+               onClick={() => void refreshRecognitionReview(true)}>
+               刷新审核状态
+             </Button>
+           )}
            {canExport && <Dropdown
              menu={{
                items: [
@@ -1935,20 +1908,6 @@ export function TemplateWorkspacePage() {
            >
              <Button icon={<DownloadOutlined />}>导出 {workspace.format === 'XLSX' ? 'Excel' : 'Word'} <DownOutlined /></Button>
            </Dropdown>}
-           {canPublish && <Button
-             type="primary"
-             className="workspace-publish-button"
-             icon={<SendOutlined />}
-             disabled={workspace.status !== 'DRAFT' || publishBusy || templateReview?.status !== 'APPROVED'
-               || recognitionBlocksPublish}
-             title={recognitionBlocksPublish
-               ? '识别结果尚未完成确认，请先处理识别确认中的待办项'
-               : templateReview?.status === 'APPROVED' ? '发布已通过审核且已保存的模板' : '模板审核通过后才能发布'}
-             loading={publishBusy}
-             onClick={requestPublish}
-           >
-            发布
-         </Button>}
           <WorkspaceMaximizeButton />
          </Space>
         </header>
@@ -1995,39 +1954,7 @@ export function TemplateWorkspacePage() {
          />
        </FormModal>
 
-      <nav className="workspace-view-tabs" aria-label="模板页面">
-        <Tabs
-          activeKey={view}
-          onChange={(key) => changeView(key as WorkspaceView)}
-          items={[
-            {
-              key: 'preview',
-              label: (
-                <span>
-                  <EyeOutlined /> 预览
-                </span>
-              ),
-            },
-            ...(canUpdate ? [{ key: 'edit', label: '编辑', disabled: workspace.status !== 'DRAFT' }] : []),
-            { key: 'versions', label: '版本记录' },
-          ]}
-        />
-      </nav>
-
-      {view === 'versions' ? (
-        <VersionView workspace={workspace} saveState={saveState} items={versionHistory}
-          onView={(id) => navigate(`/templates/${id}/workspace?view=preview`)}
-          onRollback={async (id) => {
-            try {
-              const draft = await templateApi.rollback(id);
-              void message.success('已从历史快照创建新的回退草稿');
-              navigate(`/templates/${draft.versionId}/workspace`);
-            } catch (error) {
-              void message.error(error instanceof Error ? error.message : '创建回退草稿失败');
-            }
-          }} />
-      ) : (
-        <div className="workspace-main-stage">
+      <div className="workspace-main-stage">
           {view === 'edit' && showRecognitionStatus && (
             <RecognitionStatusBar
               review={recognitionReview}
@@ -2177,7 +2104,25 @@ export function TemplateWorkspacePage() {
             )}
           </div>
         </div>
-      )}
+      <Drawer
+        title="版本记录"
+        open={versionDrawerOpen}
+        onClose={() => setVersionDrawerOpen(false)}
+        width="min(600px, 100vw)"
+        className="template-version-history-drawer"
+      >
+        <VersionView workspace={workspace} saveState={saveState} items={versionHistory}
+          onView={(id) => navigate(`/templates/${id}/workspace?view=preview`)}
+          onRollback={async (id) => {
+            try {
+              const draft = await templateApi.rollback(id);
+              void message.success('已从历史快照创建新的回退草稿');
+              navigate(`/templates/${draft.versionId}/workspace`);
+            } catch (error) {
+              void message.error(error instanceof Error ? error.message : '创建回退草稿失败');
+            }
+          }} />
+      </Drawer>
 
       <FormModal draft={groupDrafts}
         title="管理业务分组"
@@ -2322,9 +2267,8 @@ function VersionView({
   return (
     <main className="version-history-page">
       <div className="version-history-heading">
-        <Typography.Title level={4}>版本记录</Typography.Title>
         <Typography.Text type="secondary">
-          发布后版本会锁定，生产单始终保留创建时使用的模板版本。
+          选择版本查看当时保存的内容。
         </Typography.Text>
       </div>
       <div className="version-history-list">
@@ -2633,62 +2577,6 @@ function delay(milliseconds: number) {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
 
-
-function SaveStateIndicator({
-  state,
-  reviewSyncState,
-  reviewStatus,
-  recognitionBlocksPublish,
-  workspaceStatus,
-}: {
-  state: SaveState;
-  reviewSyncState: ReviewSyncState;
-  reviewStatus?: TemplateVersionReview['status'];
-  recognitionBlocksPublish: boolean;
-  workspaceStatus: TemplateWorkspace['status'];
-}) {
-  if (workspaceStatus === 'PUBLISHED') {
-    return (
-      <span className="save-state" style={{ color: 'var(--app-success)' }} aria-live="polite">
-        <CheckCircleOutlined />
-        已发布，当前版本已锁定
-      </span>
-    );
-  }
-  const reviewText = recognitionBlocksPublish
-    ? '已保存，识别待复核'
-    : reviewStatus === undefined
-    ? '已保存，审核状态加载中'
-    : reviewStatus === 'NOT_SUBMITTED'
-      ? '已保存，待提交审核'
-    : reviewStatus === 'SUBMITTED'
-      ? '已保存，待审核'
-      : reviewStatus === 'REJECTED'
-        ? '已保存，需重新提交审核'
-        : '已保存，可发布';
-  const config = {
-    SAVED: {
-      icon: <CheckCircleOutlined />,
-      text: reviewSyncState === 'STALE' ? '已保存，审核需刷新' : reviewText,
-      color: reviewSyncState === 'STALE' || reviewStatus !== 'APPROVED' || recognitionBlocksPublish
-        ? 'var(--app-warning)' : 'var(--app-success)',
-    },
-    DIRTY: { icon: <CloudUploadOutlined />, text: '未保存', color: 'var(--app-warning)' },
-    SAVING: { icon: <LoadingOutlined spin />, text: '保存中', color: 'var(--app-primary)' },
-    FAILED: { icon: <ExclamationCircleOutlined />, text: '保存失败', color: 'var(--app-danger)' },
-    CONFLICT: {
-      icon: <ExclamationCircleOutlined />,
-      text: '内容有更新',
-      color: 'var(--app-danger)',
-    },
-  }[state];
-  return (
-    <span className="save-state" style={{ color: config.color }} aria-live="polite">
-      {config.icon}
-      {config.text}
-    </span>
-  );
-}
 
 function fieldsMissingRequiredPosition(
   model: FieldModel,

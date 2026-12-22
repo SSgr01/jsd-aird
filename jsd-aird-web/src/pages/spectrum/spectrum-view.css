@@ -1,7 +1,7 @@
 .app-shell .app-content:has(> .spectrum-view-page) {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
 }
 
 .app-shell .spectrum-view-page.pm-unified-list-page { display: contents; }
@@ -28,8 +28,6 @@
   margin-right: 8px;
 }
 
-.app-shell .spectrum-view-page .catalog-category-grid[data-variant='compact'] { margin: 0; }
-
 .app-shell .spectrum-view-page .catalog-list-panel {
   min-width: 0;
   gap: 0;
@@ -47,26 +45,11 @@
   width: 100%;
   min-width: 0;
 }
-.app-shell .spectrum-view-page .spectrum-filter-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--app-border);
-}
-.app-shell .spectrum-view-page .spectrum-filter-toolbar > .ant-input-affix-wrapper {
-  width: min(480px, 100%);
-  min-width: 0;
-  flex: 0 1 480px;
-  border-color: var(--app-border);
-  background: var(--app-surface);
-}
-.app-shell .spectrum-view-page .spectrum-filter-toolbar > .ant-select { width: 160px; }
-.app-shell .spectrum-view-page .spectrum-filter-toolbar > .ant-select .ant-select-selector {
-  border-color: var(--app-border);
-  background: var(--app-surface);
-}
+.app-shell .spectrum-view-page .desktop-list-filters { border-bottom: 1px solid var(--app-border); }
+.spectrum-category-inline-editor { display: flex; align-items: center; gap: 6px; padding-top: 8px; }
+.spectrum-category-inline-editor .ant-input { min-width: 0; flex: 1; }
+.spectrum-category-inline-delete { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
+.spectrum-category-inline-delete .ant-select { width: 100%; }
 .app-shell .spectrum-view-page .catalog-list-panel > .ant-table-wrapper {
   border: 0;
   border-radius: 0;
@@ -77,10 +60,16 @@
 }
 .app-shell .spectrum-view-page .catalog-spectrum-table .ant-table-content {
   max-height: none;
-  overflow-x: auto !important;
+  overflow-x: hidden !important;
   overflow-y: hidden !important;
   overscroll-behavior-y: auto;
 }
+.app-shell .spectrum-view-page .catalog-spectrum-table .ant-table table { width: 100%; min-width: 0; table-layout: fixed; }
+.app-shell .spectrum-view-page .catalog-spectrum-table .ant-table :is(th, td) { min-width: 0; padding-inline: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell .spectrum-view-page .catalog-spectrum-table .ant-table :is(th, td).spectrum-actions-column { overflow: visible; }
+.app-shell .spectrum-view-page .catalog-spectrum-table .spectrum-chart-identity { display: flex; min-width: 0; max-width: 100%; }
+.app-shell .spectrum-view-page .catalog-spectrum-table .spectrum-chart-identity > span:last-child { display: block; min-width: 0; overflow: hidden; }
+.app-shell .spectrum-view-page .catalog-spectrum-table .spectrum-chart-identity .ant-typography { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .app-shell .spectrum-view-page .ant-table-wrapper.catalog-spectrum-table .ant-table .ant-table-thead > tr > th {
   background: var(--app-surface-subtle);
@@ -89,7 +78,6 @@
 }
 
 @media (max-width: 700px) {
-  .app-shell .spectrum-view-page .spectrum-filter-toolbar > .ant-input-affix-wrapper { flex: 1 1 100%; }
   .app-shell .spectrum-view-page .pm-page-actions { width: 100%; justify-content: flex-start; }
   .app-shell .spectrum-view-page .spectrum-bulk-actions {
     flex-basis: 100%;

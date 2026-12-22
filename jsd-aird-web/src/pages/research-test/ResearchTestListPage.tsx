@@ -9,7 +9,6 @@ import {
   App,
   Checkbox,
   Button,
-  Card,
   DatePicker,
   Form,
   Input,
@@ -36,7 +35,7 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { templateApi, type TemplateCategory } from '@/services/templates/template-api';
 import { useAuthStore } from '@/stores/auth-store';
@@ -94,6 +93,8 @@ const statusText: Record<string, string> = {
   ARCHIVED: '已归档',
 };
 const standardCategories = ['国家标准', '行业标准', '企业标准', '客户标准', '内部测试方法'];
+const REPORT_TABLE_MIN_WIDTH = 1080;
+const STANDARD_TABLE_MIN_WIDTH = 1020;
 export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
   const user = useAuthStore((state) => state.user);
   const permissions = useAuthStore((state) => state.user?.permissions ?? []);
@@ -120,6 +121,20 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
     [templates, setTemplates] = useState<TemplateListItem[]>([]),
     [templateCategories, setTemplateCategories] = useState<TemplateCategory[]>([]),
     [form] = Form.useForm<CreateFormValues>();
+  const listRef = useRef<HTMLElement>(null);
+  const [compactView, setCompactView] = useState(false);
+  const effectiveMode = compactView ? 'card' : mode;
+  useEffect(() => {
+    const element = listRef.current;
+    if (!element) return;
+    const updateView = () => {
+      if (element.clientWidth > 0) setCompactView(element.clientWidth < (report ? REPORT_TABLE_MIN_WIDTH : STANDARD_TABLE_MIN_WIDTH));
+    };
+    const observer = new ResizeObserver(updateView);
+    observer.observe(element);
+    updateView();
+    return () => observer.disconnect();
+  }, [report]);
   const [renameOpen, setRenameOpen] = useState(false),
     [renameSaving, setRenameSaving] = useState(false),
     [renaming, setRenaming] = useState<ResearchTestSummary>(),
@@ -625,7 +640,7 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
         title: report ? '报告名称' : '标准名称',
         dataIndex: 'name',
         className: 'research-test-name-column',
-        width: report ? 400 : 330,
+        width: report ? '27%' : '24%',
         render: (v: string, r: ResearchTestSummary) => (
           <div className="research-test-name-cell">
             <Button
@@ -643,7 +658,7 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
         title: report ? '项目 / 阶段 / 任务' : '标准类别',
         dataIndex: report ? 'projectName' : 'category',
         className: report ? 'research-test-project-column' : 'research-test-category-column',
-        width: report ? 300 : 150,
+        width: report ? '28%' : '14%',
         render: (v: string | undefined, r: ResearchTestSummary) =>
           report ? (
             <ProjectRelationPath
@@ -656,34 +671,34 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
           ),
       },
       ...(report
-        ? [{ title: '负责人', dataIndex: 'ownerName', width: 110 }]
+        ? [{ title: '负责人', dataIndex: 'ownerName', width: '10%' }]
         : [
             {
               title: '适用对象',
               dataIndex: 'applicableScope',
               className: 'research-test-scope-column',
-              width: 220,
+              width: '22%',
               render: (v?: string) => v || '—',
             },
           ]),
       {
         title: report ? '日期' : '发布日期',
         dataIndex: 'businessDate',
-        width: report ? 130 : 120,
+        width: report ? '11%' : '12%',
         render: (v?: string) => v || '—',
       },
       {
         title: '状态',
         dataIndex: 'status',
-        width: report ? 110 : 105,
+        width: report ? '9%' : '10%',
         render: (v: string) => (
           <StatusTag status={v} label={statusText[v]} />
         ),
       },
       {
-        title: '操作', fixed: 'right' as const,
+        title: '操作',
         key: 'actions',
-        width: 120,
+        width: report ? '11%' : '14%',
         render: (_: unknown, r: ResearchTestSummary) => (
           <RowActions primary={<><Button
               type="link"
@@ -745,7 +760,7 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
     setPage(1);
   };
   return (
-    <section className="research-test-page pm-unified-list-page">
+    <section ref={listRef} className="research-test-page pm-unified-list-page">
       <header className="page-heading">
         <div>
           <Typography.Title level={2}>{report ? '综合测试报告' : '测试标准查看'}</Typography.Title>
@@ -753,11 +768,6 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
         </div>
         <div className="pm-page-actions">
           {selected.length > 0 && <span className="pm-selected">已选 {selected.length} 项</span>}
-          {selected.length > 0 && (
-            <Button type="link" size="small" onClick={() => setSelected([])}>
-              清除已选
-            </Button>
-          )}
           {can('copy') && <Button
             icon={<CopyOutlined />}
             disabled={!selected.length}
@@ -799,7 +809,8 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
             <Tooltip title="卡片视图">
               <Button
                 aria-label="卡片视图"
-                className={mode === 'card' ? 'pm-view-btn active' : 'pm-view-btn'}
+                className={effectiveMode === 'card' ? 'pm-view-btn active' : 'pm-view-btn'}
+                aria-pressed={effectiveMode === 'card'}
                 icon={<AppstoreOutlined />}
                 onClick={() => setMode('card')}
               />
@@ -807,7 +818,8 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
             <Tooltip title="列表视图">
               <Button
                 aria-label="列表视图"
-                className={mode === 'list' ? 'pm-view-btn active' : 'pm-view-btn'}
+                className={effectiveMode === 'list' ? 'pm-view-btn active' : 'pm-view-btn'}
+                aria-pressed={effectiveMode === 'list'}
                 icon={<UnorderedListOutlined />}
                 onClick={() => setMode('list')}
               />
@@ -881,7 +893,7 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
           </Button>
         </Space></DesktopListFilters>
       <ListFeedback loading={loading && !listLoaded} hasData={listLoaded} error={listError} onRetry={() => void load()} />
-      {mode === 'card' ? (
+      {effectiveMode === 'card' ? (
         <List locale={{ emptyText: listError ? null : <ListEmptyState filtered={Boolean(keyword || projectId || status || category || date || formatFilter)} onReset={resetListFilters} description={keyword || projectId || status || category || date || formatFilter ? '没有符合筛选条件的记录' : '暂无研发测试记录'} /> }}
           className={
             report
@@ -889,7 +901,6 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
               : 'research-test-card-list'
           }
           loading={loading && !listLoaded}
-          grid={{ gutter: 0 }}
           dataSource={rows}
           pagination={{
             ...listTablePagination,
@@ -941,75 +952,28 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
                   canDelete={can('delete')}
                 />
               ) : (
-                <Card
-                  className="research-test-standard-card"
-                  title={<span title={r.name}>{r.name}</span>}
-                  extra={
-                    <Space size={8}>
-                      <StatusTag status={r.status} label={statusText[r.status]} />
-                      <Checkbox
-                        checked={selected.includes(r.id)}
-                        onChange={() =>
-                          setSelected((current) =>
-                            current.includes(r.id)
-                              ? current.filter((id) => id !== r.id)
-                              : [...current, r.id],
-                          )
-                        }
-                      />
-                    </Space>
-                  }
-                  actions={[
-                    <Button
-                      key="view"
-                      type="link"
-                      onClick={() => nav(`/research-test/standards/${r.id}`)}
-                    >
-                      查看
-                    </Button>,
-                    ...(can('update') ? [<Button key="rename" type="link" onClick={() => void openRename(r)}>
-                      编辑标准
-                    </Button>] : []),
-                    ...(can('copy') ? [<Button key="copy" type="link" onClick={() => void copy(r)}>
-                      复制
-                    </Button>] : []),
-                    ...(can('download') ? [<Button
-                      key="export"
-                      type="link"
-                      onClick={() =>
-                        void downloadResearchTest(type, r.id, r.name, r.documentFormat).catch((e) =>
-                          message.error(e instanceof Error ? e.message : '下载失败'),
-                        )
-                      }
-                    >
-                      下载标准
-                    </Button>] : []),
-                    ...(can('delete') ? [<Popconfirm
-                      key="delete"
-                      title="确认删除该测试标准？"
-                      description="删除后记录将从列表中移除。"
-                      okText="删除"
-                      cancelText="取消"
-                      okButtonProps={{ danger: true }}
-                      onConfirm={() => void remove(r)}
-                    >
-                      <Button
-                        type="link"
-                        danger
-                        disabled={!['DRAFT', 'RETURNED'].includes(r.status)}
-                      >
-                        删除标准
-                      </Button>
-                    </Popconfirm>] : []),
-                  ]}
-                >
-                  <p>{r.businessNo}</p>
-                  <p>{r.category || '未分类'}</p>
-                  <Typography.Text type="secondary">
-                    {['PUBLISHED', 'ARCHIVED'].includes(r.status) ? `V${r.versionNo}` : '未发布'} ·{' '}
-                    {r.applicableScope || '未设置适用对象'}
-                  </Typography.Text>
-                </Card>
+                <article className={`research-test-report-card research-test-standard-card${selected.includes(r.id) ? ' is-selected' : ''}`}>
+                  <div className="research-test-card-head">
+                    <div className="research-test-card-heading">
+                      <h4 className="research-test-card-title" title={r.name}><Link className="research-test-card-title-link" to={`/research-test/standards/${r.id}`}>{r.name}</Link></h4>
+                      <div className="research-test-card-code">{r.businessNo}</div>
+                    </div>
+                    <Checkbox className="research-test-card-check" aria-label={`选择测试标准 ${r.name}`} checked={selected.includes(r.id)} onChange={() => setSelected((current) => current.includes(r.id) ? current.filter((id) => id !== r.id) : [...current, r.id])} />
+                  </div>
+                  <div className="research-test-card-info-grid">
+                    <div className="research-test-card-info-item"><span className="research-test-card-info-label">标准类别</span><strong className="research-test-card-info-value" title={r.category}>{r.category || '未分类'}</strong></div>
+                    <div className="research-test-card-info-item"><span className="research-test-card-info-label">适用对象</span><strong className="research-test-card-info-value" title={r.applicableScope}>{r.applicableScope || '未设置'}</strong></div>
+                    <div className="research-test-card-info-item research-test-card-info-item-wide"><span className="research-test-card-info-label">发布日期</span><strong className="research-test-card-info-value">{r.businessDate || '未设置'}</strong></div>
+                  </div>
+                  <div className="research-test-card-tags"><StatusTag status={r.status} label={statusText[r.status]} /><Tag>{r.documentFormat === 'EXCEL' ? 'Excel' : 'Word'}</Tag></div>
+                  <div className="research-test-card-actions">
+                    <Button type="link" onClick={() => nav(`/research-test/standards/${r.id}`)}>查看</Button>
+                    {can('update') && <Button type="link" onClick={() => void openRename(r)}>编辑</Button>}
+                    {can('copy') && <Button type="link" onClick={() => void copy(r)}>复制</Button>}
+                    {can('download') && <Button type="link" onClick={() => void downloadResearchTest(type, r.id, r.name, r.documentFormat).catch((e) => message.error(e instanceof Error ? e.message : '下载失败'))}>下载</Button>}
+                    {can('delete') && <Popconfirm title="确认删除该测试标准？" description="删除后记录将从列表中移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => void remove(r)}><Button type="link" danger disabled={!['DRAFT', 'RETURNED'].includes(r.status)}>删除</Button></Popconfirm>}
+                  </div>
+                </article>
               )}
             </List.Item>
           )}
@@ -1022,11 +986,8 @@ export function ResearchTestListPage({ type }: { type: ResearchTestType }) {
             loading={loading && !listLoaded}
             dataSource={rows}
             columns={columns}
-            // Keep the data table readable on narrow screens.  The mobile
-            // layout scrolls the fixed-width columns instead of squeezing
-            // Chinese labels into one character per line.
-            scroll={{ x: report ? 'max-content' : 1280 }}
             rowSelection={{
+              columnWidth: '4%',
               selectedRowKeys: selected,
               onChange: (keys) => setSelected(keys.map((key) => String(key))),
             }}
@@ -1420,18 +1381,15 @@ function ResearchTestReportCard({
           </h4>
           <div className="research-test-card-code">{row.businessNo}</div>
         </div>
-        <Checkbox checked={selected} onChange={onToggle} />
+        <Checkbox className="research-test-card-check" checked={selected} onChange={onToggle} />
       </div>
       <div className="research-test-card-info-grid">
         <div className="research-test-card-info-item">
           <span className="research-test-card-info-label">负责人</span>
           <strong className="research-test-card-info-value">{row.ownerName || '未设置'}</strong>
         </div>
-        <div className="research-test-card-info-item">
-          <span className="research-test-card-info-label">报告日期</span>
-          <strong className="research-test-card-info-value">{row.businessDate || '未设置'}</strong>
-        </div>
-        <div className="research-test-card-info-item">
+        <div className="research-test-card-info-item"><span className="research-test-card-info-label">报告日期</span><strong className="research-test-card-info-value">{row.businessDate || '未设置'}</strong></div>
+        <div className="research-test-card-info-item research-test-card-info-item-wide">
           <span className="research-test-card-info-label">项目 / 阶段 / 任务</span>
           <div className="research-test-card-info-value">
             <ProjectRelationPath
@@ -1442,35 +1400,15 @@ function ResearchTestReportCard({
           </div>
         </div>
       </div>
-      <div className="research-test-card-tags">
-        <StatusTag status={row.status} label={statusText[row.status]} />
-        <Tag>{row.documentFormat === 'EXCEL' ? 'Excel' : 'Word'}</Tag>
-      </div>
+      <div className="research-test-card-tags"><StatusTag status={row.status} label={statusText[row.status]} /><Tag>{row.documentFormat === 'EXCEL' ? 'Excel' : 'Word'}</Tag></div>
       <div className="research-test-card-actions">
         <Button type="link" onClick={onView}>
           查看
         </Button>
-        {canUpdate && <Button type="link" onClick={onRename}>
-          编辑报告
-        </Button>}
-        {canCopy && <Button type="link" onClick={onCopy}>
-          复制
-        </Button>}
-        {canDownload && <Button type="link" onClick={onExport}>
-          下载报告
-        </Button>}
-        {canDelete && <Popconfirm
-          title="确认删除该报告？"
-          description="删除后记录将从列表中移除。"
-          okText="删除"
-          cancelText="取消"
-          okButtonProps={{ danger: true }}
-          onConfirm={onDelete}
-        >
-          <Button type="link" danger disabled={!['DRAFT', 'RETURNED'].includes(row.status)}>
-            删除报告
-          </Button>
-        </Popconfirm>}
+        {canUpdate && <Button type="link" onClick={onRename}>编辑</Button>}
+        {canCopy && <Button type="link" onClick={onCopy}>复制</Button>}
+        {canDownload && <Button type="link" onClick={onExport}>下载</Button>}
+        {canDelete && <Popconfirm title="确认删除该报告？" description="删除后记录将从列表中移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={onDelete}><Button type="link" danger disabled={!['DRAFT', 'RETURNED'].includes(row.status)}>删除</Button></Popconfirm>}
       </div>
     </article>
   );

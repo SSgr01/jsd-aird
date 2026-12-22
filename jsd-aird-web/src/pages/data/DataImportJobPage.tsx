@@ -2,7 +2,6 @@ import { FormModal } from '@/components/form-dialog/FormModal';
 import { useLatestRequest } from '@/services/query/use-request-guard';
 import { usePolling } from '@/hooks/use-polling';
 import {
-  ArrowLeftOutlined,
   CheckCircleOutlined,
   DownloadOutlined,
   EyeOutlined,
@@ -670,9 +669,7 @@ export function DataImportJobPage({
       className={workspaceMode === 'EXPERIMENT' ? 'experiment-data-workbench' : undefined}
       maximizable={workspaceMode === 'EXPERIMENT'}
       editorFullscreen={workspaceMode === 'EXPERIMENT'}
-      breadcrumb={workspaceMode === 'EXPERIMENT' ? '实验中心 / 导入确认' : '数据中心 / 导入确认'}
       title={preview.job.sourceFileName}
-      leading={<Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate(workspaceMode === 'EXPERIMENT' ? '/experiments/upload' : (canCreate ? '/data/upload' : '/data/view'))}>{workspaceMode === 'EXPERIMENT' ? '返回实验上传' : (canCreate ? '返回上传' : '返回数据查看')}</Button>}
       meta={meta}
       navigation={<nav className="workspace-view-tabs data-workspace-view-tabs" aria-label="数据工作台视图"><Tabs activeKey={workspaceView === 'edit' && !canUpdate ? 'preview' : workspaceView} onChange={setWorkspaceView} items={[{ key: 'preview', label: <span><EyeOutlined /> 预览</span> }, ...(canUpdate ? [{ key: 'edit', label: '编辑' }] : []), ...(workspaceMode === 'DATA' ? [{ key: 'versions', label: '版本记录' }] : [])]} /></nav>}
       content={workspaceMode === 'DATA' && workspaceView === 'versions' ? <div ref={setVersionContainer} /> : undefined}

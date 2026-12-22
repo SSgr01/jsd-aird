@@ -151,7 +151,7 @@ function PerformancePredictionWorkbench({ storageKey }: { storageKey?: string })
   const succeededCount = completed?.response.results.filter(item => item.status === 'SUCCEEDED').length ?? 0
   const resultStatus = busy ? '上次结果' : changedResult ? '输入已修改，需重新预测' : !succeededCount ? '未完成' : succeededCount < (completed?.response.results.length ?? 0) ? '部分完成' : '已完成'
   return <main className="performance-page">
-    <header className="performance-header"><div><Typography.Title level={2}>性能预测</Typography.Title><Typography.Text type="secondary">选择指标并填写预测输入。</Typography.Text></div><Link to="/assistant/model-center">模型中心</Link></header>
+    <header className="performance-header"><Typography.Text type="secondary">选择指标并填写预测输入。</Typography.Text><Link to="/assistant/model-center">模型中心</Link></header>
     <section className="performance-target-panel" aria-label="预测指标选择"><label htmlFor="performance-targets">预测指标</label><Select id="performance-targets" aria-label="预测指标" mode="multiple" value={form.targets} disabled={busy} loading={catalogLoading} options={targetOptions} maxTagCount="responsive" optionFilterProp="label" optionLabelProp="selectedLabel" onChange={(targets: string[]) => { patchForm({ targets }); setTouched({}) }} placeholder="选择要预测的性能，可多选" />
       {!catalogLoading && !catalogError && !availableCount && !form.targets.length && <div className="performance-catalog-note">当前没有可预测的指标。请在模型中心检查对应模型的状态和使用设置。</div>}
       {catalogError && <Alert type="error" showIcon message={catalogError} action={<Button size="small" onClick={() => setRefresh(value => value + 1)}>重试</Button>} />}

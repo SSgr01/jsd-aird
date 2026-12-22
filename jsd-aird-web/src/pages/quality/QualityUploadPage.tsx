@@ -384,11 +384,6 @@ export function QualityUploadPage() {
         breadcrumbs={[{ title: '品管部数据中心' }, { title: '数据上传' }]}
         title="品管部数据上传"
         description="上传原始文件后自动生成品管数据草稿，并可与项目/阶段/任务绑定追溯。"
-        headerActions={
-          <Button type="primary" onClick={() => navigate('/quality/view')}>
-            品管部数据查看
-          </Button>
-        }
         classification={
           <Form layout="vertical" component={false}>
             <Form.Item label="保存位置" required>

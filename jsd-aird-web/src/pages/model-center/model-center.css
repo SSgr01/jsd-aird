@@ -1,5 +1,4 @@
-.model-center-page { max-width: 1440px; margin: 0 auto; padding: 0; color: var(--app-text); }
-.model-center-header { display:flex; align-items:flex-start; justify-content:space-between; gap:24px; margin-bottom:8px; }
-.model-center-header h2 { margin:0 0 5px; font-size:var(--app-font-size-title); }
+.model-center-page { width: 100%; min-width: 0; max-width: 1440px; margin: 0 auto; padding: 0; box-sizing: border-box; color: var(--app-text); }
+.model-center-header { display:flex; align-items:center; justify-content:flex-end; gap:24px; margin-bottom:8px; }
 .model-center-tabs { margin-bottom: 0; }
-@media (max-width: 900px) { .model-center-page { padding:0; } .model-center-header { flex-direction:column; gap:12px; } }
+@media (max-width: 900px) { .model-center-page { padding:0; } }

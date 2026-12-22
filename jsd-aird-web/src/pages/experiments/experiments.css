@@ -696,8 +696,35 @@
 @media(max-width:900px){.experiment-import-fields{grid-template-columns:1fr}}
 
 .eln-prototype-page .eln-card-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
 }
+
+.app-shell .pm-unified-list-page.eln-prototype-page .eln-card-grid {
+  align-items: start;
+  gap: 10px;
+  padding: 10px 12px 12px;
+}
+
+.app-shell .pm-unified-list-page.eln-prototype-page .eln-card {
+  height: auto;
+  gap: 0;
+  padding: 11px 12px 10px;
+}
+
+.app-shell .eln-prototype-page .eln-card-head { margin-bottom: 6px; }
+.app-shell .eln-prototype-page .eln-card-code { margin-top: 2px; }
+.app-shell .eln-prototype-page .eln-card-info-grid {
+  gap: 6px 10px;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--app-surface-subtle);
+}
+.app-shell .eln-prototype-page .eln-card-info-item-relation { grid-column: 1 / -1; }
+.app-shell .eln-prototype-page .eln-card-info-item-relation .eln-card-info-value,
+.app-shell .eln-prototype-page .eln-card-info-item-relation .pm-relation-path { width: 100%; }
+.app-shell .eln-prototype-page .eln-card-tags { gap: 6px; margin-bottom: 6px; }
+.app-shell .eln-prototype-page .eln-card-actions { margin-top: 0; padding-top: 6px; border-top: 0; }
 
 .eln-prototype-page .eln-card-heading,
 .eln-prototype-page .eln-card-info-item,
@@ -718,9 +745,14 @@
 .app-shell .app-content:has(> .eln-prototype-page) {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
 }
 .app-shell .eln-prototype-page.pm-unified-list-page { display: contents; }
+.app-shell .eln-prototype-page .experiment-list-filters { padding: 10px 14px; }
+body .eln-category-inline-editor { display: flex; align-items: center; gap: 6px; padding: 8px 0 0; }
+body .eln-category-inline-editor .ant-input { min-width: 0; flex: 1; }
+body .eln-category-inline-delete { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 0; }
+body .eln-category-inline-delete .ant-select { width: 100%; }
 .eln-prototype-page .page-heading { min-height: 38px; align-items: center; justify-content: flex-end; margin: 0; padding: 0; }
 .eln-prototype-page .page-heading > :first-child { display: none; }
 .eln-prototype-page .pm-page-actions { min-width: 0; flex-wrap: wrap; }
@@ -738,10 +770,16 @@
 .eln-prototype-page .eln-table-wrap .ant-table-wrapper { overflow: visible; }
 .eln-prototype-page .eln-prototype-table .ant-table-content {
   max-height: none;
-  overflow-x: auto !important;
+  overflow-x: hidden !important;
   overflow-y: hidden !important;
   overscroll-behavior-y: auto;
 }
+.eln-prototype-page .eln-prototype-table .ant-table table { width: 100%; min-width: 0; table-layout: fixed; }
+.eln-prototype-page .eln-prototype-table .ant-table :is(th, td) { min-width: 0; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eln-prototype-page .eln-prototype-table :is(th, td).eln-experiment-name-column,
+.eln-prototype-page .eln-prototype-table :is(th, td).eln-project-column { width: auto; max-width: none; white-space: nowrap; }
+.eln-prototype-page .eln-prototype-table .eln-experiment-name-column .pm-name-link,
+.eln-prototype-page .eln-prototype-table .eln-project-cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 700px) {
   .eln-prototype-page .pm-page-actions { width: 100%; justify-content: flex-start; }
   .eln-prototype-page .eln-bulk-actions { flex-basis: 100%; justify-content: flex-start; margin-right: 0; }

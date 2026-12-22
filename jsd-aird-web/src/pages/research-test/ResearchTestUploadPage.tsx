@@ -144,6 +144,7 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
           );
           await registerResearchTestUpload(type, {
             ...staged,
+            ownerName: user?.displayName?.trim() || user?.username || '',
             category: standard ? standardCategory : reportType,
             scope: standard ? scope : undefined,
             effectiveFrom: standard ? effectiveFrom : undefined,
@@ -328,7 +329,6 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
         breadcrumbs={[{ title: '研发测试中心' }, { title: standard ? '测试标准上传' : '报告上传' }]}
         title={standard ? '测试标准上传' : '报告上传'}
         description={`${standard ? '测试标准' : 'Excel 报告'}按原文档格式打开；图片自动调用 OCR 转为可维护的 Excel 草稿，原始文件和项目关联信息会完整保留。`}
-        headerActions={<Button type="primary" onClick={() => navigate(`/research-test/${standard ? 'standards' : 'reports'}`)}>{standard ? '测试标准查看' : '报告查看'}</Button>}
         classification={
           <Form layout="vertical" component={false}>
             {standard ? <>

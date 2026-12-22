@@ -6,9 +6,9 @@ import { ContentLoading } from '@/components/loading/ContentLoading';
 import { editorUnchanged, flushEditorChanges, pauseWorkspaceInputs, snapshotBlob, useSaveSession } from '@/features/template-workspace/editor-save';
 import { trackSnapshot, useWorkspaceLoadGeneration } from '@/features/template-workspace/workspace-loading';
 import {
-  ArrowLeftOutlined,
   CheckCircleOutlined,
   DownOutlined,
+  EyeOutlined,
   PlusOutlined,
   SaveOutlined,
   SendOutlined,
@@ -28,7 +28,6 @@ import {
   Space,
   Steps,
   Table,
-  Tabs,
   Tag,
   Typography,
 } from 'antd';
@@ -440,7 +439,6 @@ export function ProductionWorkspacePage() {
     <WorkspaceFrame maximizable ref={workspaceRootRef} className="workspace-shell production-workspace">
       <header className="workspace-header">
         <Space className="production-workspace-identity" wrap>
-          <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/production-orders/list')}>返回</Button>
           <span>
             <Typography.Text strong>{workspace.orderNo}</Typography.Text>
             <small className="binding-path">{workspace.templateName}</small>
@@ -451,6 +449,10 @@ export function ProductionWorkspacePage() {
         </Space>
         <Space className="production-workspace-actions" wrap>
           {dirty && <Typography.Text type="warning">有未保存内容</Typography.Text>}
+          <div className="template-view-actions" role="group" aria-label="生产单视图">
+            {canUpdate && workspace.status === 'DRAFT' && <Button size="small" type={view === 'edit' ? 'primary' : 'default'} onClick={() => { if (dirty) { message.warning('请先保存当前内容'); return; } setView('edit'); }}>编辑</Button>}
+            <Button size="small" type={view === 'preview' ? 'primary' : 'default'} icon={<EyeOutlined />} onClick={() => { if (dirty) { message.warning('请先保存当前内容'); return; } setView('preview'); }}>预览</Button>
+          </div>
           {canUpdate && <Button
             icon={<PlusOutlined />}
             disabled={!editable || workspace.format !== 'XLSX'}
@@ -465,6 +467,11 @@ export function ProductionWorkspacePage() {
           >
             新增自定义字段
           </Button>}
+          {canUpdate && <Button icon={<SaveOutlined />} disabled={!editable || !dirty} loading={saving} onClick={() => void save()}>保存</Button>}
+          {workspace.status === 'DRAFT' && <WorkspaceReviewActions type="PRODUCTION_ORDER" id={orderId || ''}
+            saved={!dirty && !saving} showStatus={false} primaryActions onStatusChange={setReviewStatus}
+            afterActions={canSubmit && reviewStatus === 'APPROVED' && <Button type="primary" icon={<SendOutlined />}
+              disabled={workspace.reconciliationRequired} onClick={submit}>提交生产单</Button>} />}
           {canExport && <Dropdown
             menu={{
               items: [
@@ -477,10 +484,6 @@ export function ProductionWorkspacePage() {
           >
             <Button icon={<DownOutlined />}>导出 {workspace.format === 'XLSX' ? 'Excel' : 'Word'}</Button>
           </Dropdown>}
-          {canUpdate && <Button icon={<SaveOutlined />} disabled={!editable || !dirty} loading={saving} onClick={() => void save()}>保存</Button>}
-          {workspace.status === 'DRAFT' && <WorkspaceReviewActions type="PRODUCTION_ORDER" id={orderId || ''}
-            saved={!dirty && !saving} onStatusChange={setReviewStatus} />}
-          {canSubmit && <Button type="primary" icon={<SendOutlined />} disabled={workspace.status !== 'DRAFT' || workspace.reconciliationRequired || reviewStatus !== 'APPROVED'} onClick={submit}>提交生产单</Button>}
           <WorkspaceMaximizeButton />
         </Space>
       </header>
@@ -495,17 +498,6 @@ export function ProductionWorkspacePage() {
         ]} />
       </div>
       {workspace.reconciliationRequired && <Alert banner type="warning" message="部分填写位置需要检查，完成后才能提交。" />}
-
-      <nav className="workspace-view-tabs" aria-label="生产单页面">
-        <Tabs activeKey={view} onChange={(key) => {
-          if (key === 'edit' && (!canUpdate || workspace.status !== 'DRAFT')) return;
-          if (dirty) { message.warning('请先保存当前内容'); return; }
-          setView(key as 'preview' | 'edit');
-        }} items={[
-          { key: 'preview', label: '预览' },
-          ...(canUpdate ? [{ key: 'edit', label: '编辑', disabled: workspace.status !== 'DRAFT' }] : []),
-        ]} />
-      </nav>
 
       <div className="workspace-grid">
         <aside className="workspace-rail">

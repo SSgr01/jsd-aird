@@ -65,7 +65,9 @@ public class JdbcResearchTestRepository implements ResearchTestRepository {
     }
     @Override public String nextReportNumber(){return nextNo(null,Type.REPORT);}
     @Override public String nextStandardNumber(UUID org){return nextNo(org,Type.STANDARD);}
-    @Override @Transactional public Detail save(UUID org,UUID id,Draft d,UUID actor,String name){var old=required(org,id);requireVersion(old,d.lockVersion());if(!old.summary().status().editable())conflict("当前状态不可编辑");if(exists(org,old.summary().recordType(),d.businessNo(),id))conflict("编号 "+d.businessNo()+" 已存在");
+    @Override @Transactional public Detail save(UUID org,UUID id,Draft d,UUID actor,String name){return saveDraft(org,id,d,actor,name,false);}
+    @Override @Transactional public Detail saveReviewDraft(UUID org,UUID id,Draft d,UUID actor,String name){return saveDraft(org,id,d,actor,name,true);}
+    private Detail saveDraft(UUID org,UUID id,Draft d,UUID actor,String name,boolean reviewEdit){var old=required(org,id);requireVersion(old,d.lockVersion());if(reviewEdit ? old.summary().status()!=Status.PENDING_REVIEW : !old.summary().status().editable())conflict("当前状态不可编辑");if(exists(org,old.summary().recordType(),d.businessNo(),id))conflict("编号 "+d.businessNo()+" 已存在");
         var n=jdbc.update("UPDATE rnd.research_test_record SET business_no=?,name=?,category=?,applicable_scope=?,owner_name=?,business_date=?,visibility=?,project_id=?,stage_id=?,task_id=?,lock_version=lock_version+1,updated_by=?,updated_at=now() WHERE organization_id=? AND id=? AND lock_version=? AND deleted=false",
                 d.businessNo().trim(),d.name().trim(),d.category(),d.scope(),d.ownerName(),d.date(),d.visibility(),d.projectId(),d.stageId(),d.taskId(),actor,org,id,d.lockVersion());lock(n);
         jdbc.update("UPDATE rnd.research_test_version SET template_version_id=?,template_snapshot_hash=?,template_snapshot_jsonb=?,edit_model_jsonb=?,member_snapshot_jsonb=?,effective_from=?,effective_to=? WHERE id=?",

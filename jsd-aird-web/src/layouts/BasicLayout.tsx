@@ -19,8 +19,8 @@ import {
   ProjectOutlined,
   UnorderedListOutlined,
   LineChartOutlined,
-  MenuFoldOutlined,
-  MenuUnfoldOutlined,
+  DoubleLeftOutlined,
+  DoubleRightOutlined,
   HomeOutlined,
   LockOutlined,
   LogoutOutlined,
@@ -35,7 +35,7 @@ import {
   QuestionCircleOutlined,
 } from '@ant-design/icons';
 import { ProLayout, type MenuDataItem } from '@ant-design/pro-components';
-import { App, Avatar, Button, Dropdown, Input, Modal, Result, Tooltip, Typography, type InputRef, type MenuProps } from 'antd';
+import { App, Avatar, Button, Dropdown, Input, Modal, Result, Typography, type InputRef, type MenuProps } from 'antd';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand/BrandMark';
@@ -328,10 +328,9 @@ export function BasicLayout() {
     const main = document.getElementById('main-content');
     if (!main) return;
     const sync = () => {
-      const name = isPartnerDetail ? main.querySelector('.cm-detail-name')?.textContent?.trim() ?? '' : '';
-      const detailDescription = isPartnerDetail
-        ? Array.from(main.querySelectorAll('.cm-detail-meta span')).map(node => node.textContent?.trim()).filter(Boolean).join(' · ')
-        : '';
+      const partnerPage = isPartnerDetail ? main.querySelector<HTMLElement>('.cm-partner-detail-page') : null;
+      const name = partnerPage?.dataset.partnerName ?? '';
+      const detailDescription = partnerPage?.dataset.partnerDescription ?? '';
       const heading = main.querySelector('.upload-workspace-heading, .page-heading, .pm-page-head, .inventory-heading, .research-test-head, .cm-page-head, .dashboard-page-head');
       const description = detailDescription || heading?.querySelector('.ant-typography-secondary, .dashboard-page-desc, .page-description, p')?.textContent?.trim() || '';
       setPageInfo(previous => previous.pathname === location.pathname && previous.title === name && previous.description === description
@@ -339,7 +338,7 @@ export function BasicLayout() {
     };
     sync();
     const observer = new MutationObserver(sync);
-    observer.observe(main, { childList: true, subtree: true, characterData: true });
+    observer.observe(main, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-partner-name', 'data-partner-description'] });
     return () => observer.disconnect();
   }, [isPartnerDetail, location.pathname]);
   const isTemplateWorkspace = /^\/templates\/[^/]+\/workspace$/.test(location.pathname);
@@ -353,7 +352,12 @@ export function BasicLayout() {
   const isKnowledgeWorkbench = location.pathname.startsWith('/knowledge/review/') || location.pathname.startsWith('/knowledge/documents/');
   const isPermissionManagement = location.pathname.startsWith('/system/user-permissions')
     || location.pathname.startsWith('/system/roles');
-  const isWorkspace = isTemplateWorkspace || isExperimentWorkspace || isDataWorkspace || isQuotationWorkspace;
+  const isQualityWorkspace = /^\/quality\/records\/[^/]+$/.test(location.pathname);
+  const isResearchTestWorkspace = /^\/research-test\/(?:reports|standards)\/[^/]+$/.test(location.pathname);
+  const isProductionUploadWorkspace = /^\/production-orders\/uploads\/[^/]+\/workspace$/.test(location.pathname);
+  const isRecognitionWorkspace = /^\/data\/recognition-jobs\/[^/]+$/.test(location.pathname);
+  const isWorkspace = isTemplateWorkspace || isExperimentWorkspace || isDataWorkspace || isQuotationWorkspace
+    || isQualityWorkspace || isResearchTestWorkspace || isProductionUploadWorkspace || isRecognitionWorkspace;
   const collapsed = useAppStore((state) => state.sidebarCollapsed);
   const setCollapsed = useAppStore((state) => state.setSidebarCollapsed);
   const isAssistant = location.pathname === '/assistant';
@@ -369,22 +373,25 @@ export function BasicLayout() {
   const visibleRoute = useMemo(() => filterMenuRoute(route, permissions, menuKeys) ?? { path: '/', routes: [] }, [permissions, menuKeys]);
   const requiredPermission = requiredPermissionForPath(location.pathname);
   const framed = !isWorkspace && !isProjectDocumentWorkspace && !isKnowledgeWorkbench && !isAssistant;
-  const section = route.routes.find(item => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`)
+  const section = isExperimentWorkspace ? route.routes.find(item => item.path === '/experiments-root') : route.routes.find(item => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`)
     || ('routes' in item && item.routes?.some(child => location.pathname === child.path || location.pathname.startsWith(`${child.path}/`))));
   const currentPage = section && 'routes' in section ? section.routes?.find(item => item.path === location.pathname)?.name : undefined;
   const isStocktakeDetail = /^\/inventory\/stocktakes\/[^/]+$/.test(location.pathname);
   const isShipmentDetail = location.pathname === '/inventory/shipment-details';
-  const pageTitle = isStocktakeDetail ? '盘点明细' : isShipmentDetail ? '出货明细' : isPartnerDetail && pageInfo.pathname === location.pathname && pageInfo.title ? pageInfo.title : location.pathname === '/partners' ? '客户列表' : currentPage || section?.name || '研发工作空间';
+  const pageTitle = isExperimentWorkspace ? '实验记事本' : isStocktakeDetail ? '盘点明细' : isShipmentDetail ? '出货明细' : isPartnerDetail && pageInfo.pathname === location.pathname && pageInfo.title ? pageInfo.title : location.pathname === '/partners' ? '客户列表' : currentPage || section?.name || '研发工作空间';
   const pageDescription = pageInfo.pathname === location.pathname && pageInfo.description
     ? pageInfo.description : isStocktakeDetail ? '查看和核对月度盘点明细。' : isShipmentDetail ? '查看和维护出货记录明细。' : sectionDescriptions[section?.path ?? ''] ?? '';
-  const breadcrumbSectionName = isStocktakeDetail ? '月度盘点' : isShipmentDetail ? '出货记录表' : section?.name;
+  const breadcrumbSectionName = isExperimentWorkspace ? '实验记事本' : isStocktakeDetail ? '月度盘点' : isShipmentDetail ? '出货记录表' : section?.name;
 
   return (
     <AuthGate>
       <div className={`app-shell${framed ? ' app-shell-framed' : ''}${layoutCollapsed ? ' app-shell-sidebar-collapsed' : ''}${isAssistant ? ' app-shell-assistant' : ''}${isPermissionManagement ? ' permission-management-shell' : ''}`}>
       <div className="app-topbar" aria-label="全局工具区">
         <div className="app-location" aria-label="当前位置">
-          {location.pathname !== '/dashboard' && <button className="app-page-back" type="button" aria-label="返回上一页" onClick={() => navigate(-1)}><ArrowLeftOutlined /></button>}
+          {location.pathname !== '/dashboard' && <button className="app-page-back" type="button" aria-label="返回上一页" onClick={() => {
+            if (/^\/templates\/[^/]+\/workspace$/.test(location.pathname)) navigate('/templates/library');
+            else navigate(-1);
+          }}><ArrowLeftOutlined /></button>}
           <strong className="app-location-title">{pageTitle}</strong>
           {pageDescription && <span className="app-page-help"><button className="app-page-help-trigger" type="button" aria-label="页面说明" aria-describedby="app-page-help"><QuestionCircleOutlined /></button><span className="app-page-help-popover" id="app-page-help" role="tooltip">{pageDescription}</span></span>}
           {section && location.pathname !== '/dashboard' && <><span className="app-location-separator" aria-hidden="true" /><span className="app-breadcrumb"><span>{breadcrumbSectionName}</span>{pageTitle !== breadcrumbSectionName && <><span aria-hidden="true">/</span><span>{pageTitle}</span></>}</span></>}
@@ -395,13 +402,13 @@ export function BasicLayout() {
         title={appEnv.title || 'AI 研发平台'}
         logo={<BrandMark />}
         menuHeaderRender={() => <div className="app-sidebar-brand"><img className="app-brand-wordmark" src="/brand-logo.png" alt="杰事达" /><span className="app-sidebar-brand-copy"><span className="app-brand-title">{appEnv.title || 'AI 研发平台'}</span>{appEnv.version && <span className="app-sidebar-brand-subtitle" title={`系统版本 ${appEnv.version}`} aria-label={`系统版本 ${appEnv.version}`}>{appEnv.version}</span>}</span></div>}
-        menuFooterRender={() => <div className="app-sidebar-profile"><UserMenu profile /></div>}
+        menuFooterRender={() => <div className="app-sidebar-footer"><button className="app-sidebar-inner-toggle" type="button" aria-expanded={!layoutCollapsed} aria-label={layoutCollapsed ? '展开侧栏' : '收起侧栏'} onClick={() => changeNavigationCollapsed(!layoutCollapsed)}>{layoutCollapsed ? <DoubleRightOutlined className="app-sidebar-toggle-icon" /> : <DoubleLeftOutlined className="app-sidebar-toggle-icon" />}<span className="app-sidebar-toggle-label">{layoutCollapsed ? '展开侧栏' : '收起侧栏'}</span></button><div className="app-sidebar-profile"><UserMenu profile /></div></div>}
         route={visibleRoute}
         location={{ pathname: location.pathname }}
         selectedKeys={[location.pathname.startsWith('/assistant/model-center') ? '/assistant/model-center' : location.pathname]}
         collapsed={layoutCollapsed}
         onCollapse={changeNavigationCollapsed}
-        collapsedButtonRender={() => <Tooltip title={layoutCollapsed ? '展开导航' : '收起导航'}><Button data-sidebar-toggle type="text" aria-expanded={!layoutCollapsed} aria-label={layoutCollapsed ? '展开导航' : '收起导航'} icon={layoutCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={(event) => { event.stopPropagation(); changeNavigationCollapsed(!layoutCollapsed); }} /></Tooltip>}
+        collapsedButtonRender={false}
         layout="side"
         fixedHeader
         fixSiderbar

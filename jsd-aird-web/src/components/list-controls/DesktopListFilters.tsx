@@ -10,11 +10,15 @@ type ControlProps = {
   onClick?: () => void;
 };
 
-export function DesktopListFilters({ children, labels = [], title }: {
+export function DesktopListFilters({ children, labels = [], title, fieldActions, fieldDetails, open, onOpenChange }: {
   children: ReactElement<{ children?: ReactNode }>;
   title?: string;
   responsive?: boolean;
   labels?: string[];
+  fieldActions?: Record<number, ReactNode>;
+  fieldDetails?: Record<number, ReactNode>;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   advancedAfter?: number;
   activeCount?: number;
   summary?: string;
@@ -26,10 +30,12 @@ export function DesktopListFilters({ children, labels = [], title }: {
   const actions = buttons.filter(control => control !== reset);
   const fields = controls.slice(1).filter(control => control.type !== Button);
 
-  return <ListFilterBar className="desktop-list-filters responsive-list-filters" title={title} search={search} fields={fields.map((control, index) => ({
+  return <ListFilterBar className="desktop-list-filters responsive-list-filters" title={title} open={open} onOpenChange={onOpenChange} search={search} fields={fields.map((control, index) => ({
     key: control.key?.toString() || String(index),
     label: labels[index] || control.props['aria-label'] || (typeof control.props.placeholder === 'string' ? control.props.placeholder : '筛选条件'),
     control,
+    action: fieldActions?.[index],
+    detail: fieldDetails?.[index],
     wide: control.type === DatePicker.RangePicker,
   }))} onReset={reset?.props.onClick} actions={actions} />;
 }

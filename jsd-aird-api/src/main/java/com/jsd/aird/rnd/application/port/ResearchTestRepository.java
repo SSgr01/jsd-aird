@@ -34,6 +34,7 @@ public interface ResearchTestRepository {
     String nextReportNumber();
     String nextStandardNumber(UUID organizationId);
     Detail save(UUID organizationId,UUID id,Draft draft,UUID actor,String actorName);
+    Detail saveReviewDraft(UUID organizationId,UUID id,Draft draft,UUID actor,String actorName);
     Detail rename(UUID organizationId, UUID id, String name, String businessNo, String ownerName, LocalDate date,
                   String category, String scope, LocalDate effectiveFrom, LocalDate effectiveTo,
                   UUID projectId, UUID stageId, UUID taskId,

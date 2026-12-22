@@ -40,10 +40,8 @@ interface ShellProps {
   panelClassName?: string;
   panelTitle?: string;
   panelExtra?: ReactNode;
-  breadcrumb: string;
   title: string;
   canvasLabel?: string;
-  leading?: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
   navigation?: ReactNode;
@@ -55,14 +53,12 @@ interface ShellProps {
   children?: ReactNode;
 }
 
-export function DataWorkbenchShell({ maximizable = false, editorFullscreen = false, className, rootRef, panelClassName, panelTitle = '字段数据', panelExtra, breadcrumb, title, canvasLabel = 'Excel 工作区', leading, meta, actions, navigation, content, notice, canvas, panel, footer, children }: ShellProps) {
+export function DataWorkbenchShell({ maximizable = false, editorFullscreen = false, className, rootRef, panelClassName, panelTitle = '字段数据', panelExtra, title, canvasLabel = 'Excel 工作区', meta, actions, navigation, content, notice, canvas, panel, footer, children }: ShellProps) {
   return (
     <WorkspaceFrame maximizable={maximizable} editorFullscreen={editorFullscreen} ref={rootRef} className={className ? `data-workbench ${className}` : 'data-workbench'} aria-label={`${title}数据工作台`}>
       <header className="data-workbench-header">
         <div className="data-workbench-header-main">
-          {leading ? <div className="data-workbench-leading">{leading}</div> : null}
           <div className="data-workbench-identity">
-            <Typography.Text type="secondary" className="data-workbench-breadcrumb">{breadcrumb}</Typography.Text>
             <div className="data-workbench-title-row">
               <Typography.Title level={1} title={title}>{title}</Typography.Title>
               {meta}

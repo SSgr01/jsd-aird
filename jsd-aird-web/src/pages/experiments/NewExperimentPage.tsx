@@ -131,7 +131,6 @@ export function NewExperimentPage() {
         <Typography.Title level={2}>实验在线记录</Typography.Title>
         <Typography.Text type="secondary">在线创建 Word 或 Excel 实验记录，并关联项目、阶段与任务。</Typography.Text>
       </div>
-      <div className="upload-workspace-heading-actions"><Button type="primary" onClick={() => navigate('/experiments/list')}>实验查看</Button></div>
     </div>
     <div className="upload-workspace-grid">
     <section className="upload-workspace-panel upload-workspace-panel-left eln-entry-main" aria-label="实验记录信息">

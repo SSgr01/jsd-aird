@@ -178,6 +178,7 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
             if (!compare || !whole || (batch && next >= batch.firstPage && next <= batch.lastPage)) setPage(next);
           } : undefined} />}
       result={file ? <PdfViewer source={file} sourceNodes={[]} followPage={page - firstTranslatedPage + 1}
+          pageNumberOffset={firstTranslatedPage - 1}
           onPageChange={whole && readingTranslation ? next => setPage(next + firstTranslatedPage - 1) : undefined} />
         : <div className="knowledge-viewer-state">{pdfError
           ? <Alert type="error" message={pdfError} action={<Button onClick={() => setRefresh(value => value + 1)}>重试</Button>} />

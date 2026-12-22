@@ -141,7 +141,8 @@ export function TranslationResultPage({ embedded = false }: { embedded?: boolean
       ? <div className="knowledge-viewer-state">此格式暂不支持预览</div>
       : <OriginalDocumentViewer fileName={transcript ? '转写.txt' : name} contentType="" load={loadOriginal} fitWidth={embedded} sourceNodes={[]} />;
   const result = pdf ? <PdfViewer source={appEnv.apiBaseUrl + resultUrl} sourceNodes={[]} followPage={singlePage ? 1 : page - first + 1}
-    onPageChange={!singlePage && view === 'result' ? (next) => setPage(next + first - 1) : undefined} />
+    pageNumberOffset={(singlePage ? page : first) - 1}
+    onPageChange={!singlePage && view !== 'source' ? (next) => setPage(next + first - 1) : undefined} />
     : translated ? presentation.test(name) || resultType === 'application/zip'
       ? <div className="knowledge-viewer-state">此格式暂不支持预览</div>
       : <OriginalDocumentViewer fileName={resultName} contentType={resultType} load={loadResult} fitWidth={embedded} sourceNodes={[]} />

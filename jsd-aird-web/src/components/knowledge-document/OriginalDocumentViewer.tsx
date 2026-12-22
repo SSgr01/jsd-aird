@@ -3,7 +3,7 @@ import { FileUnknownOutlined } from '@ant-design/icons';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Alert, Empty, Spin, Typography } from 'antd';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type * as XLSX from 'xlsx';
 
 import type { SourceAnchor, SourceNode } from '@/services/knowledge';
@@ -30,15 +30,30 @@ export function OriginalDocumentViewer(props: OriginalDocumentViewerProps) {
   return <div className="knowledge-viewer-state"><Empty image={<FileUnknownOutlined style={{ fontSize: 36 }} />} description="此格式首期仅提供解析文本对照，请下载原文件查看完整格式" /></div>;
 }
 
-export function PdfViewer({ source, selected, sourceNodes, onSourceSelect, followPage, onPageChange, onPageCount }: {
+export function PdfViewer({ source, selected, sourceNodes, onSourceSelect, followPage, onPageChange, onPageCount, pageNumberOffset = 0 }: {
   source: Blob | string; selected?: SourceAnchor; sourceNodes: SourceNode[]; onSourceSelect?: (key: string) => void;
   followPage?: number; onPageChange?: (page: number) => void; onPageCount?: (count: number, source: Blob | string) => void;
+  pageNumberOffset?: number;
 }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>(); const [error, setError] = useState<string>();
   const parent = useRef<HTMLDivElement>(null);
   const reportPageCount = useRef(onPageCount);
   reportPageCount.current = onPageCount;
-  const virtual = useVirtualizer({ count: pdf?.numPages ?? 0, getScrollElement: () => parent.current, estimateSize: () => 1080, overscan: 2 });
+  const tracksPage = followPage != null;
+  const estimateHeight = 1080;
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [lastPageMeasurement, setLastPageMeasurement] = useState<{ pdf: PDFDocumentProxy; size: number }>();
+  const lastPageSize = lastPageMeasurement && lastPageMeasurement.pdf === pdf ? lastPageMeasurement.size : estimateHeight;
+  const paddingEnd = tracksPage ? Math.max(0, viewport.height - lastPageSize) : 0;
+  const virtual = useVirtualizer({
+    count: pdf?.numPages ?? 0,
+    getScrollElement: () => parent.current,
+    estimateSize: () => estimateHeight,
+    overscan: 2,
+    enabled: !tracksPage || (viewport.width > 0 && viewport.height > 0),
+    paddingEnd,
+  });
+  const rows = virtual.getVirtualItems();
   useEffect(() => {
     let active = true;
     setPdf(undefined);
@@ -55,64 +70,73 @@ export function PdfViewer({ source, selected, sourceNodes, onSourceSelect, follo
   }, [source]);
   useEffect(() => { if (pdf && selected?.page && selected.page <= pdf.numPages) virtual.scrollToIndex(selected.page - 1, { align: 'start' }); }, [pdf, selected?.page, virtual]);
   const visiblePage = useRef(1);
-  const requestedPage = useRef(followPage);
-  requestedPage.current = followPage;
-  const trackedWidth = useRef(0);
-  const restoringPage = useRef(false);
-  const tracksPage = followPage != null;
-  useEffect(() => {
+  const anchoredPage = useRef<number>();
+  const lastLayout = useRef<{ pdf: PDFDocumentProxy; width: number; height: number }>();
+  useLayoutEffect(() => {
     const host = parent.current;
-    if (!pdf || !host || !tracksPage || typeof ResizeObserver === 'undefined') return;
-    trackedWidth.current = host.clientWidth;
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
-      const width = host.clientWidth;
-      if (trackedWidth.current === width) return;
-      trackedWidth.current = width;
-      cancelAnimationFrame(frame);
-      restoringPage.current = width > 0;
-      if (!width) return;
-      frame = requestAnimationFrame(() => {
-        const page = requestedPage.current;
-        if (page && page <= pdf.numPages) {
-          visiblePage.current = page;
-          virtual.scrollToIndex(page - 1, { align: 'start' });
-        }
-        restoringPage.current = false;
-      });
-    });
-    observer.observe(host);
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-      restoringPage.current = false;
-      trackedWidth.current = 0;
+    if (!pdf || !host || !tracksPage) return;
+    const measure = () => {
+      const { clientWidth: width, clientHeight: height } = host;
+      setViewport(previous => previous.width === width && previous.height === height ? previous : { width, height });
     };
-  }, [pdf, tracksPage, virtual]);
-  useEffect(() => {
-    if (pdf && followPage && followPage <= pdf.numPages && visiblePage.current !== followPage) {
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [pdf, tracksPage]);
+  useLayoutEffect(() => {
+    if (!pdf || !viewport.width || !viewport.height || !followPage || followPage > pdf.numPages) {
+      lastLayout.current = undefined;
+      anchoredPage.current = undefined;
+      return;
+    }
+    const previous = lastLayout.current;
+    const layoutChanged = !previous || previous.pdf !== pdf || previous.width !== viewport.width || previous.height !== viewport.height;
+    lastLayout.current = { pdf, ...viewport };
+    if (layoutChanged || visiblePage.current !== followPage) {
       visiblePage.current = followPage;
+      anchoredPage.current = followPage;
       virtual.scrollToIndex(followPage - 1, { align: 'start' });
     }
-  }, [pdf, followPage, virtual]);
+  }, [pdf, followPage, viewport, virtual]);
+  useLayoutEffect(() => {
+    if (!pdf || !tracksPage || !viewport.width) return;
+    const lastRow = rows.find(row => row.index === pdf.numPages - 1);
+    if (lastRow && lastRow.size !== lastPageSize) setLastPageMeasurement({ pdf, size: lastRow.size });
+  }, [pdf, tracksPage, rows, lastPageSize, viewport.width]);
+  useLayoutEffect(() => {
+    const host = parent.current;
+    const page = anchoredPage.current;
+    if (!host || !host.clientWidth || page == null || !pdf) return;
+    // Page sizes arrive asynchronously. Keep the requested page anchored as
+    // the virtualizer replaces estimated heights, including after a hidden pane opens.
+    const offset = virtual.getOffsetForIndex(page - 1, 'start')?.[0];
+    if (offset != null && Math.abs(host.scrollTop - offset) > 1) {
+      virtual.scrollToIndex(page - 1, { align: 'start' });
+    }
+  }, [pdf, rows, paddingEnd, viewport, followPage, virtual]);
+  const beginManualScroll = () => { anchoredPage.current = undefined; };
   if (error) return <div className="knowledge-viewer-state"><Alert type="error" showIcon message={error} /></div>;
   if (!pdf) return <div className="knowledge-viewer-state"><Spin /></div>;
-  return <div className="knowledge-pdf-pages" ref={parent} onScroll={onPageChange && (event => {
+  return <div className="knowledge-pdf-pages" ref={parent} style={{ overflowAnchor: 'none' }}
+    onWheel={beginManualScroll} onTouchStart={beginManualScroll} onPointerDown={beginManualScroll} onKeyDown={beginManualScroll}
+    onScroll={onPageChange && (event => {
     const width = event.currentTarget.clientWidth;
-    if (!width || restoringPage.current || (trackedWidth.current && trackedWidth.current !== width)) return;
+    if (!width || anchoredPage.current != null || (tracksPage && viewport.width !== width)) return;
     const row = virtual.getVirtualItemForOffset(event.currentTarget.scrollTop + 20);
     if (row && row.index + 1 !== visiblePage.current) {
       visiblePage.current = row.index + 1;
       onPageChange(visiblePage.current);
     }
-  })}><div className="knowledge-pdf-virtual-canvas" style={{ height: virtual.getTotalSize() }}>{virtual.getVirtualItems().map((row) => { const pageNo = row.index + 1; return <div className="knowledge-pdf-page-slot" data-index={row.index} key={row.key} ref={virtual.measureElement} style={{ transform: `translateY(${row.start}px)` }}><PdfPage pdf={pdf} pageNo={pageNo} highlight={selected?.page === pageNo ? selected : undefined} onClick={(x, y) => { const node = sourceNodes.find((item) => item.sourceAnchor.page === pageNo && anchorContainsPoint(item.sourceAnchor, x, y)) || sourceNodes.find((item) => item.sourceAnchor.page === pageNo); if (node) onSourceSelect?.(node.sourceNodeKey); }} /></div>; })}</div></div>;
+  })}><div className="knowledge-pdf-virtual-canvas" style={{ height: virtual.getTotalSize() }}>{rows.map((row) => { const pageNo = row.index + 1; return <div className="knowledge-pdf-page-slot" data-index={row.index} key={row.key} ref={virtual.measureElement} style={{ transform: `translateY(${row.start}px)` }}><PdfPage pdf={pdf} pageNo={pageNo} displayPageNo={pageNo + pageNumberOffset} highlight={selected?.page === pageNo ? selected : undefined} onClick={(x, y) => { const node = sourceNodes.find((item) => item.sourceAnchor.page === pageNo && anchorContainsPoint(item.sourceAnchor, x, y)) || sourceNodes.find((item) => item.sourceAnchor.page === pageNo); if (node) onSourceSelect?.(node.sourceNodeKey); }} /></div>; })}</div></div>;
 }
 
-function PdfPage({ pdf, pageNo, highlight, onClick }: { pdf: PDFDocumentProxy; pageNo: number; highlight?: SourceAnchor; onClick: (x: number, y: number) => void }) {
+function PdfPage({ pdf, pageNo, displayPageNo, highlight, onClick }: { pdf: PDFDocumentProxy; pageNo: number; displayPageNo: number; highlight?: SourceAnchor; onClick: (x: number, y: number) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null); const [page, setPage] = useState<PDFPageProxy>();
   useEffect(() => { let active = true; void pdf.getPage(pageNo).then((value) => { if (active) setPage(value); }); return () => { active = false; }; }, [pageNo, pdf]);
   useEffect(() => { if (!page || !canvas.current) return; const viewport = page.getViewport({ scale: 1.25 }); const ratio = window.devicePixelRatio || 1; const context = canvas.current.getContext('2d'); if (!context) return; canvas.current.width = viewport.width * ratio; canvas.current.height = viewport.height * ratio; canvas.current.style.width = `${viewport.width}px`; canvas.current.style.height = `${viewport.height}px`; const renderTask = page.render({ canvas: canvas.current, canvasContext: context, viewport, transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0] }); void renderTask.promise.catch(() => undefined); return () => renderTask.cancel(); }, [page]);
-  return <figure id={`knowledge-pdf-page-${pageNo}`} className={`knowledge-pdf-page${highlight ? ' is-selected' : ''}`}><div className="knowledge-pdf-canvas-frame" onClick={(event) => { const target = canvas.current; if (!target) return; const rect = target.getBoundingClientRect(); onClick((event.clientX - rect.left) / Math.max(rect.width, 1), (event.clientY - rect.top) / Math.max(rect.height, 1)); }}><canvas ref={canvas} />{highlight?.kind === 'page_region' && <AnchorOverlay anchor={highlight} />}</div><figcaption>第 {pageNo} 页</figcaption></figure>;
+  return <figure id={`knowledge-pdf-page-${pageNo}`} className={`knowledge-pdf-page${highlight ? ' is-selected' : ''}`} data-page-number={displayPageNo}><div className="knowledge-pdf-canvas-frame" onClick={(event) => { const target = canvas.current; if (!target) return; const rect = target.getBoundingClientRect(); onClick((event.clientX - rect.left) / Math.max(rect.width, 1), (event.clientY - rect.top) / Math.max(rect.height, 1)); }}><canvas ref={canvas} />{highlight?.kind === 'page_region' && <AnchorOverlay anchor={highlight} />}</div><figcaption>第 {displayPageNo} 页</figcaption></figure>;
 }
 
 function AnchorOverlay({ anchor }: { anchor: SourceAnchor }) { const style = normalizedAnchorStyle(anchor); return style ? <span className="knowledge-source-highlight" style={style} /> : null; }

@@ -26,8 +26,8 @@ vi.mock('@/services/data/data-api', () => ({ dataApi: {
   createConversion: api.createConversion, startConversions: api.startConversions,
 } }));
 vi.mock('@/stores/auth-store', () => ({
-  useAuthStore: (select: (state: { user: { permissions: string[] } }) => unknown) =>
-    select({ user: { permissions: ['eln.upload.create', 'ai.use'] } }),
+  useAuthStore: (select: (state: { user: { userId: string; permissions: string[] } }) => unknown) =>
+    select({ user: { userId: 'current-user', permissions: ['eln.upload.create', 'ai.use'] } }),
 }));
 vi.mock('@/utils/uuid', async importOriginal => {
   const original = await importOriginal<typeof UuidModule>();
@@ -78,6 +78,19 @@ async function prepare(mode = '按模板导入') {
   if (mode !== '按模板导入') fireEvent.click(screen.getByRole('radio', { name: mode }));
   fireEvent.click(screen.getByRole('button', { name: '选择文件' }));
 }
+
+it('shows delete only for uploads created by the current user without delete permission', async () => {
+  const createdAt = new Date().toISOString();
+  api.history.mockResolvedValue({ items: [
+    { kind: 'FREEFORM', id: 'mine-free', sourceFileName: '我的无模板.xlsx', status: 'COMPLETED', createdAt, createdBy: 'current-user' },
+    { kind: 'TEMPLATE', id: 'mine-template', sourceFileName: '我的模板.xlsx', status: 'FAILED', createdAt, createdBy: 'current-user' },
+    { kind: 'FREEFORM', id: 'other', sourceFileName: '他人的文件.xlsx', status: 'COMPLETED', createdAt, createdBy: 'other-user' },
+  ], page: 1, total: 3 });
+  render(<App><MemoryRouter><ExperimentUploadPage /></MemoryRouter></App>);
+  await screen.findByText('导入记录数：3');
+  expect(screen.getAllByRole('button', { name: /删除/ })).toHaveLength(2);
+  expect(within(screen.getByText('他人的文件.xlsx').parentElement!).queryByRole('button', { name: /删除/ })).not.toBeInTheDocument();
+});
 
 it.each([
   { action: '添加项目关系', expected: [] },

@@ -47,6 +47,7 @@ export function ExperimentUploadPage() {
   const user = useAuthStore((state) => state.user);
   const can = (action: string) => user?.permissions.includes(`eln.upload.${action}`) ?? false;
   const canUpload = can('create');
+  const canDeleteJob = (job: ExperimentUploadHistoryItem) => can('delete') || Boolean(user?.userId && job.createdBy === user.userId);
   const navigate = useNavigate();
   const [mode, setMode] = useState<'TEMPLATE' | 'CONTENT_ONLY' | 'CONVERSION'>('TEMPLATE');
   const canAI = user?.permissions.includes('ai.use') ?? false;
@@ -373,7 +374,7 @@ export function ExperimentUploadPage() {
         {job.experimentId && <Button type="link" icon={<EyeOutlined />} onClick={() => navigate(`/experiments/${job.experimentId}`)}>打开实验</Button>}
         {can('view') && <Button type="link" icon={<DownloadOutlined />} onClick={() => triggerNativeDownload(`/api/v1/experiment-imports/${job.id}/source`, job.sourceFileName)}>下载原文件</Button>}
         {(canUpload || can('retry')) && <Button type="link" icon={<ReloadOutlined />} disabled={!['FAILED', 'CANCELLED'].includes(job.status)} loading={retryingId === job.id} onClick={() => void retry(job)}>重试</Button>}
-        {can('delete') && <Popconfirm title="确认删除该导入记录？" description="删除后记录将从列表中移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => deleteFree(job)}>
+        {canDeleteJob(job) && <Popconfirm title="确认删除该导入记录？" description="删除后记录将从列表中移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => deleteFree(job)}>
           <Button type="link" danger icon={<DeleteOutlined />} disabled={ACTIVE_JOB_STATES.includes(job.status)}>删除</Button>
         </Popconfirm>}
       </Space>,
@@ -448,7 +449,7 @@ export function ExperimentUploadPage() {
       actions: <Space size={2} wrap>
         {(canUpload || can('update')) && <Button type="link" icon={<EyeOutlined />} onClick={() => navigate(`/experiments/template-imports/${job.id}`)}>确认数据</Button>}
         {(canUpload || can('retry')) && <Button type="link" icon={<ReloadOutlined />} disabled={!['FAILED', 'CANCELLED'].includes(job.status)} loading={retryingId === job.id} onClick={() => void retryTemplate(job)}>重试</Button>}
-        {can('delete') && <Popconfirm title="确认删除该导入记录？" description="删除后记录将从列表中移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => deleteTemplate(job)}><Button type="link" danger icon={<DeleteOutlined />} disabled={ACTIVE_JOB_STATES.includes(job.status)}>删除</Button></Popconfirm>}
+        {canDeleteJob(job) && <Popconfirm title="确认删除该导入记录？" description="删除后记录将从列表中移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => deleteTemplate(job)}><Button type="link" danger icon={<DeleteOutlined />} disabled={ACTIVE_JOB_STATES.includes(job.status)}>删除</Button></Popconfirm>}
         {can('view') && <Button type="link" icon={<DownloadOutlined />} onClick={() => triggerNativeDownload(`/api/v1/data/experiment-import-jobs/${job.id}/source`, job.sourceFileName)}>下载原文件</Button>}
       </Space>,
     };

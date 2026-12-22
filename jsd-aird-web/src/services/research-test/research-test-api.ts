@@ -61,6 +61,7 @@ export interface ResearchTestVersion {
 }
 export interface ResearchTestUpload {
   id: string;
+  createdBy?: string;
   recordId: string;
   fileId: string;
   originalName: string;

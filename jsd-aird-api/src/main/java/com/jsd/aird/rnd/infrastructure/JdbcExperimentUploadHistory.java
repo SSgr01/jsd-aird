@@ -35,7 +35,7 @@ public class JdbcExperimentUploadHistory implements ExperimentUploadHistory {
         var candidates = """
                 WITH free AS (
                     SELECT f.id, f.source_file_name, f.created_at, f.source_format,
-                           f.experiment_id, f.error_message, f.organization_id,
+                           f.experiment_id, f.error_message, f.organization_id, f.created_by,
                            CASE WHEN f.status='PARSING' AND w.status='FAILED' THEN 'FAILED' ELSE f.status END status,
                            CASE WHEN f.status='PARSING' AND w.status='FAILED'
                                 THEN COALESCE(NULLIF(w.last_error,''), '后台解析任务失败') END worker_error,
@@ -55,13 +55,13 @@ public class JdbcExperimentUploadHistory implements ExperimentUploadHistory {
                     WHERE f.organization_id=? AND f.status <> 'CANCELLED'
                 """ + freeFilter + "\n" + """
                 ), conversions AS (
-                    SELECT c.id, c.source_name, c.status, c.error_message, c.created_at,
+                    SELECT c.id, c.source_name, c.status, c.error_message, c.created_at, c.owner_id,
                            c.batch_id, c.import_job_id
                     FROM data.experiment_conversion c
                     WHERE c.organization_id=? AND c.owner_id=? AND ?
                 ), templates AS (
                     SELECT t.id, t.source_file_name, t.status, t.error_message, t.created_at,
-                           t.progress, t.current_stage, t.updated_at, t.category_id
+                           t.progress, t.current_stage, t.updated_at, t.category_id, t.created_by
                     FROM data.import_job t
                     WHERE t.organization_id=? AND t.source_owner='EXPERIMENT' AND t.hidden_at IS NULL
                       AND t.import_purpose='EXPERIMENT_DRAFT'
@@ -70,18 +70,19 @@ public class JdbcExperimentUploadHistory implements ExperimentUploadHistory {
                     SELECT 'FREEFORM' kind, f.id, f.source_file_name, f.created_at, f.status,
                            COALESCE(f.worker_error, f.error_message) error_message, f.progress, f.current_stage,
                            f.source_format, f.experiment_id, NULL::timestamptz updated_at, NULL::uuid category_id,
-                           NULL::uuid batch_id, NULL::uuid import_job_id, NULL::text linked_status, NULL::text linked_error
+                           NULL::uuid batch_id, NULL::uuid import_job_id, NULL::text linked_status, NULL::text linked_error,
+                           f.created_by
                     FROM free f
                     UNION ALL
                     SELECT 'TEMPLATE', t.id, t.source_file_name, t.created_at, t.status,
                            t.error_message, t.progress, t.current_stage, NULL, NULL, t.updated_at, t.category_id,
-                           NULL, NULL, NULL, NULL
+                           NULL, NULL, NULL, NULL, t.created_by
                     FROM templates t
                     WHERE NOT EXISTS (SELECT 1 FROM conversions c WHERE c.import_job_id=t.id)
                     UNION ALL
                     SELECT 'CONVERSION', c.id, c.source_name, c.created_at, c.status,
                            c.error_message, 0, NULL, NULL, NULL, NULL, NULL,
-                           c.batch_id, c.import_job_id, t.status, t.error_message
+                           c.batch_id, c.import_job_id, t.status, t.error_message, c.owner_id
                     FROM conversions c LEFT JOIN templates t ON t.id=c.import_job_id
                 )
                 """;
@@ -127,6 +128,7 @@ public class JdbcExperimentUploadHistory implements ExperimentUploadHistory {
                 rs.getTimestamp("created_at").toInstant(), status, rs.getString("error_message"),
                 rs.getInt("progress"), rs.getString("current_stage"), rs.getString("source_format"),
                 rs.getObject("experiment_id", UUID.class), revision, rs.getObject("batch_id", UUID.class),
-                rs.getObject("import_job_id", UUID.class), rs.getString("linked_status"), rs.getString("linked_error"));
+                rs.getObject("import_job_id", UUID.class), rs.getString("linked_status"), rs.getString("linked_error"),
+                rs.getObject("created_by", UUID.class));
     }
 }

@@ -78,6 +78,7 @@ class ExperimentUploadHistoryPostgresTest {
                     .doesNotContain("Converted.xlsx", "Other owner.xlsx", "Other organization.xlsx");
             assertThat(first.items()).filteredOn(row -> row.kind().equals("CONVERSION") && row.importJobId() != null)
                     .singleElement().extracting(Row::linkedStatus).isEqualTo("COMPLETED");
+            assertThat(first.items()).allSatisfy(row -> assertThat(row.createdBy()).isEqualTo(actor));
             assertThat(second.items()).hasSize(8).doesNotContainAnyElementsOf(first.items());
             assertThat(last.items()).hasSize(8).last().extracting(Row::sourceFileName).isEqualTo("Workbook 820.xls");
             assertThat(history.list(organization, actor, scope, scope, true, "FAILED", "workbook 200", 1, 8).items())

@@ -77,6 +77,23 @@ it('only opens linked documents and keeps failed upload actions in the list', as
   expect(await screen.findByText('/knowledge/documents/doc-1（来自资料上传）')).toBeInTheDocument();
 });
 
+it('shows delete for the current user upload without delete permission', async () => {
+  signIn(['knowledge.upload.view']);
+  const task = (id: string, actorId: string): KnowledgeUploadTask => ({
+    id, actorId, fileName: `${id}.pdf`, size: 10, status: 'FAILED', progress: 100,
+    createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
+  });
+  vi.spyOn(knowledgeApi, 'uploadTasks').mockResolvedValue({
+    page: { items: [task('mine', 'upload-user'), task('other', 'other-user')], page: 1, size: 20, total: 2, totalPages: 1 },
+    counts: { all: 2, processing: 0, completed: 0, failed: 2 },
+  });
+  renderPage();
+  const mine = (await screen.findByText('mine.pdf')).closest('article')!;
+  const other = screen.getByText('other.pdf').closest('article')!;
+  expect(within(mine).getByRole('button', { name: /删除/ })).toBeInTheDocument();
+  expect(within(other).queryByRole('button', { name: /删除/ })).not.toBeInTheDocument();
+});
+
 it('loads pages and status filters from the server and returns to the last page after deletion', async () => {
   signIn(['knowledge.upload.view', 'knowledge.upload.delete']);
   const record = (name: string): KnowledgeUploadTask => ({ id: name, fileName: `${name}.pdf`, size: 1000,

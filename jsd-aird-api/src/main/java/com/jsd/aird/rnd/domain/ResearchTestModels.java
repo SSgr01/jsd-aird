@@ -33,5 +33,5 @@ public final class ResearchTestModels {
     public record Audit(UUID id, String action, JsonNode before, JsonNode after, String operatorName, Instant createdAt) {}
     public record Upload(UUID id, UUID recordId, UUID fileId, String originalName, String contentType,
                          long fileSize, String status, String category, String visibility,
-                         String projectName, String stageName, String taskName, Instant createdAt) {}
+                         String projectName, String stageName, String taskName, Instant createdAt, UUID createdBy) {}
 }

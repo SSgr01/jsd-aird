@@ -9,6 +9,7 @@ import { App, Button, DatePicker, Form, Input, Modal, Select, Space, Upload } fr
 import type { UploadFile, UploadProps } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuthStore } from '@/stores/auth-store';
 import { UploadWorkspace, type UploadWorkspaceRecord } from '@/components/upload-workspace';
 import { usePermission } from '@/components/auth/usePermission';
 import { ProjectRelationPicker } from '@/components/project-relations/ProjectRelationPicker';
@@ -39,6 +40,7 @@ type UploadTask = {
 };
 
 export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTestType }) {
+  const user = useAuthStore((state) => state.user);
   const standard = type === 'STANDARD';
   const permissionPrefix = standard ? 'research-test.standard.upload' : 'research-test.report.upload';
   const canUpload = usePermission(`${permissionPrefix}.create`);
@@ -291,7 +293,7 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
           >
             重试
           </Button>}
-          {canDelete && <Button
+          {(canDelete || Boolean(user?.userId && row.createdBy === user.userId)) && <Button
             type="link"
             danger
             icon={<DeleteOutlined />}

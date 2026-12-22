@@ -126,7 +126,7 @@ public class JdbcResearchTestRepository implements ResearchTestRepository {
 
     private void requireVersion(Detail current,long expected){if(expected<0||current.summary().lockVersion()!=expected)throw new ApiException(ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,"记录已被其他会话修改，请核对最新版本后操作");}
     private Detail required(UUID org,UUID id){return detail(org,id).orElseThrow(()->new ApiException(ApiErrorCode.NOT_FOUND,"研发测试记录不存在"));}
-    private Upload upload(ResultSet r,int n)throws SQLException{return new Upload(r.getObject("id",UUID.class),r.getObject("record_id",UUID.class),r.getObject("file_id",UUID.class),r.getString("original_name"),r.getString("content_type"),r.getLong("file_size"),r.getString("status"),r.getString("category"),r.getString("visibility"),r.getString("project_name"),r.getString("stage_name"),r.getString("task_name"),instant(r,"created_at"));}
+    private Upload upload(ResultSet r,int n)throws SQLException{return new Upload(r.getObject("id",UUID.class),r.getObject("record_id",UUID.class),r.getObject("file_id",UUID.class),r.getString("original_name"),r.getString("content_type"),r.getLong("file_size"),r.getString("status"),r.getString("category"),r.getString("visibility"),r.getString("project_name"),r.getString("stage_name"),r.getString("task_name"),instant(r,"created_at"),r.getObject("created_by",UUID.class));}
     private String nextNo(UUID org,Type type){
         var date=LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
         if(type==Type.REPORT){var seq=jdbc.queryForObject("SELECT nextval('rnd.comprehensive_report_no_seq')",Long.class);return "CTR-"+date+"-"+String.format("%03d",seq);}

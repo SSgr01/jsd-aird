@@ -7145,19 +7145,19 @@ a:active,
 .app-content.app-content-knowledge-workbench {
   height: calc(100dvh - 64px);
   min-height: 0;
-  padding: 80px clamp(16px, 2vw, 32px) 20px;
+  padding: 16px clamp(16px, 2vw, 32px) 20px;
   overflow: auto;
 }
 
 @media (max-width: 1199px) {
   .app-content.app-content-knowledge-workbench {
-    padding: 76px 20px 20px;
+    padding: 16px 20px 20px;
   }
 }
 
 @media (max-width: 720px) {
   .app-content.app-content-knowledge-workbench {
-    padding: 68px 16px 16px;
+    padding: 12px 16px 16px;
   }
 }
 

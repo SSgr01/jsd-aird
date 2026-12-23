@@ -30,6 +30,11 @@ public class KnowledgePdfTranslationBatchService {
 
     public Submission request(UUID document, UUID version, Languages languages, Integer firstPage, Integer lastPage,
             boolean confirmed) {
+        return request(document, version, languages, firstPage, lastPage, confirmed, false);
+    }
+
+    public Submission request(UUID document, UUID version, Languages languages, Integer firstPage, Integer lastPage,
+            boolean confirmed, boolean regenerate) {
         if ((firstPage == null) != (lastPage == null)
                 || (firstPage != null && (firstPage < 1 || lastPage < firstPage))) {
             throw new ApiException(ApiErrorCode.BAD_REQUEST, "请输入有效的起止页码");
@@ -42,7 +47,7 @@ public class KnowledgePdfTranslationBatchService {
             throw new ApiException(ApiErrorCode.BAD_REQUEST, "页码超出 PDF 范围");
         }
         if (firstPage == null && !confirmed && pageCount >= LONG_DOCUMENT_CONFIRMATION_PAGES) {
-            int cachedPages = Math.min(pageCount, translations.countCachedPages(source));
+            int cachedPages = regenerate ? 0 : Math.min(pageCount, translations.countCachedPages(source));
             if (pageCount - cachedPages >= LONG_DOCUMENT_CONFIRMATION_PAGES) {
                 return new Submission(null, new Confirmation(pageCount, cachedPages));
             }
@@ -52,18 +57,19 @@ public class KnowledgePdfTranslationBatchService {
         var args = new java.util.ArrayList<Object>(java.util.List.of(UUID.randomUUID(), source.organization(), source.user()));
         if (document != null) args.add(document);
         args.addAll(java.util.List.of(version, translations.revision(), source.sourceLanguage(), source.targetLanguage(),
-                first, last, first));
+                first, last, first, regenerate));
         var batch = jdbc.queryForObject("""
                 INSERT INTO kb.pdf_translation_batch AS batch
                     (id, organization_id, user_id, %s, revision,
-                     source_language, target_language, first_page, last_page, next_page)
-                VALUES (?, ?, ?, %s, ?, ?, ?, ?, ?, ?)
+                     source_language, target_language, first_page, last_page, next_page, regenerate)
+                VALUES (?, ?, ?, %s, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (organization_id, user_id, %s, revision,
                              source_language, target_language, first_page, last_page)
                 DO UPDATE SET submitted_at = now(),
-                    next_page = CASE WHEN batch.next_page > batch.last_page AND batch.failed_pages > 0
+                    regenerate = CASE WHEN batch.next_page > batch.last_page THEN excluded.regenerate ELSE batch.regenerate END,
+                    next_page = CASE WHEN batch.next_page > batch.last_page AND (batch.failed_pages > 0 OR excluded.regenerate)
                                 THEN batch.first_page ELSE batch.next_page END,
-                    translated_pages = CASE WHEN batch.next_page > batch.last_page AND batch.failed_pages > 0
+                    translated_pages = CASE WHEN batch.next_page > batch.last_page AND (batch.failed_pages > 0 OR excluded.regenerate)
                                        THEN 0 ELSE batch.translated_pages END,
                     failed_pages = CASE WHEN batch.next_page > batch.last_page THEN 0 ELSE batch.failed_pages END,
                     next_check_at = least(batch.next_check_at, now())
@@ -115,7 +121,9 @@ public class KnowledgePdfTranslationBatchService {
         KnowledgePdfTranslationService.View page;
         try {
             page = translations.status(source);
-            if (("AVAILABLE".equals(page.status()) || "FAILED".equals(page.status())) && !batch.waiting()) {
+            if (batch.regenerate() && !batch.waiting() && "TRANSLATED".equals(page.status())) {
+                page = translations.request(source, PAGE_PRIORITY, true);
+            } else if (("AVAILABLE".equals(page.status()) || "FAILED".equals(page.status())) && !batch.waiting()) {
                 page = translations.request(source, PAGE_PRIORITY);
             }
         } catch (ApiException error) {
@@ -156,7 +164,7 @@ public class KnowledgePdfTranslationBatchService {
                 rs.getObject(document == null ? "upload_id" : "version_id", UUID.class), (int) Math.min(Integer.MAX_VALUE, nextPage),
                 rs.getString("source_language"), rs.getString("target_language")),
                 rs.getInt("first_page"), rs.getInt("last_page"), nextPage, rs.getBoolean("waiting_for_page"),
-                rs.getInt("translated_pages"), rs.getInt("failed_pages"));
+                rs.getInt("translated_pages"), rs.getInt("failed_pages"), rs.getBoolean("regenerate"));
     }
 
     public record View(UUID id, int firstPage, int lastPage, int translatedPages, int failedPages, boolean processing) { }
@@ -164,7 +172,7 @@ public class KnowledgePdfTranslationBatchService {
     public record Confirmation(int totalPages, int cachedPages) { }
 
     private record Batch(UUID id, Source source, int firstPage, int lastPage, long nextPage, boolean waiting,
-            int translatedPages, int failedPages) {
+            int translatedPages, int failedPages, boolean regenerate) {
         View view() {
             return new View(id, firstPage, lastPage, translatedPages, failedPages, nextPage <= lastPage);
         }

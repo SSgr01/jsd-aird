@@ -45,6 +45,28 @@ public class MineruPdfOcrLayer {
         this.fonts = List.copyOf(paths);
     }
 
+    // Searchable scans already have OCR. Keep the text but mask the scanned original in the translator.
+    public static boolean hasHiddenOcr(PDDocument single) throws IOException {
+        var resources = single.getPage(0).getResources();
+        if (resources == null) return false;
+        for (var name : resources.getXObjectNames()) {
+            if (!resources.isImageXObject(name)) continue;
+            class Visibility extends PDFTextStripper {
+                int hidden, visible;
+                @Override
+                protected void processTextPosition(org.apache.pdfbox.text.TextPosition position) {
+                    var mode = getGraphicsState().getTextState().getRenderingMode();
+                    if (mode.isFill() || mode.isStroke()) visible++;
+                    else hidden++;
+                }
+            }
+            var visibility = new Visibility();
+            visibility.getText(single);
+            return visibility.hidden > 0 && visibility.hidden > 4L * visibility.visible;
+        }
+        return false;
+    }
+
     public static boolean needsOcr(PDDocument single) throws IOException {
         String text = new PDFTextStripper().getText(single);
         long letters = text.codePoints().filter(Character::isLetter).limit(32).count();

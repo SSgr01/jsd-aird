@@ -100,10 +100,15 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
     }
 
     View request(Source source, int priority) {
+        return request(source, priority, false);
+    }
+
+    View request(Source source, int priority, boolean regenerate) {
         requireTranslatable(source);
         String prefix = prefix(source);
         var latest = jobs.findLatestJob(source.organization(), prefix);
-        if (latest.isPresent() && !retryableStatus(latest.get().status())) return view(latest.get());
+        if (latest.isPresent() && !retryableStatus(latest.get().status())
+                && !(regenerate && "SUCCEEDED".equals(latest.get().status()))) return view(latest.get());
         if (!engine.enabled()) throw new ApiException(ApiErrorCode.AI_PROVIDER_UNAVAILABLE, "PDF 翻译服务尚未配置");
         String key = prefix + latest.map(job -> job.id().toString()).orElse("initial");
         if (jobs.queueCapacity(source.organization()).availableSlots() < 1) {
@@ -216,6 +221,7 @@ public class KnowledgePdfTranslationService implements AsyncJobHandler {
                 imported.setResources(sourcePage.getResources());
                 imported.setAnnotations(java.util.List.of());
                 boolean needsOcr = MineruPdfOcrLayer.needsOcr(single);
+                if (!needsOcr && MineruPdfOcrLayer.hasHiddenOcr(single)) textSource = "EMBEDDED_OCR";
                 if (needsOcr) MineruPdfOcrLayer.normalize(single, attempt);
                 boolean reuseLayout = !attempt.normalized && engine.reuseLayout() && MineruPdfOcrLayer.supportedGeometry(single);
                 long cacheStarted = System.nanoTime();

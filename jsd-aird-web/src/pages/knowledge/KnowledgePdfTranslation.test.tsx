@@ -1,11 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
 import { expect, it, vi } from 'vitest';
 
 import { httpClient } from '@/services/http/client';
 import { KnowledgePdfTranslation } from './KnowledgePdfTranslation';
 
-vi.mock('@/services/http/client', () => ({ httpClient: { get: vi.fn() } }));
+vi.mock('@/services/http/client', () => ({ httpClient: { get: vi.fn(), post: vi.fn() } }));
 vi.mock('@/components/knowledge-document/OriginalDocumentViewer', () => ({
   PdfViewer: ({ source, followPage, onPageCount, pageNumberOffset = 0 }: {
     source: string | Blob; followPage: number; onPageCount?: (count: number) => void; pageNumberOffset?: number;
@@ -14,6 +14,21 @@ vi.mock('@/components/knowledge-document/OriginalDocumentViewer', () => ({
     return <div data-testid={typeof source === 'string' ? 'original' : 'translation'} data-page={followPage} data-displayed-page={followPage + pageNumberOffset} />;
   },
 }));
+
+it.each(['本页', '整篇'])('confirms regeneration of %s with the selected language', async scope => {
+  vi.mocked(httpClient.get).mockImplementation(async (url: string) => ({
+    data: { data: url.endsWith('/pages') ? [3] : url.endsWith('/batch') ? null : { status: 'TRANSLATED' } },
+  }));
+  vi.mocked(httpClient.post).mockResolvedValue({ data: { data: {} } });
+  const languages = { sourceLanguage: 'ja', targetLanguage: 'zh-CN' };
+  render(<KnowledgePdfTranslation documentId="doc" versionId="ver" initialLanguages={languages} initialPage={3} />);
+  fireEvent.click(await screen.findByText('重新翻译' + scope));
+  fireEvent.click(await screen.findByText('确认重新翻译'));
+  await waitFor(() => expect(httpClient.post).toHaveBeenLastCalledWith(
+    expect.stringContaining('/pdf-translation/batch'), null, { params: {
+      ...languages, confirmed: true, regenerate: true, ...(scope === '本页' ? { firstPage: 3, lastPage: 3 } : {}),
+    } }));
+});
 
 it.each([true, false])('switches completed pages with an unfinished or partially failed batch (%s)', async (processing) => {
   vi.mocked(httpClient.get).mockImplementation(async (url: string) => {

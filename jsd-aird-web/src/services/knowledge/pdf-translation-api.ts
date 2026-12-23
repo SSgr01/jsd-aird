@@ -24,7 +24,7 @@ export function pdfTranslationApi(documentId: string, versionId: string, languag
     batch: (signal: AbortSignal) => httpClient.get<ApiResponse<TranslationBatch | null>>(`${path}/batch`, { params: languages, signal }).then(r => r.data.data),
     page: (page: number, signal: AbortSignal) => httpClient.get<ApiResponse<TranslationPage>>(`${path}/${page}`, { params: languages, signal }).then(r => r.data.data),
     completedPages: (signal: AbortSignal) => httpClient.get<ApiResponse<number[]>>(`${path}/pages`, { params: languages, signal }).then(r => r.data.data),
-    submitBatch: (range?: PageRange, confirmed = false) => httpClient.post<ApiResponse<Submission>>(`${path}/batch`, null, { params: { ...languages, ...range, confirmed } }).then(r => r.data.data),
+    submitBatch: (range?: PageRange, confirmed = false, regenerate = false) => httpClient.post<ApiResponse<Submission>>(`${path}/batch`, null, { params: { ...languages, ...range, confirmed, regenerate } }).then(r => r.data.data),
     submitPage: (page: number) => httpClient.post<ApiResponse<TranslationPage>>(`${path}/${page}`, null, { params: languages }).then(r => r.data.data),
     content: (page: number | 'batch', signal: AbortSignal) => httpClient.get<Blob>(`${path}/${page}/content`, { params: languages, responseType: 'blob', signal, timeout: 0 }).then(r => r.data),
     comparison: (page: number | 'batch', batchId?: string) => {

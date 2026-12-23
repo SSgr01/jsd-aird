@@ -60,9 +60,10 @@ public class KnowledgePdfTranslationController {
     public ApiResponse<KnowledgePdfTranslationBatchService.Submission> requestBatch(@PathVariable UUID documentId,
             @PathVariable UUID versionId, @RequestParam(required = false) String sourceLanguage,
             @RequestParam(required = false) String targetLanguage, @RequestParam(required = false) Integer firstPage,
-            @RequestParam(required = false) Integer lastPage, @RequestParam(defaultValue = "false") boolean confirmed) {
+            @RequestParam(required = false) Integer lastPage, @RequestParam(defaultValue = "false") boolean confirmed,
+            @RequestParam(defaultValue = "false") boolean regenerate) {
         return success(batches.request(documentId, versionId, new Languages(sourceLanguage, targetLanguage), firstPage, lastPage,
-                confirmed));
+                confirmed, regenerate));
     }
 
     @GetMapping("/pages")

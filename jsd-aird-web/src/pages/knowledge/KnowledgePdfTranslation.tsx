@@ -12,15 +12,17 @@ import { KnowledgeTranslationSummary } from './KnowledgeTranslationStates';
 const ready = (batch?: TranslationBatch | null) => Boolean(batch && !batch.processing &&
   !batch.failedPages && batch.translatedPages === batch.lastPage - batch.firstPage + 1);
 
-export function KnowledgePdfTranslation({ documentId, versionId }: { documentId: string; versionId: string }) {
-  const [languages, setLanguages] = useState(defaultLanguages);
+export function KnowledgePdfTranslation({ documentId, versionId, initialLanguages = defaultLanguages, initialPage = 1 }: {
+  documentId: string; versionId: string; initialLanguages?: typeof defaultLanguages; initialPage?: number;
+}) {
+  const [languages, setLanguages] = useState(initialLanguages);
   const [draft, setDraft] = useState(defaultLanguages);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [scope, setScope] = useState('all');
   const [first, setFirst] = useState<number | null>(1);
   const [last, setLast] = useState<number | null>(1);
   const [view, setView] = useState<DocumentReadingView>('compare');
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(initialPage);
   const [pageCount, setPageCount] = useState<number>();
   const [batch, setBatch] = useState<TranslationBatch | null>();
   const [pageStatus, setPageStatus] = useState<{ key: string; status: string }>();
@@ -59,9 +61,9 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
   const complete = ready(batch);
   const inRange = Boolean(batch && page >= batch.firstPage && page <= batch.lastPage);
   const whole = complete && inRange;
-  const available = whole || status === 'TRANSLATED' || completedPages.includes(page);
+  const available = whole || status === 'TRANSLATED' || (!status && completedPages.includes(page));
   const contentPage = whole ? 'batch' : page;
-  const fileKey = available ? `${languages.sourceLanguage}:${languages.targetLanguage}:${whole ? batch?.id : page}` : '';
+  const fileKey = available ? `${languages.sourceLanguage}:${languages.targetLanguage}:${whole ? batch?.id : page}:${batch?.processing ? 'pending' : 'ready'}` : '';
   const file = files[fileKey];
   const firstTranslatedPage = whole ? batch!.firstPage : page;
   const readingTranslation = view !== 'source';
@@ -77,7 +79,16 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
     return () => controller.abort();
   }, [api, contentPage, file, fileKey, readingTranslation, refresh]);
 
-  async function submit(pair = defaultLanguages, range?: PageRange, single?: number, confirmed = false) {
+  function regenerate(range?: PageRange) {
+    Modal.confirm({
+      title: range ? `重新翻译第 ${range.firstPage} 页` : '重新翻译整篇',
+      content: '将重新生成所选范围内的译文，已翻译的页面也会重新处理。',
+      okText: '确认重新翻译', cancelText: '取消',
+      onOk: () => submit(languages, range, undefined, true, true),
+    });
+  }
+
+  async function submit(pair = languages, range?: PageRange, single?: number, confirmed = false, force = false) {
     setSubmitting(true);
     setError('');
     setOptionsOpen(false);
@@ -86,7 +97,7 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
       if (single) {
         await selectedApi.submitPage(single);
       } else {
-        const result = await selectedApi.submitBatch(range, confirmed);
+        const result = await selectedApi.submitBatch(range, confirmed, force);
         if (result.confirmation) {
           const { totalPages, cachedPages } = result.confirmation;
           Modal.confirm({
@@ -98,6 +109,7 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
           });
           return;
         }
+        if (force) { setFiles({}); setPageStatus(undefined); }
         setBatch(result.batch);
       }
       if (languages.sourceLanguage !== pair.sourceLanguage || languages.targetLanguage !== pair.targetLanguage) {
@@ -158,6 +170,10 @@ export function KnowledgePdfTranslation({ documentId, versionId }: { documentId:
         </TranslationOptions>}
       download={<Tooltip title={downloadLabel}><Button size="small" type="text" icon={<DownloadOutlined />} aria-label={downloadLabel} disabled={!file} onClick={download} /></Tooltip>} />;
   return <section className="knowledge-translation-view" aria-label="PDF 翻译">
+    {!batch?.processing && status === 'TRANSLATED' && <Space size={4}>
+      <Button size="small" type="link" disabled={submitting} onClick={() => regenerate({ firstPage: page, lastPage: page })}>重新翻译本页</Button>
+      <Button size="small" type="link" disabled={submitting} onClick={() => regenerate()}>重新翻译整篇</Button>
+    </Space>}
     <KnowledgeTranslationSummary versionId={versionId}
       activity={`${refresh}:${batch?.translatedPages ?? ''}:${batch?.failedPages ?? ''}:${batch?.processing ?? ''}:${completedPages.length}`}
       pdfProgress={{ ...languages, completed: completedPages.length }} />

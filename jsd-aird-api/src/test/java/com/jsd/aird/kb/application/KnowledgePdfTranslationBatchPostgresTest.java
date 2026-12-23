@@ -37,7 +37,8 @@ class KnowledgePdfTranslationBatchPostgresTest {
             db.table("file_object", "id uuid PRIMARY KEY");
             new ResourceDatabasePopulator(
                     new ClassPathResource("db/migration/V139__knowledge_pdf_translation_batches.sql"),
-                    new ClassPathResource("db/migration/V142__workbench_translation_uploads.sql")).execute(db.source);
+                    new ClassPathResource("db/migration/V142__workbench_translation_uploads.sql"),
+                    new ClassPathResource("db/migration/V156__pdf_translation_regenerate.sql")).execute(db.source);
             UUID organization = UUID.randomUUID();
             UUID user = UUID.randomUUID();
             UUID document = UUID.randomUUID();
@@ -86,6 +87,17 @@ class KnowledgePdfTranslationBatchPostgresTest {
                         .isEqualTo(new KnowledgePdfTranslationBatchService.View(range.id(), 3, 5, 3, 0, false));
                 verify(translations, times(3)).request(any(Source.class), anyInt());
                 verify(translations, times(3)).request(page4, 30);
+                when(translations.request(page3, 30, true)).thenReturn(new View("QUEUED", UUID.randomUUID()));
+                for (int round = 1; round <= 2; round++) {
+                    var rerun = service.request(document, version, languages, 3, 3, true, true).batch();
+                    assertThat(rerun.processing()).isTrue();
+                    assertThat(service.advanceNext()).isTrue();
+                    service.request(document, version, languages, 3, 3, true, true);
+                    makeDue(db);
+                    assertThat(service.advanceNext()).isTrue();
+                    assertThat(service.find(document, version, languages, rerun.id()).translatedPages()).isOne();
+                    verify(translations, times(round)).request(page3, 30, true);
+                }
 
                 var whole = service.request(document, version, languages, null, null, false).batch();
                 assertThat(whole.firstPage()).isEqualTo(1);

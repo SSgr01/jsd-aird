@@ -23,6 +23,7 @@ function download(url: string) {
   triggerNativeDownload(appEnv.apiBaseUrl + url);
 }
 
+import { KnowledgePdfTranslation } from './KnowledgePdfTranslation';
 export function TranslationResultPage({ embedded = false }: { embedded?: boolean }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -45,9 +46,10 @@ export function TranslationResultPage({ embedded = false }: { embedded?: boolean
   const query = translationQuery(item);
   const [view, setView] = useState<DocumentReadingView>('result');
   const [page, setPage] = useState(first);
-  const pdfApi = useMemo(() => (!embedded && pdf && documentId && versionId)
+  const knowledgePdf = !embedded && pdf && documentId && versionId && !uploadId;
+  const pdfApi = useMemo(() => (!knowledgePdf && !embedded && pdf && documentId && versionId)
     ? pdfTranslationApi(documentId, versionId, { sourceLanguage, targetLanguage }) : undefined,
-  [embedded, pdf, documentId, versionId, sourceLanguage, targetLanguage]);
+  [knowledgePdf, embedded, pdf, documentId, versionId, sourceLanguage, targetLanguage]);
   const completedPages = useTranslatedPdfPages(pdfApi);
   const singlePage = Boolean(pdfApi && (page < first || page > last));
   const selectedQuery = singlePage ? translationQuery({ ...item, batchId: null, firstPage: page, lastPage: page }) : query;
@@ -125,6 +127,12 @@ export function TranslationResultPage({ embedded = false }: { embedded?: boolean
     return () => controller.abort();
   }, [pdf, ready, resultUrl]);
 
+  if (knowledgePdf) {
+    return <div className="business-page knowledge-document-view">{header}
+      <KnowledgePdfTranslation key={query} documentId={documentId} versionId={versionId}
+        initialLanguages={languages} initialPage={first} />
+    </div>;
+  }
   if (!ready) {
     return <>{header}{translationSummary}{error ? <Alert type="error" message={error} />
       : job && !['READY', 'QUEUED', 'RUNNING', 'RETRY_WAIT'].includes(job.status) ? <Alert type="error" message="翻译失败" />

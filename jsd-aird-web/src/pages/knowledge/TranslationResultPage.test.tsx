@@ -8,7 +8,9 @@ import { TranslationResultPage } from './TranslationResultPage';
 
 vi.mock('@/services/http/client', () => ({
   httpClient: { get: async (url: string) => url.endsWith('/pages') ? { data: { data: [1, 3, 4] } }
-    : { data: new Blob(['translated'], { type: 'application/zip' }) } },
+    : url.endsWith('/batch') ? { data: { data: null } }
+    : /pdf-translation\/\d+$/.test(url) ? { data: { data: { status: 'TRANSLATED' } } }
+    : { data: new Blob([url], { type: 'application/zip' }) } },
 }));
 vi.mock('@/services/files/file-api', () => ({ triggerNativeDownload: vi.fn() }));
 vi.mock('@/components/knowledge-document/OriginalDocumentViewer', () => ({
@@ -17,7 +19,7 @@ vi.mock('@/components/knowledge-document/OriginalDocumentViewer', () => ({
     source: string; followPage: number; onPageCount?: (count: number, source: string) => void;
   }) => {
     useEffect(() => {
-      onPageCount?.(source.includes('/original?') ? 12 : 1, source);
+      onPageCount?.(typeof source === 'string' ? 12 : 1, source);
     }, [source, onPageCount]);
     return <span data-testid="pdf-viewer" data-source={source} data-page={followPage} />;
   },
@@ -55,11 +57,9 @@ it('reads another completed page from the same reader and returns to the filtere
   expect(screen.queryByTitle('第 2 页')).not.toBeInTheDocument();
   fireEvent.click(await screen.findByTitle('第 3 页'));
   expect(screen.getByText('PDF 第 3 页 / 共 12 页')).toBeVisible();
-  expect(screen.getAllByTestId('pdf-viewer').some(viewer => {
-    const url = new URL(viewer.dataset.source!, 'http://localhost');
-    return url.pathname.endsWith('/content') && url.searchParams.get('firstPage') === '3'
-      && url.searchParams.get('lastPage') === '3' && viewer.dataset.page === '1';
-  })).toBe(true);
+  expect(await screen.findByText('重新翻译本页')).toBeVisible();
+  expect(screen.getByText('重新翻译整篇')).toBeVisible();
+  expect(screen.getByText('翻译整篇')).toBeVisible();
 
   fireEvent.click(screen.getByRole('button', { name: '返回知识库' }));
   expect(await screen.findByText('知识库列表?search=test')).toBeVisible();

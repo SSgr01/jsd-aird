@@ -7,7 +7,7 @@ import { HistoricalOptimizationWorkbench } from './HistoricalOptimizationWorkben
 
 const api = vi.hoisted(() => ({
   historyDatasets: vi.fn(), historyDataset: vi.fn(), submit: vi.fn(), run: vi.fn(),
-  observations: vi.fn(), saveObservations: vi.fn(), nextRound: vi.fn(), loop: vi.fn(), draftReceipt: vi.fn(), createDraft: vi.fn(),
+  observations: vi.fn(), saveObservations: vi.fn(), nextRound: vi.fn(), loop: vi.fn(), draftReceipt: vi.fn(), createDraft: vi.fn(), reviewExperience: vi.fn(),
 }))
 
 vi.mock('@/services/ai-rnd/optimization-api', () => ({ optimizationApi: api }))
@@ -370,6 +370,28 @@ describe('HistoricalOptimizationWorkbench', () => {
     fireEvent.click(start)
     await waitFor(() => expect(api.submit).toHaveBeenCalledOnce())
     expect(api.submit.mock.calls[0]?.[0]).toMatchObject({ formulaTotal: 180 })
+  })
+
+  it('submits only the selected experience suggestions', async () => {
+    const hypothesis = { kind: 'HYPOTHESIS', text: '对照确认温度影响' }
+    api.reviewExperience.mockResolvedValue({ status: 'GENERATED', suggestions: [
+      { kind: 'GROUPS', text: '本轮安排两组实验', groups: 2 }, hypothesis,
+    ] })
+    api.loop.mockResolvedValue({ runs: [{ runId: 'run-1', comparableCount: 1, experiments: [], observations: [] }] })
+    api.nextRound.mockResolvedValue({ runId: 'run-2', executionStatus: 'QUEUED', pollAfterMs: 1000 })
+    api.run.mockImplementation((id: string) => Promise.resolve({ ...completedRun, id }))
+    window.history.replaceState({}, '', '/assistant/experiment-optimization?runId=run-1')
+    render(<App><MemoryRouter><HistoricalOptimizationWorkbench /></MemoryRouter></App>)
+    const experienceButton = await screen.findByText('补充本轮依据')
+    await waitFor(() => expect(experienceButton.closest('button')).toBeEnabled())
+    fireEvent.click(experienceButton)
+    fireEvent.change(screen.getByLabelText('本轮判断或观察'), { target: { value: '温度可能有影响' } })
+    fireEvent.click(screen.getByText('AI 整理建议'))
+    fireEvent.click(await screen.findByRole('checkbox', { name: /对照确认温度影响/ }))
+    fireEvent.click(screen.getByText('确认并生成下一轮'))
+    await waitFor(() => expect(api.nextRound).toHaveBeenCalledWith('run-1', expect.any(String), {
+      context: { note: '温度可能有影响', references: [] }, adopted: [hypothesis],
+    }))
   })
 
   it('saves measured results, starts the next round, and restores it after a refresh', async () => {

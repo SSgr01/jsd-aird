@@ -1,17 +1,19 @@
 .optimization-workspace,
 .optimization-tasks {
+  width: 100%;
   min-width: 0;
+  max-width: 1440px;
+  margin-inline: auto;
+  box-sizing: border-box;
 }
 
 .optimization-tasks {
   display: grid;
   gap: 16px;
-  max-width: 1240px;
-  margin-inline: auto;
 }
 
 .optimization-return {
-  max-width: 1240px;
+  max-width: 1440px;
   margin: 0 auto 12px;
   line-height: 24px;
 }
@@ -33,7 +35,7 @@
   overflow-wrap: anywhere;
 }
 
-.optimization-heading h1 { font-size: 24px; }
+.optimization-heading { justify-content: flex-end; }
 .optimization-section-title h2 { font-size: 16px; }
 .optimization-sheet h3 { font-size: 14px; margin: 16px 0 10px; }
 
@@ -282,7 +284,6 @@
 @media (max-width: 640px) {
   .optimization-method-options, .optimization-method-details { grid-template-columns: minmax(0, 1fr); }
   .optimization-method-options .ant-radio-wrapper { min-height: 62px; padding: 10px 12px; }
-  .optimization-heading h1 { font-size: 20px; }
   .optimization-sheet { padding: 12px; }
   .optimization-filters { width: 100%; }
   .optimization-filters .ant-input-affix-wrapper { width: 100%; }

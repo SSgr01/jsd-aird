@@ -73,7 +73,10 @@
 }
 .inventory-query-page .inventory-query-toolbar {
   margin: 0;
+  justify-content: space-between;
 }
+.app-shell .app-content > .inventory-query-page > .inventory-heading { display: none; }
+.inventory-query-toolbar-actions { margin-left: auto; }
 .inventory-query-page .inventory-summary {
   margin: 0;
 }
@@ -129,6 +132,41 @@
   overscroll-behavior-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--app-scrollbar) transparent;
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-fit-table .ant-table-content {
+  overflow-x: hidden !important;
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-fit-table .ant-table table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-fit-table .ant-table col:not(.ant-table-selection-col):not(:last-child) {
+  width: auto !important;
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-fit-table .ant-table col:last-child {
+  width: 128px !important;
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-lot-table .ant-table col:last-child {
+  width: auto !important;
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-fit-table .ant-table :is(th, td) {
+  min-width: 0;
+  padding-inline: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-fit-table .ant-table :is(th, td):last-child {
+  overflow: visible;
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-fit-table .ant-table :is(th, td):is(.inventory-note-column, .inventory-doc-column, .inventory-product-column, .inventory-scope-column, .inventory-quantity-column) {
+  width: auto;
+  min-width: 0;
+  max-width: none;
+}
+.app-shell .inventory-page.pm-unified-list-page .inventory-fit-table .ant-table :is(th, td).inventory-status-column {
+  padding-left: 8px;
 }
 .inventory-query-page .inventory-table-card .ant-table-thead > tr > th {
   background: #f3f0fa;
@@ -452,12 +490,12 @@ body .inventory-filter-popover-actions { display: flex; justify-content: flex-en
 }
 .shipment-sheet-scroll {
   max-width: 100%;
-  overflow-x: auto;
+  overflow-x: hidden;
 }
 .shipment-sheet-mobile-title { display: none; }
 .shipment-sheet {
   width: 100%;
-  min-width: 920px;
+  min-width: 0;
   table-layout: fixed;
   border-collapse: collapse;
   background: #fff;
@@ -467,11 +505,13 @@ body .inventory-filter-popover-actions { display: flex; justify-content: flex-en
 .shipment-sheet th,
 .shipment-sheet td {
   height: 33px;
-  padding: 5px 8px;
+  padding: 5px 4px;
   border: 1px solid #aeb7b0;
   text-align: center;
   font-weight: 400;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .shipment-sheet thead .shipment-sheet-title th {
   height: 42px;
@@ -486,7 +526,7 @@ body .inventory-filter-popover-actions { display: flex; justify-content: flex-en
 .shipment-sheet .shipment-sheet-product { width: 15%; }
 .shipment-sheet .shipment-sheet-batch { width: 11%; }
 /* 表头带单位（规格 KG/桶、数量 桶、总数量 KG），列宽相应加宽。 */
-.shipment-sheet .shipment-sheet-number { width: 11%; }
+.shipment-sheet .shipment-sheet-number { width: 10%; }
 .shipment-sheet .shipment-sheet-courier { width: 11%; }
 .shipment-sheet .shipment-sheet-note { width: 12%; }
 .shipment-sheet .shipment-sheet-operation { width: 5%; }

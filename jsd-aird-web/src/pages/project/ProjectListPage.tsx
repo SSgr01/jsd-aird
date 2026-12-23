@@ -90,6 +90,7 @@ interface ProjectFormValues {
 }
 
 const DEFAULT_PAGE_SIZE = 10;
+const PROJECT_TABLE_MIN_WIDTH = 980;
 
 function draftToFormValues(draft: ProjectImportDraft): Partial<ProjectFormValues> {
   return {
@@ -121,6 +122,20 @@ export function ProjectListPage() {
   const [page, setPage] = url.field<number>('page', 1, false);
   const [pageSize, setPageSize] = url.field<number>('size', DEFAULT_PAGE_SIZE, false);
   const [view, setView] = useState<ViewMode>('list');
+  const listRef = useRef<HTMLElement>(null);
+  const [compactView, setCompactView] = useState(false);
+  const effectiveView = compactView ? 'card' : view;
+  useEffect(() => {
+    const element = listRef.current;
+    if (!element) return;
+    const updateView = () => {
+      if (element.clientWidth > 0) setCompactView(element.clientWidth < PROJECT_TABLE_MIN_WIDTH);
+    };
+    const observer = new ResizeObserver(updateView);
+    observer.observe(element);
+    updateView();
+    return () => observer.disconnect();
+  }, []);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const selectedVersions = useRef(new Map<string, number>());
   const pendingRowDelete = useRef<Pick<Project, 'id' | 'version'> | null>(null);
@@ -439,7 +454,7 @@ export function ProjectListPage() {
   };
 
   return (
-    <div className="pm-page pm-unified-list-page pm-project-list-page" data-view={view}>
+    <div className="pm-page pm-unified-list-page pm-project-list-page" data-view={effectiveView}>
       {holder}
       <div className="page-heading">
         <div>
@@ -448,11 +463,6 @@ export function ProjectListPage() {
         </div>
         <div className="pm-page-actions">
           {selected.size > 0 && <span className="pm-selected" role="status">已选 {selected.size} 项</span>}
-          {selected.size > 0 && (
-            <Button type="link" size="small" onClick={clearSelection}>
-              清除已选
-            </Button>
-          )}
           <input
             ref={importInput}
             hidden
@@ -482,18 +492,18 @@ export function ProjectListPage() {
           <Space.Compact>
             <Tooltip title="卡片视图">
               <Button
-                className={view === 'card' ? 'pm-view-btn active' : 'pm-view-btn'}
+                className={effectiveView === 'card' ? 'pm-view-btn active' : 'pm-view-btn'}
                 aria-label="卡片视图"
-                aria-pressed={view === 'card'}
+                aria-pressed={effectiveView === 'card'}
                 icon={<AppstoreOutlined />}
                 onClick={() => setView('card')}
               />
             </Tooltip>
             <Tooltip title="列表视图">
               <Button
-                className={view === 'list' ? 'pm-view-btn active' : 'pm-view-btn'}
+                className={effectiveView === 'list' ? 'pm-view-btn active' : 'pm-view-btn'}
                 aria-label="列表视图"
-                aria-pressed={view === 'list'}
+                aria-pressed={effectiveView === 'list'}
                 icon={<UnorderedListOutlined />}
                 onClick={() => setView('list')}
               />
@@ -502,7 +512,7 @@ export function ProjectListPage() {
         </div>
       </div>
 
-      <section className="pm-list-surface" aria-label="项目筛选与记录">
+      <section ref={listRef} className="pm-list-surface" aria-label="项目筛选与记录">
       <ListFilterBar className="project-list-filters" activeCount={activeFilterCount}
         summary={filterSummary} canReset={hasFilters} onReset={reset}
         search={<Input
@@ -576,9 +586,9 @@ export function ProjectListPage() {
       <div className="pm-content" aria-busy={listQuery.isFetching}>
         <div className="pm-project-list-caption">
           <div><h2>{hasFilters ? '筛选结果' : '全部项目'}</h2><span>共 {total} 个项目{selected.size > 0 ? ` · 已选 ${selected.size} 项` : ''}</span></div>
-          <span>{view === 'list' ? '列表视图' : '卡片视图'}</span>
+          <span>{effectiveView === 'list' ? '列表视图' : '卡片视图'}</span>
         </div>
-        {view === 'card' ? (
+        {effectiveView === 'card' ? (
           <>
             {rows.length > 0 && (
               <div className="pm-card-grid-head">
@@ -598,13 +608,17 @@ export function ProjectListPage() {
                   className={selected.has(row.id) ? 'pm-card pm-card-checked' : 'pm-card'}
                 >
                   <div className="pm-card-head">
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <h4 className="pm-card-title" title={row.name}>
-                        <Link to={`/projects/${row.id}`} state={{ returnTo: `/projects/list?${searchParams.toString()}` }}>{row.name}</Link>
-                      </h4>
-                      <div className="pm-card-code">
-                        {row.projectCode}
+                    <div className="pm-card-identity">
+                      <div className="pm-card-titleline">
+                        <h4 className="pm-card-title" title={row.name}>
+                          <Link to={`/projects/${row.id}`} state={{ returnTo: `/projects/list?${searchParams.toString()}` }}>{row.name}</Link>
+                        </h4>
+                        <div className="pm-card-tags">
+                          <span className={priorityClass(row.priority)}>{formatProjectPriority(row.priority)}</span>
+                          <StatusTag status={row.status} label={formatProjectStatus(row.status)} />
+                        </div>
                       </div>
+                      <div className="pm-card-code">{row.projectCode}</div>
                     </div>
                     <Checkbox
                       aria-label={`选择项目 ${row.name}`}
@@ -612,23 +626,13 @@ export function ProjectListPage() {
                       onChange={() => toggleSelect(row)}
                     />
                   </div>
-                  <div className="pm-card-info-grid">
-                    <div className="pm-card-info-item">
-                      <span className="pm-card-info-label">负责人</span>
-                      <strong className="pm-card-info-value" title={row.owner}>{row.owner ?? '—'}</strong>
-                    </div>
-                    <div className="pm-card-info-item">
-                      <span className="pm-card-info-label">开始日期</span>
-                      <strong className="pm-card-info-value">{row.startDate ?? '未设置'}</strong>
-                    </div>
-                    <div className="pm-card-info-item">
-                      <span className="pm-card-info-label">团队</span>
-                      <strong className="pm-card-info-value">{(row.teamMembers ?? []).length} 人</strong>
-                    </div>
+                  <div className="pm-card-owner">
+                    <span className="pm-card-info-label">负责人</span>
+                    <strong className="pm-card-info-value" title={row.owner}>{row.owner ?? '—'}</strong>
                   </div>
-                  <div className="pm-card-tags">
-                    <span className={priorityClass(row.priority)}>{formatProjectPriority(row.priority)}</span>
-                    <StatusTag status={row.status} label={formatProjectStatus(row.status)} />
+                  <div className="pm-card-info-grid">
+                    <span>开始日期 {row.startDate ?? '未设置'}</span>
+                    <span>团队 {(row.teamMembers ?? []).length} 人</span>
                   </div>
                   <div className="pm-card-actions">
                     <Link to={`/projects/${row.id}`} state={{ returnTo: `/projects/list?${searchParams.toString()}` }}>查看</Link>
@@ -646,9 +650,9 @@ export function ProjectListPage() {
           <div className="pm-table-scroll" tabIndex={0} role="region" aria-label="项目列表">
             <table className="pm-table" aria-label="项目列表">
               <colgroup>
-                <col style={{ width: 44 }} /><col className="pm-project-code-col" /><col style={{ width: '31%' }} />
-                <col style={{ width: '14%' }} /><col style={{ width: '12%' }} /><col style={{ width: '7%' }} />
-                <col style={{ width: '10%' }} /><col style={{ width: '10%' }} /><col style={{ width: '10%' }} />
+                <col style={{ width: '5%' }} /><col className="pm-project-code-col" /><col style={{ width: '29%' }} />
+                <col style={{ width: '12%' }} /><col style={{ width: '13%' }} /><col style={{ width: '9%' }} />
+                <col style={{ width: '12%' }} /><col style={{ width: '9%' }} /><col style={{ width: '11%' }} />
               </colgroup>
               <thead>
                 <tr>

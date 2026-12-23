@@ -122,6 +122,7 @@ class HistoricalOptimizationFrozenDataTest {
         var columns=snapshot.putArray("columns");
         columns.addObject().put("code","temperature").put("name","温度").put("kind","NUMERIC");
         columns.addObject().put("code","gloss").put("name","光泽").put("kind","NUMERIC");
+        request.set("columns", columns.deepCopy());
         var selected=request.putObject("selectedRowIdsByDataset").putArray(dataset.toString());
         var rows=request.putArray("rows");var samples=snapshot.putArray("rows");
         for(int i=0;i<4;i++){
@@ -148,7 +149,16 @@ class HistoricalOptimizationFrozenDataTest {
         service.loopServices(observations,null);
         ActorContext.set(new Actor(org,user,"researcher"));
         try {
-            service.continueHistorical(run,"next-round");
+            measured.put("comparisonStatus", "COMPARABLE");
+            when(observations.observations(org,run)).thenReturn(List.of(measured));
+            var experience = new RoundExperience.Context("本轮限定温度", List.of(RoundExperience.Reference.of(measured)));
+            var outsideBudget = new RoundExperience.Suggestion("GROUPS", "做两组", null, null, null, null, 2);
+            assertThatThrownBy(() -> service.continueHistorical(run, "too-many", new RoundExperience.Confirmation(experience, List.of(outsideBudget))))
+                    .isInstanceOf(ApiException.class);
+            var bound = new RoundExperience.Suggestion("BOUND", "温度 25 至 30", "temperature", "", 25d, 30d, null);
+            service.continueHistorical(run,"next-round",new RoundExperience.Confirmation(experience, List.of(bound)));
+            assertThat(captured.get().path("features").get(0).path("minimum").asDouble()).isEqualTo(25);
+            assertThat(captured.get().path("roundExperience").path("references").get(0).path("sampleKey").asText()).isEqualTo("new-sample");
             assertThat(captured.get().path("taskTitle").asText()).isEqualTo("涂层配方筛选");
             assertThat(captured.get().path("candidateCount").asInt()).isEqualTo(1);
             assertThat(captured.get().path("observationManifest")).hasSize(1);

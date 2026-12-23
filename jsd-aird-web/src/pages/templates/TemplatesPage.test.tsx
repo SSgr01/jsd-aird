@@ -15,6 +15,9 @@ vi.mock('@/services/templates/template-api', () => ({
     filterOptions: vi.fn(),
     exportFiles: vi.fn(),
     batchActions: vi.fn(),
+    createCategory: vi.fn(),
+    renameCategory: vi.fn(),
+    deleteCategory: vi.fn(),
   },
 }));
 
@@ -31,6 +34,12 @@ const filterOptionsMock = vi.mocked(templateApi.filterOptions);
 const exportFilesMock = vi.mocked(templateApi.exportFiles);
 // eslint-disable-next-line @typescript-eslint/unbound-method
 const batchActionsMock = vi.mocked(templateApi.batchActions);
+// eslint-disable-next-line @typescript-eslint/unbound-method
+const createCategoryMock = vi.mocked(templateApi.createCategory);
+// eslint-disable-next-line @typescript-eslint/unbound-method
+const renameCategoryMock = vi.mocked(templateApi.renameCategory);
+// eslint-disable-next-line @typescript-eslint/unbound-method
+const deleteCategoryMock = vi.mocked(templateApi.deleteCategory);
 const testRouterFuture = { v7_startTransition: true, v7_relativeSplatPath: true } as const;
 
 const publishedWithDraft: TemplateListItem = {
@@ -105,15 +114,7 @@ describe('TemplatesPage catalog presentation', () => {
     render(<AppProviders><MemoryRouter future={testRouterFuture}><TemplatesPage /></MemoryRouter></AppProviders>);
 
     expect(await screen.findByText('已发布模板')).toBeInTheDocument();
-    const allCard = screen.getByText('全部模板').closest('.catalog-category-card');
-    const uncategorizedCard = screen.getByText('未分类').closest('.catalog-category-card');
-    const emptyCard = screen.getByText('空分类').closest('.catalog-category-card');
-    expect(allCard).not.toBeNull();
-    expect(uncategorizedCard).not.toBeNull();
-    expect(emptyCard).not.toBeNull();
-    expect(within(allCard as HTMLElement).getByText('94')).toBeInTheDocument();
-    expect(within(uncategorizedCard as HTMLElement).getByText('89')).toBeInTheDocument();
-    expect(within(emptyCard as HTMLElement).getByText('0')).toBeInTheDocument();
+    expect(document.querySelector('.catalog-category-card')).not.toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: '状态' })).toBeInTheDocument();
     expect(screen.queryByText('TPL-PUBLISHED')).not.toBeInTheDocument();
     expect(screen.queryByText('TPL-RETIRED')).not.toBeInTheDocument();
@@ -125,10 +126,7 @@ describe('TemplatesPage catalog presentation', () => {
     expect(screen.getByText('草稿 V4')).toBeInTheDocument();
     expect(screen.queryByText(/有草稿 V/)).not.toBeInTheDocument();
 
-    const renameCategoryButton = screen.getByRole('button', { name: '重命名生命周期' });
-    const categorySelector = renameCategoryButton.closest('.catalog-category-card')?.querySelector('.catalog-category-select');
-    expect(categorySelector).not.toBeNull();
-    expect(categorySelector?.contains(renameCategoryButton)).toBe(false);
+    expect(screen.queryByRole('button', { name: '新建分类' })).not.toBeInTheDocument();
 
     const createButton = screen.getByRole('button', { name: /新建模板/ });
     expect(screen.queryByRole('button', { name: /导出当前筛选结果/ })).not.toBeInTheDocument();
@@ -150,13 +148,55 @@ describe('TemplatesPage catalog presentation', () => {
       keyword: '生命周期', page: 1, sortBy: 'UPDATED_AT', sortDirection: 'DESC',
     })));
 
-    fireEvent.click(screen.getByRole('button', { name: /未分类/ }));
+    fireEvent.click(screen.getByRole('button', { name: '筛选' }));
+    fireEvent.mouseDown(screen.getByText('全部分类'));
+    fireEvent.click(await screen.findByText('未分类', { selector: '.ant-select-item-option-content span' }));
     await waitFor(() => expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ uncategorized: true })));
     expect(screen.queryByText('模板列表')).not.toBeInTheDocument();
     expect(screen.queryByText('共 89 个模板')).not.toBeInTheDocument();
-    const lastFacetParams = listFacetsMock.mock.calls.at(-1)?.[0];
-    expect(lastFacetParams).not.toHaveProperty('categoryId');
-    expect(lastFacetParams).not.toHaveProperty('uncategorized');
+    expect(listFacetsMock).not.toHaveBeenCalled();
+  });
+
+  it('creates a category by entering its name in the dropdown', async () => {
+    useAuthStore.setState((state) => ({ user: state.user && {
+      ...state.user, permissions: [...state.user.permissions, 'template.category.create'],
+    } }));
+    render(<AppProviders><MemoryRouter future={testRouterFuture}><TemplatesPage /></MemoryRouter></AppProviders>);
+    fireEvent.click(screen.getByRole('button', { name: '筛选' }));
+    fireEvent.click(await screen.findByRole('button', { name: '新建分类' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: '分类名称' }), { target: { value: '新分类' } });
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
+    await waitFor(() => expect(createCategoryMock).toHaveBeenCalledWith({ name: '新分类', description: null }));
+    expect(screen.queryByText('分类简介')).not.toBeInTheDocument();
+  });
+
+  it('edits a category name in the dropdown', async () => {
+    render(<AppProviders><MemoryRouter future={testRouterFuture}><TemplatesPage /></MemoryRouter></AppProviders>);
+    fireEvent.click(screen.getByRole('button', { name: '筛选' }));
+    fireEvent.mouseDown(screen.getByText('全部分类'));
+    fireEvent.click(await screen.findByRole('button', { name: '重命名生命周期' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: '分类名称' }), { target: { value: '新版生命周期' } });
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
+    await waitFor(() => expect(renameCategoryMock).toHaveBeenCalledWith('category-lifecycle', {
+      name: '新版生命周期', description: '生命周期模板', revision: 'a'.repeat(64),
+    }));
+  });
+
+  it('confirms category deletion inline and passes the migration target', async () => {
+    useAuthStore.setState((state) => ({ user: state.user && {
+      ...state.user, permissions: [...state.user.permissions, 'template.category.delete'],
+    } }));
+    render(<AppProviders><MemoryRouter future={testRouterFuture}><TemplatesPage /></MemoryRouter></AppProviders>);
+    fireEvent.click(screen.getByRole('button', { name: '筛选' }));
+    fireEvent.mouseDown(screen.getByText('全部分类'));
+    fireEvent.click(await screen.findByRole('button', { name: '删除生命周期' }));
+    expect(await screen.findByText(/删除“生命周期”后/)).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: '模板分类' })).getAllByRole('combobox')[0]).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('删除分类“生命周期”', { selector: '.ant-modal-title' })).not.toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '迁移目标' }));
+    fireEvent.click(await screen.findByText('空分类', { selector: '.ant-select-item-option-content' }));
+    fireEvent.click(screen.getByRole('button', { name: /删除并迁移/ }));
+    await waitFor(() => expect(deleteCategoryMock).toHaveBeenCalledWith('category-lifecycle', 'a'.repeat(64), 'category-empty'));
   });
 
   it('ignores an older list response after a category switch', async () => {
@@ -167,7 +207,9 @@ describe('TemplatesPage catalog presentation', () => {
       .mockResolvedValueOnce(page([{ ...publishedWithDraft, templateId: 'new-result', name: '未分类新结果' }], 89));
 
     render(<AppProviders><MemoryRouter future={testRouterFuture}><TemplatesPage /></MemoryRouter></AppProviders>);
-    fireEvent.click(await screen.findByRole('button', { name: /未分类/ }));
+    fireEvent.click(screen.getByRole('button', { name: '筛选' }));
+    fireEvent.mouseDown(screen.getByText('全部分类'));
+    fireEvent.click(await screen.findByText('未分类', { selector: '.ant-select-item-option-content span' }));
     expect(await screen.findByText('未分类新结果')).toBeInTheDocument();
 
     resolveInitial?.(page([{ ...publishedWithDraft, templateId: 'old-result', name: '过期旧结果' }], 94));

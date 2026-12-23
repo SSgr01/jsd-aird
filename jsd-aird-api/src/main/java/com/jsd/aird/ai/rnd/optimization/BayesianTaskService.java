@@ -1,6 +1,8 @@
 package com.jsd.aird.ai.rnd.optimization;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jsd.aird.shared.error.ApiErrorCode;
 import com.jsd.aird.shared.error.ApiException;
 import com.jsd.aird.shared.security.ActorContext;
@@ -40,6 +42,27 @@ public class BayesianTaskService {
         this.loops = loops;
         this.observations = observations;
         this.jdbc = jdbc;
+    }
+
+    ObjectNode roundTrace(UUID runId, int offset) {
+        var requested = historical(runId, "READ");
+        var actor = ActorContext.required();
+        var taskId = runs.bayesianTaskId(actor.organizationId(), actor.userId(), runId);
+        var rounds = roundRefs(taskId).reversed();
+        var latest = rounds.getFirst().id();
+        var result = JsonNodeFactory.instance.objectNode().put("taskId", taskId.toString()).put("currentRunId", latest.toString())
+                .put("requestedRunId", runId.toString()).put("method", "BAYESIAN")
+                .put("title", requested.request().path("taskTitle").asText(requested.request().path("datasetName").asText()))
+                .put("path", "/assistant/experiment-optimization?runId=" + latest);
+        var items = result.putArray("rounds");
+        int start = Math.min(offset, rounds.size());
+        int end = Math.min(start + 8, rounds.size());
+        for (var round : rounds.subList(start, end)) {
+            var run = round.id().equals(runId) ? requested : historical(round.id(), "READ");
+            items.add(loops.roundTrace(run, round.number()));
+        }
+        if (end < rounds.size()) result.put("nextOffset", end);
+        return result;
     }
 
     public Overview overview(UUID runId) {

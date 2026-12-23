@@ -58,6 +58,7 @@ public class ResearchTestService {
         return detail;
     }
     public Detail save(UUID id,ResearchTestRepository.Draft d){detail(id);var a=ActorContext.required();if(blank(d.businessNo())||blank(d.name()))invalid("编号和名称不能为空");validateDates(d.effectiveFrom(),d.effectiveTo());var result=repository.save(a.organizationId(),id,d,a.userId(),a.username());audit(a,"RESEARCH_TEST_SAVED","RESEARCH_TEST",id,result.summary().name());return result;}
+    public Detail saveReview(UUID id,ResearchTestRepository.Draft d){var item=detail(id);var a=ActorContext.required();if(authorization!=null){var code=item.summary().recordType()==Type.REPORT?"research-test.report.view.approve":"research-test.standard.approve";authorization.require(new PermissionCheck(a.organizationId(),a.userId(),code,"RESEARCH_TEST",id,"WRITE"));}if(blank(d.businessNo())||blank(d.name()))invalid("编号和名称不能为空");validateDates(d.effectiveFrom(),d.effectiveTo());var result=repository.saveReviewDraft(a.organizationId(),id,d,a.userId(),a.username());audit(a,"RESEARCH_TEST_REVIEW_SAVED","RESEARCH_TEST",id,result.summary().name());return result;}
     public Detail rename(UUID id, RenameCommand c){
         var a=ActorContext.required();
         detail(id);

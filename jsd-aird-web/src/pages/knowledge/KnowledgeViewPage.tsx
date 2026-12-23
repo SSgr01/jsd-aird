@@ -5,13 +5,13 @@ import { useListPageBounds } from '@/services/query/use-list-page-bounds';
 import { selectionSnapshot } from '@/services/query/selection-snapshot';
 import { useBusinessQuery } from '@/services/query/use-business-query';
 import { useListKeyword, useListUrl } from '@/services/query/use-list-url';
-import { DeleteOutlined, DownloadOutlined, EditOutlined, MoreOutlined, FilePdfOutlined, FileWordOutlined, FileExcelOutlined, FolderOpenOutlined, LinkOutlined, RedoOutlined, SearchOutlined, SafetyCertificateOutlined, StopOutlined, TagsOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
+import { DeleteOutlined, DownloadOutlined, EditOutlined, MoreOutlined, FilePdfOutlined, FileWordOutlined, FileExcelOutlined, LinkOutlined, PlusOutlined, RedoOutlined, SearchOutlined, SafetyCertificateOutlined, StopOutlined, TagsOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
 import { App, Button, Dropdown, Input, Modal, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { CategoryCardGrid, CategoryDeleteModal, CategoryEditorModal, CatalogListPanel, type CatalogCategoryCard, type CategoryEditorValue } from '@/components/catalog-workspace';
+import { CatalogListPanel } from '@/components/catalog-workspace';
 import { Can } from '@/components/auth/Can';
 import { usePermission } from '@/components/auth/usePermission';
 import { ProjectRelationPicker } from '@/components/project-relations/ProjectRelationPicker';
@@ -89,6 +89,9 @@ export function KnowledgeViewPage() {
   const [translated, setTranslated] = url.field<'true' | 'false' | undefined>('translated', undefined);
   const [categoryId, setCategoryId] = url.field<string>('categoryId', 'ALL');
   const [editor, setEditor] = useState<{ mode: 'NEW' | 'EDIT'; item?: KnowledgeCategory }>();
+  const [categoryName, setCategoryName] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [categoryOptionsOpen, setCategoryOptionsOpen] = useState(false);
   const [deleteItem, setDeleteItem] = useState<KnowledgeCategory>();
   const [replacementId, setReplacementId] = useState<string>();
   const [moving, setMoving] = useState<KnowledgeDocument>();
@@ -175,18 +178,21 @@ export function KnowledgeViewPage() {
   };
 
 
-  const cards = useMemo<CatalogCategoryCard[]>(() => [
-    { id: 'ALL', name: scope === 'INTERNAL' ? '全部内部资料' : '全部外部资料', count: page.total, description: '当前资料范围的全部文档', icon: <FolderOpenOutlined />, tone: 'blue' },
-    ...categories.map((item) => ({ id: item.id, name: item.name, count: item.documentCount, description: item.description, icon: <FolderOpenOutlined />, tone: 'blue' as const, editable: item.name !== '未分类', allowedActions: item.allowedActions })),
-  ], [categories, page.total, scope]);
+  const openCategoryEditor = (item?: KnowledgeCategory) => {
+    setCategoryOptionsOpen(false);
+    setDeleteItem(undefined);
+    setCategoryName(item?.name || '');
+    setEditor({ mode: item ? 'EDIT' : 'NEW', item });
+  };
 
-  const saveCategory = async (value: CategoryEditorValue) => {
+  const saveCategory = async () => {
     if (editor?.mode === 'NEW' ? !canCreateCategory : !canUpdateCategory) return;
+    const name = categoryName.trim();
+    if (!name || saving) return;
     setSaving(true);
     try {
-      const description = value.description?.trim() || undefined;
-      if (editor?.mode === 'NEW') await knowledgeApi.createCategory({ name: value.name.trim(), scope, description });
-      else if (editor?.item) await knowledgeApi.renameCategory(editor.item.id, { revision: editor.item.revision, name: value.name.trim(), description });
+      if (editor?.mode === 'NEW') await knowledgeApi.createCategory({ name, scope });
+      else if (editor?.item) await knowledgeApi.renameCategory(editor.item.id, { revision: editor.item.revision, name, description: editor.item.description });
       setEditor(undefined); await load(); void message.success('分类已保存');
     }
     catch (error) { void message.error(error instanceof Error ? error.message : '分类保存失败'); }
@@ -304,7 +310,6 @@ export function KnowledgeViewPage() {
       <div className="pm-page-actions">
         {selected.length > 0 && <div className="knowledge-bulk-actions">
           <span className="pm-selected">已选 {selected.length} 项</span>
-          <Button type="link" size="small" onClick={() => setSelected([])}>清除已选</Button>
           <Button autoInsertSpace={false} onClick={openTranslation}>翻译</Button>
           <Can permission="knowledge.view.update"><Dropdown menu={{ items: categories.map((category) => ({ key: category.id, label: category.name, onClick: () => void batchMove(category.id) })) }}><Button>批量移动</Button></Dropdown><Button icon={<TagsOutlined />} onClick={() => setBatchTagsOpen(true)}>批量标签</Button></Can>
           <Can permission="ai.external"><Dropdown menu={{ items: [{ key: 'approve', label: '授权当前发布版', onClick: () => batchAi('APPROVE') }, { key: 'revoke', label: '撤销当前发布版授权', danger: true, onClick: () => batchAi('REVOKE') }] }}><Button icon={<SafetyCertificateOutlined />}>批量 AI 授权</Button></Dropdown></Can>
@@ -315,10 +320,10 @@ export function KnowledgeViewPage() {
       </div>
     </div>
     {canViewCatalog ? <>
-    <div className="catalog-tabs" role="tablist" aria-label="资料范围">{scopes.map((item) => <Button key={item.value} type={scope === item.value ? 'primary' : 'default'} role="tab" aria-selected={scope === item.value} onClick={() => { setScope(item.value); setCategoryId('ALL'); }}>{item.label}</Button>)}</div>
-    <CategoryCardGrid variant="compact" categories={cards} activeId={categoryId} onSelect={(id) => { setCategoryId(id); setPage((value) => ({ ...value, current: 1 })); }} onCreate={canCreateCategory ? () => setEditor({ mode: 'NEW' }) : undefined} onRename={canUpdateCategory ? (item) => setEditor({ mode: 'EDIT', item: categories.find((candidate) => candidate.id === item.id) }) : undefined} onDelete={canDeleteCategory ? (item) => { const category = categories.find((candidate) => candidate.id === item.id); if (category?.allowedActions?.includes('DELETE')) setDeleteItem(category); } : undefined} />
-    <CatalogListPanel title="资料文件" count={page.total} showSummary={false} filters={<DesktopListFilters responsive labels={["所属项目","解析状态","生命周期","审核状态","翻译状态"]} advancedAfter={1}><Space wrap><Input allowClear prefix={<SearchOutlined />} placeholder="搜索文档、图片或音频" value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage((value) => ({ ...value, current: 1 })); }} /><Select allowClear showSearch optionFilterProp="label" popupMatchSelectWidth={false} classNames={{ popup: { root: 'project-relation-picker-dropdown' } }} placeholder="全部项目" value={projectId} onChange={(value) => { setProjectId(value); setPage((current) => ({ ...current, current: 1 })); }} options={projects.map((project) => ({ value: project.id, label: `${project.projectCode} · ${project.name}` }))} /><Select allowClear placeholder="全部解析状态" value={status} onChange={(value) => { setStatus(value); setPage((current) => ({ ...current, current: 1 })); }} options={Object.entries(statusLabels).map(([value, item]) => ({ value, label: item[0] }))} /><Select allowClear placeholder="全部生命周期" value={lifecycleStatus} onChange={(value) => { setLifecycleStatus(value); setPage((current) => ({ ...current, current: 1 })); }} options={[{ value: 'ACTIVE', label: '有效' }, { value: 'DISABLED', label: '已停用' }]} /><Select allowClear placeholder="审核状态" value={reviewStatus} onChange={changeReviewStatus} options={[{ value: 'PENDING_REVIEW', label: '待校对' }, { value: 'REJECTED', label: '已驳回' }, { value: 'PUBLISHED', label: '已发布' }, { value: 'SUPERSEDED', label: '已替代' }]} /><Select allowClear placeholder="全部翻译状态" value={translated} onChange={setTranslated} options={[{ value: 'true', label: '已翻译' }, { value: 'false', label: '未翻译' }]} /><Button icon={<RedoOutlined />} onClick={resetFilters}>重置</Button></Space></DesktopListFilters>} loading={loading} error={loadError} onRetry={() => void load()}>
-      <Table className="catalog-knowledge-table" scroll={{ x: 1688 }} rowKey="id" rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)) }} dataSource={items} pagination={{ current: page.current, pageSize: page.pageSize, total: page.total, showSizeChanger: true, onChange: (current, pageSize) => setPage({ current, pageSize, total: page.total }) }} locale={{ emptyText: <ListEmptyState filtered={Boolean(keyword || projectId || status || lifecycleStatus || reviewStatus || translated || (categoryId && categoryId !== 'ALL'))} onReset={resetFilters}  description="当前分类暂无符合条件的文件"><Can permission="knowledge.upload.create"><Button type="primary" ghost icon={<UploadOutlined />} onClick={() => navigate('/knowledge/library')}>上传文件</Button></Can></ListEmptyState> }} columns={[{ title: '文件名称', dataIndex: 'title', width: 330, ellipsis: true, render: fileNameCell }, { title: '标签', width: 220, render: (_: unknown, item: KnowledgeDocument) => <Space wrap>{(item.tags || []).map((tag) => <Tag key={tag}>{tag}</Tag>)}</Space> }, { title: '当前分类', dataIndex: 'categoryName', width: 150, ellipsis: true, render: (value?: string) => value || '未分类' }, { title: '关联项目', width: 240, className: 'knowledge-related-projects-column', render: (_: unknown, item: KnowledgeDocument) => <RelatedProjectsCell relations={item.relatedProjects || []} onOpen={(projectId) => navigate(`/projects/${projectId}`)} /> }, { title: '生命周期', dataIndex: 'lifecycleStatus', width: 120, render: (value: string) => <Tag color={value === 'ACTIVE' ? 'success' : 'default'}>{value === 'ACTIVE' ? '有效' : '已停用'}</Tag> }, { title: '审核', dataIndex: 'reviewStatus', width: 130, render: (value: string) => { const [label, color] = reviewStatusLabels[value] || [value, 'default']; return <Tag color={color}>{label}</Tag>; } }, { title: 'AI 使用', dataIndex: 'aiStatus', width: 120, render: (value: string) => <Tag color={value === 'APPROVED' ? 'success' : 'default'}>{value === 'APPROVED' ? '已授权' : '待授权'}</Tag> }, { title: '处理状态', dataIndex: 'status', width: 130, render: (value: string) => <Tag color={statusLabels[value]?.[1]}>{statusLabels[value]?.[0] || value}</Tag> }, { title: '操作', fixed: 'right', width: 120, render: (_, item) => <Space size={0}>
+    <CatalogListPanel title="资料文件" count={page.total} showSummary={false} filters={<DesktopListFilters responsive labels={['资料范围', '数据分类', '所属项目', '解析状态', '生命周期', '审核状态', '翻译状态']} advancedAfter={2} open={filtersOpen} onOpenChange={setFiltersOpen}
+      fieldActions={canCreateCategory ? { 1: <Button aria-label="新增分类" title="新增分类" icon={<PlusOutlined />} onClick={() => openCategoryEditor()} /> } : undefined}
+      fieldDetails={editor ? { 1: <div className="knowledge-category-inline-editor"><Input autoFocus aria-label="分类名称" placeholder="输入分类名称" maxLength={20} value={categoryName} onChange={(event) => setCategoryName(event.target.value)} onPressEnter={() => void saveCategory()} disabled={saving} /><Button type="primary" size="small" loading={saving} disabled={!categoryName.trim()} onClick={() => void saveCategory()}>保存</Button><Button size="small" onClick={() => setEditor(undefined)}>取消</Button></div> } : deleteItem ? { 1: <div className="knowledge-category-inline-delete"><Typography.Text>删除“{deleteItem.name}”后，文件移至：</Typography.Text><Select allowClear aria-label="迁移目标" placeholder="未分类" value={replacementId} onChange={setReplacementId} options={categories.filter((item) => item.id !== deleteItem.id).map((item) => ({ value: item.id, label: item.name }))} /><Space size={6}><Button danger size="small" loading={saving} onClick={() => void removeCategory()}>删除并迁移</Button><Button size="small" onClick={() => { setDeleteItem(undefined); setReplacementId(undefined); }}>取消</Button></Space></div> } : undefined}><Space wrap><Input allowClear prefix={<SearchOutlined />} placeholder="搜索文档、图片或音频" value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage((value) => ({ ...value, current: 1 })); }} /><Select aria-label="资料范围" value={scope} onChange={(value) => { setScope(value); setCategoryId('ALL'); setCategoryOptionsOpen(false); setEditor(undefined); setDeleteItem(undefined); setPage((current) => ({ ...current, current: 1 })); }} options={scopes} /><Select aria-label="数据分类" showSearch optionFilterProp="label" value={categoryId} open={categoryOptionsOpen} onOpenChange={setCategoryOptionsOpen} onChange={(value) => { setCategoryId(value); setPage((current) => ({ ...current, current: 1 })); }} options={[{ value: 'ALL', label: '全部分类' }, ...categories.map((item) => ({ value: item.id, label: item.name }))]} optionRender={(option) => <Space style={{ width: '100%', justifyContent: 'space-between' }}><span>{option.label}</span>{option.value !== 'ALL' && <Space size={0} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>{canUpdateCategory && categories.some((item) => item.id === option.value && item.name !== '未分类') && <Button type="text" size="small" aria-label={`编辑${typeof option.label === 'string' ? option.label : ''}`} icon={<EditOutlined />} onClick={() => openCategoryEditor(categories.find((item) => item.id === option.value))} />}{canDeleteCategory && categories.some((item) => item.id === option.value && item.allowedActions?.includes('DELETE')) && <Button type="text" size="small" aria-label={`删除${typeof option.label === 'string' ? option.label : ''}`} icon={<DeleteOutlined />} onClick={() => { setCategoryOptionsOpen(false); setEditor(undefined); setReplacementId(undefined); setDeleteItem(categories.find((item) => item.id === option.value)); }} />}</Space>}</Space>} /><Select allowClear showSearch optionFilterProp="label" popupMatchSelectWidth={false} classNames={{ popup: { root: 'project-relation-picker-dropdown' } }} placeholder="全部项目" value={projectId} onChange={(value) => { setProjectId(value); setPage((current) => ({ ...current, current: 1 })); }} options={projects.map((project) => ({ value: project.id, label: `${project.projectCode} · ${project.name}` }))} /><Select allowClear placeholder="全部解析状态" value={status} onChange={(value) => { setStatus(value); setPage((current) => ({ ...current, current: 1 })); }} options={Object.entries(statusLabels).map(([value, item]) => ({ value, label: item[0] }))} /><Select allowClear placeholder="全部生命周期" value={lifecycleStatus} onChange={(value) => { setLifecycleStatus(value); setPage((current) => ({ ...current, current: 1 })); }} options={[{ value: 'ACTIVE', label: '有效' }, { value: 'DISABLED', label: '已停用' }]} /><Select allowClear placeholder="审核状态" value={reviewStatus} onChange={changeReviewStatus} options={[{ value: 'PENDING_REVIEW', label: '待校对' }, { value: 'REJECTED', label: '已驳回' }, { value: 'PUBLISHED', label: '已发布' }, { value: 'SUPERSEDED', label: '已替代' }]} /><Select allowClear placeholder="全部翻译状态" value={translated} onChange={setTranslated} options={[{ value: 'true', label: '已翻译' }, { value: 'false', label: '未翻译' }]} /><Button icon={<RedoOutlined />} onClick={resetFilters}>重置</Button></Space></DesktopListFilters>} loading={loading} error={loadError} onRetry={() => void load()}>
+      <Table className="catalog-knowledge-table" tableLayout="fixed" rowKey="id" rowSelection={{ columnWidth: '4%', selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)) }} dataSource={items} pagination={{ current: page.current, pageSize: page.pageSize, total: page.total, showSizeChanger: true, onChange: (current, pageSize) => setPage({ current, pageSize, total: page.total }) }} locale={{ emptyText: <ListEmptyState filtered={Boolean(keyword || projectId || status || lifecycleStatus || reviewStatus || translated || (categoryId && categoryId !== 'ALL'))} onReset={resetFilters}  description="当前分类暂无符合条件的文件"><Can permission="knowledge.upload.create"><Button type="primary" ghost icon={<UploadOutlined />} onClick={() => navigate('/knowledge/library')}>上传文件</Button></Can></ListEmptyState> }} columns={[{ title: '文件名称', dataIndex: 'title', width: '22%', ellipsis: true, render: fileNameCell }, { title: '标签', width: '8%', ellipsis: true, render: (_: unknown, item: KnowledgeDocument) => <Space wrap>{(item.tags || []).map((tag) => <Tag key={tag}>{tag}</Tag>)}</Space> }, { title: '当前分类', dataIndex: 'categoryName', width: '10%', ellipsis: true, render: (value?: string) => value || '未分类' }, { title: '关联项目', width: '15%', className: 'knowledge-related-projects-column', render: (_: unknown, item: KnowledgeDocument) => <RelatedProjectsCell relations={item.relatedProjects || []} onOpen={(projectId) => navigate(`/projects/${projectId}`)} /> }, { title: '生命周期', dataIndex: 'lifecycleStatus', width: '7%', render: (value: string) => <Tag color={value === 'ACTIVE' ? 'success' : 'default'}>{value === 'ACTIVE' ? '有效' : '已停用'}</Tag> }, { title: '审核', dataIndex: 'reviewStatus', width: '7%', render: (value: string) => { const [label, color] = reviewStatusLabels[value] || [value, 'default']; return <Tag color={color}>{label}</Tag>; } }, { title: 'AI 使用', dataIndex: 'aiStatus', width: '7%', render: (value: string) => <Tag color={value === 'APPROVED' ? 'success' : 'default'}>{value === 'APPROVED' ? '已授权' : '待授权'}</Tag> }, { title: '处理状态', dataIndex: 'status', width: '7%', render: (value: string) => <Tag color={statusLabels[value]?.[1]}>{statusLabels[value]?.[0] || value}</Tag> }, { title: '操作', className: 'knowledge-actions-column', width: '13%', render: (_, item) => <Space size={0}>
         <Button type="link" onClick={() => navigate(`/knowledge/documents/${item.id}`)}>查看</Button>
         {((item.currentVersionId && canTranslateKnowledgeFile(item, item, item.reviewStatus === 'PUBLISHED')) || canEditDocument || (canOpenReview && (item.reviewStatus === 'PENDING_REVIEW' || item.reviewStatus === 'REJECTED'))) && <Dropdown trigger={['click']} menu={{ items: [
           ...(item.currentVersionId && canTranslateKnowledgeFile(item, item, item.reviewStatus === 'PUBLISHED') ? [{
@@ -337,20 +342,6 @@ export function KnowledgeViewPage() {
         ] }}><Button type="text" aria-label="更多资料操作" icon={<MoreOutlined />} /></Dropdown>}
       </Space> }]} />
     </CatalogListPanel>
-    <CategoryEditorModal open={Boolean(editor)} title={editor?.mode === 'NEW' ? '新增知识分类' : '编辑知识分类'} initialValue={editor?.item ? { name: editor.item.name, description: editor.item.description } : { name: '' }} confirmLoading={saving} onCancel={() => setEditor(undefined)} onSubmit={(value) => void saveCategory(value)} />
-    {deleteItem && <CategoryDeleteModal
-      open
-      title={`删除分类“${deleteItem.name}”`}
-      description="文件不会被删除。请选择迁移目标，留空则移到未分类。"
-      confirmLoading={saving}
-      replacement={{
-        value: replacementId,
-        onChange: setReplacementId,
-        options: categories.filter((item) => item.id !== deleteItem.id).map((item) => ({ value: item.id, label: item.name })),
-      }}
-      onCancel={() => { setDeleteItem(undefined); setReplacementId(undefined); }}
-      onConfirm={() => void removeCategory()}
-    />}
     {editingDocument && <KnowledgeDocumentEditor key={editingDocument.id} item={editingDocument} tagOptions={tagOptions} onCancel={() => setEditingDocument(undefined)} onSaved={() => { setEditingDocument(undefined); void load(); }} />}
     {batchTagsOpen && <KnowledgeBatchTagsModal documents={selectedDocuments} tagOptions={tagOptions} onCancel={() => setBatchTagsOpen(false)} onSaved={() => { setBatchTagsOpen(false); void load(); }} />}
     {translationRun && <Modal open title="翻译文件" width={700} footer={null} onCancel={() => setTranslationRun(undefined)}>

@@ -56,6 +56,7 @@ export function KnowledgeLibraryPage() {
   const hasRetryPermission = usePermission('knowledge.upload.retry');
   const canRetry = canUpload || hasRetryPermission;
   const canDelete = usePermission('knowledge.upload.delete');
+  const userId = useAuthStore((state) => state.user?.userId);
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
   const [fileList, setFileList] = useState<UploadFile[]>([]);
@@ -320,7 +321,7 @@ export function KnowledgeLibraryPage() {
           loading: retrying.has(task.id),
           onClick: () => void retry(task),
         } } : {}),
-        ...(canDelete ? { delete: {
+        ...(canDelete || (userId != null && task.actorId === userId) ? { delete: {
           disabled: active,
           title: active ? '处理中的任务不能删除' : undefined,
           onClick: () => modal.confirm({

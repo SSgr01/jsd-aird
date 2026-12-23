@@ -77,6 +77,12 @@ body,
 .app-shell .app-content:is(.app-content-workspace, .app-content-project-document-workspace, .app-content-knowledge-workbench) {
   height: calc(100dvh - var(--app-mobile-header-offset) - var(--app-topbar-height));
   margin-top: var(--app-topbar-height);
+  padding: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-shell .app-content.app-content-knowledge-workbench {
+  overflow-y: auto;
 }
 .app-shell .ant-pro-layout .ant-pro-sider {
   background: #fff !important;
@@ -1428,7 +1434,7 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
   align-items: center;
   gap: 14px;
   margin: 0;
-  padding: 0 22px;
+  padding: 0 20px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -1439,18 +1445,23 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
   cursor: pointer;
 }
 
-.app-shell .ant-pro-sider .app-sidebar-toggle-icon {
-  display: block;
-  flex: 0 0 18px;
-  width: 18px;
-  height: 18px;
-  fill: currentColor;
-  transform: rotate(180deg);
-  transition: transform 160ms ease;
+.app-shell .ant-pro-sider .app-sidebar-footer {
+  padding: 8px 12px 4px;
 }
 
-.app-shell .ant-pro-sider .app-sidebar-inner-toggle[aria-expanded="false"] .app-sidebar-toggle-icon {
-  transform: none;
+.app-shell .ant-pro-sider .app-sidebar-footer .app-sidebar-profile {
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.app-shell .ant-pro-sider .app-sidebar-toggle-icon {
+  display: inline-flex;
+  flex: 0 0 24px;
+  width: 24px;
+  justify-content: center;
+  font-size: 24px;
+  transition: transform 160ms ease;
 }
 
 .app-shell .ant-pro-sider .app-sidebar-toggle-label {
@@ -1470,13 +1481,8 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
   color: var(--sidebar-selected-ink);
 }
 
-.app-shell .ant-pro-sider .app-sidebar-inner-toggle[aria-expanded="true"]:is(:hover, :focus-visible) .app-sidebar-toggle-icon {
-  transform: translateX(-2px) rotate(180deg);
-}
-
-.app-shell .ant-pro-sider .app-sidebar-inner-toggle[aria-expanded="false"]:is(:hover, :focus-visible) .app-sidebar-toggle-icon {
-  transform: translateX(2px);
-}
+.app-shell .ant-pro-sider .app-sidebar-inner-toggle:is(:hover, :focus-visible) .app-sidebar-toggle-icon { transform: translateX(-2px); }
+.app-shell .ant-pro-sider .app-sidebar-inner-toggle[aria-expanded="false"]:is(:hover, :focus-visible) .app-sidebar-toggle-icon { transform: translateX(2px); }
 
 .app-shell .ant-pro-sider .app-sidebar-inner-toggle:focus-visible {
   outline: 2px solid var(--app-primary);
@@ -1494,6 +1500,8 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
   gap: 0;
   padding: 0;
 }
+
+.app-shell .ant-pro-sider-collapsed .app-sidebar-toggle-label { display: none; }
 
 /* The menu icon frame is 30px; give its flex wrapper the same width so it
    stays centered in the 64px collapsed rail instead of overflowing right. */
@@ -1981,7 +1989,7 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
 .app-shell :is(.pm-phase-page, .pm-task-page) .ant-table-content {
   min-width: 0;
   max-height: none;
-  overflow-x: auto !important;
+  overflow-x: hidden !important;
   overflow-y: hidden !important;
   overscroll-behavior-y: auto;
 }
@@ -2025,7 +2033,7 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
 .app-shell :is(.pm-phase-page, .pm-task-page) .pm-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-  align-items: stretch;
+  align-items: start;
   justify-items: stretch;
   gap: 10px;
   padding: 10px 12px 12px;
@@ -2036,10 +2044,31 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
   box-sizing: border-box;
   width: 100%;
   max-width: none;
-  height: 100%;
+  height: auto;
   min-height: 0;
   flex-direction: column;
+  gap: 0;
   padding: 11px 12px 10px;
+  border-color: var(--app-border);
+  border-radius: var(--app-radius-card);
+  background: var(--app-surface-elevated);
+  box-shadow: var(--app-shadow);
+}
+
+.app-shell :is(.pm-phase-page, .pm-task-page) .pm-card:hover {
+  border-color: color-mix(in srgb, var(--app-primary) 48%, var(--app-border));
+  box-shadow: var(--app-shadow-hover);
+}
+
+.app-shell :is(.pm-phase-page, .pm-task-page) .pm-card-head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+}
+
+.app-shell :is(.pm-phase-page, .pm-task-page) .pm-card-code {
+  margin-top: 2px;
 }
 
 .app-shell :is(.pm-phase-page, .pm-task-page) .pm-card-title {
@@ -2053,12 +2082,17 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
 }
 
 .app-shell :is(.pm-phase-page, .pm-task-page) .pm-card-info-grid {
-  gap: 6px;
-  margin: 4px 0 6px;
+  gap: 6px 10px;
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--app-surface-subtle);
 }
 
 .app-shell :is(.pm-phase-page, .pm-task-page) .pm-card-actions {
-  margin-top: auto;
+  margin-top: 0;
+  padding-top: 6px;
+  border-top: 0;
 }
 
 .app-shell :is(.pm-phase-page, .pm-task-page) :is(.pm-phase-pagination, .pm-task-pagination) {
@@ -2107,6 +2141,25 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
 
 .app-shell .experiment-workspace-shell .workspace-identity {
   gap: 6px 12px;
+}
+.app-shell .experiment-workspace-shell .workspace-header .experiment-document-title {
+  min-width: 0;
+  max-width: min(260px, 45vw);
+  flex: 0 1 260px;
+}
+.app-shell .experiment-workspace-shell .workspace-header .experiment-document-title .workspace-document-title {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-shell .experiment-data-workbench .data-workbench-title-row h1 {
+  min-width: 0;
+  max-width: min(260px, 45vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* One pagination layout for customer, project, stage, task and upload records. */
@@ -2457,7 +2510,7 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
 .app-shell .app-content:has(> .templates-catalog-page) {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
 }
 
 .app-shell .templates-catalog-page {
@@ -2488,6 +2541,7 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
   min-width: 0;
 }
 .app-shell .templates-catalog-page .desktop-list-filters {
+  padding: 10px 14px;
   border-bottom: 1px solid var(--app-border);
 }
 .app-shell .templates-catalog-page .list-filter-search {
@@ -2774,6 +2828,26 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
   max-width: min(260px, 100%);
   flex: 0 1 auto;
 }
+.app-shell :is(.quality-excel-workspace, .research-test-workspace, .project-document-workspace) .workspace-header .workspace-identity {
+  flex-wrap: nowrap;
+}
+.app-shell :is(.quality-excel-workspace, .research-test-workspace, .project-document-workspace) .workspace-header :is(.production-upload-title, .quality-record-title, .research-test-title, .project-document-title) {
+  min-width: 0;
+  max-width: min(260px, 45vw);
+  flex: 0 1 260px;
+}
+.app-shell :is(.quality-excel-workspace, .research-test-workspace, .project-document-workspace) .workspace-header :is(.production-upload-title, .quality-record-title, .research-test-title) .ant-typography,
+.app-shell .project-document-workspace .workspace-header .project-document-title .workspace-document-title {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-shell :is(.quality-excel-workspace, .research-test-workspace, .project-document-workspace) .workspace-header .workspace-identity > .ant-tag {
+  flex: 0 0 auto;
+  margin: 0;
+}
 .app-shell .template-document-workspace .workspace-header .workspace-title-block {
   display: block;
 }
@@ -2822,13 +2896,27 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
   flex: 0 0 auto;
 }
 .app-shell .template-business-workspace .workspace-header .workspace-header-actions .ant-btn {
-  height: 30px;
-  padding-inline: 8px;
-  font-size: 12px;
+  height: 32px;
+  padding-inline: 10px;
+  font-size: 13px;
   white-space: nowrap;
 }
 .app-shell .template-business-workspace .workspace-header .workspace-header-actions .ant-btn-sm {
-  height: 30px;
+  height: 32px;
+}
+.app-shell .template-business-workspace .workspace-header .template-view-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  white-space: nowrap;
+}
+.app-shell .template-business-workspace .workspace-header .template-view-actions .ant-btn {
+  flex: 0 0 auto;
+  height: 32px;
+  min-height: 32px;
+  border-radius: 6px;
 }
 .app-shell .template-document-workspace .ant-btn {
   box-sizing: border-box;
@@ -2857,12 +2945,6 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
   top: 0;
   height: 100%;
 }
-.app-shell .template-business-workspace .workspace-header .workspace-header-actions > .ant-space-item:has(.workspace-save-button) {
-  order: -2;
-}
-.app-shell .template-business-workspace .workspace-header .workspace-header-actions > .ant-space-item:has(.workspace-publish-button) {
-  order: -1;
-}
 .app-shell .template-business-workspace .recognition-status-bar[data-tone="empty"] {
   min-height: 44px;
   padding-block: 6px;
@@ -2879,6 +2961,35 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
   border: 0;
   background: rgb(22 17 45 / 18%);
   cursor: default;
+}
+.template-version-history-drawer .ant-drawer-body {
+  padding: 20px 24px;
+}
+.template-version-history-drawer .version-history-page {
+  height: auto;
+  overflow: visible;
+  padding: 0;
+  background: transparent;
+}
+.template-version-history-drawer .version-history-heading {
+  margin-bottom: 24px;
+}
+.template-version-history-drawer .version-history-item {
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--app-surface-subtle);
+  box-shadow: none;
+}
+.template-version-history-drawer .version-marker {
+  width: 44px;
+  height: 44px;
+  color: var(--app-text);
+  background: var(--app-primary-soft);
+}
+.template-version-history-drawer .version-history-item .ant-typography {
+  margin-bottom: 8px;
 }
 .template-version-drawer {
   position: absolute;
@@ -3011,6 +3122,43 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
   .app-shell .app-content > .pm-project-list-page {
     padding-top: 8px;
   }
+}
+
+.app-shell :is(.template-business-workspace, .production-workspace) .workspace-header .ant-btn,
+.app-shell .production-upload-workspace .production-mobile-actions .ant-btn,
+.app-shell .experiment-data-workbench .data-workbench-header .ant-btn {
+  box-sizing: border-box;
+  height: 32px;
+  min-height: 32px;
+  padding-inline: 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.app-shell :is(.template-business-workspace, .production-workspace) .workspace-header .ant-btn.ant-btn-icon-only,
+.app-shell .production-upload-workspace .production-mobile-actions .ant-btn.ant-btn-icon-only,
+.app-shell .experiment-data-workbench .data-workbench-header .ant-btn.ant-btn-icon-only {
+  width: 32px;
+  min-width: 32px;
+  padding-inline: 0;
+}
+.experiment-workspace-actions > .ant-space-item:has(.experiment-workspace-auxiliary-actions) {
+  order: 1;
+}
+.app-shell :is(.template-business-workspace, .production-workspace) .workspace-header > .ant-space,
+.app-shell .production-upload-workspace .production-mobile-actions,
+.app-shell .experiment-data-workbench .data-workbench-header > .ant-space,
+.experiment-workspace-actions,
+.experiment-workspace-auxiliary-actions {
+  gap: 6px !important;
+}
+.workspace-review-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 

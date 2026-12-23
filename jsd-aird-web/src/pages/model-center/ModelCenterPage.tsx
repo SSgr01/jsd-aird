@@ -1,4 +1,4 @@
-import { Button, Space, Tabs, Typography } from 'antd'
+import { Button, Tabs } from 'antd'
 import { ExperimentOutlined } from '@ant-design/icons'
 import { useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -9,8 +9,6 @@ import { ModelingWorkbenchPage } from '@/pages/modeling-settings'
 import { NotFoundPage } from '@/pages/not-found'
 import { isCurrentModelCenterQuery } from '@/routes/model-center-location'
 import './model-center.css'
-
-const { Title } = Typography
 
 export function ModelCenterPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -37,12 +35,9 @@ export function ModelCenterPage() {
   if (!isCurrentModelCenterQuery(searchParams)) return <NotFoundPage />
 
   return <main className="model-center-page">
-    <header className="model-center-header">
-      <div><Title level={2}>模型中心</Title></div>
-      <Space>
-        {canWorkbench && activeTab !== 'workbench' && <Button type="primary" icon={<ExperimentOutlined />} onClick={openWorkbench}>开始建模</Button>}
-      </Space>
-    </header>
+    {canWorkbench && activeTab !== 'workbench' && <header className="model-center-header">
+      <Button type="primary" icon={<ExperimentOutlined />} onClick={openWorkbench}>开始建模</Button>
+    </header>}
     <Tabs className="model-center-tabs" activeKey={activeTab} onChange={setTab} items={[
       ...(canModels ? [{ key: 'models', label: '模型列表' }] : []),
       ...(canWorkbench ? [{ key: 'workbench', label: '建模工具' }] : []),

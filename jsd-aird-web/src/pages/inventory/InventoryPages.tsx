@@ -261,7 +261,7 @@ export function InventoryQueryPage() {
       render: (v) => dayjs(v).format('YYYY-MM-DD HH:mm'),
     },
     {
-      title: '操作', fixed: 'right' as const,
+      title: '操作',
       width: 160,
       render: (_, r) => (
         <Space size={0}>
@@ -277,17 +277,7 @@ export function InventoryQueryPage() {
     }
   ];
   return (
-    <InventoryShell title="库存查询" className="inventory-query-page" extra={canImportStock && <Space>
-      <Button icon={<DownloadOutlined />} onClick={downloadInitialTemplate}>下载导入模板</Button>
-      <Upload accept=".xlsx" showUploadList={false} beforeUpload={(file) => {
-        setImportBusy(true);
-        setInitialImportError('');
-        void checkInitialWorkbook(file).then(() => inventoryApi.uploadInitial(file)).then(setInitialImport)
-          .catch((error: unknown) => setInitialImportError(errorMessage(error, '文件无法读取，请使用期初库存导入模板')))
-          .finally(() => setImportBusy(false));
-        return false;
-      }}><Button icon={<UploadOutlined />} loading={importBusy}>导入期初库存</Button></Upload>
-    </Space>}>
+    <InventoryShell title="库存查询" className="inventory-query-page">
       <div className="inventory-query-toolbar">
         <Segmented aria-label="库存视图" value={view} onChange={(value) => {
           if (value === 'lots') setLotFilters({ page: 1, size: 10 });
@@ -296,6 +286,17 @@ export function InventoryQueryPage() {
           options={[{ value: 'products', label: '物料汇总' }, { value: 'lots', label: '批次明细' }]} />
         {view === 'lots' && Boolean(lotFilters.startDate && lotFilters.endDate) &&
           <span>{String(lotFilters.startDate)} 至 {String(lotFilters.endDate)} 有变动的批次，数量为期末结存</span>}
+        {canImportStock && <Space className="inventory-query-toolbar-actions" wrap>
+          <Button icon={<DownloadOutlined />} onClick={downloadInitialTemplate}>下载导入模板</Button>
+          <Upload accept=".xlsx" showUploadList={false} beforeUpload={(file) => {
+            setImportBusy(true);
+            setInitialImportError('');
+            void checkInitialWorkbook(file).then(() => inventoryApi.uploadInitial(file)).then(setInitialImport)
+              .catch((error: unknown) => setInitialImportError(errorMessage(error, '文件无法读取，请使用期初库存导入模板')))
+              .finally(() => setImportBusy(false));
+            return false;
+          }}><Button icon={<UploadOutlined />} loading={importBusy}>导入期初库存</Button></Upload>
+        </Space>}
       </div>
       {view === 'products' && <><SummaryCards summary={data?.summary} />
       <Card className="inventory-table-card">
@@ -324,11 +325,12 @@ export function InventoryQueryPage() {
           /> }]} />
         </div>
         <Table
+          className="inventory-fit-table"
+          tableLayout="fixed"
           rowKey={(r) => `${r.productId}-${r.scope}`}
           loading={loading}
           columns={columns}
           dataSource={data?.items}
-          scroll={{ x: 'max-content' }}
           pagination={{
             current: data?.page,
             total: data?.total,
@@ -362,8 +364,8 @@ export function InventoryQueryPage() {
             onChange={(dates) => setLotFilters((current) => ({ ...current,
               startDate: dates?.[0]?.format('YYYY-MM-DD'), endDate: dates?.[1]?.format('YYYY-MM-DD'), page: 1 }))} /> }]} />
         </div>
-        <Table<InventoryLot> rowKey={(row) => `${row.productId}-${row.scope}-${row.batchNo}-${row.storageLocation}`}
-          dataSource={lotData?.items} scroll={{ x: 'max-content' }}
+        <Table<InventoryLot> className="inventory-fit-table inventory-lot-table" tableLayout="fixed" rowKey={(row) => `${row.productId}-${row.scope}-${row.batchNo}-${row.storageLocation}`}
+          dataSource={lotData?.items}
           columns={[{ title: '产品/物料', dataIndex: 'productName' }, { title: '物料编码', dataIndex: 'productCode' },
             { title: '批号', dataIndex: 'batchNo' }, { title: '库位', dataIndex: 'storageLocation', render: displayLocation },
             { title: '最近变动日期', dataIndex: 'lastBusinessDate', render: (value?: string) => value || '—' },
@@ -716,7 +718,7 @@ export function InventoryLedgerPage({ scope }: { scope: InventoryScope }) {
     { title: '变动后库存（KG）', dataIndex: 'afterKg', align: 'right', render: (v?: number) => stockNumber(v) },
     { title: '经办人', dataIndex: 'actorName' },
     {
-      title: '操作', fixed: 'right' as const,
+      title: '操作',
       width: 100,
       render: (_, r) => (
         <RowActions disabled={!((canUpdate && r.businessType === 'MANUAL') || canReverse) || r.reversed || !!r.reversalOf}
@@ -828,10 +830,11 @@ export function InventoryLedgerPage({ scope }: { scope: InventoryScope }) {
           </Button>} />
         </div>
         <Table
+          className="inventory-fit-table"
+          tableLayout="fixed"
           rowKey="id"
           columns={columns}
           dataSource={data?.items}
-          scroll={{ x: 'max-content' }}
           pagination={{
             current: data?.page,
             total: data?.total,
@@ -1196,7 +1199,7 @@ function ShipmentHeaders() {
       /> }]}
       actions={<Button icon={<ReloadOutlined />} onClick={resetQuery}>重置</Button>} />
     </div>
-    <Table rowKey="shipmentNo" dataSource={data?.items} rowSelection={{
+    <Table className="inventory-fit-table" tableLayout="fixed" rowKey="shipmentNo" dataSource={data?.items} rowSelection={{
       selectedRowKeys: selectedHeaderNos,
       preserveSelectedRowKeys: true,
       getCheckboxProps: (row: ShipmentHeader) => ({ disabled: inventoryIsReadOnly() || row.detailCount === 0 || row.completedCount === row.detailCount }),
@@ -1204,7 +1207,7 @@ function ShipmentHeaders() {
         if (keys.length > 100) { message.warning('最多选择 100 张出货单'); return; }
         setSelectedHeaderNos(keys.map(String));
       },
-    }} scroll={{ x: 1120 }} columns={[
+    }} columns={[
       { title: '日期', dataIndex: 'businessDate', width: 105 },
       { title: '出货单号', dataIndex: 'shipmentNo', width: 260, render: (value: string) =>
         <Button type="link" style={{ padding: 0 }} onClick={() => navigate(`/inventory/shipment-details?shipmentNo=${encodeURIComponent(value)}`)}>{value}</Button> },
@@ -1215,7 +1218,7 @@ function ShipmentHeaders() {
       { title: '明细条数', dataIndex: 'detailCount', width: 85 },
       { title: '总数量（KG）', dataIndex: 'totalQuantityKg', width: 120 },
       { title: '备注', dataIndex: 'note', width: 200, ellipsis: true },
-      { title: '操作', fixed: 'right' as const, width: 120, render: (_: unknown, row: ShipmentHeader) => <RowActions primary={<><Button type="link"
+      { title: '操作', width: 120, render: (_: unknown, row: ShipmentHeader) => <RowActions primary={<><Button type="link"
           onClick={() => navigate(`/inventory/shipment-details?shipmentNo=${encodeURIComponent(row.shipmentNo)}`)}>查看</Button></>}>
         {canUpdate && !inventoryIsReadOnly() && <Button type="link"
           onClick={() => { setEditingHeader(row); form.setFieldsValue({ shipmentNo: row.shipmentNo, businessDate: dayjs(row.businessDate), note: row.note ?? '' }); setOpen(true); }}>编辑</Button>}
@@ -1808,7 +1811,7 @@ function BusinessRecords({ type, shipmentNo }: { type: 'sample' | 'shipment'; sh
             },
             { title: '客户名称', dataIndex: 'customerName' },
             {
-              title: '操作', fixed: 'right' as const,
+              title: '操作',
               width: 100,
               render: (_: unknown, record: SampleDispatch | Shipment) => (
                 <RowActions primary={<Button type="link" onClick={() => openEdit(record, true)}>查看</Button>}>
@@ -1979,6 +1982,8 @@ function BusinessRecords({ type, shipmentNo }: { type: 'sample' | 'shipment'; sh
           actions={<Button icon={<ReloadOutlined />} onClick={resetFilters}>重置</Button>} />
         </div>
         <Table
+          className="inventory-fit-table"
+          tableLayout="fixed"
           rowKey="id"
           rowSelection={{
             selectedRowKeys: selectedRecordIds,
@@ -1993,7 +1998,6 @@ function BusinessRecords({ type, shipmentNo }: { type: 'sample' | 'shipment'; sh
           }}
           columns={columns}
           dataSource={data?.items}
-          scroll={{ x: 'max-content' }}
           pagination={{
             current: data?.page,
             total: data?.total,

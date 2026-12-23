@@ -496,7 +496,7 @@ export interface ExperimentImportJob {
   currentStage?: string;
 }
 
-type HistoryBase = Pick<ExperimentImportJob, 'id' | 'sourceFileName' | 'createdAt' | 'status' | 'errorMessage' | 'progress' | 'currentStage'>;
+type HistoryBase = Pick<ExperimentImportJob, 'id' | 'sourceFileName' | 'createdAt' | 'status' | 'errorMessage' | 'progress' | 'currentStage'> & { createdBy?: string };
 
 export type ExperimentUploadHistoryItem = HistoryBase & (
   | { kind: 'FREEFORM'; sourceFormat: string; experimentId?: string }

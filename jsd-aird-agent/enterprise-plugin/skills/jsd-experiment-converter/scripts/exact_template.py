@@ -1,9 +1,150 @@
 """Strict identity-layout fast path; unfamiliar layouts remain semantic tasks."""
+import re
+
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
+from openpyxl.cell.cell import MergedCell
 
 from workflow import digest, state_dir, relposix, write_json
-from template_ops import layout
+from template_ops import layout, norm
+
+
+def legacy_synthesis_plan(source, template, original, blank, root):
+    """Map the older system-exported single-column groups to the published four-column form."""
+    metadata = {'_JSD_LAB_META', '_JSD_EXPORT_META'}
+    if (len(original.worksheets) != 3 or set(original.sheetnames[1:]) != metadata
+            or any(original[name].sheet_state != 'veryHidden' for name in metadata)
+            or not blank.properties.identifier):
+        return None
+    src, target = original.worksheets[0], blank.worksheets[0]
+    if (src['A9'].value != '实验编号' or src['C10'].value != '物料名称'
+            or target['D9'].value != '数量' or src._images or src._charts):
+        return None
+    info = layout(target, 'synthesis')
+    if info['stride'] != 4 or src.max_column != 3 + len(info['group_columns']):
+        return None
+    original_cols = list(range(4, src.max_column + 1))
+    groups = [src.cell(9, col).coordinate for col in original_cols]
+    if (any(not isinstance(src[c].value, str) or not src[c].value.strip() for c in groups)
+            or len({src[c].value.strip() for c in groups}) != len(groups)):
+        return None
+    total_rows = [row for row in range(11, src.max_row + 1) if norm(src.cell(row, 2).value) == '质量合计（g）']
+    if len(total_rows) != 1:
+        return None
+    total = total_rows[0]
+    rows = [row for row in range(11, total) if src.cell(row, 3).value is not None]
+    if (not rows or rows != list(range(11, 11 + len(rows)))
+            or len(rows) > info['last'] - info['first'] + 1):
+        return None
+
+    def labels(ws, first):
+        section = ''
+        for row in range(first, ws.max_row + 1):
+            heading = norm(ws.cell(row, 1).value)
+            if heading:
+                section = heading
+            name = norm(ws.cell(row, 2).value)
+            yield (section, name), row
+
+    target_rows = {}
+    for key, row in labels(target, info['total']):
+        if key[1]:
+            target_rows[key] = row if key not in target_rows else None
+    extra = iter(row for key, row in labels(target, info['total'])
+                 if key == ('设计参数', '') and target.cell(row, 1).value is None)
+    extra_labels = {'极性萃取溶剂占比（%）', '非极性萃取溶剂占比（%）'}
+    recipe = {'names': [f'C{row}' for row in rows], 'codes': [f'B{row}' for row in rows],
+              'amounts': [[src.cell(row, col).coordinate for col in original_cols] for row in rows],
+              'totals': [src.cell(total, col).coordinate for col in original_cols],
+              'preserve_repeated_lines': True}
+    writes = []
+    used = set(groups + recipe['names'] + recipe['codes'] + recipe['totals'])
+    used.update(ref for line in recipe['amounts'] for ref in line)
+
+    def write(cell, dest, **options):
+        if cell.value is not None:
+            writes.append({'src': cell.coordinate, 'dst': dest, **options})
+            used.add(cell.coordinate)
+
+    for a, b in ((1,1),(2,2),(3,3),(5,4),(6,5),(7,6)):
+        if norm(src.cell(a, 1).value) != norm(target.cell(b, 1).value):
+            return None
+        write(src.cell(a, 2), f'B{b}')
+    for ref in ('E2', 'G2', 'I2'):
+        write(src[ref], ref)
+    for old, new in zip(original_cols, info['group_columns']):
+        write(src.cell(8, old), target.cell(7, new).coordinate)
+    for key, row in labels(src, total):
+        if row == total:
+            continue
+        section, name = key
+        cells = [src.cell(row, col) for col in original_cols]
+        if norm(src.cell(row, 1).value) in ('最优方案', '备注', '小结'):
+            match = next((c.row for c in target['A'] if norm(c.value) == section), None)
+            if match is None:
+                return None
+            write(src.cell(row, 2), f'B{match}')
+            for cell, col in zip(cells, info['group_columns']):
+                write(cell, target.cell(match, col).coordinate)
+            continue
+        if not any(cell.value is not None for cell in cells):
+            continue
+        destination = target_rows.get(key)
+        extra_row = section == '设计参数' and name in extra_labels
+        if extra_row:
+            destination = next(extra, None)
+            if destination is not None:
+                write(src.cell(row, 2), f'B{destination}')
+        if destination is None:
+            return None
+        for cell, col in zip(cells, info['group_columns']):
+            if cell.value is None:
+                continue
+            out = target.cell(destination, col)
+            options = {}
+            if extra_row:
+                if type(cell.value) not in (int, float):
+                    return None
+                options['number_format'] = '0.00%'
+                if '%' not in cell.number_format:
+                    options['transform'] = 'percent_points_to_fraction'
+            elif cell.number_format in ('0.00%', '0.000%'):
+                options['number_format'] = cell.number_format
+            elif type(cell.value) in (int, float) and '%' in out.number_format and '%' not in name:
+                options['number_format'] = 'General'
+            if cell.data_type == 'f':
+                if not re.fullmatch(r'=[A-Z0-9 .+*/()-]+', cell.value):
+                    return None
+                options['preserve_formula'] = True
+            write(cell, out.coordinate, **options)
+
+    destinations = [item['dst'] for item in writes]
+    if (len(set(destinations)) != len(destinations)
+            or any(isinstance(target[dest], MergedCell) for dest in destinations)):
+        return None
+    formula_sources = {item['src'] for item in writes}
+    formula_sources.update(ref for line in recipe['amounts'] for ref in line)
+    for item in writes:
+        if item.get('preserve_formula'):
+            formula = src[item['src']].value
+            if set(re.findall(r'[A-Z]+[1-9][0-9]*', formula)) - formula_sources:
+                return None
+
+    structural = []
+    for row in src.iter_rows():
+        for cell in row:
+            if cell.value is None or cell.coordinate in used:
+                continue
+            if (cell.column > 2 and cell.coordinate not in ('D2', 'F2', 'H2', 'C10')) or not isinstance(cell.value, str):
+                return None
+            if cell.column == 2 and not (cell.row == 10 or cell.row >= total):
+                return None
+            structural.append({'src': cell.coordinate, 'reason': '旧版系统合成表标签'})
+    return {'version': 1, 'source': relposix(source, root), 'kind': 'synthesis',
+            'strategy': 'legacy-synthesis-four-columns', 'source_sha256': digest(source),
+            'template_sha256': digest(template), 'sheets': [{'source_sheet': src.title, 'groups': groups,
+                'recipe': recipe, 'writes': writes, 'structural': structural, 'unplaced': []}],
+            'skipped': [{'source_sheet': name, 'reason': '原件的系统隐藏元数据'} for name in original.sheetnames[1:]]}
 
 
 def prepare(root):
@@ -15,6 +156,13 @@ def prepare(root):
     template = root / '标准模板' / (kind + '.xlsx')
     original, blank = load_workbook(source), load_workbook(template)
     try:
+        legacy = legacy_synthesis_plan(source, template, original, blank, root) if kind == 'synthesis' else None
+        if legacy is not None:
+            plan_path = state_dir(root) / 'plans' / ('legacy-four-columns-' + legacy['source_sha256'][:16] + '.json')
+            write_json(plan_path, legacy)
+            from execute_plan import execute
+            return {'eligible': True, 'strategy': legacy['strategy'], 'plan': relposix(plan_path, root),
+                    'result': execute(root, plan_path), 'human_review': 'pending'}
         if len(original.worksheets) != 1 or len(blank.worksheets) != 1:
             return {'eligible': False, 'reason': '多工作表或隐藏元数据需要独立核对'}
         src, target = original.worksheets[0], blank.worksheets[0]

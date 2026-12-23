@@ -1,7 +1,7 @@
-import { ArrowLeftOutlined, CheckOutlined, CloseOutlined, DownloadOutlined, EyeOutlined, HistoryOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
+import { CheckOutlined, DownloadOutlined, EyeOutlined, HistoryOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
 import { Button, Empty, Input, Modal, Segmented, Space, Spin, Tabs, Tag, Typography, message } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useBlocker, useParams } from 'react-router-dom';
 import { usePermission } from '@/components/auth/usePermission';
 import { DataWorkbenchShell, DataWorkbookCanvas } from '@/features/data-workbench/DataWorkbench';
 import { FilePreviewModal } from '@/components/file-preview';
@@ -90,8 +90,6 @@ function restoreSourceStyles(saved: Record<string, unknown>, source: Record<stri
 
 export function QuotationWorkspacePage() {
   const { id } = useParams();
-  const navigate = useNavigate();
-  const location = useLocation();
   const canEdit = usePermission('quotation.edit');
   const canSubmit = usePermission('quotation.submit');
   const canReview = usePermission('quotation.review');
@@ -121,7 +119,6 @@ export function QuotationWorkspacePage() {
   const [selectedItemIndex, setSelectedItemIndex] = useState(0);
   const [fieldSection, setFieldSection] = useState<'customer' | 'items'>('customer');
   const [selectedLocationKey, setSelectedLocationKey] = useState<string>();
-  const returnTo = (location.state as { returnTo?: string } | null)?.returnTo;
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -131,13 +128,18 @@ export function QuotationWorkspacePage() {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
-  const goBack = () => {
-    const destination = returnTo?.startsWith('/quotations/list') || returnTo === '/quotations/upload'
-      ? returnTo : '/quotations/list';
-    if (!dirty) { navigate(destination); return; }
-    Modal.confirm({ title: '离开报价工作空间？', content: '未保存的修改将丢失。',
-      okText: '离开', cancelText: '继续编辑', onOk: () => navigate(destination) });
-  };
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    dirty && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    const confirmation = Modal.confirm({
+      title: '离开报价工作空间？', content: '未保存的修改将丢失。',
+      okText: '离开', cancelText: '继续编辑',
+      onOk: () => blocker.proceed(), onCancel: () => blocker.reset(),
+    });
+    return () => confirmation.destroy();
+  }, [blocker]);
   const locations = useMemo(() => detail && workbook
     ? quotationLocations(view === 'versions' && selectedVersion
       ? selectedVersion.detail.workbookSnapshot ?? originalWorkbook?.snapshot ?? workbook.snapshot
@@ -395,9 +397,7 @@ export function QuotationWorkspacePage() {
       : originalWorkbook
     : workbook;
   return <>
-    <DataWorkbenchShell maximizable breadcrumb="报价记录 / 报价工作空间" title={detail.summary.quotationNo}
-      leading={<Button type="text" icon={<ArrowLeftOutlined />}
-        onClick={goBack}>返回</Button>}
+    <DataWorkbenchShell maximizable title={detail.summary.quotationNo}
       meta={<><span className="workspace-meta-item">V{selectedVersion?.versionNo ?? detail.versionNo}</span>
         <Tag>{historical?.summary.customerName ?? detail.summary.customerName}</Tag>
         {review && !historical && <Tag color={review.status === 'APPROVED' ? 'success'
@@ -413,7 +413,7 @@ export function QuotationWorkspacePage() {
         {canReview && review?.status === 'SUBMITTED' && <>
           <Button icon={<CheckOutlined />} loading={reviewBusy}
             onClick={() => void changeReview('approve')}>审核通过</Button>
-          <Button danger icon={<CloseOutlined />} disabled={reviewBusy}
+          <Button danger disabled={reviewBusy}
             onClick={() => setRejectOpen(true)}>驳回</Button>
         </>}
         {fileId && <Button icon={<EyeOutlined />} onClick={() => setPreviewOpen(true)}>预览原文件</Button>}

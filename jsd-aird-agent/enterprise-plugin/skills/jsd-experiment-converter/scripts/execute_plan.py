@@ -417,7 +417,7 @@ def execute(root, plan_path, output=None):
                         and all(src.cell(row, 2).value is None for row in range(info['first'], info['last'] + 1))
                     )
                     empty_total = (cell.row == info['total']
-                        and cell.column >= info['first_col'] and cell.column <= info['last_col']
+                        and cell.column in info['group_columns']
                         and (cell.value == f'=SUM({area})' or cell.value == f'=IF(COUNTA({area})=0,"",SUM({area}))'
                              or cell.value == blank[coord].value and cell.value.startswith(f'=IF(COUNTA({area})=0,"",'))
                         and src.cell(info['total'], 2).value == ('用量合计（g）' if kind == 'test' else '质量合计（g）')
@@ -558,17 +558,18 @@ def execute(root, plan_path, output=None):
             if metadata_sheets:
                 published_layout = layout(ws, kind)
                 if (len(names) > published_layout['last']-published_layout['first']+1
-                    or len(groups) > published_layout['last_col']-published_layout['first_col']+1):
+                    or len(groups) > len(published_layout['group_columns'])):
                     raise ValueError("系统发布模板超出固定绑定区域；不能扩容后沿用旧隐藏映射")
             info, map_row = expand_recipe(ws, len(names), kind)
             expand_groups(ws, info, len(groups))
+            group_columns = info['group_columns'][:len(groups)]
             if 'group_column_width' in spec:
                 width = spec['group_column_width']
                 if (metadata_sheets or not isinstance(width, (int, float)) or isinstance(width, bool)
                     or not 20 <= width <= 60):
                     raise ValueError('长文列宽仅支持本地无绑定模板，须明确20至60的宽度')
                 from openpyxl.worksheet.dimensions import ColumnDimension
-                for col in range(info['first_col'], info['first_col'] + len(groups)):
+                for col in group_columns:
                     letter = get_column_letter(col)
                     ws.column_dimensions[letter] = ColumnDimension(ws,index=letter,min=col,max=col,width=width)
             additions = spec.get('client_template_additions', [])
@@ -608,7 +609,7 @@ def execute(root, plan_path, output=None):
                     excluded = set(groups) | {r for refs in condition_refs for r in refs}
                     seen_observations = set()
                     for i, refs in enumerate(observation_refs):
-                        column = info['first_col'] + i
+                        column = group_columns[i]
                         for ref in refs:
                             if (not isinstance(ref, str) or not re.fullmatch(r'[A-Z]+[1-9][0-9]*', ref)
                                 or ref in excluded or ref in seen_observations or get(ref) is None):
@@ -637,7 +638,7 @@ def execute(root, plan_path, output=None):
             if any(v is None for v in sample_values):
                 raise ValueError('样品/方案编号缺失，需要明确分组')
             for i, value in enumerate(group_values):
-                col = get_column_letter(info["first_col"]+i)
+                col = get_column_letter(group_columns[i])
                 if identity_role=='PLAN':
                     put(f'{col}{map_row(8) if kind=="synthesis" else info["id_row"]}',value)
                     continue
@@ -658,7 +659,7 @@ def execute(root, plan_path, output=None):
                     raise ValueError('客户追加项原标签为空或不是文本')
                 put(f"B{item['target_row']}", label)
                 for i, ref in enumerate(item['values']):
-                    put(f"{get_column_letter(info['first_col']+i)}{item['target_row']}", get(ref))
+                    put(f"{get_column_letter(group_columns[i])}{item['target_row']}", get(ref))
             material_names = labels if 'entries' in recipe else [get_name(c) for c in names]
             if any(v is None for v in material_names):
                 raise ValueError("物料名称缺失，需要明确来源")
@@ -697,8 +698,21 @@ def execute(root, plan_path, output=None):
             if (not isinstance(amount_transforms, dict)
                 or set(amount_transforms) - {ref for row in amount_refs for ref in row if ref is not None}):
                 raise ValueError('逐格用量转换只能引用本配方矩阵的真实来源坐标')
+            codes = recipe.get('codes')
+            if codes is not None and (info['stride'] != 4 or not isinstance(codes, list) or len(codes) != len(names)):
+                raise ValueError('物料编号须按四列配方的每条物料行提供原件坐标')
+            total_cache = {}
+            cell_map = {}
+            if plan.get('strategy') == 'legacy-synthesis-four-columns':
+                cell_map.update((item['src'], item['dst']) for item in spec['writes'] if 'src' in item)
             for i, label in enumerate(material_names):
                 row = info["first"]+i
+                if codes is not None:
+                    coord = f'B{row}'
+                    if ws[coord].value is not None and type(ws[coord].value) not in (int, float):
+                        raise ValueError('物料编号不能覆盖模板固定标签：'+coord)
+                    protected[title].pop(coord, None)
+                    put(coord, get(codes[i]) if codes[i] is not None else None, allow_label=True)
                 put(f"{get_column_letter(info['material_col'])}{row}", label)
                 for j, coord in enumerate(amount_refs[i]):
                     if coord is not None and not docx and src[coord].data_type == 'f' and cached[coord].value is None:
@@ -712,8 +726,10 @@ def execute(root, plan_path, output=None):
                         try: value = convert_value(raw_value, transform)
                         except ValueError:
                             if allowed_recipe_amount(raw_value): raise
-                    target = f"{get_column_letter(info['first_col']+j)}{row}"
+                    target = f"{get_column_letter(group_columns[j])}{row}"
                     put(target, value)
+                    if cell_map and coord is not None:
+                        cell_map[coord] = target
                     if not allowed_recipe_amount(value):
                         source_conflicts.append({'sheet':name,'src':coord,'raw_value':raw_value,'output_cell':target,
                             'reason':'用量仅允许非负数字、空白或 /，保留原值待校对'})
@@ -723,10 +739,14 @@ def execute(root, plan_path, output=None):
             for item in spec.get("writes", []):
                 r, c = coordinate_to_tuple(item["dst"])
                 dst = f"{get_column_letter(c)}{map_row(r)}"
+                if info['stride'] == 4 and c >= info['first_col'] and r > info['total'] and c not in group_columns:
+                    raise ValueError('按组指标只能写入已用组的合并锚点：'+item['dst'])
                 if 'process_conditions' in item:
-                    allowed_row = 49 if kind == 'test' else 36
+                    allowed_row = 49 if kind == 'test' else next(
+                        (cell.row for row in blank.iter_rows(min_col=2, max_col=2) for cell in row
+                         if cell.value in ('工艺简介', '合成工艺简介')), 36)
                     if (set(item) - {'dst','process_conditions','source_texts'} or r != allowed_row
-                        or not info['first_col'] <= c < info['first_col']+len(groups)
+                        or c not in group_columns
                         or not isinstance(item['process_conditions'],list) or not item['process_conditions']):
                         raise ValueError('分阶段工艺条件只能逐项引用来源并写本组方案/工艺简介')
                     parts=[];evidence=[]
@@ -764,7 +784,7 @@ def execute(root, plan_path, output=None):
                         'domain':'SOURCE_PROCESS_CONDITIONS','stages':evidence,'source_texts':item.get('source_texts',[])})
                 elif 'composition_parts' in item:
                     if (set(item) != {'dst','composition_parts'} or kind!='test' or r!=20
-                        or not info['first_col'] <= c < info['first_col']+len(groups)
+                        or c not in group_columns
                         or not isinstance(item['composition_parts'],list) or not item['composition_parts']):
                         raise ValueError('组成描述须逐项引用原物料和原数值，只能写本组组成说明，不能折叠检测结果或写入g配方')
                     parts=[];evidence=[]
@@ -794,6 +814,24 @@ def execute(root, plan_path, output=None):
                     value=item['join'].join(values)
                 else:value = converted(item['src'],item.get('transform'))
                 put(dst, value)
+                if info['stride'] == 4 and 'number_format' in item:
+                    fmt = item['number_format']
+                    if fmt not in ('General', '0.00%', '0.000%') or type(value) not in (int, float):
+                        raise ValueError('四列模板只支持普通数值和标准百分比格式：'+dst)
+                    ws[dst].number_format = fmt
+                if item.get('preserve_formula'):
+                    formula = src[item['src']].value
+                    if (not cell_map or not isinstance(formula, str)
+                            or re.fullmatch(r'=[A-Z0-9 .+*/()-]+', formula) is None
+                            or type(value) not in (int, float)):
+                        raise ValueError('仅迁移能与原单元格对应的简单计算公式：'+dst)
+                    try:
+                        relocated = re.sub(r'[A-Z]+[1-9][0-9]*', lambda ref: cell_map[ref.group()], formula)
+                    except KeyError as e:
+                        raise ValueError('公式存在未映射引用：'+str(e)) from e
+                    ws[dst] = relocated
+                    expected[title][dst] = relocated
+                    total_cache[dst] = value
             if 'unlabelled_numeric_series' in spec:
                 raise ValueError('指标或单位含义未确认的数列只能放客户核对附件，不能生成实验指标；请按具体来源列为未落位项')
             for item in spec.get("structural", []):
@@ -804,14 +842,12 @@ def execute(root, plan_path, output=None):
                 if not item.get("reason"):
                     raise ValueError("未落位字段需要 reason")
                 unplaced.append({"sheet": name, **item, "value": get(item["src"])})
-            total_cache = {}
-            for col in range(info["first_col"], info["output_last_col"]+1):
+            for offset, col in enumerate(info['group_columns']):
                 if identity_role in ('SAMPLE','PLAN') and not names:
                     coord=f"{get_column_letter(col)}{info['total']}";ws[coord]=None;expected[title][coord]=None
                     continue
                 formula, value = total_formula_and_value(ws, col, info["first"], info["last"])
                 coord = f"{get_column_letter(col)}{info['total']}"
-                offset = col-info["first_col"]
                 output_value = formula
                 output_formula = True
                 if offset < len(groups) and recipe.get("totals"):
@@ -890,7 +926,8 @@ def execute(root, plan_path, output=None):
             wb.move_sheet(metadata_sheet, offset=len(wb.worksheets)-1-wb.index(metadata_sheet))
         wb.active = 0
         for title, cells in expected.items():
-            fit_written_text(wb[title], cells)
+            if next(d for d in details if d['sheet'] == title)['stride'] != 4:
+                fit_written_text(wb[title], cells)
         wb.calculation = CalcProperties(calcId=0, fullCalcOnLoad=True)
         output.parent.mkdir(parents=True, exist_ok=True)
         candidate = job / "candidate.xlsx"
@@ -931,7 +968,7 @@ def execute(root, plan_path, output=None):
                            for merged in ws.merged_cells.ranges):
                         raise ValueError("单组检测打印范围截断模板合并区域")
                     continue
-                for col in range(detail["first_col"], detail["first_col"]+detail["groups"]):
+                for col in detail['group_columns'][:detail['groups']]:
                     for row in range(detail["first"], detail["last"]+1):
                         addr = f"{get_column_letter(col)}{row}"
                         if not any(addr in dv.sqref and dv.type == "custom" for dv in ws.data_validations.dataValidation):

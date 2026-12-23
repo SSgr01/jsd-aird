@@ -1,5 +1,5 @@
 import { Button, Input, List, Modal, Space, Tag, message } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLatestRequest } from '@/services/query/use-request-guard';
 import { usePermission } from '@/components/auth/usePermission';
 import { workspaceReviewApi, type WorkspaceReviewEvent, type WorkspaceReviewState, type WorkspaceReviewType } from '@/services/reviews/workspace-review-api';
@@ -12,13 +12,15 @@ const permissionPrefixes: Record<WorkspaceReviewType, string> = {
   KNOWLEDGE_VERSION: 'knowledge.view',
 };
 
-export function WorkspaceReviewActions({ type, id, saved, enabled = true, published = false, showStatus = true, refreshKey, onStatusChange }: {
+export function WorkspaceReviewActions({ type, id, saved, enabled = true, published = false, showStatus = true, primaryActions = false, afterActions, refreshKey, onStatusChange }: {
   type: WorkspaceReviewType;
   id: string;
   saved: boolean;
   enabled?: boolean;
   published?: boolean;
   showStatus?: boolean;
+  primaryActions?: boolean;
+  afterActions?: ReactNode;
   refreshKey?: unknown;
   onStatusChange?: (status: WorkspaceReviewState['status']) => void;
 }) {
@@ -82,15 +84,16 @@ export function WorkspaceReviewActions({ type, id, saved, enabled = true, publis
     catch (error) { if (isCurrent()) void message.error(error instanceof Error ? error.message : '审核记录加载失败'); }
   };
 
-  return <>
+  return <span className="workspace-review-actions">
     {state && showStatus && <Tag title={state.status === 'REJECTED' ? state.reviewComment : undefined} color={published ? 'green' : state.status === 'APPROVED' ? 'success' : state.status === 'SUBMITTED' ? 'processing' : state.status === 'REJECTED' ? 'error' : 'default'}>
       {published ? '已发布' : state.status === 'APPROVED' ? '审核通过' : state.status === 'SUBMITTED' ? '待审核' : state.status === 'REJECTED' ? '已退回' : '草稿'}
     </Tag>}
-    {canSubmit && !published && (state?.status === 'NOT_SUBMITTED' || state?.status === 'REJECTED') && <Button disabled={!enabled || !saved || busy} onClick={() => void run('submit')}>提交审核</Button>}
-    {canApprove && !published && state?.status === 'SUBMITTED' && <Space size={4}>
-      <Button disabled={!enabled || busy} onClick={() => void run('approve')}>审核通过</Button>
+    {canSubmit && !published && (state?.status === 'NOT_SUBMITTED' || state?.status === 'REJECTED') && <Button type={primaryActions ? 'primary' : 'default'} disabled={!enabled || !saved || busy} onClick={() => void run('submit')}>提交审核</Button>}
+    {canApprove && !published && state?.status === 'SUBMITTED' && <Space size={6}>
+      <Button type={primaryActions ? 'primary' : 'default'} disabled={!enabled || busy} onClick={() => void run('approve')}>审核通过</Button>
       {(type === 'QUALITY_RECORD' || type === 'PRODUCTION_UPLOAD' || type === 'KNOWLEDGE_VERSION') && <Button danger disabled={!enabled || busy} onClick={() => setRejectOpen(true)}>驳回</Button>}
     </Space>}
+    {afterActions}
     {state && <Button onClick={() => void showHistory()}>审核记录</Button>}
     <Modal title="审核记录" open={historyOpen} footer={null} onCancel={() => setHistoryOpen(false)}>
       <List locale={{ emptyText: '暂无审核记录' }} dataSource={history} renderItem={(item) => <List.Item>
@@ -105,5 +108,5 @@ export function WorkspaceReviewActions({ type, id, saved, enabled = true, publis
       onOk={() => void run('reject')} onCancel={() => { setRejectOpen(false); setRejectReason(''); }}>
       <Input.TextArea aria-label="驳回原因" placeholder="请输入驳回原因" value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} rows={4} maxLength={500} />
     </Modal>
-  </>;
+  </span>;
 }

@@ -4,16 +4,15 @@ import { DocsEditor, SheetsEditor } from '@/features/template-workspace/editor-r
 import { ContentLoading } from '@/components/loading/ContentLoading';
 import { trackSnapshot, useWorkspaceLoadGeneration } from '@/features/template-workspace/workspace-loading';
 import {
-  ArrowLeftOutlined,
   DownloadOutlined,
   FileOutlined,
   EyeOutlined,
   LoadingOutlined,
   SaveOutlined,
 } from '@ant-design/icons';
-import { App, Button, Input, Result, Space, Spin, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Drawer, Input, Result, Space, Spin, Tag, Typography } from 'antd';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import type { EditorHandle } from '@/features/template-workspace/types';
 import { preloadWorkspaceEditor } from '@/features/template-workspace/preload-editor';
 import { parseExperimentSnapshot } from '@/features/experiment-workspace/experiment-workbook';
@@ -43,12 +42,7 @@ const text: Record<string, string> = {
   PUBLISHED: '已发布',
   ARCHIVED: '已归档',
 };
-const editableStatuses = ['DRAFT', 'RETURNED', 'PUBLISHED'];
-function resolveReturnTo(state: unknown, fallback: string) {
-  if (typeof state !== 'object' || state === null || !('returnTo' in state)) return fallback;
-  const value = (state as { returnTo?: unknown }).returnTo;
-  return typeof value === 'string' ? value : fallback;
-}
+const editableStatuses = ['DRAFT', 'RETURNED'];
 function stringValue(value: unknown, fallback = '') {
   return typeof value === 'string' ? value : fallback;
 }
@@ -228,11 +222,11 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
   const canExport = usePermission(`${pageKey}.export`);
   const canSubmit = usePermission(`${pageKey}.submit`);
   const canReview = usePermission(`${pageKey}.approve`);
+  const canEditStatus = (status: string) => status === 'PENDING_REVIEW' ? canReview : canUpdate && editableStatuses.includes(status);
   const canPublish = usePermission(`${pageKey}.publish`);
   const canArchive = usePermission(`${pageKey}.archive`);
   const { id = '' } = useParams(),
     nav = useNavigate(),
-    location = useLocation(),
     { message, modal } = App.useApp(),
     editor = useRef<EditorHandle>(null),
     saveRef = useRef<() => Promise<boolean>>(() => Promise.resolve(false)),
@@ -241,12 +235,11 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
     [snapshot, setSnapshot] = useState<Record<string, unknown>>(),
     [versions, setVersions] = useState<ResearchTestVersion[]>([]),
     [view, setView] = useState('preview'),
+    [versionDrawerOpen, setVersionDrawerOpen] = useState(false),
     [saveState, setSaveState] = useState<SaveState>('SAVED'),
     [busy, setBusy] = useState(false),
     [previewOpen, setPreviewOpen] = useState(false),
     [error, setError] = useState<string>();
-  const root = type === 'REPORT' ? 'reports' : 'standards';
-  const returnTo = resolveReturnTo(location.state, `/research-test/${root}`);
   const beginLoad = useWorkspaceLoadGeneration();
   const load = useCallback(async () => {
     const isCurrent = beginLoad();
@@ -260,12 +253,12 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
       const s = await trackSnapshot(loadResearchTestSnapshot(d));
       if (!isCurrent()) return;
       setSnapshot(s);
-      setView(canUpdate && editableStatuses.includes(d.summary.status) ? 'edit' : 'preview');
+      setView(canEditStatus(d.summary.status) ? 'edit' : 'preview');
       setSaveState('SAVED');
     } catch (e) {
       if (isCurrent()) setError(e instanceof Error ? e.message : '加载失败');
     }
-  }, [id, type, beginLoad, canUpdate]);
+  }, [id, type, beginLoad, canUpdate, canReview]);
   useEffect(() => {
     setDetail(undefined); setSnapshot(undefined);
     void load();
@@ -308,7 +301,7 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
         memberSnapshot: detail.memberSnapshot,
         effectiveFrom: detail.effectiveFrom,
         effectiveTo: detail.effectiveTo,
-      });
+      }, detail.summary.status === 'PENDING_REVIEW');
       setDetail(d);
       setSaveState('SAVED');
       message.success('草稿已保存');
@@ -400,47 +393,33 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
       />
     );
   if (!detail || !snapshot) return <ContentLoading label="下载文档…" />;
-  const editable = canUpdate && editableStatuses.includes(detail.summary.status) && view === 'edit';
+  const editable = canEditStatus(detail.summary.status) && view === 'edit';
   return (
     <WorkspaceFrame maximizable className="workspace-shell template-business-workspace research-test-workspace">
       <header className="workspace-header">
         <div className="workspace-identity">
-          <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => nav(returnTo)}>
-            返回
-          </Button>
-          <span className="workspace-title-block">
-            <Typography.Text type="secondary" className="workspace-breadcrumb">
-              研发测试中心 / {type === 'REPORT' ? '综合测试报告' : '测试标准'}
-            </Typography.Text>
-            <Typography.Text strong>{detail.summary.name}</Typography.Text>
+          <span className="workspace-title-block research-test-title">
+            <Typography.Text strong title={detail.summary.name}>{detail.summary.name}</Typography.Text>
           </span>
-          <Tag color={versions.length > 0 ? 'blue' : 'default'}>
-            {versions.length > 0 ? `V${versions[0]?.versionNo ?? detail.summary.versionNo}` : '未发布'}
-          </Tag>
+          {versions.length > 0 && <Tag color="blue">V{versions[0]?.versionNo ?? detail.summary.versionNo}</Tag>}
           <StatusTag status={detail.summary.status} label={text[detail.summary.status]} />
         </div>
         <Space className="research-test-workspace-actions" wrap>
           <SaveStateBadge state={saveState} />
-          <ReviewHistoryButton items={detail.reviews} />
-          {canExport && <Button className="workspace-export-button" icon={<DownloadOutlined />} onClick={() => void exportFile()}>
-            导出
-          </Button>}
-          {(detail.summary.sourceFileId || stringValue(detail.editModel.sourceFileId)) && (
-            <Button icon={<FileOutlined />} onClick={() => setPreviewOpen(true)}>
-              原文
-            </Button>
-          )}
-          {canUpdate && ['PUBLISHED', 'ARCHIVED'].includes(detail.summary.status) && (
-            <Button onClick={() => revise()}>创建修订</Button>
-          )}
-          {canUpdate && <Button
-            type="primary"
+          <div className="template-view-actions" role="group" aria-label="测试视图">
+            <Button size="small" type={view === 'edit' ? 'primary' : 'default'}
+              disabled={!canEditStatus(detail.summary.status)}
+              onClick={() => setView('edit')}>编辑</Button>
+            <Button size="small" type={view === 'preview' ? 'primary' : 'default'} icon={<EyeOutlined />} onClick={() => setView('preview')}>预览</Button>
+            <Button size="small" onClick={() => { if (saveState !== 'SAVED') { message.warning('请先保存当前内容'); return; } setVersionDrawerOpen(true); }}>版本记录</Button>
+          </div>
+          {canEditStatus(detail.summary.status) && <Button
             icon={<SaveOutlined />}
             disabled={!editable}
             loading={saveState === 'SAVING'}
             onClick={() => void save()}
           >
-            保存
+            保存草稿
           </Button>}
           {canSubmit && ['DRAFT', 'RETURNED'].includes(detail.summary.status) && (
             <Button
@@ -454,11 +433,11 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
           )}
           {detail.summary.status === 'PENDING_REVIEW' && (
             <>
-              {canReview && <Button danger onClick={reject}>
-                驳回
-              </Button>}
               {canReview && <Button type="primary" loading={busy} onClick={() => void action('approve')}>
                 审核通过
+              </Button>}
+              {canReview && <Button danger onClick={reject}>
+                驳回
               </Button>}
             </>
           )}
@@ -468,40 +447,28 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
           {canArchive && detail.summary.status === 'PUBLISHED' && (
             <Button onClick={() => void action('archive')}>归档</Button>
           )}
+          {canUpdate && ['PUBLISHED', 'ARCHIVED'].includes(detail.summary.status) && (
+            <Button onClick={() => revise()}>创建修订</Button>
+          )}
+          <ReviewHistoryButton items={detail.reviews} />
+          {canExport && <Button className="workspace-export-button" icon={<DownloadOutlined />} onClick={() => void exportFile()}>
+            导出
+          </Button>}
+          {(detail.summary.sourceFileId || stringValue(detail.editModel.sourceFileId)) && (
+            <Button icon={<FileOutlined />} onClick={() => setPreviewOpen(true)}>
+              原文
+            </Button>
+          )}
           <WorkspaceMaximizeButton />
         </Space>
       </header>
-      <Tabs
-        activeKey={view}
-        onChange={(key) => {
-          if (saveState !== 'SAVED' && key === 'versions') {
-            message.warning('请先保存当前内容');
-            return;
-          }
-          setView(key);
-        }}
-        items={[
-          {
-            key: 'preview',
-            label: (
-              <>
-                <EyeOutlined /> 预览
-              </>
-            ),
-          },
-          ...(canUpdate ? [{
-            key: 'edit',
-            label: '编辑',
-            disabled: !editableStatuses.includes(detail.summary.status),
-          }] : []),
-          { key: 'versions', label: '版本记录' },
-        ]}
-      />
+      <Drawer title="版本记录" open={versionDrawerOpen} onClose={() => setVersionDrawerOpen(false)} width="min(600px, 100vw)" className="template-version-history-drawer">
+        <VersionHistoryPanel versions={versions} getLabel={(v) => text[v.status] || v.status} onSelect={(v) => { void modal.info({ title: `版本 V${v.versionNo}`, content: v.changeSummary || '该版本保存了完整文档快照。' }); }} />
+      </Drawer>
       {view === 'versions' ? (
         <main className="workspace-canvas project-versions-panel">
           <VersionHistoryPanel
             versions={versions}
-            description="发布与修订均保留不可变快照。"
             getLabel={(v) => text[v.status] || v.status}
             onSelect={(v) => {
               void modal.info({

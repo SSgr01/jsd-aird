@@ -29,7 +29,8 @@ describe('template workspace permissions', () => {
       future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Routes><Route path="/templates/:versionId/workspace" element={<TemplateWorkspacePage />} /></Routes>
     </MemoryRouter></AppProviders>);
-    expect(await screen.findByRole('tab', { name: /预览/ })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.queryByRole('tab', { name: '编辑' })).not.toBeInTheDocument();
+    const preview = await screen.findByRole('button', { name: /预览/ });
+    expect(preview).toHaveClass('ant-btn-primary');
+    expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument();
   });
 });

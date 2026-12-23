@@ -61,6 +61,7 @@ export interface ResearchTestVersion {
 }
 export interface ResearchTestUpload {
   id: string;
+  createdBy?: string;
   recordId: string;
   fileId: string;
   originalName: string;
@@ -105,9 +106,10 @@ export async function saveResearchTest(
   type: ResearchTestType,
   id: string,
   input: Record<string, unknown>,
+  reviewEdit = false,
 ) {
   return data(
-    await httpClient.post<ApiResponse<ResearchTestDetail>>(`${root(type)}/${id}/draft`, input),
+    await httpClient.post<ApiResponse<ResearchTestDetail>>(`${root(type)}/${id}/${reviewEdit ? 'review-draft' : 'draft'}`, input),
   );
 }
 export async function renameResearchTest(

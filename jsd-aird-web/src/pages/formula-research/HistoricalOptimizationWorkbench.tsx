@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-return */
-import { ReloadOutlined, RightOutlined } from '@ant-design/icons'
+import { BulbOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Card, Checkbox, Descriptions, Empty, Form, Input, InputNumber, Modal, Select, Space, Table, Tabs, Typography } from 'antd'
 import { OptimizationRecordPicker } from './OptimizationRecordPicker'
 import { useSelectedDataset } from './useSelectedDataset'
@@ -8,7 +8,8 @@ import { formatAnalysisNumber } from '@/utils/format-analysis-number'
 import type { Key } from 'react'
 import { InlineNotice } from '@/components/inline-notice/InlineNotice'
 import { aiActionFeedback } from '@/services/ai-rnd/action-feedback'
-import { optimizationApi, type BayesianRoundPolicy, type HistoryDataset, type HistoryDatasetColumn, type HistoryDatasetOption, type OptimizationObservation, type OptimizationRun, type ResearchLoop } from '@/services/ai-rnd/optimization-api'
+import { optimizationApi, type BayesianRoundPolicy, type ExperienceConfirmation, type ExperienceSnapshot, type HistoryDataset, type HistoryDatasetColumn, type HistoryDatasetOption, type OptimizationObservation, type OptimizationRun, type ResearchLoop } from '@/services/ai-rnd/optimization-api'
+import { RoundExperienceDialog, SavedRoundExperience } from './RoundExperienceDialog'
 import { AdditionalTargets, ObjectiveWeight, type AdditionalTarget } from './AdditionalTargets'
 import { resultColumns, ObjectiveErrors, ObjectiveTrends } from './ObjectiveResults'
 import { HistoricalObjectiveAnalysis } from './HistoricalObjectiveAnalysis'
@@ -53,7 +54,7 @@ const setOptimizationRunUrl = (id: string) => {
   window.history.replaceState(window.history.state, '', url)
 }
 const stepTitles = ['选择数据', '选择 X 和 Y', '设置范围', '查看方案']
-type PendingOptimizationOperation = { kind: 'SUBMIT'; key: string; request: Record<string, unknown>; acceptedRunId?: string } | { kind: 'NEXT_ROUND'; key: string; parentRunId: string; acceptedRunId?: string }
+type PendingOptimizationOperation = { kind: 'SUBMIT'; key: string; request: Record<string, unknown>; acceptedRunId?: string } | { kind: 'NEXT_ROUND'; key: string; parentRunId: string; experience?: ExperienceConfirmation; acceptedRunId?: string }
 
 const numericValues = (dataset: HistoryDataset | undefined, code: string) => (dataset?.rows ?? [])
   .map(row => row.values[code]).filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
@@ -96,6 +97,7 @@ function HistoricalOptimizationWorkbenchInner({ storageKey, startNew, startSurro
   const [taskAction, setTaskAction] = useState<{ candidateId?: string; reason: string }>()
   const [updatingTask, setUpdatingTask] = useState(false)
   const [draftSelection, setDraftSelection] = useState<string[]>()
+  const [experienceRunId, setExperienceRunId] = useState<string>()
   const [draftForm] = Form.useForm<{title:string; category_id:string; planned_date:string; plan:string}>()
   const refreshLoop = async (id: string) => { const value=(await optimizationApi.loop(id)).runs[0];setLoop(value);return value }
   const [keyword, setKeyword] = useState('')
@@ -148,6 +150,8 @@ function HistoricalOptimizationWorkbenchInner({ storageKey, startNew, startSurro
   const sourceDatasets = useMemo(() => selectedDatasetIds.map(id => datasetCache[id]).filter((item): item is HistoryDataset => Boolean(item)), [datasetCache, selectedDatasetIds])
   const liveDataset = useMemo(() => sourceDatasets.length === selectedDatasetIds.length ? mergeHistoryDatasets(sourceDatasets) : undefined, [selectedDatasetIds, sourceDatasets])
   const dataset = runId && frozenDataset ? frozenDataset : liveDataset
+  const factorNames = new Map((dataset?.columns ?? []).map(column => [column.code, column.name]))
+  const roundExperience = run?.frozenRequest?.roundExperience as ExperienceSnapshot | undefined
   const rowIdsByDataset = useMemo(() => selectedRowIdsByDataset(selectedDatasetIds, dataset?.rows ?? [], selectedRowIds), [dataset?.rows, selectedDatasetIds, selectedRowIds])
   const selectedDatasetView = useSelectedDataset(dataset, rowIdsByDataset)
   const selectedRows = selectedDatasetView?.rows ?? []
@@ -427,7 +431,9 @@ function HistoricalOptimizationWorkbenchInner({ storageKey, startNew, startSurro
       try {
         const accepted = pendingOperation.kind === 'SUBMIT'
           ? await optimizationApi.submit(pendingOperation.request, pendingOperation.key)
-          : await optimizationApi.nextRound(pendingOperation.parentRunId, pendingOperation.key)
+          : pendingOperation.experience
+            ? await optimizationApi.nextRound(pendingOperation.parentRunId, pendingOperation.key, pendingOperation.experience)
+            : await optimizationApi.nextRound(pendingOperation.parentRunId, pendingOperation.key)
         if (cancelled) return
         const confirmed = { ...pendingOperation, acceptedRunId: accepted.runId } as PendingOptimizationOperation
         try { localStorage.setItem(operationStorageKey, JSON.stringify(confirmed)) } catch { /* the original command remains retryable with the same key */ }
@@ -488,9 +494,9 @@ function HistoricalOptimizationWorkbenchInner({ storageKey, startNew, startSurro
     finally { setSaving(false) }
   }
 
-  const startNextRound = () => {
-    if (!runId || !hasSavedMeasurement) return
-    const operation: PendingOptimizationOperation = { kind: 'NEXT_ROUND', key: generateUUID(), parentRunId: runId }
+  const startNextRound = (experience?: ExperienceConfirmation) => {
+    if (!runId || !hasSavedMeasurement || pendingOperation) return
+    const operation: PendingOptimizationOperation = { kind: 'NEXT_ROUND', key: generateUUID(), parentRunId: runId, experience }
     try { localStorage.setItem(operationStorageKey, JSON.stringify(operation)) }
     catch { setRunLoadError('下一轮未提交：浏览器无法保存恢复信息，请清理本地空间后重试。'); return }
     setPendingOperation(operation); setContinuing(true); setRunLoadError('')
@@ -605,6 +611,10 @@ function HistoricalOptimizationWorkbenchInner({ storageKey, startNew, startSurro
         </label>
       </>}
     </Modal>
+    {experienceRunId && experienceRunId === runId && <RoundExperienceDialog key={experienceRunId} runId={experienceRunId}
+      loop={loop} names={factorNames} canContinue={hasSavedMeasurement && !pendingOperation}
+      submitting={continuing} submissionError={runLoadError}
+      onClose={() => setExperienceRunId(undefined)} onSubmit={startNextRound} />}
     <Modal title="生成实验草稿" open={Boolean(draftSelection)} confirmLoading={Boolean(creatingDraft)} onCancel={()=>setDraftSelection(undefined)} onOk={()=>void confirmDraft()} okText="生成草稿">
       <Form form={draftForm} layout="vertical"><Form.Item name="title" label="实验名称" rules={[{required:true}]}><Input /></Form.Item><Form.Item name="category_id" label="实验分类" rules={[{required:true,message:'请选择实验分类'}]}><Select options={loop?.draftCategories?.map(item=>({value:item.id,label:item.name}))} /></Form.Item><Form.Item name="planned_date" label="计划日期" rules={[{required:true,message:'请选择计划日期'}]}><Input type="date" /></Form.Item><Form.Item name="plan" label="实验方案" rules={[{required:true}]}><Input.TextArea rows={4} /></Form.Item></Form>
     </Modal>
@@ -790,12 +800,18 @@ function HistoricalOptimizationWorkbenchInner({ storageKey, startNew, startSurro
             selectedRowKeys: selectedCandidateIds, onChange: setSelectedCandidateIds,
             getCheckboxProps: candidate => ({ disabled: skippedGroups.some(group => group.candidateId === candidate.id) }),
           } : undefined} />{!taskEnded && !currentLoop?.standaloneSource && user?.permissions.includes('eln.create.create') && <div className="history-step-footer"><Text type="secondary">已选 {run.candidates.filter(candidate => selectedCandidateIds.includes(candidate.id)).length} 个方案，将写入同一实验表的不同对照组。</Text><Button type="primary" loading={Boolean(creatingDraft)} disabled={!run.candidates.some(candidate => selectedCandidateIds.includes(candidate.id))} onClick={() => void createDraft()}>生成一组实验草稿</Button></div>}</> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={run.searchEvidence?.stopReason === 'DUPLICATE_CONDITIONS' ? '当前范围内的候选均与历史或已排方案重复或过于接近' : '当前数据无法生成新的实验组合'} />}
+          {roundExperience && <SavedRoundExperience snapshot={roundExperience} names={factorNames} />}
           {(run.candidates.length > 0 || budgeted || nextRoundId) && <div className="history-measurement-footer">
             {!budgeted && <Text type="secondary">已完成且可比较的关联样品：{loop?.comparableCount ?? 0}</Text>}
             <Space wrap>{run.candidates.length > 0 && <Button loading={saving} disabled={Boolean(pendingOperation)} onClick={() => void saveMeasurements()}>暂存读数</Button>}
               <Button onClick={()=>{ setOverviewRefresh(value => value + 1); void refreshLoop(runId).catch(error=>message.error(aiActionFeedback(error,'无法刷新实验关联'))) }}>刷新实验关联</Button>
               {!surrogate && (nextRoundId ? <Button type="primary" onClick={() => navigate(optimizationRunPath(nextRoundId))}>查看已生成的下一轮</Button>
-                : <Button type="primary" disabled={!hasSavedMeasurement || Boolean(pendingOperation)} loading={continuing} onClick={() => void startNextRound()}>用正式结果优化下一轮</Button>)}
+                : <>
+                  <Button icon={<BulbOutlined />} disabled={!hasSavedMeasurement || Boolean(pendingOperation)}
+                    onClick={() => setExperienceRunId(run.id)}>补充本轮依据</Button>
+                  <Button type="primary" disabled={!hasSavedMeasurement || Boolean(pendingOperation)} loading={continuing}
+                    onClick={() => void startNextRound()}>用正式结果优化下一轮</Button>
+                </>)}
             </Space>
           </div>}
           </div>}

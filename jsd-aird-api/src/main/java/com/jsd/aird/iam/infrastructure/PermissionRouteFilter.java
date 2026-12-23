@@ -665,6 +665,7 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             if (path.contains("/export")) return permission(operationPrefix + "export", "RESEARCH_TEST", "READ");
             if (read) return permission(prefix + "view", "RESEARCH_TEST", "READ");
             if (path.endsWith("/submit-review")) return permission(operationPrefix + "submit", "RESEARCH_TEST", "WRITE");
+            if (path.endsWith("/review-draft")) return permission(operationPrefix + "approve", "RESEARCH_TEST", "WRITE");
             if (path.endsWith("/approve") || path.endsWith("/return")) return permission(operationPrefix + "approve", "RESEARCH_TEST", "WRITE");
             if (path.endsWith("/archive")) return permission(operationPrefix + "archive", "RESEARCH_TEST", "WRITE");
             if (path.endsWith("/publish")) return permission(operationPrefix + "publish", "RESEARCH_TEST", "WRITE");
@@ -858,7 +859,8 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             return permission("ai.performance.predict", "AI_PERFORMANCE", "USE");
         if (path.equals("/api/v1/ai/rnd/formula-designs/model-inputs") && (read || method.equals("POST")))
             return permission("ai.formula.predict", "AI_FORMULA", read ? "READ" : "WRITE");
-        if (path.equals("/api/v1/ai/rnd/formula-designs") && method.equals("POST"))
+        if ((path.equals("/api/v1/ai/rnd/formula-designs")
+                || path.equals("/api/v1/ai/rnd/formula-designs/condition-draft")) && method.equals("POST"))
             return permission("ai.formula.predict", "AI_FORMULA", "USE");
         if (path.matches("/api/v1/ai/rnd/research-runs/[0-9a-f-]{36}/formula-validations/[0-9a-f-]{36}") && method.equals("POST"))
             return permission("ai.formula.predict", "AI_FORMULA", "USE");
@@ -891,7 +893,7 @@ public class PermissionRouteFilter extends OncePerRequestFilter {
             return permission("ai.experiment.optimize", "AI_EXPERIMENT", "READ");
         if (path.matches("/api/v1/ai/rnd/research-runs/[0-9a-f-]{36}/observations") && method.equals("PUT"))
             return permission("ai.experiment.optimize", "AI_EXPERIMENT", "WRITE");
-        if (path.matches("/api/v1/ai/rnd/research-runs/[0-9a-f-]{36}/next-round") && method.equals("POST"))
+        if (path.matches("/api/v1/ai/rnd/research-runs/[0-9a-f-]{36}/(next-round|experience-review)") && method.equals("POST"))
             return permission("ai.experiment.optimize", "AI_EXPERIMENT", "WRITE");
         if (path.startsWith("/api/v1/ai/rnd/research-runs") && read)
             return permission("ai.formula.predict", "AI_FORMULA", "READ");

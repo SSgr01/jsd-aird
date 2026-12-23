@@ -414,17 +414,37 @@ describe('ModelingWorkbenchPage', () => {
     expect(screen.queryByText('概率损失')).not.toBeInTheDocument()
   })
 
-  it('restores the diagnosis and distinguishes a disabled AI model from computed evidence', async () => {
+  it('generates the diagnosis with optional research context and preserves computed evidence', async () => {
+    const cacheKey = 'modeling-diagnosis:run-1'
+    window.sessionStorage.removeItem(cacheKey)
+    onTestFinished(() => window.sessionStorage.removeItem(cacheKey))
     window.localStorage.setItem(workbenchDraftKey, JSON.stringify({
       datasetIds: [dataset.id], xColumns: ['temperature'], yColumn: trainedRun.yColumn.code, runId: 'run-1', activeStep: 6,
     }))
     await render(<AppProviders><ModelingWorkbenchPage /></AppProviders>)
     expect(await screen.findByText('模型诊断与优化建议报告', {}, { timeout: 15000 })).toBeInTheDocument()
     fireEvent.click(screen.getByText('生成 AI 解读'))
+    expect(modelingWorkbenchApi.diagnose).toHaveBeenLastCalledWith('run-1', { purpose: '', acceptanceCriteria: '' })
     expect(await screen.findByText(/研发解读模型未启用/, {}, { timeout: 15000 })).toBeInTheDocument()
     expect(screen.queryByText(/AI 风险提示/)).not.toBeInTheDocument()
-    expect(screen.getByText('6 项证据与研发含义')).toBeInTheDocument()
+    expect(screen.getByText('7 项证据与研发含义')).toBeInTheDocument()
+    expect(screen.getByText('仅解释统计表现，不判断是否达到业务精度。')).toBeInTheDocument()
     expect(screen.getByText('下一轮研发行动')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('补充研发用途与验收要求（可选）'))
+    fireEvent.change(await screen.findByLabelText('研发用途'), { target: { value: '筛选候选配方' } })
+    fireEvent.change(screen.getByLabelText('可接受误差／验收要求'), { target: { value: '独立测试的光泽 MAE 不超过 5 GU' } })
+    vi.mocked(modelingWorkbenchApi.diagnose).mockResolvedValueOnce({
+      status: 'DISABLED', acceptance: { status: 'NOT_MET', detail: '本次独立测试的 MAE 为 8 GU，未达到所填要求。' },
+    })
+    fireEvent.click(screen.getByText('重新生成'))
+    expect(modelingWorkbenchApi.diagnose).toHaveBeenLastCalledWith('run-1', {
+      purpose: '筛选候选配方',
+      acceptanceCriteria: '独立测试的光泽 MAE 不超过 5 GU',
+    })
+    expect(await screen.findByText(/研发解读模型未启用/)).toBeInTheDocument()
+    expect(screen.getByText(/独立测试的光泽 MAE 不超过 5 GU/, { selector: 'p' })).toBeInTheDocument()
+    expect(screen.getByText('本次独立测试的 MAE 为 8 GU，未达到所填要求。')).toBeInTheDocument()
   })
 
   it('allows reviewing a completed run after refresh and only reuses confirmation for the same snapshot and feature plan', async () => {

@@ -20,8 +20,9 @@ public class CreatorDeleteResolver {
             Map.entry("quality/records", "quality.data_record"),
             Map.entry("quality/uploads", "quality.upload_file"),
             Map.entry("data/import-jobs", "data.import_job"),
-            Map.entry("data/experiment-import-jobs", "rnd.experiment_import_job"),
+            Map.entry("data/experiment-import-jobs", "data.import_job"),
             Map.entry("knowledge/documents", "kb.document"),
+            Map.entry("knowledge/upload-tasks", "kb.upload_task"),
             Map.entry("spc/charts", "spc.chart_asset"),
             Map.entry("comprehensive-reports", "rnd.research_test_record"),
             Map.entry("test-standards", "rnd.research_test_record"),
@@ -42,8 +43,9 @@ public class CreatorDeleteResolver {
         if (!match.matches()) return false;
         var table = TABLES.get(match.group(1));
         if (table == null) return false;
+        var creatorColumn = "knowledge/upload-tasks".equals(match.group(1)) ? "actor_id" : "created_by";
         return Boolean.TRUE.equals(jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM " + table + " WHERE organization_id = ? AND id = ? AND created_by = ?)",
+                "SELECT EXISTS (SELECT 1 FROM " + table + " WHERE organization_id = ? AND id = ? AND " + creatorColumn + " = ?)",
                 Boolean.class, organizationId, UUID.fromString(match.group(2)), userId));
     }
 }

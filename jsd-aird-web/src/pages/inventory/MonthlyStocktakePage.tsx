@@ -187,7 +187,7 @@ export function MonthlyStocktakePage() {
         <Select allowClear placeholder="全部库存类型" value={scope} onChange={setScope} options={[{ value: 'PRODUCTION', label: '生产库存' }, { value: 'RND', label: '研发库存' }]} />
         <Button icon={<ReloadOutlined />} onClick={() => { setMonth(undefined); setScope(undefined); }}>重置</Button>
       </div>
-      <Table rowKey="id" dataSource={headers.filter(header => (!month || header.month === month.format('YYYY-MM')) && (!scope || header.scope === scope))} locale={{ emptyText: loadError ? '盘点单加载失败' : month || scope ? '没有符合条件的盘点单' : '暂无月度盘点单' }} pagination={{ pageSize: 20 }} scroll={{ x: 850 }} columns={[
+      <Table className="inventory-fit-table" tableLayout="fixed" rowKey="id" dataSource={headers.filter(header => (!month || header.month === month.format('YYYY-MM')) && (!scope || header.scope === scope))} locale={{ emptyText: loadError ? '盘点单加载失败' : month || scope ? '没有符合条件的盘点单' : '暂无月度盘点单' }} pagination={{ pageSize: 20 }} columns={[
       { title: '盘点月份', dataIndex: 'month', width: 130 },
       { title: '库存类型', dataIndex: 'scope', width: 130, render: (value: InventoryScope) => `${scopeName(value)}库存` },
       { title: '盘点时点', dataIndex: 'countedAt', width: 190, render: (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm') },
@@ -208,7 +208,7 @@ export function MonthlyStocktakePage() {
         closable={recognitionNotice?.phase === 'done' || recognitionNotice?.phase === 'failed'}
         onClose={() => setRecognitionNotice(undefined)} />}
       <div className="stocktake-review inventory-table-card">
-      <Table rowKey="id" dataSource={detail.lines} pagination={{ pageSize: 20 }} scroll={{ x: 1120 }} size="small"
+      <Table className="inventory-fit-table" tableLayout="fixed" rowKey="id" dataSource={detail.lines} pagination={{ pageSize: 20 }} size="small"
         rowSelection={canConfirm && editable ? { selectedRowKeys: selectedLineIds, onChange: setSelectedLineIds,
           getCheckboxProps: (line: StocktakeLine) => ({ disabled: Boolean(line.confirmedAt) || busy }) } : undefined}
         columns={[
@@ -222,7 +222,7 @@ export function MonthlyStocktakePage() {
         </div> },
         { title: '差额 KG', width: 90, render: (_, line: StocktakeLine) => line.confirmedAt ? line.adjustmentKg ?? (line.actualKg == null ? '—' : line.actualKg - line.snapshotKg) : values[line.id] != null ? Number(values[line.id]) - line.snapshotKg : line.recognizedKg != null ? line.recognizedKg - line.snapshotKg : '—' },
         { title: '状态', width: 80, render: (_, line: StocktakeLine) => line.confirmedAt ? <Tag color="success">已确认</Tag> : <Tag>未确认</Tag> },
-        { title: '操作', width: 110, fixed: 'right', render: (_, line: StocktakeLine) => {
+        { title: '操作', width: 110, render: (_, line: StocktakeLine) => {
           const actual = values[line.id] === undefined ? line.recognizedKg : values[line.id];
           return canConfirm && editable && !line.confirmedAt && <Popconfirm title="确认此行并调整库存？"
             onConfirm={() => { if (actual != null) void run(() => stocktakeApi.confirm(current.id, line.lineNo, actual), '盘点行已确认并调整库存'); }}>

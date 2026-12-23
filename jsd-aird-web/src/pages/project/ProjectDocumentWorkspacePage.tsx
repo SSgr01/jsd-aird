@@ -1,9 +1,9 @@
 import { SheetsEditor, DocsEditor } from '@/features/template-workspace/editor-runtime';
 import { WorkspaceFrame, WorkspaceMaximizeButton } from '@/components/workspace/WorkspaceFrame';
-import { ArrowLeftOutlined, CloudUploadOutlined, DownloadOutlined, EyeOutlined, HistoryOutlined, SaveOutlined } from '@ant-design/icons';
-import { Button, Result, Skeleton, Space, Tabs, Tag, Typography, message } from 'antd';
+import { CloudUploadOutlined, DownloadOutlined, EyeOutlined, HistoryOutlined, SaveOutlined } from '@ant-design/icons';
+import { Button, Drawer, Result, Skeleton, Space, Tag, Typography, message } from 'antd';
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import type { EditorHandle, TemplateBinding } from '@/features/template-workspace/types';
 import { templateApi } from '@/services/templates/template-api';
 import { projectDocumentApi, type ProjectDocumentDetail, type ProjectDocumentVersion } from '@/services/project/project-document-api';
@@ -59,7 +59,6 @@ function blankSnapshot(format: ProjectDocumentDetail['format'], id: string, titl
 
 export function ProjectDocumentWorkspacePage() {
   const { id: projectId = '', documentId = '' } = useParams();
-  const navigate = useNavigate();
   const editorRef = useRef<EditorHandle>(null);
   const [document, setDocument] = useState<ProjectDocumentDetail>();
   const [snapshot, setSnapshot] = useState<Record<string, unknown>>();
@@ -68,6 +67,7 @@ export function ProjectDocumentWorkspacePage() {
   const [data, setData] = useState<Record<string, unknown>>({});
   const canUpdate = usePermission('project.document.update');
   const [view, setView] = useState<'preview' | 'edit' | 'versions'>(canUpdate ? 'edit' : 'preview');
+  const [versionDrawerOpen, setVersionDrawerOpen] = useState(false);
   const [error, setError] = useState<string>();
   const [versions, setVersions] = useState<ProjectDocumentVersion[]>([]);
   const [versionLoading, setVersionLoading] = useState(false);
@@ -160,7 +160,8 @@ export function ProjectDocumentWorkspacePage() {
       await loadVersions();
       setSaveState('SAVED');
       message.success('项目文档已发布');
-      setView('versions');
+      setView('preview');
+      setVersionDrawerOpen(true);
     } catch (reason) {
       setSaveState('DIRTY');
       message.error(reason instanceof Error ? reason.message : '发布失败');
@@ -186,8 +187,8 @@ export function ProjectDocumentWorkspacePage() {
       message.warning('当前内容尚未保存，请先保存后再查看版本记录');
       return;
     }
-    setSelectedVersion(undefined);
-    setView(key);
+    if (key === 'versions') setVersionDrawerOpen(true);
+    else { setSelectedVersion(undefined); setView(key); }
   };
 
   const loadVersions = async () => {
@@ -204,20 +205,41 @@ export function ProjectDocumentWorkspacePage() {
   };
 
   useEffect(() => {
-    if (view === 'versions') void loadVersions();
-  }, [view, documentId, projectId]);
+    if (versionDrawerOpen) void loadVersions();
+  }, [versionDrawerOpen, documentId, projectId]);
 
   if (error) return <Result status="error" title="项目文档加载失败" subTitle={error} />;
   if (!document || !snapshot) return <Skeleton active paragraph={{ rows: 12 }} />;
   const word = document.format === 'DOCX';
   const editable = canUpdate && document.status !== 'ARCHIVED' && view === 'edit' && !selectedVersion;
   return <WorkspaceFrame maximizable className="workspace-shell template-business-workspace project-document-workspace">
-    <header className="workspace-header"><div className="workspace-identity">
-      <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate(`/projects/${projectId}?section=documents`)}>返回</Button>
-      <div className="workspace-title-block"><Typography.Text type="secondary" className="workspace-breadcrumb">项目管理 / 项目文档</Typography.Text><h1 className="workspace-document-title" title={document.title}>{document.title}</h1></div>
-      <Tag color="blue">{versions.length ? `V${versions[0]?.versionNo ?? ''}` : '未发布'}</Tag>
-    </div><Space wrap><SaveStateBadge state={saveState} /><Can permission="project.document.export"><Button icon={<DownloadOutlined />} onClick={() => void exportDocument()}>导出</Button></Can>{document.status !== 'ARCHIVED' && <WorkspaceReviewActions type="PROJECT_DOCUMENT" id={documentId} saved={saveState === 'SAVED'} enabled={!selectedVersion} onStatusChange={setReviewStatus} />}{document.status !== 'ARCHIVED' && <Can permission="project.document.update"><Button type="primary" className="workspace-save-button" icon={<SaveOutlined />} loading={saveState === 'SAVING'} disabled={!editable} onClick={() => void save()}>保存草稿</Button></Can>}{document.status !== 'ARCHIVED' && <Can permission="project.document.publish"><Button type="primary" className="workspace-publish-button" icon={<CloudUploadOutlined />} loading={saveState === 'SAVING'} disabled={view !== 'edit' || Boolean(selectedVersion) || saveState !== 'SAVED' || reviewStatus !== 'APPROVED'} onClick={() => void publish()}>发布</Button></Can>}<WorkspaceMaximizeButton /></Space></header>
-    <nav className="workspace-view-tabs"><Tabs activeKey={view} onChange={(key) => changeView(key as 'preview' | 'edit' | 'versions')} items={[{ key: 'preview', label: <><EyeOutlined /> 预览</> }, ...(canUpdate ? [{ key: 'edit', label: '编辑', disabled: document.status === 'ARCHIVED' }] : []), { key: 'versions', label: <><HistoryOutlined /> 版本记录</> }]} /></nav>
+    <header className="workspace-header">
+      <div className="workspace-identity">
+        <div className="workspace-title-block project-document-title">
+          <h1 className="workspace-document-title" title={document.title}>{document.title}</h1>
+        </div>
+        {versions.length > 0 && <Tag color="blue">V{versions[0]?.versionNo}</Tag>}
+        <Tag color={document.status === 'PUBLISHED' ? 'green' : document.status === 'ARCHIVED' ? 'default' : reviewStatus === 'APPROVED' ? 'success' : reviewStatus === 'SUBMITTED' ? 'processing' : reviewStatus === 'REJECTED' ? 'error' : 'default'}>
+          {document.status === 'PUBLISHED' ? '已发布' : document.status === 'ARCHIVED' ? '已归档' : reviewStatus === 'APPROVED' ? '审核通过' : reviewStatus === 'SUBMITTED' ? '待审核' : reviewStatus === 'REJECTED' ? '已退回' : '草稿'}
+        </Tag>
+      </div>
+      <Space wrap>
+        <SaveStateBadge state={saveState} />
+        <div className="template-view-actions" role="group" aria-label="文档视图">
+          {canUpdate && document.status !== 'ARCHIVED' && <Button size="small" type={view === 'edit' ? 'primary' : 'default'} onClick={() => changeView('edit')}>编辑</Button>}
+          <Button size="small" type={view === 'preview' ? 'primary' : 'default'} icon={<EyeOutlined />} onClick={() => changeView('preview')}>预览</Button>
+          <Button size="small" icon={<HistoryOutlined />} onClick={() => changeView('versions')}>版本记录</Button>
+        </div>
+        {document.status !== 'ARCHIVED' && <Can permission="project.document.update"><Button className="workspace-save-button" icon={<SaveOutlined />} loading={saveState === 'SAVING'} disabled={!editable} onClick={() => void save()}>保存草稿</Button></Can>}
+        {document.status !== 'ARCHIVED' && <WorkspaceReviewActions type="PROJECT_DOCUMENT" id={documentId} saved={saveState === 'SAVED'} enabled={!selectedVersion} published={document.status === 'PUBLISHED'} showStatus={false} primaryActions onStatusChange={setReviewStatus}
+          afterActions={document.status === 'DRAFT' && reviewStatus === 'APPROVED' && <Can permission="project.document.publish"><Button type="primary" className="workspace-publish-button" icon={<CloudUploadOutlined />} loading={saveState === 'SAVING'} disabled={view !== 'edit' || Boolean(selectedVersion) || saveState !== 'SAVED'} onClick={() => void publish()}>发布</Button></Can>} />}
+        <Can permission="project.document.export"><Button icon={<DownloadOutlined />} onClick={() => void exportDocument()}>导出</Button></Can>
+        <WorkspaceMaximizeButton />
+      </Space>
+    </header>
+    <Drawer title="版本记录" open={versionDrawerOpen} onClose={() => { setVersionDrawerOpen(false); setSelectedVersion(undefined); }} width="min(600px, 100vw)" className="template-version-history-drawer">
+      {versionLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : selectedVersion ? <HistoricalProjectVersion version={selectedVersion} word={word} onBack={() => setSelectedVersion(undefined)} /> : <VersionHistoryPanel versions={versions} onSelect={setSelectedVersion} emptyDescription="暂无版本记录" getLabel={(item) => item.status === 'PUBLISHED' ? '发布版本' : item.status === 'DRAFT' ? '草稿版本' : '归档版本'} />}
+    </Drawer>
     <div className="workspace-main-stage">
       {view === 'versions' ? (
         <main className="workspace-canvas project-versions-panel">

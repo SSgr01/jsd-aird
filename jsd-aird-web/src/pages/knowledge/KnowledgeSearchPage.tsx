@@ -143,10 +143,6 @@ export function KnowledgeSearchPage() {
 
   return <div className="file-search-page">
     <header className="file-search-header">
-      <div className="file-search-title">
-        <h1>文件检索</h1>
-        <Button type="text" disabled={!query && !activeFilterCount && !searched} onClick={resetSearch}>重置</Button>
-      </div>
       <form className="file-search-query" role="search" aria-label="文件检索" onSubmit={(event) => {
         event.preventDefault();
         setFiltersExpanded(false);
@@ -167,6 +163,7 @@ export function KnowledgeSearchPage() {
           placeholder="文件名、实验编号或文件内容"
         />
         <Button type="primary" size="large" htmlType="submit">检索</Button>
+        <Button size="large" disabled={!query && !activeFilterCount && !searched} onClick={resetSearch}>重置</Button>
       </form>
     </header>
     <div className="file-search-layout">

@@ -1,7 +1,7 @@
 .app-shell .app-content:has(> .data-view-page) {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
 }
 
 .app-shell .data-view-page.pm-unified-list-page { display: contents; }
@@ -35,7 +35,11 @@
   width: 100%;
   min-width: 0;
 }
-.app-shell .data-view-page .desktop-list-filters { border-bottom: 1px solid var(--app-border); }
+.app-shell .data-view-page .desktop-list-filters { padding: 10px 14px; border-bottom: 1px solid var(--app-border); }
+.data-category-inline-editor { display: flex; align-items: center; gap: 6px; padding-top: 8px; }
+.data-category-inline-editor .ant-input { min-width: 0; flex: 1; }
+.data-category-inline-delete { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
+.data-category-inline-delete .ant-select { width: 100%; }
 .app-shell .data-view-page .list-filter-search {
   width: auto;
   min-width: min(180px, 100%);
@@ -52,10 +56,15 @@
 }
 .app-shell .data-view-page .catalog-data-table .ant-table-content {
   max-height: none;
-  overflow-x: auto !important;
+  overflow-x: hidden !important;
   overflow-y: hidden !important;
   overscroll-behavior-y: auto;
 }
+.app-shell .data-view-page .catalog-data-table .ant-table table { width: 100%; min-width: 0; table-layout: fixed; }
+.app-shell .data-view-page .catalog-data-table .ant-table :is(th, td) { min-width: 0; padding-inline: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell .data-view-page .catalog-data-table .ant-table :is(th, td).data-actions-column { overflow: visible; }
+.app-shell .data-view-page .catalog-data-table .data-source-identity { display: flex; min-width: 0; max-width: 100%; }
+.app-shell .data-view-page .catalog-data-table .data-source-identity .ant-typography { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-shell .data-view-page .ant-table-wrapper.catalog-data-table .ant-table .ant-table-thead > tr > th {
   background: var(--app-surface-subtle);
   color: var(--app-text-secondary);

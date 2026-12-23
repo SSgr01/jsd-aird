@@ -44,7 +44,7 @@
 }
 .app-shell .production-order-page .production-order-table-card .ant-table-content {
   max-height: none;
-  overflow-x: auto !important;
+  overflow-x: hidden !important;
   overflow-y: hidden !important;
   overscroll-behavior-y: auto;
 }
@@ -223,12 +223,37 @@
    long values to wrap, matching the experiment notebook list. */
 .production-order-table-card th.production-order-project-column,
 .production-order-table-card td.production-order-project-column {
-  width: 300px;
-  max-width: 300px;
-  white-space: normal !important;
+  width: auto;
+  max-width: none;
+  white-space: nowrap !important;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+.app-shell .production-order-page .production-order-table-card .ant-table table { width: 100%; min-width: 0; table-layout: fixed; }
+.app-shell .production-order-page .production-order-table-card .ant-table :is(th, td) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell .production-order-page .production-order-table-card .ant-table :is(th, td) { padding-inline: 8px; }
+.app-shell .production-order-page .production-order-card-view { padding: 10px 12px 12px; }
+.app-shell .production-order-page .production-order-card-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); align-items: start; gap: 10px; }
+.app-shell .production-order-page .production-order-card { display: block; height: auto; align-self: start; padding: 11px 12px 10px; border-radius: 8px; background: var(--app-surface-elevated); box-shadow: none; }
+.app-shell .production-order-page .production-order-card-head { margin-bottom: 6px; }
+.app-shell .production-order-page .production-order-card-subline { display: flex; min-width: 0; align-items: center; gap: 6px; color: var(--app-text-secondary); font-size: 12px; }
+.app-shell .production-order-page .production-order-card-code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell .production-order-page .production-order-card-category { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell .production-order-page .production-order-card-fields { gap: 6px 10px; margin-top: 0; margin-bottom: 8px; padding: 6px 8px; border-radius: 8px; background: var(--app-surface-subtle); }
+.app-shell .production-order-page .production-order-card-fields > div > span { color: var(--app-text-tertiary, var(--app-text-secondary)); }
+.app-shell .production-order-page .production-order-card-fields .ant-typography,
+.app-shell .production-order-page .production-order-card-fields .pm-relation-path-project { color: var(--app-text); font-weight: 600; }
+.app-shell .production-order-page .production-order-card-fields .pm-relation-path-sub { color: var(--app-text-secondary); font-weight: 400; }
+.app-shell .production-order-page .production-order-card-fields .production-order-card-field-wide { min-width: 0; }
+.app-shell .production-order-page .production-order-card-fields .production-order-card-field-wide .pm-relation-path { width: 100%; }
+.app-shell .production-order-page .production-order-card-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 0; font-size: 12px; }
+.app-shell .production-order-page .production-order-card-tags > span:not(.app-status-tag) { padding: 2px 7px; border-radius: 6px; background: var(--app-surface-subtle); color: var(--app-text-secondary); }
+.app-shell .production-order-page .production-order-card-actions { justify-content: flex-end; margin-top: 0; padding-top: 6px; }
+.app-shell .production-order-page .production-order-card-actions .ant-btn-link { height: 22px; min-height: 22px; font-size: 12px; line-height: 22px; }
+.production-order-identity { display: grid; min-width: 0; gap: 3px; }
+.production-order-identity .production-order-name-link,
+.production-order-identity > small { display: block; width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.production-order-identity > small { color: var(--app-text-secondary); font-size: 12px; }
 
 .production-order-project-cell {
   display: block;
@@ -250,18 +275,16 @@
 
 .production-order-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: 12px;
 }
 
 .production-order-card {
-  display: flex;
   min-width: 0;
   padding: 16px;
   border: 1px solid var(--app-border);
   border-radius: 10px;
   background: var(--app-surface);
-  flex-direction: column;
 }
 
 .production-order-card-head {
@@ -343,7 +366,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
 }
 
 .production-order-card-actions .ant-btn-link {

@@ -3,8 +3,8 @@ import { WorkspaceFrame, WorkspaceMaximizeButton } from '@/components/workspace/
 import { KnowledgeDocumentStatus } from './KnowledgeDocumentStatus';
 import { InlineNotice } from '@/components/inline-notice/InlineNotice';
 import { BibliographyPanel } from './BibliographyPanel';
-import { ArrowLeftOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, InfoCircleOutlined, LinkOutlined, SafetyCertificateOutlined, StopOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
-import { App, Button, Descriptions, Drawer, Input, Select, Space, Spin, Tag, Tooltip, Typography } from 'antd';
+import { DeleteOutlined, DownloadOutlined, EditOutlined, InfoCircleOutlined, LinkOutlined, SafetyCertificateOutlined, StopOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
+import { App, Button, Descriptions, Drawer, Input, Select, Space, Spin, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { KnowledgePdfTranslation } from './KnowledgePdfTranslation';
@@ -130,13 +130,8 @@ export function KnowledgeDocumentPage() {
   if (translationView) {
     const version = versions.find(value => value.id === translationVersion && value.documentId === item.id);
     const fromDetail = navigationState?.knowledgeDetail === true;
-    const backLabel = fromDetail ? '返回文献详情' : '返回知识库';
     return <WorkspaceFrame maximizable className="business-page knowledge-document-view">
       <header className="knowledge-document-header">
-        <Button type="text" className="knowledge-document-back" icon={<ArrowLeftOutlined />} aria-label={backLabel} title={backLabel} onClick={() => {
-          if (fromDetail || navigationState?.knowledgeList) navigate(-1);
-          else navigate('/knowledge/view');
-        }} />
         <h1>{item.title}</h1>
         <div className="knowledge-document-tools knowledge-translation-heading-actions">
           {version && <span className="knowledge-reader-version">V{version.versionNo}</span>}
@@ -190,9 +185,6 @@ export function KnowledgeDocumentPage() {
   const reviewInProgress = Boolean(item.currentVersionId && !['PUBLISHED', 'SUPERSEDED'].includes(item.reviewRevisionStatus ?? ''));
   return <WorkspaceFrame maximizable className="business-page knowledge-document-view">
     <header className="knowledge-document-header knowledge-document-detail-header">
-      <Tooltip title={backLabel}>
-        <Button type="text" className="knowledge-document-back" aria-label={backLabel} icon={<ArrowLeftOutlined />} onClick={back} />
-      </Tooltip>
       <div className="knowledge-document-identity">
         <h1>{item.title}</h1>
         <Tag className="knowledge-document-status" color={documentStatus.color} role="status">{documentStatus.label}</Tag>

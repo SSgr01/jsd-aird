@@ -1406,8 +1406,11 @@ class FormulaModelV2Service:
             value=float(minimum)+(float(maximum)-float(minimum))*fraction
             step=spec.get("step")
             if step is not None and float(step)>0:
-                value=float(minimum)+round((value-float(minimum))/float(step))*float(step)
-                value=min(float(maximum),max(float(minimum),value))
+                lower = Decimal(str(minimum))
+                increment = Decimal(str(step))
+                last_index = int((Decimal(str(maximum)) - lower) // increment)
+                index_on_grid = round((value - float(minimum)) / float(step))
+                value = float(lower + min(last_index, max(0, index_on_grid)) * increment)
             values[code]=value
         return values
 

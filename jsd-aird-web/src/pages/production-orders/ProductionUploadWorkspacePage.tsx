@@ -1,21 +1,17 @@
 import { SheetsEditor } from '@/features/template-workspace/editor-runtime';
 import { WorkspaceFrame, WorkspaceMaximizeButton } from '@/components/workspace/WorkspaceFrame';
-import { FormModal } from '@/components/form-dialog/FormModal';
-import { ArrowLeftOutlined, DownloadOutlined, SaveOutlined } from '@ant-design/icons';
+import { DownloadOutlined, EyeOutlined, HistoryOutlined, SaveOutlined } from '@ant-design/icons';
 import {
   Alert,
   Button,
+  Drawer,
   Card,
   Empty,
-  Form,
-  Input,
   Modal,
   Result,
-  Select,
   Skeleton,
   Space,
   Spin,
-  Tabs,
   Tag,
   Typography,
   message,
@@ -33,9 +29,7 @@ import {
   downloadBlob,
   fetchFileBlob,
   fetchFilePreviewBlob,
-  stageFile,
 } from '@/services/files/file-api';
-import { templateApi } from '@/services/templates/template-api';
 import type { EditorHandle, TemplateBinding } from '@/features/template-workspace/types';
 import type { RecognitionReviewItem } from '@/services/templates/template-api';
 import { WordNativePreview } from '@/features/template-workspace/WordNativePreview';
@@ -174,7 +168,6 @@ export function ProductionUploadWorkspacePage() {
   const canPublish = usePermission('production.view.publish');
   const canExport = usePermission('production.view.export');
   const canDownload = usePermission('production.view.download');
-  const canCreateTemplate = usePermission('template.view.create');
   const editorRef = useRef<EditorHandle>(null);
   const saveSession = useSaveSession(uploadId);
   const workspaceRootRef = useRef<HTMLElement>(null);
@@ -193,6 +186,7 @@ export function ProductionUploadWorkspacePage() {
   const latestSaveRef = useRef({ record, snapshot, business });
   latestSaveRef.current = { record, snapshot, business };
   const [view, setView] = useState<WorkspaceView>('edit');
+  const [versionDrawerOpen, setVersionDrawerOpen] = useState(false);
   const [fieldTab, setFieldTab] = useState<FieldManagerTab>('recognition');
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewRefreshToken, setReviewRefreshToken] = useState(0);
@@ -207,10 +201,6 @@ export function ProductionUploadWorkspacePage() {
   const [publishing, setPublishing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [downloadingSource, setDownloadingSource] = useState(false);
-  const [templateDraftOpen, setTemplateDraftOpen] = useState(false);
-  const [templateDraftSaving, setTemplateDraftSaving] = useState(false);
-  const [templateCategories, setTemplateCategories] = useState<Array<{ id: string; name: string }>>([]);
-  const [templateDraftForm] = Form.useForm<{ name: string; categoryId: string }>();
   const [selectingTemplate, setSelectingTemplate] = useState<string>();
   // Recognition runs as an async job; these drive the in-place progress strip so a
   // restart never has to send the reviewer back to the upload list.
@@ -584,40 +574,6 @@ export function ProductionUploadWorkspacePage() {
     }
   };
 
-  const openTemplateDraft = async () => {
-    if (!record) return;
-    templateDraftForm.setFieldsValue({ name: `${record.productionName || record.originalName.replace(/\.xlsx?$/i, '')}模板`.slice(0, 160) });
-    setTemplateDraftOpen(true);
-    try {
-      setTemplateCategories(await templateApi.listCategories());
-    } catch (reason) {
-      msg.error(reason instanceof Error ? reason.message : '模板分类加载失败');
-    }
-  };
-
-  const createTemplateDraft = async () => {
-    if (!record || templateDraftSaving) return;
-    let values: { name: string; categoryId: string };
-    try { values = await templateDraftForm.validateFields(); } catch { return; }
-    setTemplateDraftSaving(true);
-    try {
-      if (dirty && !await saveDraft(business, true)) return;
-      const blob = await productionOrderRecordApi.export(record.id);
-      const file = new File([blob], `${values.name.trim()}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      const staged = await stageFile(file, 'IMPORT');
-      await templateApi.createImport(staged.fileId, 'XLSX', {
-        categoryId: values.categoryId, duplicateOverride: true, operationSource: 'PRODUCTION_ORDER',
-      });
-      setTemplateDraftOpen(false);
-      msg.success('已提交模板草稿生成任务');
-      navigate('/templates/upload');
-    } catch (reason) {
-      msg.error(reason instanceof Error ? reason.message : '生成模板草稿失败');
-    } finally {
-      setTemplateDraftSaving(false);
-    }
-  };
-
   const restoreVersion = (version: ProductionUploadVersion) => {
     if (!isWorkbook) return;
     setSnapshot(version.workbookSnapshot);
@@ -634,6 +590,7 @@ export function ProductionUploadWorkspacePage() {
       msg.warning('当前内容尚未保存，请先保存后再查看版本记录');
       return;
     }
+    if (next === 'versions') { setVersionDrawerOpen(true); return; }
     const leavingWorkbook =
       ['preview', 'edit'].includes(view) && !['preview', 'edit'].includes(next);
     const enteringWorkbook =
@@ -778,26 +735,17 @@ export function ProductionUploadWorkspacePage() {
   const workspaceActions = () => (
     <>
       <SaveStateBadge state={saveState} />
-      {canExport && <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportRecord()}>
-        导出
-      </Button>}
-      {canDownload && <Button icon={<DownloadOutlined />} loading={downloadingSource} onClick={() => void downloadSource()}>
-        原文下载
-      </Button>}
-      {isExcel && canCreateTemplate && (
-        <Button disabled={Boolean(selectedVersion)} onClick={() => void openTemplateDraft()}>
-          另存为模板
-        </Button>
-      )}
+      <div className="template-view-actions" role="group" aria-label="生产单文件视图">
+        {canUpdate && (isWorkbook || format === 'DOCX') && <Button size="small" type={view === 'edit' ? 'primary' : 'default'} onClick={() => switchView('edit')}>编辑</Button>}
+        <Button size="small" type={view === 'preview' ? 'primary' : 'default'} icon={<EyeOutlined />} onClick={() => switchView('preview')}>预览</Button>
+        <Button size="small" icon={<HistoryOutlined />} onClick={() => switchView('versions')}>版本记录</Button>
+      </div>
+      {isWorkbook && <Button size="small" type={view === 'material' ? 'primary' : 'default'} onClick={() => switchView('material')}>实际投料单</Button>}
+      {isWorkbook && <Button size="small" type={view === 'attachments' ? 'primary' : 'default'} onClick={() => switchView('attachments')}>工艺附件</Button>}
       {selectedVersion && <Button onClick={() => setSelectedVersion(undefined)}>返回</Button>}
       {!selectedVersion && (
         <>
-          {record && ['SAVED', 'REVIEW_REQUIRED', 'PUBLISHED'].includes(record.status) &&
-            <WorkspaceReviewActions type="PRODUCTION_UPLOAD" id={record.id} saved={!dirty && !saving}
-              enabled={record.status === 'SAVED' && !recognizing}
-              published={record.status === 'PUBLISHED'} onStatusChange={setReviewStatus} />}
           {canUpdate && <Button
-            type="primary"
             icon={<SaveOutlined />}
             loading={saving}
             disabled={!editable || waitingForEditor || recognizing}
@@ -805,16 +753,29 @@ export function ProductionUploadWorkspacePage() {
           >
             保存草稿
           </Button>}
-          {canPublish && record?.status !== 'PUBLISHED' && <Button
-            type="primary"
-            loading={publishing}
-            disabled={saving || recognizing || dirty || reviewStatus !== 'APPROVED'}
+          {record && ['SAVED', 'REVIEW_REQUIRED', 'PUBLISHED'].includes(record.status) &&
+            <WorkspaceReviewActions type="PRODUCTION_UPLOAD" id={record.id} saved={!dirty && !saving}
+              enabled={record.status === 'SAVED' && !recognizing}
+              published={record.status === 'PUBLISHED'} showStatus={false} primaryActions onStatusChange={setReviewStatus}
+              afterActions={canPublish && record?.status !== 'PUBLISHED' && reviewStatus === 'APPROVED' && <Button
+                type="primary"
+                loading={publishing}
+                disabled={saving || recognizing || dirty}
+                onClick={() => void publish()}
+              >发布</Button>} />}
+          {canPublish && record && reviewStatus === 'APPROVED' && !['SAVED', 'REVIEW_REQUIRED', 'PUBLISHED'].includes(record.status) && <Button
+            type="primary" loading={publishing}
+            disabled={saving || recognizing || dirty}
             onClick={() => void publish()}
-          >
-            发布
-          </Button>}
+          >发布</Button>}
         </>
       )}
+      {canExport && <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportRecord()}>
+        导出
+      </Button>}
+      {canDownload && <Button icon={<DownloadOutlined />} loading={downloadingSource} onClick={() => void downloadSource()}>
+        原文下载
+      </Button>}
     </>
   );
   return (
@@ -822,21 +783,12 @@ export function ProductionUploadWorkspacePage() {
       {holder}
       <header className="workspace-header">
         <div className="workspace-identity">
-          <Button
-            type="text"
-            icon={<ArrowLeftOutlined />}
-            onClick={() => navigate('/production-orders/list')}
-          >
-            返回
-          </Button>
-          <span className="workspace-title-block">
-            <Typography.Text type="secondary" className="workspace-breadcrumb">
-              生产单管理 / 生产单查看
-            </Typography.Text>
-            <Typography.Text strong>{record.originalName}</Typography.Text>
+          <span className="workspace-title-block production-upload-title">
+            <Typography.Text strong title={record.originalName}>{record.originalName}</Typography.Text>
           </span>
-          <Tag color={latestVersion ? 'blue' : 'default'}>
-            {latestVersion ? `V${latestVersion.versionNo}` : '未发布'}
+          {latestVersion && <Tag color="blue">V{latestVersion.versionNo}</Tag>}
+          <Tag color={record.status === 'PUBLISHED' ? 'green' : reviewStatus === 'APPROVED' ? 'success' : reviewStatus === 'SUBMITTED' ? 'processing' : reviewStatus === 'REJECTED' ? 'error' : 'default'}>
+            {record.status === 'PUBLISHED' ? '已发布' : reviewStatus === 'APPROVED' ? '审核通过' : reviewStatus === 'SUBMITTED' ? '待审核' : reviewStatus === 'REJECTED' ? '已退回' : '草稿'}
           </Tag>
         </div>
         <Space className="production-workspace-actions production-desktop-actions" wrap>
@@ -848,19 +800,9 @@ export function ProductionUploadWorkspacePage() {
         {workspaceActions()}
         <WorkspaceMaximizeButton />
       </Space>
-      <nav className="workspace-view-tabs" aria-label="生产单文件工作区">
-        <Tabs
-          activeKey={view}
-          onChange={(key) => switchView(key as WorkspaceView)}
-          items={[
-            { key: 'preview', label: '预览' },
-            ...(canUpdate ? [{ key: 'edit', label: '编辑', disabled: !isWorkbook && format !== 'DOCX' }] : []),
-            { key: 'versions', label: '版本记录' },
-            { key: 'material', label: '实际投料单', disabled: !isWorkbook },
-            { key: 'attachments', label: '工艺附件', disabled: !isWorkbook },
-          ]}
-        />
-      </nav>
+      <Drawer title="版本记录" open={versionDrawerOpen} onClose={() => setVersionDrawerOpen(false)} width="min(600px, 100vw)" className="template-version-history-drawer">
+        <VersionHistoryPanel versions={versions} onSelect={(item) => { setSelectedVersion(item); setView('preview'); setVersionDrawerOpen(false); }} getLabel={() => '发布版本'} />
+      </Drawer>
       <div
         className={`workspace-main-stage ${['material', 'attachments'].includes(view) ? 'is-business-tab' : ''}`}
       >
@@ -1169,18 +1111,6 @@ export function ProductionUploadWorkspacePage() {
         )}
         </div>
       </div>
-      <FormModal form={templateDraftForm} title="另存为模板" open={templateDraftOpen} okText="生成模板草稿"
-        confirmLoading={templateDraftSaving} onCancel={() => setTemplateDraftOpen(false)}
-        onOk={() => createTemplateDraft()} destroyOnClose>
-        <Form form={templateDraftForm} layout="vertical" preserve={false}>
-          <Form.Item name="name" label="模板名称" rules={[{ required: true, whitespace: true, message: '请输入模板名称' }]}>
-            <Input maxLength={160} showCount />
-          </Form.Item>
-          <Form.Item name="categoryId" label="模板分类" rules={[{ required: true, message: '请选择模板分类' }]}>
-            <Select options={templateCategories.map((item) => ({ value: item.id, label: item.name }))} placeholder="请选择模板分类" />
-          </Form.Item>
-        </Form>
-      </FormModal>
     </WorkspaceFrame>
   );
 }

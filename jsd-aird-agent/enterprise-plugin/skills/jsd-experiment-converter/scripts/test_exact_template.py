@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.worksheet.datavalidation import DataValidation
 from exact_template import prepare
 from template_ops import layout
 from workflow import digest, read_json, semantic_handoff, write_json
@@ -87,6 +88,67 @@ class ExactTemplateTests(unittest.TestCase):
         self.assertEqual(second['source_sha256'], digest(self.source))
         self.assertEqual(second['existing_plans'], ['.dsh/cache/jsd-experiment-converter/plans/current.json'])
         self.assertEqual(read_json(cache / 'semantic-handoff.json')['semantic'], second)
+
+    def test_legacy_synthesis_uses_each_quantity_column_and_pinned_template(self):
+        self.source.unlink()
+        source = self.root / '原始实验/合成实验/fixture.xlsx'
+        source.parent.mkdir()
+        template = self.root / '标准模板/synthesis.xlsx'
+        original, donor = Workbook(), Workbook()
+        old, new = original.active, donor.active
+        donor.properties.identifier = 'published-synthesis-version'
+        old['A9'], old['C10'] = '实验编号', '物料名称'
+        new['A8'], new['C9'] = '实验编号', '物料名称'
+        for old_row, new_row, label in ((1,1,'实验题目'),(2,2,'实验人'),(3,3,'关联项目'),
+                                        (5,4,'实验背景'),(6,5,'实验目的'),(7,6,'实验方案')):
+            old.cell(old_row, 1, label)
+            new.cell(new_row, 1, label)
+        old['A13'], new['A12'] = '设计参数', '设计参数'
+        old['B13'], new['B12'] = '质量合计（g）', '质量合计（g）'
+        old['C11'], old['B11'], new['B10'] = 'material', '001', 1
+        old['B14'], new['B13'] = '催化剂含量（PPM）', '催化剂含量（PPM）'
+        old['A15'], old['B15'], new['A14'] = '小结', 'original note', '小结'
+        for i, col in enumerate((4, 8, 12, 16, 20, 24)):
+            old.cell(9, 4+i, f'experiment-{i}')
+            old.cell(11, 4+i, 10+i)
+            old.cell(13, 4+i, 10+i)
+            old.cell(14, 4+i, 484.7)
+            new.cell(13, col).number_format = '0.00%'
+            for offset, header in enumerate(('数量','批号','纯度','含水率')):
+                new.cell(9, col+offset, header)
+            for row in (8,12,13):
+                new.merge_cells(start_row=row, start_column=col, end_row=row, end_column=col+3)
+            rule = DataValidation(type='custom', formula1='TRUE')
+            new.add_data_validation(rule)
+            rule.add(f'{new.cell(10,col).coordinate}:{new.cell(11,col).coordinate}')
+        for name in ('_JSD_LAB_META', '_JSD_EXPORT_META'):
+            tab = original.create_sheet(name)
+            tab.sheet_state = 'veryHidden'
+            tab['A1'] = 'system metadata'
+        original.save(source)
+        donor.save(template)
+        original.close()
+        donor.close()
+        result = prepare(self.root)
+        self.assertTrue(result['eligible'])
+        self.assertEqual(result['result']['template_sha256'], digest(template))
+        output = load_workbook(self.root / result['result']['output'])
+        try:
+            sheet = output.active
+            self.assertEqual([sheet.cell(8,c).value for c in (4,8,12,16,20,24)],
+                             [f'experiment-{i}' for i in range(6)])
+            self.assertEqual([sheet.cell(10,c).value for c in (4,8,12,16,20,24)], list(range(10,16)))
+            self.assertIsNone(sheet['E10'].value)
+            self.assertEqual(sheet['B10'].value, '001')
+            self.assertEqual(sheet['D13'].number_format, 'General')
+            self.assertEqual(sheet['B14'].value, 'original note')
+            self.assertEqual(output.properties.identifier, 'published-synthesis-version')
+            self.assertEqual(len(sheet.merged_cells.ranges), 18)
+            sheet.data_validations.dataValidation = sheet.data_validations.dataValidation[:1]
+            with self.assertRaisesRegex(ValueError, '配方验证区域'):
+                layout(sheet, 'synthesis')
+        finally:
+            output.close()
 
     def test_customer_total_does_not_need_to_match_all_materials(self):
         self.edit({f'C{self.total}':999})

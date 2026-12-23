@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HttpError } from '@/services/http/errors'
@@ -8,7 +8,7 @@ import { renderWithoutAntdStyles } from '@/test/render-without-antd-styles'
 import { FormulaPredictionPage } from './FormulaPredictionPage'
 import { buildFormulaRequest, emptyFormulaForm, syncFormulaForm } from './formula-prediction-utils'
 
-const api = vi.hoisted(() => ({ context: vi.fn(), submit: vi.fn(), run: vi.fn(), validations: vi.fn(), validationSource: vi.fn(), recordValidation: vi.fn() }))
+const api = vi.hoisted(() => ({ context: vi.fn(), draftConditions: vi.fn(), submit: vi.fn(), run: vi.fn(), validations: vi.fn(), validationSource: vi.fn(), recordValidation: vi.fn() }))
 const experimentsApi = vi.hoisted(() => ({ listExperiments: vi.fn() }))
 vi.mock('@/services/ai-rnd/formula-design-api', () => ({ formulaDesignApi: api }))
 vi.mock('@/services/experiments/experiment-api', () => experimentsApi)
@@ -59,6 +59,37 @@ describe('FormulaPredictionPage', () => {
     expect(screen.queryByText('SUCCEEDED')).not.toBeInTheDocument()
     expect(screen.getByText('已完成')).toBeInTheDocument()
     expect(screen.queryByText(/模拟|仅供预览/)).not.toBeInTheDocument()
+  })
+  it('submits only enabled and edited AI conditions, then checks them against the candidate', async () => {
+    const description = '温度固定为25°C，丙烯酸树脂用量70～80%'
+    api.draftConditions.mockResolvedValue({ status: 'GENERATED', needsReview: false, conditions: [
+      { kind: 'INPUT', key: 'TEMPERATURE_C', unit: '°C', mode: 'FIXED', value: 25, source: '温度固定为25°C' },
+      { kind: 'MATERIAL', key: 'resin', unit: '%', mode: 'RANGE', minimum: 70, maximum: 80, source: '丙烯酸树脂用量70～80%' },
+    ] })
+    mount(); await select(); fillGoal()
+    const panel = await screen.findByRole('region', { name: '经验' })
+    fireEvent.change(within(panel).getByRole('textbox', { name: '条件描述' }), { target: { value: description } })
+    fireEvent.click(screen.getByRole('button', { name: '生成条件草稿' }))
+    const input = await screen.findByRole('spinbutton', { name: '固定值 1' })
+    expect(api.draftConditions).toHaveBeenCalledWith({ 'dry-gloss': 'model-dry' }, description)
+    const apply = screen.getByRole('button', { name: '应用勾选项' })
+    expect(apply).toBeDisabled()
+    fireEvent.click(screen.getByRole('checkbox', { name: '启用条件 2' }))
+    const minimum = screen.getByRole('spinbutton', { name: '下限 2' })
+    fireEvent.change(minimum, { target: { value: '90' } })
+    fireEvent.click(apply)
+    expect(await screen.findByText(/最小用量不能大于最大用量/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('checkbox', { name: '启用条件 2' }))
+    fireEvent.change(input, { target: { value: '27' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: '启用条件 1' }))
+    fireEvent.click(apply)
+    expect(screen.getByText('已应用 1 项条件')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '生成配方方案' }))
+    fireEvent.click(await screen.findByRole('button', { name: '核对条件' }))
+    expect(submitted?.fixedInputs).toEqual({ TEMPERATURE_C: 27 })
+    expect(submitted?.searchSpace.variableMaterials[0]).toEqual({ materialId: 'resin', minimum: 60, maximum: 80 })
+    const row = await screen.findByRole('row', { name: /温度 °C 27 27 满足/ })
+    expect(within(row).getByText('满足')).toBeInTheDocument()
   })
   it('retains results after constraint edits and restores both the edited form and original result', async () => {
     const view = mount(); await select(); fillGoal(); fireEvent.click(screen.getByRole('button', { name: '生成配方方案' })); await screen.findByText('85.123')

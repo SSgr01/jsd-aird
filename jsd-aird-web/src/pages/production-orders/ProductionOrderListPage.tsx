@@ -34,7 +34,7 @@ import {
   Table,
   Typography,
 } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import type { ProjectRelationTarget } from '@/services/project/project-resource-api';
@@ -71,6 +71,7 @@ const reviewTag = (item: ProductionUpload) => {
 };
 
 type ViewMode = 'card' | 'list';
+const PRODUCTION_TABLE_MIN_WIDTH = 1080;
 
 const renderCellText = (value?: string | null, strong = false) => {
   const text = value || '—';
@@ -111,6 +112,20 @@ export function ProductionOrderListPage() {
     return selectionSnapshot(previous, ids, items);
   });
   const [view, setView] = useState<ViewMode>('list');
+  const listRef = useRef<HTMLElement>(null);
+  const [compactView, setCompactView] = useState(false);
+  const effectiveView = compactView ? 'card' : view;
+  useEffect(() => {
+    const element = listRef.current;
+    if (!element) return;
+    const updateView = () => {
+      if (element.clientWidth > 0) setCompactView(element.clientWidth < PRODUCTION_TABLE_MIN_WIDTH);
+    };
+    const observer = new ResizeObserver(updateView);
+    observer.observe(element);
+    updateView();
+    return () => observer.disconnect();
+  }, []);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [copying, setCopying] = useState(false);
@@ -571,8 +586,6 @@ export function ProductionOrderListPage() {
   };
 
   const renderProductionCard = (item: ProductionUpload) => {
-    const relation =
-      [item.projectName, item.stageName, item.taskName].filter(Boolean).join(' · ') || '未关联项目';
     return (
       <article className="production-order-card" key={item.id}>
         <div className="production-order-card-head">
@@ -586,6 +599,10 @@ export function ProductionOrderListPage() {
             >
               {item.productionName || item.orderNo || '未命名生产单'}
             </Typography.Link>
+            <div className="production-order-card-subline">
+              <span className="production-order-card-code">{item.orderNo || '—'}</span>
+              <span className="production-order-card-category" title={item.category || '未分类'}>{item.category || '未分类'}</span>
+            </div>
           </div>
           <Checkbox
             aria-label={`选择生产单 ${item.productionName || item.orderNo || '未命名生产单'}`}
@@ -593,14 +610,7 @@ export function ProductionOrderListPage() {
             onChange={() => toggleSelected(item.id)}
           />
         </div>
-        {reviewTag(item)}
         <div className="production-order-card-fields">
-          <div>
-            <span>订单号</span>
-            <Typography.Text ellipsis={{ tooltip: item.orderNo || '—' }}>
-              {item.orderNo || '—'}
-            </Typography.Text>
-          </div>
           <div>
             <span>品名</span>
             <Typography.Text ellipsis={{ tooltip: item.productName || '—' }}>
@@ -608,31 +618,15 @@ export function ProductionOrderListPage() {
             </Typography.Text>
           </div>
           <div>
-            <span>类别</span>
-            <Typography.Text ellipsis={{ tooltip: item.category || '—' }}>
-              {item.category || '—'}
-            </Typography.Text>
-          </div>
-          <div>
             <span>制造日期</span>
             <Typography.Text>{item.manufactureDate || '—'}</Typography.Text>
           </div>
-          <div>
-            <span>关联项目</span>
-            <Typography.Text ellipsis={{ tooltip: item.projectName || '未关联项目' }}>
-              {item.projectName || '未关联项目'}
-            </Typography.Text>
-          </div>
-          <div>
-            <span>阶段 / 任务</span>
-            <Typography.Text ellipsis={{ tooltip: relation }}>
-              {[item.stageName, item.taskName].filter(Boolean).join(' · ') || '未选择'}
-            </Typography.Text>
+          <div className="production-order-card-field-wide">
+            <span>项目 / 阶段 / 任务</span>
+            <ProjectRelationPath projectName={item.projectName} stageName={item.stageName} taskName={item.taskName} />
           </div>
         </div>
-        <div className="production-order-card-meta">
-          上传于 {new Date(item.createdAt).toLocaleString('zh-CN')}
-        </div>
+        <div className="production-order-card-tags">{reviewTag(item)}<span>{item.sourceType === 'XLSX' ? 'Excel' : item.sourceType === 'PHOTO' ? '图片' : '—'}</span></div>
         <div className="production-order-card-actions">
           <Button type="link" onClick={() => openWorkspace(item.id)}>
             查看
@@ -667,11 +661,6 @@ export function ProductionOrderListPage() {
           </div>
           <div className="pm-page-actions">
             <span className="list-bulk-actions" data-has-selection={selectedKeys.length > 0}>{selectedKeys.length > 0 && <span className="pm-selected">已选 {selectedKeys.length} 条</span>}
-            {selectedKeys.length > 0 && (
-              <Button type="link" size="small" onClick={() => setSelectedKeys([])}>
-                清除已选
-              </Button>
-            )}
             {canCopy && <Button
               icon={<CopyOutlined />}
               disabled={!selectedKeys.length}
@@ -715,17 +704,17 @@ export function ProductionOrderListPage() {
             <Space.Compact className="production-order-view-toggle">
               <Button
                 aria-label="卡片视图"
-                aria-pressed={view === 'card'}
+                aria-pressed={effectiveView === 'card'}
                 title="卡片视图"
-                className={view === 'card' ? 'pm-view-btn active' : 'pm-view-btn'}
+                className={effectiveView === 'card' ? 'pm-view-btn active' : 'pm-view-btn'}
                 icon={<AppstoreOutlined />}
                 onClick={() => changeView('card')}
               />
               <Button
                 aria-label="列表视图"
-                aria-pressed={view === 'list'}
+                aria-pressed={effectiveView === 'list'}
                 title="列表视图"
-                className={view === 'list' ? 'pm-view-btn active' : 'pm-view-btn'}
+                className={effectiveView === 'list' ? 'pm-view-btn active' : 'pm-view-btn'}
                 icon={<UnorderedListOutlined />}
                 onClick={() => changeView('list')}
               />
@@ -733,7 +722,7 @@ export function ProductionOrderListPage() {
           </div>
         </div>
 
-        <section className="pm-list-surface production-order-list-surface" aria-label="生产单筛选与记录">
+        <section ref={listRef} className="pm-list-surface production-order-list-surface" aria-label="生产单筛选与记录">
           <DesktopListFilters responsive labels={['所属项目', '生产单状态', '文件格式']} advancedAfter={2}><Space wrap>
             <Input
               allowClear
@@ -784,7 +773,7 @@ export function ProductionOrderListPage() {
             </Button>
           </Space></DesktopListFilters>
       <ListFeedback loading={loading} hasData={listLoaded} error={listError} onRetry={() => void load()} />
-        {view === 'card' ? (
+        {effectiveView === 'card' ? (
           <div className="production-order-card-view">
             {loading && !listLoaded ? (
               <div className="production-order-card-loading">
@@ -805,6 +794,7 @@ export function ProductionOrderListPage() {
             <Table
               rowKey="id"
               rowSelection={{
+                columnWidth: '4%',
                 selectedRowKeys: selectedKeys,
                 onChange: (keys) => setSelectedKeys(keys.map(String)),
               }}
@@ -822,17 +812,11 @@ export function ProductionOrderListPage() {
               }}
               columns={[
                 {
-                  title: '订单号', responsive: ['md'],
-                  dataIndex: 'orderNo',
-                  width: 170,
-                  render: (value: string) => renderCellText(value),
-                },
-                {
-                  title: '生产单名称',
+                  title: '生产单名称 / 订单号',
                   dataIndex: 'productionName',
-                  width: 360,
+                  width: '23%',
                   render: (value: string, item: ProductionUpload) => (
-                    <div><Typography.Link
+                    <div className="production-order-identity"><Typography.Link
                       className="production-order-cell-text production-order-name-link"
                       strong
                       ellipsis
@@ -840,13 +824,13 @@ export function ProductionOrderListPage() {
                       onClick={() => openWorkspace(item.id)}
                     >
                       {value || '—'}
-                    </Typography.Link><small className="mobile-record-code">{item.orderNo}</small></div>
+                    </Typography.Link><small title={item.orderNo}>{item.orderNo || '—'}</small></div>
                   ),
                 },
                 {
                   title: '项目 / 阶段 / 任务',
                   className: 'production-order-project-column',
-                  width: 300,
+                  width: '17%',
                   render: (_: unknown, item: ProductionUpload) => (
                     <ProjectRelationPath
                       projectName={item.projectName}
@@ -858,42 +842,42 @@ export function ProductionOrderListPage() {
                 {
                   title: '品名',
                   dataIndex: 'productName',
-                  width: 180,
+                  width: '10%',
                   render: (value: string) => renderCellText(value),
                 },
                 {
                   title: '类别',
                   dataIndex: 'category',
-                  width: 135,
+                  width: '7%',
                   render: (value: string) => renderCellText(value),
                 },
                 {
                   title: '文件格式',
                   dataIndex: 'sourceType',
                   key: 'fileFormat',
-                  width: 105,
+                  width: '7%',
                   render: (value: string) => value === 'XLSX' ? 'Excel' : value === 'PHOTO' ? '图片' : '—',
                 },
                 {
                   title: '制造日期',
                   dataIndex: 'manufactureDate',
-                  width: 135,
+                  width: '9%',
                   render: (value: string) => renderCellText(value),
                 },
                 {
                   title: '上传时间',
-                  width: 170,
+                  width: '9%',
                   render: (_: unknown, item: ProductionUpload) =>
                     renderCellText(new Date(item.createdAt).toLocaleString('zh-CN')),
                 },
                 {
                   title: '状态',
-                  width: 110,
+                  width: '7%',
                   render: (_: unknown, item: ProductionUpload) => reviewTag(item),
                 },
                 {
-                  title: '操作', fixed: 'right' as const,
-                  width: 120,
+                  title: '操作',
+                  width: '7%',
                   render: (_: unknown, item: ProductionUpload) => (
                     <RowActions primary={<><Button type="link" size="small" onClick={() => openWorkspace(item.id)}>
                         查看
@@ -934,7 +918,6 @@ export function ProductionOrderListPage() {
                   ),
                 },
               ]}
-              scroll={{ x: 'max-content' }}
             />
           </div>
         )}

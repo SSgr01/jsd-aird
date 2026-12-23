@@ -311,11 +311,6 @@ export function QuotationUploadPage() {
     <UploadWorkspace
       breadcrumbs={[{ title: '报价记录' }, { title: '报价上传' }]}
       title="报价上传"
-      headerActions={
-        <Button type="primary" onClick={() => navigate('/quotations/list')}>
-          报价记录查看
-        </Button>
-      }
       classification={
         <Form layout="vertical" component={false}>
           <Form.Item

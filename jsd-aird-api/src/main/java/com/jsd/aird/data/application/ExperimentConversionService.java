@@ -13,7 +13,9 @@ import com.jsd.aird.shared.security.ActorContext;
 import com.jsd.aird.tpl.api.TemplateDataImportFacade;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.util.*;
 
 /** Owned source queue. AI can prepare an import, never confirm or publish it. */
@@ -27,13 +29,15 @@ public class ExperimentConversionService implements com.jsd.aird.data.api.Experi
     private final TemplateDataImportFacade templates;
     private final DataImportService imports;
     private final com.jsd.aird.rnd.api.ExperimentDraftFacade experiments;
+    private final TransactionTemplate writes;
 
     public ExperimentConversionService(JdbcTemplate jdbc, ObjectMapper json, AuthorizationService authorization,
             FileObjectRepository files, FileStorageFacade storage, TemplateDataImportFacade templates, DataImportService imports,
-            com.jsd.aird.rnd.api.ExperimentDraftFacade experiments) {
+            com.jsd.aird.rnd.api.ExperimentDraftFacade experiments, PlatformTransactionManager transactions) {
         this.jdbc=jdbc; this.json=json; this.authorization=authorization; this.files=files;
         this.storage=storage; this.templates=templates; this.imports=imports;
         this.experiments=experiments;
+        this.writes=new TransactionTemplate(transactions);
     }
 
     private void require(String action) {
@@ -114,29 +118,37 @@ public class ExperimentConversionService implements com.jsd.aird.data.api.Experi
     }
 
     /** Called with artifact bytes already checked by the AI artifact owner/export boundary. */
-    @Transactional
     public ObjectNode stage(UUID id, UUID artifactId, UUID planId, UUID reportId,
             UUID resultFileId, JsonNode plan, JsonNode report, String resultSha) {
-        require("create"); var task=get(id,true);
-        if(task.hasNonNull("importJobId")) {
-            if(!artifactId.toString().equals(task.path("resultArtifactId").asText()) ||
-                    !planId.toString().equals(task.path("planArtifactId").asText()) ||
-                    !reportId.toString().equals(task.path("reportArtifactId").asText()))
-                throw new ApiException(ApiErrorCode.IDEMPOTENCY_CONFLICT,"已有转换结果，请在核对工作台修正");
-            return task;
-        }
+        require("create");
+        var task=get(id,false);
+        if(alreadyStaged(task,artifactId,planId,reportId)) return task;
         attachTemplate(task);
         validateResult(task,plan,report,resultSha);
+        // Workbook parsing can exceed the write transaction budget.
         if(task.hasNonNull("templateCode"))
             templates.prepareImport(ActorContext.required().organizationId(),uuid(task,"templateVersionId"),resultFileId);
-        ((ObjectNode)report).put("human_review","pending");
-        var job = imports.createExperimentConversionResult(new DataImportService.CreateCommand(
-                resultFileId, uuid(task, "templateVersionId"), null, task.path("duplicateOverride").asBoolean(),
-                List.of(), "EXPERIMENT_DRAFT", task.hasNonNull("categoryId") ? uuid(task, "categoryId") : null));
-        var actor=ActorContext.required();
-        jdbc.update("UPDATE data.experiment_conversion SET status='WAITING_REVIEW',result_artifact_id=?,plan_artifact_id=?,report_artifact_id=?,import_job_id=?,report=?::jsonb,error_message=NULL,updated_at=now() WHERE organization_id=? AND id=?",
-                artifactId,planId,reportId,job.id(),report.toString(),actor.organizationId(),id);
-        return get(id,false);
+        var pendingReport=((ObjectNode)report).deepCopy().put("human_review","pending");
+        return writes.execute(status -> {
+            var locked=get(id,true);
+            if(alreadyStaged(locked,artifactId,planId,reportId)) return locked;
+            var job=imports.createExperimentConversionResult(new DataImportService.CreateCommand(
+                    resultFileId,uuid(locked,"templateVersionId"),null,locked.path("duplicateOverride").asBoolean(),
+                    List.of(),"EXPERIMENT_DRAFT",locked.hasNonNull("categoryId") ? uuid(locked,"categoryId") : null));
+            var actor=ActorContext.required();
+            jdbc.update("UPDATE data.experiment_conversion SET status='WAITING_REVIEW',result_artifact_id=?,plan_artifact_id=?,report_artifact_id=?,import_job_id=?,report=?::jsonb,error_message=NULL,updated_at=now() WHERE organization_id=? AND id=?",
+                    artifactId,planId,reportId,job.id(),pendingReport.toString(),actor.organizationId(),id);
+            return get(id,false);
+        });
+    }
+
+    private static boolean alreadyStaged(JsonNode task, UUID artifactId, UUID planId, UUID reportId) {
+        if(!task.hasNonNull("importJobId")) return false;
+        if(!artifactId.toString().equals(task.path("resultArtifactId").asText()) ||
+                !planId.toString().equals(task.path("planArtifactId").asText()) ||
+                !reportId.toString().equals(task.path("reportArtifactId").asText()))
+            throw new ApiException(ApiErrorCode.IDEMPOTENCY_CONFLICT,"已有转换结果，请在核对工作台修正");
+        return true;
     }
 
     @Override

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jsd.aird.data.api.ExperimentConversionFacade;
 import com.jsd.aird.shared.error.*;
 import org.springframework.stereotype.Service;
+import java.io.IOException;
 import java.util.*;
 
 /** AI boundary accepts durable owned artifacts, never model-supplied workbook bytes. */
@@ -49,12 +50,11 @@ public class ExperimentConversionTools {
         if(!result.path("name").asText().toLowerCase(Locale.ROOT).endsWith(".xlsx")) throw invalid("转换结果必须为 XLSX");
         var content=read(resultId,10*1024*1024);
         var planBytes=read(planId,1024*1024);var reportBytes=read(reportId,1024*1024);
-        try {
-            var plan=json.readTree(planBytes);var report=json.readTree(reportBytes);
-            if(!hash(planBytes).equals(report.path("plan_sha256").asText()) ||
-                    !plan.path("template_sha256").equals(report.path("template_sha256"))) throw invalid("计划或模板指纹与校验报告不一致");
-            return queue.stage(id,resultId,planId,reportId,uuid(result,"file_id"),plan,report,hash(content));
-        } catch(ApiException error){throw error;} catch(Exception error){throw invalid("映射计划或校验报告不是有效 JSON");}
+        var plan=readJson(planBytes,"映射计划");
+        var report=readJson(reportBytes,"校验报告");
+        if(!hash(planBytes).equals(report.path("plan_sha256").asText()) ||
+                !plan.path("template_sha256").equals(report.path("template_sha256"))) throw invalid("计划或模板指纹与校验报告不一致");
+        return queue.stage(id,resultId,planId,reportId,uuid(result,"file_id"),plan,report,hash(content));
     }
     public ObjectNode updateLaunchStatus(JsonNode args) {
         return queue.updateLaunchStatus(uuid(args,"conversion_id"),args.path("status").asText(),
@@ -74,6 +74,14 @@ public class ExperimentConversionTools {
             if(!hash(bytes).equals(record.path("sha256").asText())) throw invalid("成果存储指纹不一致");
             return bytes;
         } catch(ApiException error){throw error;}catch(Exception error){throw invalid("成果读取失败");}
+    }
+    private ObjectNode readJson(byte[] bytes, String label) {
+        try {
+            if (json.readTree(bytes) instanceof ObjectNode object) return object;
+        } catch (IOException error) {
+            throw invalid(label + "不是有效 JSON");
+        }
+        throw invalid(label + "必须是 JSON 对象");
     }
     private static String hash(byte[] bytes){try{return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));}catch(Exception e){throw new IllegalStateException(e);}}
     private static UUID uuid(JsonNode node,String key){try{return UUID.fromString(node.path(key).asText());}catch(IllegalArgumentException e){throw invalid("转换参数缺失或不是有效身份："+key);}}

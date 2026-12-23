@@ -1,7 +1,6 @@
 import { SheetsEditor, DocsEditor } from '@/features/template-workspace/editor-runtime';
 import { WorkspaceFrame, WorkspaceMaximizeButton } from '@/components/workspace/WorkspaceFrame';
 import {
-  ArrowLeftOutlined,
   DownloadOutlined,
   EyeOutlined,
   FileOutlined,
@@ -11,12 +10,12 @@ import {
 import {
   Alert,
   Button,
+  Drawer,
   Input,
   Modal,
   Select,
   Space,
   Spin,
-  Tabs,
   Tag,
   Typography,
   message,
@@ -203,6 +202,7 @@ export function QualityRecordWorkspacePage() {
   const [versions, setVersions] = useState<QualityRecordVersion[]>([]);
   const [selectedVersion, setSelectedVersion] = useState<QualityRecordVersion>();
   const [view, setView] = useState<ViewMode>(canUpdate ? 'edit' : 'preview');
+  const [versionDrawerOpen, setVersionDrawerOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [reviewStatus, setReviewStatus] = useState<WorkspaceReviewState['status']>();
   const [saving, setSaving] = useState(false);
@@ -421,8 +421,8 @@ export function QualityRecordWorkspacePage() {
       msg.warning('当前内容尚未保存，请先保存后再查看版本记录');
       return;
     }
-    setSelectedVersion(undefined);
-    setView(next);
+    if (next === 'versions') setVersionDrawerOpen(true);
+    else { setSelectedVersion(undefined); setView(next); }
   };
 
   if (error)
@@ -458,27 +458,54 @@ export function QualityRecordWorkspacePage() {
       {modalHolder}
       <header className="workspace-header">
         <div className="workspace-identity">
-          <Button
-            type="text"
-            icon={<ArrowLeftOutlined />}
-            onClick={() => navigate('/quality/view')}
-          >
-            返回
-          </Button>
-          <span className="workspace-title-block">
-            <Typography.Text type="secondary" className="workspace-breadcrumb">
-              品管部数据 / {record.categoryName || '数据查看'}
-            </Typography.Text>
-            <Typography.Text strong>
+          <span className="workspace-title-block quality-record-title">
+            <Typography.Text strong title={record.displayName || record.sourceFileName || record.businessNo}>
               {record.displayName || record.sourceFileName || record.businessNo}
             </Typography.Text>
           </span>
-          <Tag color={versions.length ? 'blue' : 'default'}>
-            {versions.length ? `V${versions[0]?.versionNo ?? ''}` : '未发布'}
+          {versions.length > 0 && <Tag color="blue">V{versions[0]?.versionNo}</Tag>}
+          <Tag color={record.workflowStatus === 'PUBLISHED' ? 'green' : reviewStatus === 'APPROVED' ? 'success' : reviewStatus === 'SUBMITTED' ? 'processing' : reviewStatus === 'REJECTED' ? 'error' : 'default'}>
+            {record.workflowStatus === 'PUBLISHED' ? '已发布' : reviewStatus === 'APPROVED' ? '审核通过' : reviewStatus === 'SUBMITTED' ? '待审核' : reviewStatus === 'REJECTED' ? '已退回' : '草稿'}
           </Tag>
         </div>
         <Space wrap>
           <SaveStateBadge state={saveState} />
+          <div className="template-view-actions" role="group" aria-label="品管数据视图">
+            {canUpdate && !isPdfDocument && record.workflowStatus !== 'PUBLISHED' && <Button size="small" type={view === 'edit' ? 'primary' : 'default'} onClick={() => switchView('edit')}>编辑</Button>}
+            <Button size="small" type={view === 'preview' ? 'primary' : 'default'} icon={<EyeOutlined />} onClick={() => switchView('preview')}>预览</Button>
+            <Button size="small" icon={<HistoryOutlined />} onClick={() => switchView('versions')}>版本记录</Button>
+          </div>
+          {selectedVersion && (
+            <Button onClick={() => setSelectedVersion(undefined)}>
+              返回
+            </Button>
+          )}
+          {!selectedVersion && (
+            <>
+              {canUpdate && !isPdfDocument && <Button
+                icon={<SaveOutlined />}
+                loading={saving}
+                disabled={!editable}
+                onClick={() => void save()}
+              >
+                保存草稿
+              </Button>}
+              <WorkspaceReviewActions type="QUALITY_RECORD" id={record.id} saved={!dirty && !saving}
+                published={record.workflowStatus === 'PUBLISHED'}
+                showStatus={false} primaryActions
+                refreshKey={record.lockVersion}
+                onStatusChange={setReviewStatus}
+                afterActions={<>
+                  {canPublish && record.workflowStatus !== 'PUBLISHED' && reviewStatus === 'APPROVED' && <Button
+                    type="primary"
+                    loading={publishing}
+                    disabled={(!isPdfDocument && view !== 'edit') || Boolean(selectedVersion) || dirty || saving}
+                    onClick={() => void publish()}
+                  >发布</Button>}
+                  {canUpdate && record.workflowStatus === 'PUBLISHED' && <Button loading={revising} onClick={revise}>创建修订</Button>}
+                </>} />
+            </>
+          )}
           {canExport && !isWordDocument && !isPdfDocument && <Button icon={<DownloadOutlined />} onClick={() => void exportRecord()}>
             导出
           </Button>}
@@ -487,65 +514,12 @@ export function QualityRecordWorkspacePage() {
               原文
             </Button>
           )}
-          {selectedVersion && (
-            <Button onClick={() => setSelectedVersion(undefined)}>
-              返回
-            </Button>
-          )}
-          {!selectedVersion && (
-            <>
-              <WorkspaceReviewActions type="QUALITY_RECORD" id={record.id} saved={!dirty && !saving}
-                published={record.workflowStatus === 'PUBLISHED'}
-                refreshKey={record.lockVersion}
-                onStatusChange={setReviewStatus} />
-              {canUpdate && record.workflowStatus === 'PUBLISHED' && <Button loading={revising} onClick={revise}>创建修订</Button>}
-              {canUpdate && !isPdfDocument && <Button
-                type="primary"
-                icon={<SaveOutlined />}
-                loading={saving}
-                disabled={!editable}
-                onClick={() => void save()}
-              >
-                保存草稿
-              </Button>}
-              {canPublish && record.workflowStatus !== 'PUBLISHED' && <Button
-                type="primary"
-                loading={publishing}
-                disabled={(!isPdfDocument && view !== 'edit') || Boolean(selectedVersion) || dirty || saving || reviewStatus !== 'APPROVED'}
-                onClick={() => void publish()}
-              >
-                发布
-              </Button>}
-            </>
-          )}
           <WorkspaceMaximizeButton />
         </Space>
       </header>
-      <nav className="workspace-view-tabs" aria-label="品管数据页面">
-        <Tabs
-          activeKey={view}
-          onChange={(key) => switchView(key as ViewMode)}
-          items={[
-            {
-              key: 'preview',
-              label: (
-                <>
-                  <EyeOutlined /> 预览
-                </>
-              ),
-            },
-            ...(canUpdate && !isPdfDocument ? [{ key: 'edit', label: '编辑', disabled: !isDesktop || record.workflowStatus === 'PUBLISHED' }] : []),
-            {
-              key: 'versions',
-              label: (
-                <>
-                  <HistoryOutlined /> 版本记录
-                </>
-              ),
-            },
-          ]}
-        />
-      </nav>
+      <Drawer title="版本记录" open={versionDrawerOpen} onClose={() => setVersionDrawerOpen(false)} width="min(600px, 100vw)" className="template-version-history-drawer">
+        <VersionHistoryPanel versions={versions} onSelect={(item) => { setSelectedVersion(item); setView('preview'); setVersionDrawerOpen(false); }} getLabel={(item) => item.changeType === 'INITIAL' ? '初始版本' : item.changeType === 'PUBLISH' ? '发布版本' : item.changeType === 'UPLOAD' ? '上传生成' : '编辑保存'} />
+      </Drawer>
       <div className="workspace-main-stage">
         <div className="template-workspace-grid quality-single-workspace-grid">
           <main className={`workspace-canvas ${view === 'preview' ? 'is-preview' : ''}`}>

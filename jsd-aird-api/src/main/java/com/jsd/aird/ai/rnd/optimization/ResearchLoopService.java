@@ -154,6 +154,57 @@ public class ResearchLoopService {
         return (ObjectNode) context(json.createObjectNode().put("run_id", runId.toString()), false).path("runs").get(0);
     }
 
+    ObjectNode roundTrace(OptimizationRepository.RunRow run, int number) {
+        var org = ActorContext.required().organizationId();
+        var result = json.createObjectNode().put("runId", run.id().toString()).put("roundNumber", number)
+                .put("status", run.executionStatus()).put("targetName", run.request().path("targetName").asText())
+                .put("path", "/assistant/experiment-optimization?runId=" + run.id());
+        var target = RoundExperience.find(run.request().path("columns"), run.request().path("target").asText());
+        if (target.hasNonNull("unit")) result.put("targetUnit", target.path("unit").asText());
+        if (run.request().hasNonNull("parentRunId"))
+            result.put("sourceRoundPath", "/assistant/experiment-optimization?runId=" + run.request().path("parentRunId").asText());
+        var experience = run.request().path("roundExperience");
+        if (experience.isObject()) {
+            var saved = result.putObject("rationale").put("note", experience.path("note").asText())
+                    .put("noteSource", "ENGINEER_ENTERED");
+            saved.set("adopted", experience.path("adopted"));
+            var references = saved.putArray("references");
+            for (var source : experience.path("references")) {
+                var linked = linkedReading(org, source);
+                linked.set("value", source.path("value"));
+                references.add(linked);
+            }
+        }
+        var readings = result.putArray("formalReadings");
+        if ("SUCCEEDED".equals(run.executionStatus())) {
+            if (run.result().path("actualCandidateCount").isIntegralNumber())
+                result.set("candidateCount", run.result().get("actualCandidateCount"));
+            observations.refresh(org, run.id());
+            int count = 0;
+            for (var source : observations.observations(org, run.id())) {
+                if (!"COMPARABLE".equals(source.path("comparisonStatus").asText())) continue;
+                if (count++ >= 24) continue;
+                var linked = linkedReading(org, source);
+                for (var key : List.of("candidateId", "value", "actualInputs", "metrics")) {
+                    if (source.has(key)) linked.set(key, source.get(key));
+                }
+                readings.add(linked);
+            }
+            result.put("formalReadingCount", count)
+                    .put("formalReadingStatus", count == 0 ? "NO_COMPARABLE_READINGS" : "HAS_COMPARABLE_READINGS");
+        }
+        return result;
+    }
+
+    private ObjectNode linkedReading(UUID organization, JsonNode source) {
+        var experiment = UUID.fromString(source.path("experimentId").asText());
+        var version = UUID.fromString(source.path("experimentVersionId").asText());
+        experiments.requireReadableVersion(organization, experiment, version);
+        return json.createObjectNode().put("experimentId", experiment.toString()).put("experimentVersionId", version.toString())
+                .put("sampleKey", source.path("sampleKey").asText())
+                .put("path", "/experiments/" + experiment + "?version_id=" + version);
+    }
+
     private ObjectNode context(ObjectNode args, boolean includeDraftOptions) {
         var actor=ActorContext.required();var out=json.createObjectNode();var items=out.putArray("runs");
         UUID project=args.hasNonNull("project_id")?UUID.fromString(args.path("project_id").asText()):null;

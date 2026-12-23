@@ -47,7 +47,7 @@ def test_all_free_materials_vary_while_fixed_material_and_total_are_preserved():
 
 def test_variable_conditions_are_not_forced_to_move_together_and_step_is_respected():
     request = SimpleNamespace(seed=17, fixed_inputs={'substrate': 'PET'}, search_space={'variableInputs': {
-        'temperature': {'minimum': 20, 'maximum': 35, 'step': 0.5},
+        'temperature': {'minimum': 20, 'maximum': 35.3, 'step': 0.5},
         'energy': {'minimum': 400, 'maximum': 900, 'step': 10},
     }})
     values = [FormulaModelV2Service._candidate_inputs(request, index, 32) for index in range(32)]

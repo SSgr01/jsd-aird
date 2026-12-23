@@ -9,6 +9,7 @@ import { App, Button, DatePicker, Form, Input, Modal, Select, Space, Upload } fr
 import type { UploadFile, UploadProps } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuthStore } from '@/stores/auth-store';
 import { UploadWorkspace, type UploadWorkspaceRecord } from '@/components/upload-workspace';
 import { usePermission } from '@/components/auth/usePermission';
 import { ProjectRelationPicker } from '@/components/project-relations/ProjectRelationPicker';
@@ -39,6 +40,7 @@ type UploadTask = {
 };
 
 export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTestType }) {
+  const user = useAuthStore((state) => state.user);
   const standard = type === 'STANDARD';
   const permissionPrefix = standard ? 'research-test.standard.upload' : 'research-test.report.upload';
   const canUpload = usePermission(`${permissionPrefix}.create`);
@@ -142,6 +144,7 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
           );
           await registerResearchTestUpload(type, {
             ...staged,
+            ownerName: user?.displayName?.trim() || user?.username || '',
             category: standard ? standardCategory : reportType,
             scope: standard ? scope : undefined,
             effectiveFrom: standard ? effectiveFrom : undefined,
@@ -291,7 +294,7 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
           >
             重试
           </Button>}
-          {canDelete && <Button
+          {(canDelete || Boolean(user?.userId && row.createdBy === user.userId)) && <Button
             type="link"
             danger
             icon={<DeleteOutlined />}
@@ -326,7 +329,6 @@ export function ResearchTestUploadPage({ type = 'REPORT' }: { type?: ResearchTes
         breadcrumbs={[{ title: '研发测试中心' }, { title: standard ? '测试标准上传' : '报告上传' }]}
         title={standard ? '测试标准上传' : '报告上传'}
         description={`${standard ? '测试标准' : 'Excel 报告'}按原文档格式打开；图片自动调用 OCR 转为可维护的 Excel 草稿，原始文件和项目关联信息会完整保留。`}
-        headerActions={<Button type="primary" onClick={() => navigate(`/research-test/${standard ? 'standards' : 'reports'}`)}>{standard ? '测试标准查看' : '报告查看'}</Button>}
         classification={
           <Form layout="vertical" component={false}>
             {standard ? <>

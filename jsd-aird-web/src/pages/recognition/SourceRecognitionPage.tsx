@@ -1,5 +1,4 @@
 import {
-  ArrowLeftOutlined,
   CheckCircleOutlined,
   FileSearchOutlined,
   PlusOutlined,
@@ -492,18 +491,8 @@ function SourceRecognitionPage({ owner }: { owner: SourceOwner }) {
 
   return (
     <DataWorkbenchShell
-      breadcrumb={`${owner === 'EXPERIMENT' ? '实验记录本' : '数据中心'} / 来源识别`}
       title={job.sourceFileName}
       canvasLabel={isWorkbook(job) ? '源数据工作区' : '原始文档工作区'}
-      leading={
-        <Button
-          type="text"
-          icon={<ArrowLeftOutlined />}
-          onClick={() => nav(owner === 'EXPERIMENT' ? '/experiments/upload' : '/data/upload')}
-        >
-          返回上传
-        </Button>
-      }
       meta={meta}
       actions={
         <>

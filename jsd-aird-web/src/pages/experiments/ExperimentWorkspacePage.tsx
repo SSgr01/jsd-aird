@@ -18,10 +18,10 @@ import {
   useWorkspaceLoadGeneration,
 } from '@/features/template-workspace/workspace-loading';
 import {
-  ArrowLeftOutlined,
   CheckCircleOutlined,
   DownloadOutlined,
   EyeOutlined,
+  HistoryOutlined,
   FileExcelOutlined,
   LoadingOutlined,
   CommentOutlined,
@@ -38,6 +38,7 @@ import {
   App,
   Alert,
   Button,
+  Drawer,
   Form,
   Input,
     Progress,
@@ -45,7 +46,6 @@ import {
   Space,
   Spin,
   Select,
-  Tabs,
   Tag,
   Typography,
 } from 'antd';
@@ -224,6 +224,7 @@ export function ExperimentWorkspacePage({
   const [selectedVersion, setSelectedVersion] = useState<ExperimentVersion>();
   const presentationGeneration = useRef(0);
   const [view, setView] = useState<WorkspaceView>('preview');
+  const [versionDrawerOpen, setVersionDrawerOpen] = useState(false);
   const [fieldTab, setFieldTab] = useState<FieldPanelView | 'mapping'>('data');
   const [workbenchSelection, setWorkbenchSelection] = useState<EditorSelection>();
   const [fieldSelectionRequest, setFieldSelectionRequest] = useState<{ fieldId: string }>();
@@ -1225,6 +1226,7 @@ export function ExperimentWorkspacePage({
       }
     }
     setSelectedVersion(undefined);
+    if (key === 'versions') { setVersionDrawerOpen(true); return; }
     setWorkbenchSelection(undefined);
     setFieldSelectionRequest(undefined);
     setView(key);
@@ -1370,10 +1372,6 @@ export function ExperimentWorkspacePage({
   const workspaceMeta = (
     <>
       <span className="workspace-meta-item">V{detail.summary.versionNo || 1}</span>
-      <span className="workspace-meta-item">
-        负责人：{detail.summary.ownerName || '未设置'} · 日期：
-        {detail.summary.experimentDate || '未设置'}
-      </span>
       {showExcelRecognition ? (
         <span className="workspace-meta-item">
           <FileExcelOutlined /> Excel
@@ -1398,8 +1396,14 @@ export function ExperimentWorkspacePage({
     </>
   );
   const workspaceActions = (
-    <Space wrap>
+    <Space wrap className="experiment-workspace-actions">
       <SaveStateBadge state={saveState} />
+      <div className="template-view-actions" role="group" aria-label="实验视图">
+        {canEdit && !statusLocked && <Button size="small" type={view === 'edit' ? 'primary' : 'default'} onClick={() => void changeView('edit')}>编辑</Button>}
+        <Button size="small" type={view === 'preview' ? 'primary' : 'default'} icon={<EyeOutlined />} onClick={() => void changeView('preview')}>预览</Button>
+        <Button size="small" icon={<HistoryOutlined />} onClick={() => void changeView('versions')}>版本记录</Button>
+      </div>
+      <Space wrap className="experiment-workspace-auxiliary-actions">
       <ReviewHistoryButton items={detail.reviews} />
       <Button icon={<CommentOutlined />} onMouseDown={() => { captureAnnotationAnchor(); }}
         onClick={() => setAnnotationsOpen(true)}>
@@ -1442,13 +1446,6 @@ export function ExperimentWorkspacePage({
           {sourceIsImage ? '原图下载' : '原文下载'}
         </Button>
       ) : null}
-      {status === 'COMPLETED' && (
-        <Can permission="eln.view.update">
-          <Button loading={busy} onClick={reviseCompletedExperiment}>
-            创建修订
-          </Button>
-        </Can>
-      )}
       {status === 'COMPLETED' && (!requestedVersion || requestedVersion === detail.currentVersionId) && (
         <Can permission="eln.view.approve">
           <Button danger loading={busy} onClick={() => { setReviewReason(''); setReviewAction('void'); }}>
@@ -1456,8 +1453,6 @@ export function ExperimentWorkspacePage({
           </Button>
         </Can>
       )}
-      {editable && <Button onClick={openMetadataEditor}>编辑基本信息</Button>}
-
       <Can permission="template.create">
         <Button
           disabled={view === 'versions' || status === 'VOIDED'}
@@ -1466,8 +1461,10 @@ export function ExperimentWorkspacePage({
           另存为模板
         </Button>
       </Can>
+      </Space>
+      {!readonly && <Button onClick={openMetadataEditor}>编辑基本信息</Button>}
       <Button
-        type={saveState === 'SAVED' ? 'default' : 'primary'}
+        type="default"
         icon={<SaveOutlined />}
         disabled={!editable}
         loading={saveState === 'SAVING'}
@@ -1492,17 +1489,6 @@ export function ExperimentWorkspacePage({
         <>
           <Can permission="eln.view.approve">
             <Button
-              loading={busy}
-              onClick={() => {
-                setReviewReason('');
-                setReviewAction('return');
-              }}
-            >
-              驳回
-            </Button>
-          </Can>
-          <Can permission="eln.view.approve">
-            <Button
               type="primary"
               className="workspace-publish-button"
               loading={busy}
@@ -1510,6 +1496,18 @@ export function ExperimentWorkspacePage({
               onClick={() => publish('approve')}
             >
               审核通过
+            </Button>
+          </Can>
+          <Can permission="eln.view.approve">
+            <Button
+              danger
+              loading={busy}
+              onClick={() => {
+                setReviewReason('');
+                setReviewAction('return');
+              }}
+            >
+              驳回
             </Button>
           </Can>
         </>
@@ -1522,30 +1520,19 @@ export function ExperimentWorkspacePage({
           </Button>
         </Can>
       ) : null}
+      {status === 'COMPLETED' && (
+        <Can permission="eln.view.update">
+          <Button loading={busy} onClick={reviseCompletedExperiment}>创建修订</Button>
+        </Can>
+      )}
     </Space>
   );
-  const workspaceNavigation = (
-      <nav className="workspace-view-tabs" aria-label="实验页面">
-        <Tabs
-          activeKey={view}
-          onChange={(key) => changeView(key as WorkspaceView)}
-          items={[
-            {
-              key: 'preview',
-              label: (
-                <>
-                  <EyeOutlined /> 预览
-                </>
-              ),
-            },
-            ...(canEdit ? [{ key: 'edit', label: '编辑', disabled: statusLocked }] : []),
-            { key: 'versions', label: '版本记录' },
-          ]}
-        />
-      </nav>
-  );
+  const workspaceNavigation = undefined;
   const workspaceDialogs = (
     <>
+      <Drawer title="版本记录" open={versionDrawerOpen} onClose={() => { setVersionDrawerOpen(false); setSelectedVersion(undefined); }} width="min(600px, 100vw)" className="template-version-history-drawer">
+        {selectedVersion ? <ExperimentHistoricalVersion version={selectedVersion} onBack={() => setSelectedVersion(undefined)} /> : <VersionView versions={versions} onChangeVersion={setSelectedVersion} />}
+      </Drawer>
       <ExperimentAnnotationPanel open={annotationsOpen} onClose={() => setAnnotationsOpen(false)}
         annotations={annotations} currentVersionId={detail.currentVersionId}
         canAdd={status === 'PENDING_REVIEW' && canApprove}
@@ -2095,13 +2082,7 @@ export function ExperimentWorkspacePage({
         maximizable
         editorFullscreen
         rootRef={workspaceRootRef}
-        breadcrumb="实验中心 / 实验记录"
         title={detail.summary.title}
-        leading={
-          <Button type="text" icon={<ArrowLeftOutlined />} onClick={goBack}>
-            {onBack ? '返回导入数据' : '返回'}
-          </Button>
-        }
         meta={
           <Space wrap size={8}>
             {workspaceMeta}
@@ -2160,13 +2141,7 @@ export function ExperimentWorkspacePage({
     >
       <header className="workspace-header">
         <div className="workspace-identity">
-          <Button type="text" icon={<ArrowLeftOutlined />} onClick={goBack}>
-            {onBack ? '返回导入数据' : '返回'}
-          </Button>
-          <div className="workspace-title-block">
-            <Typography.Text type="secondary" className="workspace-breadcrumb">
-              实验中心 / 实验记录
-            </Typography.Text>
+          <div className="workspace-title-block experiment-document-title">
             <h1 className="workspace-document-title" title={detail.summary.title}>{detail.summary.title}</h1></div>
           {workspaceMeta}
         </div>
@@ -2236,7 +2211,6 @@ function VersionView({
         <VersionHistoryPanel
           versions={versions}
           onSelect={onChangeVersion}
-          description="每次发布都会保留完整数据快照，可追溯发布人和发布时间。"
           getLabel={(item) => STATUS_TEXT[item.status] ?? item.status}
         />
       </div>

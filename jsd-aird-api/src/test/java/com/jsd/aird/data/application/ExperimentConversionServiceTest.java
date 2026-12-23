@@ -46,7 +46,7 @@ class ExperimentConversionServiceTest {
         var files = mock(FileObjectRepository.class);
         var templates = mock(TemplateDataImportFacade.class);
         var service = new ExperimentConversionService(jdbc, json, mock(AuthorizationService.class),
-                files, null, templates, null, null);
+                files, null, templates, null, null, mock(org.springframework.transaction.PlatformTransactionManager.class));
         when(templates.getPublished(org, templateId)).thenReturn(new TemplateDataImportFacade.DataTemplateDefinition(
                 UUID.randomUUID(), templateId, "EXP_TEST_UNIFIED", "实验模板", null, 1,
                 "XLSX", null, null, List.of(), 9, 0, null, null));

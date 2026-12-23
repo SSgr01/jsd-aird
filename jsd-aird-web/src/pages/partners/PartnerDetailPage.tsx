@@ -1,4 +1,4 @@
-import { AppstoreOutlined, ArrowLeftOutlined, DeleteOutlined, EditOutlined, PlusOutlined, UnorderedListOutlined, UpOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, DeleteOutlined, EditOutlined, PlusOutlined, UnorderedListOutlined, UpOutlined } from '@ant-design/icons';
 import { App, Breadcrumb, Button, Empty, Input, Modal, Popconfirm, Select, Space, Spin, Tabs, Tag, Tooltip } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useBlocker, useParams } from 'react-router-dom';
@@ -26,21 +26,6 @@ function mergeProjectMembers(manual: string[], projectIds: string[], projects: P
 
 const TIME_FORMAT = 'YYYY-MM-DD HH:mm';
 const fmtTime = (t?: string) => (t ? dayjs(t).format(TIME_FORMAT) : '—');
-const cooperationStatusTagClasses: Record<string, string> = {
-  合作中: 'status-in_progress',
-  需求沟通: 'status-pending',
-  暂停: 'status-paused',
-  已结束: 'status-completed',
-  潜在客户: 'status-not_started',
-};
-const customerLevelTagClasses: Record<string, string> = {
-  重点客户: 'priority-high',
-  重要: 'priority-high',
-  普通客户: 'priority-low',
-  普通: 'priority-low',
-  潜在客户: 'status-not_started',
-  潜在: 'status-not_started',
-};
 const projectStatusTagClasses: Record<string, string> = {
   NOT_STARTED: 'status-not_started',
   IN_PROGRESS: 'status-in_progress',
@@ -476,9 +461,8 @@ export function PartnerDetailPage() {
     </section>
   </div>;
 
-  return <div className="cm-page cm-partner-detail-page">
+  return <div className="cm-page cm-partner-detail-page" data-partner-name={partner.name} data-partner-description={`客户编号：${partner.partnerCode} · 所属行业：${partner.industry || '—'}`}>
     <Breadcrumb items={[{ title: '客户管理' }, { title: partner.name }, { title: tabLabelMap[activeKey] ?? '公司概览' }]} />
-    <div className="cm-detail-head"><div className="cm-back-title"><Link className="cm-back" to="/partners"><ArrowLeftOutlined /></Link><div className="cm-detail-title"><h3><span className="cm-detail-name">{partner.name}</span>{partner.customerLevel && <span className={`pm-tag ${customerLevelTagClasses[partner.customerLevel] ?? 'status-not_started'}`}>{partner.customerLevel}</span>}<span className={`pm-tag ${cooperationStatusTagClasses[partner.cooperationStatus ?? ''] ?? 'status-not_started'}`}>{partner.cooperationStatus || '潜在客户'}</span></h3><div className="cm-detail-meta"><span>客户编号：{partner.partnerCode}</span><span>所属行业：{partner.industry || '—'}</span></div></div></div></div>
     <div className="cm-tabs-shell">{allowedTabKeys.length ? <Tabs className="cm-tabs" activeKey={activeKey} onChange={setActiveKey} items={[
       { key: 'overview', label: '公司概览', children: <div className="cm-tab-body">{overview}</div> },
       {

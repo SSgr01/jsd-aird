@@ -2,7 +2,7 @@ import { StatusTag } from '@/components/status/StatusTag';
 import { DesktopListFilters } from '@/components/list-controls/DesktopListFilters';
 import { ListPagination } from '@/components/list-controls/ListPagination';
 import { AppstoreOutlined, ReloadOutlined, SearchOutlined, UnorderedListOutlined } from '@ant-design/icons';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Can } from '@/components/auth/Can';
 import { ListFeedback } from '@/components/loading/ListQueryFeedback';
@@ -44,6 +44,7 @@ import './project-work-list.css';
 import '@/styles/management-list.css';
 
 type ViewMode = 'card' | 'list';
+const TASK_TABLE_MIN_WIDTH = 1340;
 
 const defaultQuery: TaskQuery = {
   keyword: '',
@@ -72,6 +73,20 @@ export default function TaskPage() {
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState<TaskQuery>({ ...defaultQuery });
   const [view, setView] = useState<ViewMode>('list');
+  const listRef = useRef<HTMLElement>(null);
+  const [compactView, setCompactView] = useState(false);
+  const effectiveView = compactView ? 'card' : view;
+  useEffect(() => {
+    const element = listRef.current;
+    if (!element) return;
+    const updateView = () => {
+      if (element.clientWidth > 0) setCompactView(element.clientWidth < TASK_TABLE_MIN_WIDTH);
+    };
+    const observer = new ResizeObserver(updateView);
+    observer.observe(element);
+    updateView();
+    return () => observer.disconnect();
+  }, []);
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [stages, setStages] = useState<ProjectStage[]>([]);
@@ -200,12 +215,13 @@ export default function TaskPage() {
       title: '任务编号',
       dataIndex: 'taskCode',
       className: 'pm-code-column',
-      width: 200,
+      width: '9%',
     },
     {
       title: '任务名称',
       dataIndex: 'name',
       className: 'pm-name-column',
+      width: '17%',
       render: (value: string, record: ProjectTask) => (
         <Button type="link" className="pm-task-name-link" onClick={() => handleView(record)}>
           {value}
@@ -216,30 +232,31 @@ export default function TaskPage() {
       title: '所属项目',
       dataIndex: 'projectName',
       className: 'pm-project-column',
+      width: '14%',
       render: (value: string | undefined) => <div className="pm-task-project">{value || '—'}</div>,
     },
     {
       title: '所属阶段',
       dataIndex: 'stageName',
-      width: 160,
+      width: '11%',
       render: (value: string | undefined) => value || '—',
     },
     {
       title: '执行人',
       dataIndex: 'owner',
-      width: 120,
+      width: '8%',
       render: (value: string | undefined) => value || '—',
     },
     {
       title: '结束日期',
       dataIndex: 'plannedEnd',
-      width: 120,
+      width: '9%',
       render: (value: string | undefined) => value || '—',
     },
     {
       title: '优先级',
       dataIndex: 'priority',
-      width: 100,
+      width: '7%',
       render: (value: string | undefined) => {
         const label = formatProjectPriority(value as 'HIGH' | 'MEDIUM' | 'LOW');
         return value ? <Tag color={priorityColor(value as ProjectPriority)}>{label}</Tag> : '—';
@@ -248,7 +265,7 @@ export default function TaskPage() {
     {
       title: '状态',
       dataIndex: 'status',
-      width: 110,
+      width: '7%',
       render: (value: string) => {
         const label = formatTaskStatus(value);
         return <StatusTag status={value} label={label} />;
@@ -257,13 +274,13 @@ export default function TaskPage() {
     {
       title: '实验数',
       dataIndex: 'experimentCount',
-      width: 90,
+      width: '6%',
       align: 'right' as const,
     },
     {
-      title: '操作', fixed: 'right' as const,
+      title: '操作',
       key: 'action',
-      width: 120,
+      width: '12%',
       render: (_: unknown, record: ProjectTask) => (
         <Space className="management-table-actions" size={0}>
           <Button type="link" onClick={() => handleView(record)}>查看</Button>
@@ -302,7 +319,8 @@ export default function TaskPage() {
             <Tooltip title="卡片视图">
               <Button
                 aria-label="卡片视图"
-                className={view === 'card' ? 'pm-view-btn active' : 'pm-view-btn'}
+                className={effectiveView === 'card' ? 'pm-view-btn active' : 'pm-view-btn'}
+                aria-pressed={effectiveView === 'card'}
                 icon={<AppstoreOutlined />}
                 onClick={() => setView('card')}
               />
@@ -310,7 +328,8 @@ export default function TaskPage() {
             <Tooltip title="列表视图">
               <Button
                 aria-label="列表视图"
-                className={view === 'list' ? 'pm-view-btn active' : 'pm-view-btn'}
+                className={effectiveView === 'list' ? 'pm-view-btn active' : 'pm-view-btn'}
+                aria-pressed={effectiveView === 'list'}
                 icon={<UnorderedListOutlined />}
                 onClick={() => setView('list')}
               />
@@ -319,7 +338,7 @@ export default function TaskPage() {
         </div>
       </div>
 
-      <section className="pm-list-surface" aria-label="任务筛选与记录">
+      <section ref={listRef} className="pm-list-surface" aria-label="任务筛选与记录">
       <DesktopListFilters responsive title="筛选任务" labels={['所属项目', '所属阶段', '任务状态', '执行人', '优先级']}><div className="pm-task-filters">
         <Input
           prefix={<SearchOutlined />}
@@ -380,7 +399,7 @@ export default function TaskPage() {
 
       <div className="pm-task-content">
         <ListFeedback loading={loading && listLoaded} hasData={listLoaded} error={listError} onRetry={() => void loadTasks(query)} />
-        {view === 'card' ? (
+        {effectiveView === 'card' ? (
           <Spin spinning={loading}>
             <div className="pm-card-grid pm-task-card-grid">
               {tasks.map((task) => (
@@ -445,7 +464,6 @@ export default function TaskPage() {
               dataSource={tasks}
               locale={{ emptyText: listError ? <span /> : <Empty description={query.keyword || query.projectId || query.stageId || query.status || query.owner || query.priority ? '暂无符合条件的任务' : '暂无任务'} /> }}
               pagination={false}
-              scroll={{ x: 1360 }}
             />
           </div>
         )}

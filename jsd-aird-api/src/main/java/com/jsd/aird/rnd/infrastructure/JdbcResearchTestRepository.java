@@ -65,7 +65,9 @@ public class JdbcResearchTestRepository implements ResearchTestRepository {
     }
     @Override public String nextReportNumber(){return nextNo(null,Type.REPORT);}
     @Override public String nextStandardNumber(UUID org){return nextNo(org,Type.STANDARD);}
-    @Override @Transactional public Detail save(UUID org,UUID id,Draft d,UUID actor,String name){var old=required(org,id);requireVersion(old,d.lockVersion());if(!old.summary().status().editable())conflict("当前状态不可编辑");if(exists(org,old.summary().recordType(),d.businessNo(),id))conflict("编号 "+d.businessNo()+" 已存在");
+    @Override @Transactional public Detail save(UUID org,UUID id,Draft d,UUID actor,String name){return saveDraft(org,id,d,actor,name,false);}
+    @Override @Transactional public Detail saveReviewDraft(UUID org,UUID id,Draft d,UUID actor,String name){return saveDraft(org,id,d,actor,name,true);}
+    private Detail saveDraft(UUID org,UUID id,Draft d,UUID actor,String name,boolean reviewEdit){var old=required(org,id);requireVersion(old,d.lockVersion());if(reviewEdit ? old.summary().status()!=Status.PENDING_REVIEW : !old.summary().status().editable())conflict("当前状态不可编辑");if(exists(org,old.summary().recordType(),d.businessNo(),id))conflict("编号 "+d.businessNo()+" 已存在");
         var n=jdbc.update("UPDATE rnd.research_test_record SET business_no=?,name=?,category=?,applicable_scope=?,owner_name=?,business_date=?,visibility=?,project_id=?,stage_id=?,task_id=?,lock_version=lock_version+1,updated_by=?,updated_at=now() WHERE organization_id=? AND id=? AND lock_version=? AND deleted=false",
                 d.businessNo().trim(),d.name().trim(),d.category(),d.scope(),d.ownerName(),d.date(),d.visibility(),d.projectId(),d.stageId(),d.taskId(),actor,org,id,d.lockVersion());lock(n);
         jdbc.update("UPDATE rnd.research_test_version SET template_version_id=?,template_snapshot_hash=?,template_snapshot_jsonb=?,edit_model_jsonb=?,member_snapshot_jsonb=?,effective_from=?,effective_to=? WHERE id=?",
@@ -126,7 +128,7 @@ public class JdbcResearchTestRepository implements ResearchTestRepository {
 
     private void requireVersion(Detail current,long expected){if(expected<0||current.summary().lockVersion()!=expected)throw new ApiException(ApiErrorCode.OPTIMISTIC_LOCK_CONFLICT,"记录已被其他会话修改，请核对最新版本后操作");}
     private Detail required(UUID org,UUID id){return detail(org,id).orElseThrow(()->new ApiException(ApiErrorCode.NOT_FOUND,"研发测试记录不存在"));}
-    private Upload upload(ResultSet r,int n)throws SQLException{return new Upload(r.getObject("id",UUID.class),r.getObject("record_id",UUID.class),r.getObject("file_id",UUID.class),r.getString("original_name"),r.getString("content_type"),r.getLong("file_size"),r.getString("status"),r.getString("category"),r.getString("visibility"),r.getString("project_name"),r.getString("stage_name"),r.getString("task_name"),instant(r,"created_at"));}
+    private Upload upload(ResultSet r,int n)throws SQLException{return new Upload(r.getObject("id",UUID.class),r.getObject("record_id",UUID.class),r.getObject("file_id",UUID.class),r.getString("original_name"),r.getString("content_type"),r.getLong("file_size"),r.getString("status"),r.getString("category"),r.getString("visibility"),r.getString("project_name"),r.getString("stage_name"),r.getString("task_name"),instant(r,"created_at"),r.getObject("created_by",UUID.class));}
     private String nextNo(UUID org,Type type){
         var date=LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
         if(type==Type.REPORT){var seq=jdbc.queryForObject("SELECT nextval('rnd.comprehensive_report_no_seq')",Long.class);return "CTR-"+date+"-"+String.format("%03d",seq);}

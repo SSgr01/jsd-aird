@@ -41,12 +41,12 @@ export function conversionContext(sessionId) {
   const id=conversionId(sessionId);
   if(!id)return '';
   return '当前会话绑定实验文件标准化转换任务，conversion_id='+id+'。'+
-    '先通过 tool_search 发现 experiment_conversion，调用 action=source、conversion_id='+id+' 取得原件和工作区资源，然后读取 jsd-experiment-converter skill。'+
-    '仅在首次运行执行 source.fast_path.command；eligible=true 时直接登记 plan/result/verification 并 stage。eligible=false 且返回 semantic 时，按其路径读取源预览、目标标签和映射约定后直接保存计划。'+
+    '先通过 tool_search 激活 experiment_conversion 和 artifact_save，调用 action=source、conversion_id='+id+' 取得原件和工作区资源。'+
+    '先执行 source.fast_path.command。eligible=true 时把 artifact_paths 中的三个路径原样传给 artifact_save，将返回的 ID 按对应参数提交 stage。直接使用脚本文件，禁止重写计划或报告。eligible=false 时读取 jsd-experiment-converter skill 和 semantic 指定的源预览、目标标签、映射约定，然后保存坐标计划。'+
     '上下文压缩后先读取 .dsh/cache/jsd-experiment-converter/semantic-handoff.json（若已生成），接着完成当前计划。不要反复调用 source、重新清点或为了写计划通读执行器源码。'+
     '只处理此任务，复用已有资料和有效计划，保存字段映射计划并运行随包脚本，保留原值、未落位数据与冲突；不能生成虚构测量值。'+
-    '将转换结果、映射计划、verification.json 用 artifact_save 登记，取返回的真实 id，再用 present 展示结果，并以真实 artifact id 调用 experiment_conversion(action=stage)。'+
-    '输出有源冲突时仅作为待核对稿。不要确认导入或发布。若本文件阻塞，用 action=fail 保存具体原因，不盲目重复。最终用客户能理解的语言说明已送待人工核对或具体阻塞。';
+    '以 artifact_save 返回的三个 ID 调用 experiment_conversion(action=stage)。stage 成功后可用 present 展示结果。'+
+    '输出有源冲突时仅作为待核对稿。不要确认导入或发布。stage 返回不可重试错误时，用 action=fail 保存具体错误并结束本轮。最终用客户能理解的语言说明已送待人工核对或具体阻塞。';
 }
 
 export function conversionMessage(task) {

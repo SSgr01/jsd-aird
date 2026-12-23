@@ -18,8 +18,20 @@ class OptimizationTaskAgentToolsTest {
     private final OptimizationTaskService tasks = mock(OptimizationTaskService.class);
     private final BusinessComputeService compute = mock(BusinessComputeService.class);
     private final ResearchLoopService loops = mock(ResearchLoopService.class);
-    private final OptimizationTaskAgentTools tools = new OptimizationTaskAgentTools(tasks, compute, loops, mock(BayesianTaskService.class), json);
+    private final BayesianTaskService bayesian = mock(BayesianTaskService.class);
+    private final OptimizationTaskAgentTools tools = new OptimizationTaskAgentTools(tasks, compute, loops, bayesian, json);
     private final UUID id = UUID.randomUUID();
+
+    @Test void roundTraceReadsBayesianTaskWithoutStartingAnotherCalculation() {
+        var response = json.createObjectNode();
+        response.putArray("rounds").addObject().putObject("rationale").put("note", "限定固含");
+        when(bayesian.roundTrace(id, 8)).thenReturn(response);
+        var args = json.createObjectNode().put("task_id", id.toString()).put("method", "BAYESIAN")
+                .put("section", "ROUND_TRACE").put("offset", 8);
+        assertThat(tools.get(args).at("/rounds/0/rationale/note").asText()).isEqualTo("限定固含");
+        assertThatThrownBy(() -> tools.get(args.put("method", "TAGUCHI"))).isInstanceOf(ApiException.class);
+        verifyNoInteractions(tasks, compute, loops);
+    }
 
     @Test void attachesAndReturnsTheSameResearchBasisForBothDesignMethods() {
         var context = json.createObjectNode();

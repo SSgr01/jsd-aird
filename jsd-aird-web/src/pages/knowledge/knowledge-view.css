@@ -67,6 +67,10 @@
   min-width: 0;
 }
 .app-shell .knowledge-view-page .desktop-list-filters { border-bottom: 1px solid var(--app-border); }
+.knowledge-category-inline-editor { display: flex; align-items: center; gap: 6px; padding-top: 8px; }
+.knowledge-category-inline-editor .ant-input { min-width: 0; flex: 1; }
+.knowledge-category-inline-delete { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
+.knowledge-category-inline-delete .ant-select { width: 100%; }
 .app-shell .knowledge-view-page .catalog-list-panel > .ant-table-wrapper {
   border: 0;
   border-radius: 0;
@@ -83,10 +87,13 @@
 }
 .app-shell .knowledge-view-page .catalog-knowledge-table .ant-table-content {
   max-height: none;
-  overflow-x: auto !important;
+  overflow-x: hidden !important;
   overflow-y: hidden !important;
   overscroll-behavior-y: auto;
 }
+.app-shell .knowledge-view-page .catalog-knowledge-table .ant-table table { width: 100%; min-width: 0; table-layout: fixed; }
+.app-shell .knowledge-view-page .catalog-knowledge-table .ant-table :is(th, td) { min-width: 0; padding-inline: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell .knowledge-view-page .catalog-knowledge-table .ant-table :is(th, td).knowledge-actions-column { overflow: visible; }
 .app-shell .knowledge-view-page .ant-table-wrapper.catalog-knowledge-table .ant-table .ant-table-thead > tr > th {
   background: var(--app-surface-subtle);
   color: var(--app-text-secondary);

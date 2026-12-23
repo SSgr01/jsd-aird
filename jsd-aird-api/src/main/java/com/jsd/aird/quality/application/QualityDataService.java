@@ -28,6 +28,7 @@ import java.util.regex.Pattern;
 
 @Service
 public class QualityDataService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private org.springframework.jdbc.core.JdbcTemplate userNames;
     @org.springframework.beans.factory.annotation.Autowired(required=false) private com.jsd.aird.ops.api.ProjectMaterialActivity materialActivity;
     @org.springframework.beans.factory.annotation.Autowired(required=false) private com.jsd.aird.tpl.api.WordDocumentParser wordDocumentParser;
     private final QualityDataStore repository;
@@ -215,7 +216,7 @@ public class QualityDataService {
         var no=def.prefix()+"-"+Long.toString(System.currentTimeMillis(),36).toUpperCase();
         var data=objectMapper.createObjectNode(); data.put(QualityDataDefinitions.idKey(def.id()),no); data.put("sourceFile",input.originalName());
         var title=input.originalName().replaceFirst("\\.[^.]+$","");
-        if ("standard".equals(def.id())) { data.put("fileName",title);data.put("fileType",sourceFileType(input));data.put("author",a.username());data.put("effectiveDate",LocalDate.now().toString());data.put("version","V0.1"); }
+        if ("standard".equals(def.id())) { data.put("fileName",title);data.put("fileType",sourceFileType(input));data.put("author",uploaderName(a.organizationId(),a.userId(),a.username()));data.put("effectiveDate",LocalDate.now().toString());data.put("version","V0.1"); }
         if ("record".equals(def.id())) { data.put("testDate",LocalDate.now().toString());data.put("productName",title);data.put("batchNumber","");data.put("testItem","待解析");data.put("testResult","待解析");data.put("judgement","待判定");data.put("tester",a.username()); }
         String parseError = null;
         JsonNode workbookSnapshot = null;
@@ -297,7 +298,7 @@ public class QualityDataService {
                 : repository.record(actor.organizationId(), existingRecordId).businessNo();
         repository.updateUploadStatus(actor.organizationId(), id, "PARSING", existingRecordId, null);
         try {
-            var data = initialUploadData(definition, input, actor.username(), businessNo);
+            var data = initialUploadData(definition, input, uploaderName(actor.organizationId(), actor.userId(), actor.username()), businessNo);
             JsonNode workbookSnapshot = null;
             try (var stored = storage.open(actor.organizationId(), input.fileId())) {
                 var bytes = stored.stream().readAllBytes();
@@ -363,6 +364,12 @@ public class QualityDataService {
             data.put("tester", username);
         }
         return data;
+    }
+
+    private String uploaderName(UUID organizationId, UUID userId, String username) {
+        if (userNames == null) return username;
+        return userNames.query("SELECT COALESCE(NULLIF(BTRIM(display_name), ''), username) FROM iam.app_user WHERE organization_id=? AND id=?",
+                rs -> rs.next() ? rs.getString(1) : username, organizationId, userId);
     }
 
     private void audit(com.jsd.aird.shared.security.Actor actor, String action, String type, UUID id, String name) {

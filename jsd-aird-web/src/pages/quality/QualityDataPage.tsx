@@ -12,8 +12,6 @@ import {
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
-  FileOutlined,
-  FolderOpenOutlined,
   FolderOutlined,
   PlusOutlined,
   RedoOutlined,
@@ -32,13 +30,11 @@ import {
   Popconfirm,
   Select,
   Space,
-  Tag,
   Typography,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CategoryCardGrid, CategoryDeleteModal, type CatalogCategoryCard } from '@/components/catalog-workspace';
 import { useAuthStore } from '@/stores/auth-store';
 import { ProjectRelationPath } from '@/components/project-relations/ProjectRelationPath';
 import {
@@ -133,12 +129,14 @@ export function QualityDataPage() {
     [typeId, setTypeId] = useState<QualityTypeId>('standard'),
     [categories, setCategories] = useState<QualityCategory[]>([]),
     [categoryId, setCategoryId] = useState<string>();
-  const [categoryEditorOpen, setCategoryEditorOpen] = useState(false),
-    [categorySaving, setCategorySaving] = useState(false),
+  const [categorySaving, setCategorySaving] = useState(false),
     [editingCategory, setEditingCategory] = useState<QualityCategory>(),
+    [categoryName, setCategoryName] = useState(''),
+    [categoryEditorActive, setCategoryEditorActive] = useState(false),
+    [filtersOpen, setFiltersOpen] = useState(false),
+    [categoryOptionsOpen, setCategoryOptionsOpen] = useState(false),
     [deletingCategory, setDeletingCategory] = useState<QualityCategory>(),
-    [replacementCategoryId, setReplacementCategoryId] = useState<string>(),
-    [categoryForm] = Form.useForm<{ name: string; description?: string }>();
+    [replacementCategoryId, setReplacementCategoryId] = useState<string>();
   const [rows, setRows] = useState<QualityRecord[]>([]),
     [draft, setDraft] = useState<Draft[]>([]),
     [deleted, setDeleted] = useState<string[]>([]),
@@ -146,6 +144,16 @@ export function QualityDataPage() {
     [editing, setEditing] = useState(false),
     [dirty, setDirty] = useState(false);
   const [view, setView] = useState<ViewMode>('list');
+  const listRef = useRef<HTMLDivElement>(null);
+  const [listWidth, setListWidth] = useState(0);
+  useEffect(() => {
+    const element = listRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setListWidth(element.clientWidth));
+    observer.observe(element);
+    setListWidth(element.clientWidth);
+    return () => observer.disconnect();
+  }, []);
   const [exporting, setExporting] = useState(false),
     [downloadingId, setDownloadingId] = useState<string>();
   const [keyword, setKeyword] = useState(''),
@@ -402,11 +410,20 @@ export function QualityDataPage() {
   };
   const guard = () => !dirty || window.confirm('当前表格有未保存修改，确定放弃吗？');
   const switchType = (id: QualityTypeId) => {
+    if (id === typeId) return;
     if (!guard()) return;
+    setCategoryOptionsOpen(false);
+    setCategoryEditorActive(false);
+    setEditingCategory(undefined);
+    setDeletingCategory(undefined);
+    setReplacementCategoryId(undefined);
     setEditing(false);
     setDirty(false);
     setTypeId(id);
+    setCategories([]);
     setCategoryId(undefined);
+    setRows([]);
+    setTotal(0);
     setFilters({});
     setPage(1);
   };
@@ -829,16 +846,20 @@ export function QualityDataPage() {
   };
   const renderQualityCard = (row: QualityRecord) => {
     const title = row.displayName || row.sourceFileName || row.businessNo;
-    const cardFields = (type?.fields || []).filter((field) => field.key !== idKey).slice(0, 4);
+    const cardFields = (type?.fields || []).filter((field) =>
+      typeId === 'standard'
+        ? field.key === 'author'
+        : ![idKey, 'fileName', 'fileType', 'effectiveDate', 'version', 'page', 'pageNo', 'pageNumber'].includes(field.key)
+          && !['版本', '页次'].includes(field.label),
+    ).slice(0, 2);
+    const effectiveDate = textValue(row.data.effectiveDate);
+    const fileType = row.documentFormat === 'EXCEL' ? 'Excel' : row.documentFormat === 'WORD' ? 'Word' : row.documentFormat === 'IMAGE' ? '图片' : row.documentFormat || '—';
     return (
       <article
         className={selected.has(row.id) ? 'quality-record-card is-selected' : 'quality-record-card'}
         key={row.id}
       >
         <div className="quality-record-card-head">
-          <span className="quality-record-card-icon">
-            <FileOutlined />
-          </span>
           <div className="quality-record-card-title">
             <Button
               type="link"
@@ -848,12 +869,12 @@ export function QualityDataPage() {
             >
               {title}
             </Button>
-            <Typography.Text type="secondary" ellipsis={{ tooltip: row.businessNo }}>
-              {row.businessNo}
-            </Typography.Text>
+            <div className="quality-record-card-subline">
+              <span title={row.businessNo}>{row.businessNo}</span>
+              <span className="quality-record-card-separator" aria-hidden="true">·</span>
+              <span className="quality-record-card-category" title={type?.name || '品管数据'}>{type?.name || '品管数据'}</span>
+            </div>
           </div>
-          <Tag>{type?.name || '品管数据'}</Tag>
-          {workflowTag(row.workflowStatus)}
           <Checkbox
             aria-label={`选择品管数据 ${title}`}
             checked={selected.has(row.id)}
@@ -869,6 +890,10 @@ export function QualityDataPage() {
               </Typography.Text>
             </div>
           ))}
+          {effectiveDate && <div>
+            <span>生效时间</span>
+            <Typography.Text>{effectiveDate}</Typography.Text>
+          </div>}
           <div className="quality-record-card-field-wide">
             <span>项目 / 阶段 / 任务</span>
             <div className="quality-record-relation">
@@ -879,22 +904,10 @@ export function QualityDataPage() {
               />
             </div>
           </div>
-          <div>
-            <span>保存位置</span>
-            <Typography.Text ellipsis={{ tooltip: row.categoryName || '—' }}>
-              {row.categoryName || '—'}
-            </Typography.Text>
-          </div>
-          <div>
-            <span>权限可见</span>
-            <Typography.Text>
-              {row.visibility === 'ALL' ? '全员可见' : row.visibility || '—'}
-            </Typography.Text>
-          </div>
         </div>
-        <div className="quality-record-card-meta">
-          {row.sourceFileName || '未关联源文件'} ·{' '}
-          {row.createdAt ? new Date(row.createdAt).toLocaleString('zh-CN') : '—'}
+        <div className="quality-record-card-tags">
+          {workflowTag(row.workflowStatus)}
+          <span className="quality-record-card-format">{fileType}</span>
         </div>
         <div className="quality-record-card-actions">
           <Button type="link" onClick={() => openRecord(row.id)}>
@@ -939,33 +952,32 @@ export function QualityDataPage() {
     );
   };
   const openCategoryEditor = (current?: QualityCategory) => {
+    setCategoryOptionsOpen(false);
+    setDeletingCategory(undefined);
     setEditingCategory(current);
-    setCategoryEditorOpen(true);
-    categoryForm.setFieldsValue({
-      name: current?.name || '',
-      description: current?.description || '',
-    });
+    setCategoryName(current?.name || '');
+    setCategoryEditorActive(true);
   };
-  const saveCategory = async (values: { name: string; description?: string }) => {
+  const saveCategory = async () => {
+    const name = categoryName.trim();
+    if (!name || categorySaving) return;
     setCategorySaving(true);
     try {
-      const name = values.name.trim();
-      const description = (values.description || '').trim();
       if (editingCategory) {
         await qualityApi.updateCategory(editingCategory.id, {
           revision: editingCategory.revision,
           name,
-          description,
+          description: editingCategory.description,
         });
         msg.success('分类已更新');
       } else {
-        await qualityApi.createCategory({ type: typeId, name, description });
+        await qualityApi.createCategory({ type: typeId, name });
         msg.success('分类已新增');
       }
       await loadCategories();
-      setCategoryEditorOpen(false);
+      setCategoryEditorActive(false);
       setEditingCategory(undefined);
-      categoryForm.resetFields();
+      setCategoryName('');
     } catch (error) {
       msg.error(error instanceof Error ? error.message : '分类保存失败');
     } finally {
@@ -993,6 +1005,8 @@ export function QualityDataPage() {
         .map((key) => fields.find((field) => field.key === key))
         .filter((field): field is QualityType['fields'][number] => Boolean(field))
     : fields;
+  const minimumTableWidth = 800 + (listFields.length - (typeId === 'standard' ? 1 : 0)) * 95;
+  const effectiveView = !editing && listWidth > 0 && listWidth < minimumTableWidth ? 'card' : view;
   // 状态列固定展示，字段列表里已包含状态时不重复渲染。
   const hasStatusField = listFields.some((field) => field.key === 'status');
   const createFields = (createType?.fields || []).filter(
@@ -1000,18 +1014,6 @@ export function QualityDataPage() {
   );
   const allSelected = visibleRows.length > 0 && visibleRows.every((r) => selected.has(r.id));
   const someSelected = selected.size > 0 && !allSelected;
-  const categoryCards: CatalogCategoryCard[] = categories.map((category) => ({
-    id: category.id,
-    name: category.name,
-    count: category.recordCount,
-    description: category.description,
-    // Keep the existing 品管部 folder icon while using the experiment
-    // catalog card layout and interaction surface.
-    icon: <FolderOpenOutlined />,
-    tone: 'blue',
-    editable: !category.systemDefault,
-    allowedActions: category.allowedActions ?? ['DELETE'],
-  }));
   const resetListFilters = () => {
     if (!guard()) return;
     setKeyword('');
@@ -1053,7 +1055,6 @@ export function QualityDataPage() {
             <>
               {selected.size > 0 && <div className="quality-bulk-actions">
                 <span className="quality-selected">已选 {selected.size} 条</span>
-                <Button type="link" size="small" onClick={() => setSelected(new Set())}>清除已选</Button>
                 {can('copy') && <Button icon={<CopyOutlined />} disabled={!selected.size} onClick={copySelected}>
                   复制
                 </Button>}
@@ -1093,17 +1094,17 @@ export function QualityDataPage() {
               <Space.Compact className="quality-list-view-toggle">
                 <Button
                   aria-label="卡片视图"
-                  aria-pressed={view === 'card'}
+                  aria-pressed={effectiveView === 'card'}
                   title="卡片视图"
-                  className={view === 'card' ? 'pm-view-btn active' : 'pm-view-btn'}
+                  className={effectiveView === 'card' ? 'pm-view-btn active' : 'pm-view-btn'}
                   icon={<AppstoreOutlined />}
                   onClick={() => changeView('card')}
                 />
                 <Button
                   aria-label="列表视图"
-                  aria-pressed={view === 'list'}
+                  aria-pressed={effectiveView === 'list'}
                   title="列表视图"
-                  className={view === 'list' ? 'pm-view-btn active' : 'pm-view-btn'}
+                  className={effectiveView === 'list' ? 'pm-view-btn active' : 'pm-view-btn'}
                   icon={<UnorderedListOutlined />}
                   onClick={() => changeView('list')}
                 />
@@ -1112,46 +1113,11 @@ export function QualityDataPage() {
           )}
         </div>
       </div>
-      <div className="catalog-tabs" role="tablist" aria-label="品管数据类型">
-        {types.map((t) => (
-          <Button
-            key={t.id}
-            type={t.id === typeId ? 'primary' : 'default'}
-            role="tab"
-            aria-selected={t.id === typeId}
-            onClick={() => switchType(t.id)}
-          >
-            {t.name}
-          </Button>
-        ))}
-      </div>
-      <CategoryCardGrid variant="compact"
-        categories={categoryCards}
-        activeId={categoryId}
-        countLabel="条数据"
-        onSelect={(id) => {
-          if (!guard()) return;
-          setCategoryId(id);
-          setFilters({});
-          setEditing(false);
-          setDirty(false);
-          setPage(1);
-        }}
-        onCreate={canCategory('create') ? () => openCategoryEditor() : undefined}
-        onRename={canCategory('update') ? (item) => {
-          const category = categories.find((candidate) => candidate.id === item.id);
-          if (category) openCategoryEditor(category);
-        } : undefined}
-        onDelete={canCategory('delete') ? (item) => {
-          const category = categories.find((candidate) => candidate.id === item.id);
-          if (category) {
-            setReplacementCategoryId(undefined);
-            setDeletingCategory(category);
-          }
-        } : undefined}
-      />
       <section className="pm-list-surface quality-list-surface" aria-label="品管数据筛选与记录">
-        <DesktopListFilters responsive labels={['所属项目', '文件格式']} advancedAfter={2}><Space className="quality-filter-space" wrap>
+        <DesktopListFilters responsive labels={['数据类型', '数据分类', '所属项目', '文件格式']} advancedAfter={2} open={filtersOpen} onOpenChange={setFiltersOpen}
+          fieldActions={canCategory('create') ? { 1: <Button aria-label="新增分类" title="新增分类" icon={<PlusOutlined />} onClick={() => openCategoryEditor()} /> } : undefined}
+          fieldDetails={categoryEditorActive ? { 1: <div className="quality-category-inline-editor"><Input autoFocus aria-label="分类名称" placeholder="输入分类名称" maxLength={20} value={categoryName} onChange={(event) => setCategoryName(event.target.value)} onPressEnter={() => void saveCategory()} disabled={categorySaving} /><Button type="primary" size="small" loading={categorySaving} disabled={!categoryName.trim()} onClick={() => void saveCategory()}>保存</Button><Button size="small" onClick={() => { setCategoryEditorActive(false); setEditingCategory(undefined); }}>取消</Button></div> } : deletingCategory ? { 1: <div className="quality-category-inline-delete"><Typography.Text>删除“{deletingCategory.name}”后，品管数据移至：</Typography.Text><Select aria-label="迁移目标" placeholder="未分类" value={replacementCategoryId} onChange={setReplacementCategoryId} options={categories.filter((item) => item.id !== deletingCategory.id).map((item) => ({ value: item.id, label: item.name }))} /><Space size={6}><Button danger size="small" loading={categorySaving} onClick={() => void removeCategory()}>删除并迁移</Button><Button size="small" onClick={() => { setDeletingCategory(undefined); setReplacementCategoryId(undefined); }}>取消</Button></Space></div> } : undefined}>
+          <Space className="quality-filter-space" wrap>
           <Input
             value={keyword}
             prefix={<SearchOutlined />}
@@ -1163,6 +1129,15 @@ export function QualityDataPage() {
             }}
             style={{ width: 210 }}
           />
+          <Select aria-label="数据类型" value={typeId} onChange={switchType}
+            options={types.map((item) => ({ value: item.id, label: item.name }))} style={{ width: 150 }} />
+          <Select showSearch optionFilterProp="label" placeholder="选择分类" value={categoryId} open={categoryOptionsOpen} onOpenChange={setCategoryOptionsOpen}
+            onChange={(value) => { if (!guard()) return; setCategoryId(value); setFilters({}); setEditing(false); setDirty(false); setPage(1); }}
+            options={categories.map((item) => ({ value: item.id, label: item.name }))}
+            optionRender={(option) => <Space style={{ width: '100%', justifyContent: 'space-between' }}><span>{option.label}</span><Space size={0} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
+              {canCategory('update') && categories.some((item) => item.id === option.value && !item.systemDefault) && <Button type="text" size="small" aria-label={`编辑${typeof option.label === 'string' ? option.label : ''}`} icon={<EditOutlined />} onClick={() => { const item = categories.find((candidate) => candidate.id === option.value); if (item) openCategoryEditor(item); }} />}
+              {canCategory('delete') && categories.some((item) => item.id === option.value && !item.systemDefault && (item.allowedActions ?? ['DELETE']).includes('DELETE')) && <Button type="text" size="small" aria-label={`删除${typeof option.label === 'string' ? option.label : ''}`} icon={<DeleteOutlined />} onClick={() => { const item = categories.find((candidate) => candidate.id === option.value); if (item) { setCategoryOptionsOpen(false); setCategoryEditorActive(false); setReplacementCategoryId(undefined); setDeletingCategory(item); } }} />}
+            </Space></Space>} style={{ width: 150 }} />
           <Select
             allowClear
             showSearch
@@ -1223,8 +1198,8 @@ export function QualityDataPage() {
           </Button>
         </Space></DesktopListFilters>
       <ListFeedback loading={rowLoading} hasData={listLoaded} error={listError} onRetry={() => void loadRows()} />
-      <div className="quality-record-list-card" data-empty={!rowLoading && !listError && !visibleRows.length}>
-        {view === 'card' ? (
+      <div ref={listRef} className="quality-record-list-card" data-empty={!rowLoading && !listError && !visibleRows.length}>
+        {effectiveView === 'card' ? (
           <div className="quality-record-card-view">
             {visibleRows.length ? (
               <>
@@ -1263,9 +1238,7 @@ export function QualityDataPage() {
                       />
                     </th>
                     {typeId !== 'standard' && <th>名称</th>}
-                    {listFields.slice(0, typeId === 'standard' ? 2 : 0).map((f) => (
-                      <th key={f.key} className={f.key === idKey ? 'quality-record-code-column' : undefined}>{f.label}</th>
-                    ))}
+                    {typeId === 'standard' && <th className="quality-record-identity-column">文件名称 / 编号</th>}
                     <th className="quality-project-column">项目 / 阶段 / 任务</th>
                     {listFields.slice(2, typeId === 'standard' ? 4 : 2).map((f) => (
                       <th key={f.key}>{f.label}</th>
@@ -1302,25 +1275,21 @@ export function QualityDataPage() {
                           r.displayName || r.sourceFileName || r.businessNo
                         )}
                       </td>}
-                      {listFields.slice(0, typeId === 'standard' ? 2 : 0).map((f) => (
-                        <td key={f.key} className={f.key === idKey ? 'quality-record-code-column' : undefined}>
+                      {typeId === 'standard' && <td className="quality-record-identity-column">
+                        <div className="quality-record-identity">
                           {editing && !['PUBLISHED', 'SUBMITTED', 'APPROVED'].includes(r.workflowStatus || '') ? (
-                            <input
-                              type="text"
-                              disabled={!r.newRow && f.key === idKey}
-                              value={textValue(r.data[f.key])}
-                              onChange={(e) => update(draft.findIndex((item) => item.id === r.id), f.key, e.target.value)}
-                            />
-                          ) : f.key === 'fileName' && !r.newRow ? (
                             <>
-                              <Button type="link" className="pm-name-link quality-record-name-link" onClick={() => openRecord(r.id)}>
-                                {textValue(r.data[f.key], r.displayName || r.sourceFileName || '—')}
-                              </Button>
-                              <small className="mobile-record-code">{r.businessNo}</small>
+                              <input type="text" aria-label="文件名称" value={textValue(r.data.fileName)} onChange={(e) => update(draft.findIndex((item) => item.id === r.id), 'fileName', e.target.value)} />
+                              <input type="text" aria-label="文件编号" disabled={!r.newRow} value={textValue(r.data.fileNo)} onChange={(e) => update(draft.findIndex((item) => item.id === r.id), 'fileNo', e.target.value)} />
                             </>
-                          ) : textValue(r.data[f.key], '—')}
-                        </td>
-                      ))}
+                          ) : (
+                            <>
+                              {!r.newRow ? <Button type="link" className="pm-name-link quality-record-name-link" title={textValue(r.data.fileName, r.displayName || r.sourceFileName || '—')} onClick={() => openRecord(r.id)}>{textValue(r.data.fileName, r.displayName || r.sourceFileName || '—')}</Button> : <span>{textValue(r.data.fileName, r.displayName || r.sourceFileName || '—')}</span>}
+                              <small title={textValue(r.data.fileNo, r.businessNo)}>{textValue(r.data.fileNo, r.businessNo)}</small>
+                            </>
+                          )}
+                        </div>
+                      </td>}
                       <td className="quality-project-column">
                         <ProjectRelationPath
                           projectName={r.projectName}
@@ -1777,58 +1746,6 @@ export function QualityDataPage() {
           已选择 {selected.size} 条品管数据，移动后文档内容与项目关联保持不变。
         </Typography.Text>
       </Modal>
-      <Modal
-        title={editingCategory ? '编辑分类' : '新增分类'}
-        open={categoryEditorOpen}
-        confirmLoading={categorySaving}
-        okText="保存"
-        cancelText="取消"
-        forceRender
-        onOk={() => categoryForm.submit()}
-        onCancel={() => {
-          setCategoryEditorOpen(false);
-          setEditingCategory(undefined);
-          categoryForm.resetFields();
-        }}
-      >
-        <Form
-          form={categoryForm}
-          layout="vertical"
-          onFinish={(values) => void saveCategory(values)}
-        >
-          <Form.Item
-            name="name"
-            label="分类名称"
-            rules={[
-              { required: true, whitespace: true, message: '请输入分类名称' },
-              { max: 20 },
-            ]}
-          >
-            <Input autoFocus maxLength={20} placeholder="请输入分类名称" />
-          </Form.Item>
-          <Form.Item name="description" label="分类简介" rules={[{ max: 80 }]}>
-            <Input.TextArea
-              rows={3}
-              maxLength={80}
-              showCount
-              placeholder="可选，简要说明该分类的用途或内容范围"
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
-      <CategoryDeleteModal
-        open={Boolean(deletingCategory)}
-        title={deletingCategory ? `删除分类“${deletingCategory.name}”` : '删除分类'}
-        description="品管数据不会被删除。请选择迁移目标，留空则移到未分类。"
-        confirmLoading={categorySaving}
-        replacement={{
-          value: replacementCategoryId,
-          onChange: setReplacementCategoryId,
-          options: categories.filter((item) => item.id !== deletingCategory?.id).map((item) => ({ value: item.id, label: item.name })),
-        }}
-        onCancel={() => { setDeletingCategory(undefined); setReplacementCategoryId(undefined); }}
-        onConfirm={() => void removeCategory()}
-      />
     </div>
   );
 }

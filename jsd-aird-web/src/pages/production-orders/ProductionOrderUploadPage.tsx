@@ -432,11 +432,6 @@ export function ProductionOrderUploadPage() {
       <UploadWorkspace
         breadcrumbs={[{ title: '生产单管理' }, { title: '生产单上传' }]}
         title="生产单上传"
-        headerActions={
-          <Button type="primary" onClick={() => navigate('/production-orders/list')}>
-            生产单查看
-          </Button>
-        }
         leftTitle="上传设置"
         classification={
           <Form layout="vertical" component={false}>

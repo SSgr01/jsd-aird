@@ -47,15 +47,32 @@ def layout(ws, kind):
             ws.add_data_validation(rule)
             rule.add('C10:H23')
             spans = list(rule.ranges.ranges)
-    if len(spans) != 1:
+    id_row = find_label(ws, "样品/方案编号" if kind == "test" else "实验编号").row
+    recipe_id_row = find_label(ws, "实验编号").row
+    rows = {(r.min_row, r.max_row) for r in spans}
+    four_column = kind == 'synthesis' and norm(ws.cell(recipe_id_row + 1, 4).value) == '数量'
+    if (four_column and len(rows) == 1
+            and norm(ws.cell(recipe_id_row + 1, 3).value) == '物料名称'
+            and all(r.min_col == r.max_col for r in spans)):
+        first, last = next(iter(rows))
+        group_columns = sorted(r.min_col for r in spans)
+        headers = ['数量','批号','纯度','含水率']
+        if (first == recipe_id_row + 2 and group_columns == list(range(4, ws.max_column, 4))
+                and len(group_columns) == len(spans) and ws.max_column == group_columns[-1] + 3
+                and all([norm(ws.cell(first - 1, c + offset).value) for offset in range(4)] == headers
+                        for c in group_columns)):
+            return {"first": first, "last": last, "total": total, "first_col": group_columns[0],
+                    "last_col": group_columns[-1], "group_columns": group_columns, "stride": 4,
+                    "material_col": 3, "id_row": id_row, "recipe_id_row": recipe_id_row}
+    if four_column or len(spans) != 1:
         raise ValueError("配方验证区域与合计行不匹配；模板已改变，需要一次适配")
     area = spans[0]
     material_col = 3 if kind == "synthesis" and norm(ws["C10"].value) == "物料名称" else 2
     return {"first": max(area.min_row, 11) if material_col == 3 else area.min_row, "last": area.max_row, "total": total,
             "first_col": area.min_col, "last_col": area.max_col,
             "material_col": material_col,
-            "id_row": find_label(ws, "样品/方案编号" if kind == "test" else "实验编号").row,
-            "recipe_id_row": find_label(ws, "实验编号").row}
+            "group_columns": list(range(area.min_col, area.max_col + 1)), "stride": 1,
+            "id_row": id_row, "recipe_id_row": recipe_id_row}
 
 
 def pristine_sheet(wb, blank, title):
@@ -92,6 +109,8 @@ def expand_recipe(ws, count, kind):
     at = info["total"]
     if not extra:
         return info, lambda row: row
+    if info['stride'] == 4:
+        raise ValueError('四列配方超出已发布模板的物料行数，请分表或选用容量足够的模板')
     if ws.tables or ws._charts or ws._images or len(ws.conditional_formatting):
         raise ValueError("模板含表格/图表/图片/条件格式，需要专门的扩容适配")
     merges = [CellRange(str(r)) for r in ws.merged_cells.ranges]
@@ -147,6 +166,11 @@ def effective_column_dimension(ws, column):
 
 
 def expand_groups(ws, info, count):
+    if info.get('stride', 1) == 4:
+        if count > len(info['group_columns']):
+            raise ValueError('四列配方超出已发布模板的实验组数，请分表或选用容量足够的模板')
+        info['output_last_col'] = ws.max_column
+        return
     end = info["first_col"] + count - 1
     old = info["last_col"]
     if end > old:
@@ -175,6 +199,7 @@ def expand_groups(ws, info, count):
                 updated.append(str(rg))
             dv.sqref = " ".join(updated)
     info["output_last_col"] = max(end, old)
+    info['group_columns'] = list(range(info['first_col'], info['output_last_col'] + 1))
     # Validation follows both the expanded recipe and its independently editable total.
     from openpyxl.worksheet.datavalidation import DataValidation
     ws.data_validations.dataValidation = [dv for dv in ws.data_validations.dataValidation

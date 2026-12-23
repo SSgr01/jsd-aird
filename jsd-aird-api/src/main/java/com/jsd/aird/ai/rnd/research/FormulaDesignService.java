@@ -325,7 +325,10 @@ public class FormulaDesignService {
         boolean mapped=false;
         for(var binding:payload.path("modelBindings"))for(var field:binding.path("inputScheme").path("fields"))
             if(field.path("encoding").has("formulaMaterialId"))mapped=true;
-        if(!mapped)return true;
+        return candidateInputsMatch(candidate, request) && (!mapped || candidateFormulaMatches(candidate, request));
+    }
+
+    private boolean candidateFormulaMatches(JsonNode candidate, JsonNode request) {
         var formula=candidate.path("formula");var components=formula.path("components");
         boolean mass="ABSOLUTE_MASS".equals(request.path("formulaBasis").asText());
         if(!request.path("formulaBasis").asText().equals(formula.path("basis").asText()))return false;
@@ -343,8 +346,11 @@ public class FormulaDesignService {
             if(range==null){if(Math.abs(value-expected.get(id))>1e-6)return false;}
             else if(value<range.path("minimum").asDouble()-1e-6||value>range.path("maximum").asDouble()+1e-6)return false;
         }
-        if(!actual.equals(expected.keySet())||(!mass && Math.abs(total-100)>1e-4))return false;
-        var inputs=candidate.path("inputs");
+        return actual.equals(expected.keySet()) && (mass || Math.abs(total - 100) <= 1e-4);
+    }
+
+    private boolean candidateInputsMatch(JsonNode candidate, JsonNode request) {
+        var inputs=candidate.has("inputs") ? candidate.path("inputs") : candidate.path("process");
         var fixed=request.path("fixedInputs").fields();
         while(fixed.hasNext()){
             var entry=fixed.next();var value=inputs.path(entry.getKey());
@@ -355,6 +361,13 @@ public class FormulaDesignService {
         while(variables.hasNext()){
             var entry=variables.next();var value=inputs.path(entry.getKey());var range=entry.getValue();
             if(!finite(value)||value.asDouble()<range.path("minimum").asDouble()-1e-6||value.asDouble()>range.path("maximum").asDouble()+1e-6)return false;
+            if (range.hasNonNull("step")) {
+                var step = range.path("step");
+                if (!finite(step) || step.asDouble() <= 0) return false;
+                var offset = value.asDouble() - range.path("minimum").asDouble();
+                var nearest = Math.rint(offset / step.asDouble()) * step.asDouble();
+                if (Math.abs(offset - nearest) > Math.min(1e-6, step.asDouble() * 1e-4)) return false;
+            }
         }
         return true;
     }

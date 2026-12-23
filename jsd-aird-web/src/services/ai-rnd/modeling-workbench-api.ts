@@ -31,9 +31,9 @@ export type WorkbenchExploration = {
   rankingNotice?: string
   correlationAvailable?: boolean
 }
-export type DiagnosisResponse = { status: 'DISABLED' | 'UNAVAILABLE' } | {
+export type DiagnosisResponse = ({ status: 'DISABLED' | 'UNAVAILABLE' } | {
   status: 'GENERATED'; risk: string; summary: string; action: string; benefit: string; verification: string
-}
+}) & { acceptance?: { status: 'NOT_REQUESTED' | 'INSUFFICIENT' | 'MET' | 'NOT_MET'; detail: string } }
 export type AutomaticTrainingPlan = {
   invalidRows: 'EXCLUDE' | 'BLOCK'
   featurePolicy: 'KEEP' | 'CORRELATION'
@@ -84,8 +84,8 @@ export const modelingWorkbenchApi = {
     return unwrap(await httpClient.post<ApiResponse<WorkbenchExploration>>(`${root}/explore`, command,
       { params: { splitOnly }, signal, timeout: 125_000 }))
   },
-  async diagnose(id: string, purpose: string) {
-    return unwrap(await httpClient.post<ApiResponse<DiagnosisResponse>>(`${root}/runs/${encodeURIComponent(id)}/diagnosis`, { purpose }, { timeout: 90_000 }))
+  async diagnose(id: string, context: { purpose: string; acceptanceCriteria: string }) {
+    return unwrap(await httpClient.post<ApiResponse<DiagnosisResponse>>(`${root}/runs/${encodeURIComponent(id)}/diagnosis`, context, { timeout: 90_000 }))
   },
   async datasets(keyword?: string) {
     return unwrap(await httpClient.get<ApiResponse<{ items: HistoryDatasetOption[] }>>(`${root}/datasets`, { params: { keyword } }))

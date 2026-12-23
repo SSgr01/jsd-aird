@@ -675,6 +675,7 @@ public class OptimizationService {
             request.set("comparisonContext",previous.request().path("comparisonContext"));
             request.set("baseRows",previous.request().path("baseRows"));
             request.set("observationManifest",body.path("observationManifest"));
+            if (body.has("roundExperience")) request.set("roundExperience", body.path("roundExperience"));
             request.set("materialDossiers",previous.request().path("materialDossiers"));
             if(rawMaterials!=null)rawMaterials.authorizeSnapshot(request.path("materialDossiers"));
         } else {
@@ -724,12 +725,50 @@ public class OptimizationService {
 
     @Transactional
     public OptimizationAccepted continueHistorical(UUID previousRunId,String idempotencyKey){
+        return continueHistorical(previousRunId, idempotencyKey, null);
+    }
+
+    record ExperienceContext(JsonNode request, JsonNode evidence, int maxGroups) {}
+
+    ExperienceContext experienceContext(UUID runId, RoundExperience.Context input) {
+        var actor = actor();
+        require(actor,"ai.experiment.optimize","AI_RESEARCH_RUN",runId,"UPDATE");
+        var run = get(runId);
+        var request = run.frozenRequest();
+        if (!"SUCCEEDED".equals(run.executionStatus()) || !"HISTORICAL_GP_BO".equals(request.path("mode").asText())
+                || isHistoricalSurrogate(request) || loopObservations == null)
+            throw validation("请在已生成方案的贝叶斯优化任务中补充经验");
+        if (input.note().isBlank() && input.references().isEmpty()) throw validation("请输入实验经验或引用正式实测");
+        var evidence = json.createObjectNode().put("note", input.note()).put("target", request.path("targetName").asText());
+        var maxGroups = BayesianRoundBudget.policy(request).groupsPerRound();
+        evidence.put("groupsPerRound", maxGroups);
+        var fields = evidence.putArray("factors");
+        for (var feature : request.path("features")) {
+            if (!"NUMERIC".equals(feature.path("kind").asText())) continue;
+            var code = feature.path("code").asText();
+            var field = fields.addObject().put("code", code).put("name", feature.path("name").asText())
+                    .put("unit", RoundExperience.find(request.path("columns"), code).path("unit").asText());
+            field.set("minimum", feature.path("minimum"));
+            field.set("maximum", feature.path("maximum"));
+        }
+        var readingEvidence = evidence.putArray("readings");
+        for (var row : RoundExperience.readings(input, loopObservations.observations(actor.organizationId(), runId))) {
+            var reading = readingEvidence.addObject();
+            for (var field : List.of("sampleKey", "value", "actualInputs")) if (row.has(field)) reading.set(field, row.get(field));
+        }
+        return new ExperienceContext(request, evidence, maxGroups);
+    }
+
+    @Transactional
+    public OptimizationAccepted continueHistorical(UUID previousRunId,String idempotencyKey,RoundExperience.Confirmation experience){
         var actor=actor();require(actor,"ai.experiment.optimize","AI_RESEARCH_RUN",previousRunId,"UPDATE");
         if(idempotencyKey==null||idempotencyKey.isBlank())throw validation("必须提供幂等键");
         var key=idempotencyKey.strip();
         repository.jdbc().queryForObject("SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(?, 0))) AS optimization_lock", Integer.class,
                 actor.organizationId()+":"+actor.userId()+":optimization:"+key);
-        var fingerprint=hashing.hash(json.createObjectNode().put("operation","NEXT_ROUND").put("parentRunId",previousRunId.toString()));
+        var command=json.createObjectNode().put("operation","NEXT_ROUND").put("parentRunId",previousRunId.toString());
+        if (experience != null) command.set("experience", json.valueToTree(experience));
+        var fingerprint=hashing.hash(command);
         var accepted=repository.byKey(actor.organizationId(),actor.userId(),key).orElse(null);
         if(accepted!=null){
             if(!fingerprint.equals(accepted.request().path("submissionFingerprint").asText()))throw new ApiException(ApiErrorCode.IDEMPOTENCY_CONFLICT);
@@ -776,6 +815,21 @@ public class OptimizationService {
                 bounds.putObject(feature.path("code").asText()).put("minimum",feature.path("minimum").asDouble()).put("maximum",feature.path("maximum").asDouble());
             }
         }
+        if (experience != null) {
+            body.set("roundExperience", RoundExperience.snapshot(json, experience, experience.context() == null
+                    || experience.context().references().isEmpty() ? List.of() : loopObservations.observations(actor.organizationId(), previousRunId)));
+            var applied = new HashSet<String>();
+            for (var suggestion : experience.adopted()) {
+                RoundExperience.validate(suggestion, previous.request(), round.nextCandidateCount());
+                if ("BOUND".equals(suggestion.kind())) {
+                    if (!applied.add(suggestion.code())) throw validation("同一个因素只能采用一项范围或固定值");
+                    bounds.putObject(suggestion.code()).put("minimum", suggestion.minimum()).put("maximum", suggestion.maximum());
+                } else if ("GROUPS".equals(suggestion.kind())) {
+                    if (!applied.add("")) throw validation("每轮只能采用一项实验组数");
+                    body.put("candidateCount", suggestion.groups());
+                }
+            }
+        }
         return submitHistorical(body,idempotencyKey,actor,training.rows(),previous,fingerprint);
     }
 
@@ -793,6 +847,9 @@ public class OptimizationService {
             for(var observation:run.request().path("observationManifest"))
                 if(seen.add(observation.path("experimentId").asText()+":"+observation.path("experimentVersionId").asText()))
                     sourceAccess.requireReadableVersion(a.organizationId(),UUID.fromString(observation.path("experimentId").asText()),UUID.fromString(observation.path("experimentVersionId").asText()));
+            for (var reference : run.request().path("roundExperience").path("references"))
+                sourceAccess.requireReadableVersion(a.organizationId(), UUID.fromString(reference.path("experimentId").asText()),
+                        UUID.fromString(reference.path("experimentVersionId").asText()));
         }
         return view(a.organizationId(),run);
     }
@@ -813,7 +870,7 @@ public class OptimizationService {
     private JsonNode executeHistorical(UUID org,OptimizationRepository.RunRow run){
         boolean surrogate = isHistoricalSurrogate(run.request());
         repository.progress(org,run.id(),20,surrogate ? "FITTING_LINEAR_SURROGATE" : "FITTING_GAUSSIAN_PROCESS");
-        var payload=(ObjectNode)run.request().deepCopy();payload.remove("submissionFingerprint");payload.put("seed",run.seed());
+        var payload=(ObjectNode)run.request().deepCopy();payload.remove(List.of("submissionFingerprint", "roundExperience"));payload.put("seed",run.seed());
         var response=compute.recommendHistoricalOptimization(payload);repository.progress(org,run.id(),78,"SELECTING_EXPERIMENTS");
         var saved=0;var limit=run.request().path("candidateCount").asInt(4);
         var targetCode=run.request().path("target").asText();var targetName=run.request().path("targetName").asText(targetCode);

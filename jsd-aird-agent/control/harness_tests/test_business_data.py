@@ -212,6 +212,30 @@ async def test_compute_identity_is_server_owned_and_missing_identity_does_not_su
     assert len(calls) == 1
 
 
+async def test_round_trace_exposes_direct_round_link_without_using_task_path():
+    task_id, round_id = str(uuid4()), str(uuid4())
+    task_path = f"/assistant/experiment-optimization?runId={task_id}"
+    round_path = f"/assistant/experiment-optimization?runId={round_id}"
+
+    async def host(principal, action, arguments, run_id):
+        return {"path": task_path, "rounds": [
+            {"path": round_path, "formalReadingStatus": "NO_COMPARABLE_READINGS"},
+            {"path": "//bad.invalid"},
+        ]}
+
+    runtime = SimpleNamespace(settings=SimpleNamespace(public_url="http://127.0.0.1:5173/"))
+    context = ExecutionContext(SimpleNamespace(), {"id": "run"}, {}, host, runtime)
+    result = await business_pack().handlers["get_optimization_task"](
+        context, {"task_id": task_id, "method": "BAYESIAN", "section": "ROUND_TRACE"})
+    assert result["rounds"][0]["roundUrl"] == "http://127.0.0.1:5173" + round_path
+    assert result["rounds"][0]["formalReadingSummary"] == "本轮暂无可比较的正式实测，无法评价调整后的实测效果。"
+    assert "roundUrl" not in result["rounds"][1]
+    assert "budgetScope" not in result
+    rounds = await business_pack().handlers["get_optimization_task"](
+        context, {"task_id": task_id, "method": "BAYESIAN", "section": "ROUNDS"})
+    assert rounds["budgetScope"] == "预算只限制生成后续候选。已有实验组的实测回填不受此限制。"
+
+
 async def test_optimization_tasks_read_shared_java_results_without_write_identity():
     task_id = str(uuid4())
     task = {"id": task_id, "method": "TAGUCHI", "path": f"/assistant/experiment-optimization?task={task_id}"}

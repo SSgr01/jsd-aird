@@ -47,5 +47,5 @@ export async function prepareConversionResources(ctx, execution, result) {
       required:['version','source','kind','source_sha256','template_sha256','sheets'],
       sheet_fields:['source_sheet','groups','recipe','writes','structural','unplaced'],
       note:'生成计划前先读取 execution.md；groups/recipe/writes 使用真实源坐标，不是抄写原值的 meta/formula/test_results 结构。不要另写转换器。'},
-    conversion_hint:'已准备原件与空白模板。读取 jsd-experiment-converter skill，按当前任务目录运行 /usr/local/bin/python3 .conversion-tools/jsd-experiment-converter/scripts/workflow.py inspect --root .；脚本和参考文件都在 skill_resources。保持原件与模板只读。完成后将结果 XLSX、映射计划 JSON、verification.json 分别用 artifact_save 登记，取返回的真实 id（可再用 present 展示结果） 调用 experiment_conversion(action=stage)。机器校验状态不会代替人工核对。单个文件一个专家会话，不处理其他转换任务。'};
+    conversion_hint:'已准备原件与任务模板。保持原件与模板只读，先运行 fast_path.command。成功后直接用 artifact_save 登记返回的三个成果路径，将 ID 传给 experiment_conversion(action=stage)。只有需要语义映射时才读取 skill_resources 里的参考文件。机器校验状态不会代替人工核对。'};
 }

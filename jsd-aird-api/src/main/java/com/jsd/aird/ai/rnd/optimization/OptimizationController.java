@@ -26,6 +26,11 @@ public class OptimizationController {
     @GetMapping("/experiment-optimizations/{id}") public ApiResponse<OptimizationRun> run(@PathVariable UUID id){return ok(service.get(id));}
     @GetMapping("/research-runs/{id}/observations") public ApiResponse<JsonNode> observations(@PathVariable UUID id){return ok(feedback.observations(id));}
     @PutMapping("/research-runs/{id}/observations") public ApiResponse<JsonNode> saveObservations(@PathVariable UUID id,@RequestBody ObservationCommand command){return ok(feedback.saveObservations(id,command));}
-    @PostMapping("/research-runs/{id}/next-round") public ResponseEntity<?> nextRound(@PathVariable UUID id,@RequestHeader("Idempotency-Key") String key){var accepted=service.continueHistorical(id,key);return ResponseEntity.accepted().body(accepted);}
+    @PostMapping("/research-runs/{id}/next-round")
+    public ResponseEntity<?> nextRound(@PathVariable UUID id, @RequestHeader("Idempotency-Key") String key,
+            @RequestBody(required=false) RoundExperience.Confirmation experience) {
+        var confirmation = experience != null && experience.context() == null && experience.adopted() == null ? null : experience;
+        return ResponseEntity.accepted().body(service.continueHistorical(id,key,confirmation));
+    }
     private <T> ApiResponse<T> ok(T value){return ResponseFactory.success(value, RequestIdHolder.currentOrUnknown());}
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { modelingWorkbenchApi, type DiagnosisResponse } from '@/services/ai-rnd/modeling-workbench-api'
-import { Alert, Input, Button, Card, Checkbox, Collapse, InputNumber, Select, Space, Table, Tag, Typography } from 'antd'
+import { Alert, Input, Button, Card, Checkbox, Collapse, Form, InputNumber, Select, Space, Table, Tag, Typography } from 'antd'
 import { BarChartOutlined, BranchesOutlined, DownOutlined, UndoOutlined, DownloadOutlined, ExperimentOutlined, ReloadOutlined } from '@ant-design/icons'
 import type { AutomaticTrainingPlan, WorkbenchExploration, ModelingWorkbenchRun } from '@/services/ai-rnd/modeling-workbench-api'
 import { EvaluationBars } from '@/components/ai-rnd/EvaluationBars'
@@ -306,23 +306,27 @@ export function ModelingDiagnosis({ run }: { run: ModelingWorkbenchRun }) {
   const scoreText = (value: unknown) => ['accuracy', 'macroF1'].includes(primary) && typeof value === 'number' && Number.isFinite(value)
     ? `${(value * 100).toFixed(1)}%` : display(value, ['mae', 'rmse'].includes(primary) ? run.yColumn.unit : undefined)
   const residualLimit = Math.abs(worst?.residual ?? 0)
-  const [report, setReport] = useState<{ purpose: string; result: DiagnosisResponse } | undefined>(() => {
+  const [report, setReport] = useState<{ purpose: string; acceptanceCriteria?: string; result: DiagnosisResponse } | undefined>(() => {
     try { return JSON.parse(sessionStorage.getItem('modeling-diagnosis:' + run.id) || 'null') ?? undefined }
     catch { return }
   })
   const [purpose, setPurpose] = useState(report?.purpose ?? '')
+  const [acceptanceCriteria, setAcceptanceCriteria] = useState(report?.acceptanceCriteria ?? '')
   const [generating, setGenerating] = useState(false)
   async function generate() {
     setGenerating(true)
+    const context = { purpose: purpose.trim(), acceptanceCriteria: acceptanceCriteria.trim() }
     let result: DiagnosisResponse
-    try { result = await modelingWorkbenchApi.diagnose(run.id, purpose) }
+    try { result = await modelingWorkbenchApi.diagnose(run.id, context) }
     catch { result = { status: 'UNAVAILABLE' } }
     setGenerating(false)
-    const next = { purpose, result }
+    const next = { ...context, result }
     setReport(next)
     try { sessionStorage.setItem('modeling-diagnosis:' + run.id, JSON.stringify(next)) } catch { /* Report remains available on this page. */ }
   }
-  const ai = report?.purpose === purpose && report.result.status === 'GENERATED' ? report.result : undefined
+  const currentReport = report?.purpose === purpose.trim() && report.acceptanceCriteria === acceptanceCriteria.trim()
+    ? report.result : undefined
+  const ai = currentReport?.status === 'GENERATED' ? currentReport : undefined
   const folds = metrics.validationFolds
   const validation = (metrics.splitRule === 'FIXED_FOLDS' ? '固定分组 ' : metrics.validationGrouping === 'ROWS' ? '' : '分组 ') +
     (typeof folds === 'number' ? `${folds} 折 CV` : '交叉验证')
@@ -367,8 +371,9 @@ export function ModelingDiagnosis({ run }: { run: ModelingWorkbenchRun }) {
     ['输入条件与泛化范围', `${run.xColumns.length} 项原始输入，包括 ${run.xColumns.slice(0, 4).map(c => c.name).join('、')}。`,
       '单个输入在范围内仍可能组成未见过的配方，边界条件需单独复测。'],
     ['选模与最终评估的口径', `${cv}。 ${holdout}。`, formal ? '交叉验证用于选模。独立测试只评价选定模型，两组分数应结合样本量解读。' : '交叉验证的折间差异需要通过更多独立组复核。'],
-    [numeric ? '目标单位和验收要求' : '分类定义和验收要求', [numeric ? target.unit ? `单位为 ${target.unit}。` : '目标未标明单位。' : '', purpose.trim() || '尚未填写研发用途与验收要求。'].join(''),
-      '需先确定可接受的误差和适用场景，再判断模型是否满足研发要求。'],
+    ['研发用途', purpose.trim() || '未填写。', '结合实际应用场景解释模型表现。'],
+    [numeric ? '目标单位和验收要求' : '分类验收要求', [numeric ? target.unit ? `单位为 ${target.unit}。` : '目标未标明单位。' : '', acceptanceCriteria.trim() || '未填写可接受误差或验收要求。'].join(''),
+      acceptanceCriteria.trim() ? currentReport?.acceptance?.detail ?? '生成解读时核对独立测试的指标和单位。' : '仅解释统计表现，不判断是否达到业务精度。'],
   ]
   const bounds = [
     ['适用条件', `当前数据集为「${run.datasetName}」，目标为「${target.name}」。`, '限于测定方法和原料体系一致的条件，换仪器或换体系需重新核实。'],
@@ -377,8 +382,9 @@ export function ModelingDiagnosis({ run }: { run: ModelingWorkbenchRun }) {
   ]
   const actions = [
     ...(ai ? [['P0', ai.action, ai.benefit, ai.verification]] : []),
-    ['P0', numeric ? '先明确目标测量定义和筛选验收规则' : '明确类别定义和误判成本',
-      '让实验结果和研发决策使用同一口径。', numeric ? '记录单位、仪器与测定条件，预先约定允许误差，用新批次统计达标比例。' : '用独立样品统计各类别的误判和漏判。'],
+    ['P0', acceptanceCriteria.trim() ? '用独立测试核实验收要求' : numeric ? '明确目标测量定义和验收规则' : '明确类别定义和误判成本',
+      '让实验结果和研发决策使用同一口径。', acceptanceCriteria.trim() ? '按填写的指标和单位复核独立测试结果。'
+        : numeric ? '记录单位、仪器与测定条件，预先约定允许误差，用新批次统计达标比例。' : '用独立样品统计各类别的误判和漏判。'],
     ...(conflicts ? [['P0', `核查 ${conflicts} 组相同输入下的实测差异`, '区分测量波动和缺失的工艺信息。', '按样品对照工艺记录并平行复测，比较组内误差与允许误差。']] : []),
     ...(worst ? [['P1', `优先复测 ${worst.label}`, `定位最大绝对残差 ${display(Math.abs(worst.residual), target.unit)} 的来源。`, '按原条件独立重复制样，比较复测均值、波动范围与模型预测。']] : []),
     ['P1', '用新批次复核泛化能力', '判断历史结果能否用于下一轮筛选。', `先锁定模型，按批次记录新实测值，用相同的${label}对比模型与基线。`],
@@ -406,9 +412,18 @@ export function ModelingDiagnosis({ run }: { run: ModelingWorkbenchRun }) {
       <Space wrap><Button icon={<DownloadOutlined />} onClick={downloadReport}>下载报告</Button>
         <Button type="primary" icon={<ReloadOutlined />} loading={generating} onClick={() => void generate()}>{report ? '重新生成' : '生成 AI 解读'}</Button></Space>
     </div>
-    <Collapse ghost className="modeling-stage-details" items={[{ key: 'purpose', label: '研发用途与验收要求（可选）',
-      children: <Input.TextArea aria-label="研发用途与验收要求" placeholder="填写预测场景、测定单位和可接受误差" rows={2} maxLength={500}
-        showCount disabled={generating} value={purpose} onChange={e => setPurpose(e.target.value)} /> }]} />
+    <Collapse ghost className="modeling-stage-details" items={[{ key: 'purpose', label: '补充研发用途与验收要求（可选）',
+      children: <Form component={false} layout="vertical">
+        <Typography.Paragraph type="secondary">留空也可以生成报告。未填写验收要求时，仅解释统计表现，不判断是否达到业务精度。</Typography.Paragraph>
+        <Form.Item label="研发用途" htmlFor="diagnosis-purpose">
+          <Input.TextArea id="diagnosis-purpose" placeholder="例如：筛选候选配方，或预测新批次的性能" rows={2} maxLength={500}
+            showCount disabled={generating} value={purpose} onChange={e => setPurpose(e.target.value)} />
+        </Form.Item>
+        <Form.Item label="可接受误差／验收要求" htmlFor="diagnosis-acceptance">
+          <Input.TextArea id="diagnosis-acceptance" placeholder={numeric ? '例如：独立测试集 MAE 不超过 500 mPa·s' : '例如：独立测试集准确率至少 95%'}
+            rows={2} maxLength={500} showCount disabled={generating} value={acceptanceCriteria} onChange={e => setAcceptanceCriteria(e.target.value)} />
+        </Form.Item>
+      </Form> }]} />
     <dl className="wb-facts">
       <div><dt>建模样本</dt><dd>{run.result?.rowCount} 条</dd></div>
       <div><dt>输入特征</dt><dd>{run.xColumns.length} 项{record(metrics.recipeFeatures).count ? ` + ${record(metrics.recipeFeatures).count} 项派生` : ''}</dd></div>
@@ -418,8 +433,8 @@ export function ModelingDiagnosis({ run }: { run: ModelingWorkbenchRun }) {
     </dl>
     <Alert showIcon type={risk === '高' ? 'error' : risk === '中' ? 'warning' : 'info'} message={heading}
       description={<><strong>当前研发使用建议　</strong>{recommendation}
-        {!ai && <div className="wb-origin">{report?.result.status === 'DISABLED' ? '研发解读模型未启用，' :
-          report?.result.status === 'UNAVAILABLE' ? 'AI 解读暂不可用，' : ''}风险与建议依据本次评估规则生成。</div>}</>} />
+        {!ai && <div className="wb-origin">{currentReport?.status === 'DISABLED' ? '研发解读模型未启用，' :
+          currentReport?.status === 'UNAVAILABLE' ? 'AI 解读暂不可用，' : ''}风险与建议依据本次评估规则生成。</div>}</>} />
     <div className="wb-report">
       <h4>结果怎么理解 <small>{evidence.length} 项证据与研发含义</small></h4>
       {evidence.map(([title, fact, meaning], i) => <article key={title}>

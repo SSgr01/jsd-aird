@@ -11,6 +11,7 @@ import { generateUUID } from '@/utils/uuid'
 import { conditionFieldLabels, targetLabels } from '../performance-prediction/performance-prediction-utils'
 import { FormulaGoalEditor } from './FormulaGoalEditor'
 import { FormulaCandidateTable } from './FormulaCandidateTable'
+import { FormulaConditionDraftPanel } from './FormulaConditionDraftPanel'
 import { buildFormulaRequest, businessValue, categoryOptions, contextForRun, defaultGoal, fieldName, formatPredictionNumber, formulaBasisFor, formulaFailure, formulaFingerprint, formulaInputError, formulaMaterialName, formulaRunNotice, formulaSpaceError, formulaUnavailable, goalError, materialSettingError, readFormulaDraft, restoreFormulaForm, syncFormulaForm, type FormulaDraft, type FormulaForm, type InputSetting, type MaterialSetting } from './formula-prediction-utils'
 import './formula-prediction.css'
 
@@ -151,7 +152,12 @@ function FormulaPredictionWorkbench({ storageKey, permission }: { storageKey?: s
   const goalErrors = selected.filter(target => goalError(target, form.goals[target.targetId]))
   const spaceError = inputContext && selected.every(target => target.available) ? formulaSpaceError(form, inputContext) : ''
   const unavailable = selected.filter(target => !target.available)
-  const ready = Boolean(inputContext && form.targets.length && selected.length === form.targets.length && !contextLoading && !contextError && !unavailable.length && !inputContext.configurationConflicts?.length)
+  const ready = Boolean(inputContext && form.targets.length && selected.length === form.targets.length
+    && selected.every(target => form.targets.includes(target.targetId))
+    && !contextLoading && !contextError && !unavailable.length && !inputContext.configurationConflicts?.length)
+  const showConditionDraft = permission && ready && selected.every(target => target.modelVersionId)
+    && Boolean(inputContext?.materialIntersection.some(material => typeof material.fixedValue !== 'number')
+      || inputContext?.requiredInputs.some(field => field.valueType === 'NUMBER'))
   const missing = goalErrors.length + materialErrors.length + inputErrors.length
   const canGenerate = permission && ready && !missing && !spaceError && !busy
   const comparisonContext = inputContext ?? draft.context
@@ -169,9 +175,9 @@ function FormulaPredictionWorkbench({ storageKey, permission }: { storageKey?: s
     { title: '目标条件', render: (_, target) => <FormulaGoalEditor target={target} goal={form.goals[target.targetId] ?? defaultGoal(target)} caption={captions.get(target.targetId) ?? target.name} disabled={busy} touched={Boolean(touched[`goal:${target.targetId}`])} onBlur={() => touch(`goal:${target.targetId}`)} onChange={patch => patchGoal(target.targetId, patch)} /> },
   ]
   const materialColumns: ColumnsType<FormulaMaterial> = [
-    { title: '材料', width: 180, render: (_, material, index) => <div className="formula-target-name"><strong>{formulaMaterialName(material, index)}</strong>{material.supportedRanges?.length ? <small>训练记录 {material.supportedRanges.map(range => `${formatPredictionNumber(range.minimum)}～${formatPredictionNumber(range.maximum)} ${materialUnit}`).join(' / ')}</small> : null}</div> },
-    { title: '用量设置', width: 130, render: (_, material, index) => <Select aria-label={`${formulaMaterialName(material, index)}用量设置`} value={form.materials[material.materialId]?.mode ?? 'VARIABLE'} disabled={busy || typeof material.fixedValue === 'number'} onChange={mode => patchMaterial(material.materialId, { mode })} options={[{ value: 'VARIABLE', label: '待预测' }, { value: 'FIXED', label: '固定' }]} /> },
-    ...(['ratio', 'minimum', 'maximum'] as const).map(key => ({ title: `${({ ratio: '固定用量', minimum: '最小用量', maximum: '最大用量' })[key]}（${materialUnit}）`, width: 145, render: (_: unknown, material: FormulaMaterial, index: number) => {
+    { title: '材料', width: 160, render: (_, material, index) => <div className="formula-target-name"><strong>{formulaMaterialName(material, index)}</strong>{material.supportedRanges?.length ? <small>训练记录 {material.supportedRanges.map(range => `${formatPredictionNumber(range.minimum)}～${formatPredictionNumber(range.maximum)} ${materialUnit}`).join(' / ')}</small> : null}</div> },
+    { title: '用量设置', width: 116, render: (_, material, index) => <Select aria-label={`${formulaMaterialName(material, index)}用量设置`} value={form.materials[material.materialId]?.mode ?? 'VARIABLE'} disabled={busy || typeof material.fixedValue === 'number'} onChange={mode => patchMaterial(material.materialId, { mode })} options={[{ value: 'VARIABLE', label: '待预测' }, { value: 'FIXED', label: '固定' }]} /> },
+    ...(['ratio', 'minimum', 'maximum'] as const).map(key => ({ title: `${({ ratio: '固定用量', minimum: '最小用量', maximum: '最大用量' })[key]}（${materialUnit}）`, width: 126, render: (_: unknown, material: FormulaMaterial, index: number) => {
       const setting = form.materials[material.materialId], relevant = key === 'ratio' ? setting?.mode === 'FIXED' : setting?.mode !== 'FIXED'
       return relevant ? <InputNumber aria-label={`${formulaMaterialName(material, index)}${({ ratio: '固定用量', minimum: '最小用量', maximum: '最大用量' })[key]}`} value={setting?.[key]} disabled={busy || typeof material.fixedValue === 'number'} onBlur={() => touch(`material:${material.materialId}`)} status={touched[`material:${material.materialId}`] && materialSettingError(setting) ? 'error' : undefined} onChange={value => patchMaterial(material.materialId, { [key]: value ?? undefined })} /> : '—'
     } })),
@@ -189,12 +195,21 @@ function FormulaPredictionWorkbench({ storageKey, permission }: { storageKey?: s
     {storageError && <Alert className="formula-page-notice" type="warning" showIcon message={storageError} />}
     {runError && !pending && <Alert className="formula-page-notice" type="error" showIcon message={runError} />}
     {inputMode ? <ModelInputPrediction ids={form.targets} recipe={inputMode === 'RECIPE'} permission={permission} onBusy={setInputModelBusy} /> : recordId ? <div className="formula-loading"><Spin /><span>正在读取方案</span></div> : !form.targets.length && !completed ? <div className="formula-start"><ExperimentOutlined /><span>选择目标性能后设置目标值</span></div> : <>
-      {form.targets.length > 0 && <section className="formula-input-panel" aria-label="配方预测输入"><div className="formula-panel-heading"><h3>目标与条件</h3><Button type="text" size="small" disabled={busy || contextLoading} icon={<ReloadOutlined />} onClick={() => setRefresh(value => value + 1)}>刷新模型信息</Button></div>
+      {form.targets.length > 0 && <section className="formula-input-panel" aria-label="配方预测输入"><div className="formula-panel-heading"><h3>目标与条件</h3>
+        <Button type="text" size="small" disabled={busy || contextLoading} icon={<ReloadOutlined />} onClick={() => setRefresh(value => value + 1)}>刷新模型信息</Button>
+      </div>
         {contextError ? <Alert type="error" showIcon message={contextError} /> : contextLoading && !pending ? <div className="formula-loading"><Spin /><span>正在读取所需输入</span></div> : inputContext && <>
           {unavailable.length > 0 && <Alert className="formula-input-notice" type="warning" showIcon message={unavailable.map(target => `${captions.get(target.targetId) ?? target.name}：${formulaUnavailable(target)}`).join('；')} />}
           {inputContext.configurationConflicts?.length ? <Alert className="formula-input-notice" type="error" showIcon message={configurationError} /> : null}
           {selected.length !== form.targets.length && <Alert className="formula-input-notice" type="warning" showIcon message="部分指标已不可用，请取消后重新选择。" />}
-          <Table size="small" rowKey="targetId" columns={goalColumns} dataSource={selected} pagination={false} scroll={{ x: 'max-content' }} />
+          <div className={showConditionDraft ? 'formula-conditions-layout has-draft' : 'formula-conditions-layout'}>
+          <Table className="formula-goals-table" size="small" rowKey="targetId" columns={goalColumns} dataSource={selected} pagination={false} scroll={{ x: 'max-content' }} />
+          {showConditionDraft && <FormulaConditionDraftPanel key={`${selectionKey}:${refresh}`}
+            context={inputContext} form={form} inputLabels={conditionLabels} disabled={busy}
+            onApply={(patch, sections) => {
+              patchForm(patch)
+              setOpenSections(current => [...new Set([...current, ...sections])])
+            }} />}
           <Collapse className="formula-constraints" activeKey={openSections} onChange={keys => setOpenSections(typeof keys === 'string' ? [keys] : keys)} items={[
             ...(inputContext.materialIntersection.length ? [{ key: 'materials', label: `材料用量范围 · ${inputContext.materialIntersection.length} 种材料`, children: <>
               <Table size="small" rowKey="materialId" columns={materialColumns} dataSource={inputContext.materialIntersection} pagination={false} scroll={{ x: 'max-content' }} />
@@ -212,6 +227,7 @@ function FormulaPredictionWorkbench({ storageKey, permission }: { storageKey?: s
             })}</div> }] : []),
             ...(selected.length > 1 ? [{ key: 'weights', label: '多目标权重', children: <div className="formula-weight-grid">{selected.map(target => <label className="formula-small-field" key={target.targetId}><span>{captions.get(target.targetId) ?? target.name}</span><InputNumber aria-label={`${captions.get(target.targetId) ?? target.name}权重`} disabled={busy} value={form.goals[target.targetId]?.weight ?? 1} onBlur={() => touch(`goal:${target.targetId}`)} onChange={weight => patchGoal(target.targetId, { weight: weight ?? 1 })} /></label>)}</div> }] : []),
           ]} />
+          </div>
           {spaceError && !inputContext.materialIntersection.length && <Alert className="formula-input-notice" type="warning" showIcon message={spaceError} />}
           <div className="formula-submit-row"><span>{missing ? `还有 ${missing} 项目标或输入待填写` : spaceError ? '请调整材料比例范围' : ''}</span>{permission && <Button aria-label="生成配方方案" type="primary" icon={<ExperimentOutlined />} loading={Boolean(pending)} disabled={!canGenerate} onClick={start}>生成配方方案</Button>}</div>
         </>}

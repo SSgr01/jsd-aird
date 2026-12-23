@@ -60,6 +60,14 @@ export type BayesianRoundBudget = {
   }
 }
 export type FormalReading = { experimentId: string; experimentVersionId: string; sampleKey: string; candidateId: string; value: number }
+export type ExperienceReference = Pick<FormalReading, 'experimentId' | 'experimentVersionId' | 'sampleKey'>
+export type ExperienceContext = { note: string; references: ExperienceReference[] }
+export type ExperienceSuggestion =
+  | { kind: 'BOUND'; text: string; code: string; unit: string; minimum: number; maximum: number }
+  | { kind: 'GROUPS'; text: string; groups: number }
+  | { kind: 'HYPOTHESIS'; text: string }
+export type ExperienceConfirmation = { context: ExperienceContext; adopted: ExperienceSuggestion[] }
+export type ExperienceSnapshot = { note: string; references: Array<ExperienceReference & { value: number }>; adopted: ExperienceSuggestion[] }
 export type ResearchObservation = {
   candidateId: string; value: number; comparisonStatus: string; reasonCode?: string
   actualInputs?: Record<string, unknown>
@@ -103,7 +111,13 @@ export const optimizationApi = {
   async historyDatasets(keyword?: string) { return unwrap(await httpClient.get<ApiResponse<{ items: HistoryDatasetOption[] }>>(`${root}/optimization-datasets`, { params: { keyword } })) },
   async historyDataset(id: string) { return unwrap(await httpClient.get<ApiResponse<HistoryDataset>>(`${root}/optimization-datasets/${id}`, { timeout: 0 })) },
   submit(request: unknown, key: string) { return submitOptimization('/experiment-optimizations', request, key, '实验优化条件不满足') },
-  nextRound(id: string, key: string) { return submitOptimization(`/research-runs/${id}/next-round`, {}, key, '下一轮优化启动失败') },
+  nextRound(id: string, key: string, experience?: ExperienceConfirmation) {
+    return submitOptimization(`/research-runs/${id}/next-round`, experience ?? {}, key, '下一轮优化启动失败')
+  },
+  async reviewExperience(id: string, context: ExperienceContext) {
+    return unwrap(await httpClient.post<ApiResponse<{ status: 'GENERATED' | 'UNAVAILABLE' | 'DISABLED'; suggestions: ExperienceSuggestion[] }>>(
+      `${root}/research-runs/${id}/experience-review`, context, { timeout: 90_000 }))
+  },
   async run(id: string) { return unwrap(await httpClient.get<ApiResponse<OptimizationRun>>(`${root}/experiment-optimizations/${id}`)) },
   async observations(id: string) { return unwrap(await httpClient.get<ApiResponse<{ observations: OptimizationObservation[] }>>(`${root}/research-runs/${id}/observations`)) },
   async saveObservations(id: string, observations: Array<{ candidateId: string; targetId?: string; fieldCode?: string; value: number|string }>) {

@@ -42,6 +42,12 @@ export type FormulaContext = {
 }
 export type GoalValue = number | [number | undefined, number | undefined] | { target?: number; tolerance?: number; label?: string }
 export type FormulaGoal = { targetId: string; valueType: FormulaTarget['valueType']; expectedModelVersionId?: string; operator: string; value?: GoalValue; mandatory: boolean; weight: number; minimumProbability?: number }
+export type FormulaCondition = {
+  kind: 'MATERIAL' | 'INPUT'; key: string; unit: string; mode: 'FIXED' | 'RANGE'
+  value?: number | null; minimum?: number | null; maximum?: number | null; step?: number | null
+  source: string
+}
+export type FormulaConditionDraft = { status: 'GENERATED' | 'UNAVAILABLE'; conditions: FormulaCondition[]; needsReview: boolean }
 export type FormulaRequest = {
   typedGoals: FormulaGoal[]; targetTotal: number; formulaBasis: FormulaBasis
   baselineFormula: { basis: FormulaBasis; compositionComplete: boolean; components: Array<{ materialId: string; ratio: number; unit: string; amountKnown: boolean }>; recordedTotal: number }
@@ -67,6 +73,11 @@ const validationPath = (runId: string) => `${root}/research-runs/${runId}/formul
 export const formulaDesignApi = {
   async context(targetIds: string[] = []) {
     return readFormulaContext<FormulaContext>(`${root}/formula-design-context`, targetIds)
+  },
+  async draftConditions(modelVersions: Record<string, string>, description: string) {
+    return unwrap(await httpClient.post<ApiResponse<FormulaConditionDraft>>(
+      `${root}/formula-designs/condition-draft`, { modelVersions, description }, { timeout: 90_000 },
+    ))
   },
   async submit(request: unknown, idempotencyKey: string) {
     const response = await httpClient.post<ApiResponse<RunAccepted> | RunAccepted | ResearchRun>(`${root}/formula-designs`, request, { headers: { 'Idempotency-Key': idempotencyKey }, validateStatus: (status) => [202, 200, 409, 422].includes(status) })

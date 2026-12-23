@@ -288,9 +288,20 @@ def semantic_handoff(root, result):
     source_ref = relposix(source, root)
     source_hash, template_hash = digest(source), digest(template)
     target = state_dir(root) / f"target-{kind}-{template_hash[:16]}.json"
-    if not target.is_file():
+    if not target.is_file() or 'group_columns' not in read_json(target):
+        from openpyxl import load_workbook
+        from template_ops import layout
         sheets = extract_xlsx(template, sheet_names(template)[:1])
+        workbook = load_workbook(template)
+        try:
+            columns = layout(workbook.active, kind)['group_columns']
+        except ValueError:
+            columns = []
+        finally:
+            workbook.close()
+        from openpyxl.utils import get_column_letter
         write_json(target, {"template_sha256": template_hash, "sheet": sheets[0]["sheet"],
+                           "group_columns": [get_column_letter(col) for col in columns],
                            "labels": {cell["cell"]: cell["value"] for cell in sheets[0]["cells"]
                                       if "formula" not in cell}})
     batch = extract(root, source_ref)
@@ -336,7 +347,13 @@ def main():
         if args.command == "prepare":
             from exact_template import prepare
             result = prepare(root)
-            if not result["eligible"]:
+            if result["eligible"]:
+                result["artifact_paths"] = {
+                    "result_artifact_id": result["result"]["output"],
+                    "plan_artifact_id": result["plan"],
+                    "report_artifact_id": result["result"]["verification"],
+                }
+            else:
                 result = semantic_handoff(root, result)
         elif args.command == "inspect":
             result = inventory(root)

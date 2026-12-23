@@ -24,6 +24,37 @@
 .formula-field-error { color:var(--app-danger); font-size:12px; line-height:1.6; margin-top:6px; overflow-wrap:anywhere; }
 .formula-input-panel .ant-table-cell { vertical-align:top; }
 .formula-input-panel .ant-table-cell .ant-input-number,.formula-input-panel .ant-table-cell .ant-select { width:100%; }
+.formula-input-panel { container-type:inline-size; }
+.formula-conditions-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+.formula-goals-table { min-width:0; }
+.formula-conditions-layout > .formula-constraints { min-width:0; margin-top:0; }
+.formula-draft-panel { display:grid; align-content:start; gap:12px; min-width:0; }
+.formula-draft-composer { display:grid; gap:10px; padding:14px 16px; border:1px solid var(--app-border); border-inline-start:3px solid var(--app-primary); border-radius:8px; background:var(--app-primary-soft); }
+.formula-draft-panel h4 { margin:0; font-size:14px; font-weight:650; }
+.formula-draft-composer h4 { display:flex; align-items:center; gap:8px; }
+.formula-draft-composer h4 .anticon { color:var(--app-primary); }
+.formula-draft-description { display:grid; gap:6px; min-width:0; }
+.formula-draft-description > span:first-child,.formula-draft-review-heading > span { color:var(--app-text-secondary); font-size:12px; }
+.formula-draft-composer > .ant-btn,.formula-draft-apply > .ant-btn { justify-self:end; }
+.formula-draft-feedback { display:grid; gap:8px; }
+.formula-draft-feedback:empty { display:none; }
+.formula-draft-review { display:grid; gap:8px; min-width:0; }
+.formula-draft-review-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.formula-draft-row { display:grid; gap:6px; padding:10px; border:1px solid var(--app-border); border-radius:8px; }
+.formula-draft-row[data-selected="true"] { border-color:var(--app-focus-border); background:var(--app-primary-soft); }
+.formula-draft-row > small { overflow-wrap:anywhere; }
+.formula-draft-variable { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px; }
+.formula-draft-unit { color:var(--app-text-secondary); font-size:12px; overflow-wrap:anywhere; max-width:60px; }
+.formula-draft-values { display:flex; align-items:end; gap:6px; flex-wrap:wrap; }
+.formula-draft-values > .ant-select { width:96px; }
+.formula-draft-values > label { min-width:48px; }
+.formula-draft-apply { display:grid; }
+@container (min-width:880px) {
+  .formula-conditions-layout.has-draft { grid-template-columns:minmax(0,1fr) minmax(285px,32%); grid-template-rows:auto 1fr; align-items:start; }
+  .formula-conditions-layout.has-draft > .formula-draft-panel { grid-column:2; grid-row:1 / span 2; }
+  .formula-conditions-layout.has-draft > .formula-constraints { grid-column:1; grid-row:2; }
+  .formula-conditions-layout.has-draft .formula-condition-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
 .formula-constraints { margin-top:18px; border-color:var(--app-border); background:var(--app-surface-subtle); }
 .formula-constraints .ant-collapse-content { border-color:var(--app-border); }
 .formula-constraints .ant-collapse-header { color:var(--app-text); font-weight:500; }
@@ -49,3 +80,4 @@
 .formula-results-panel .ant-table-cell { font-variant-numeric:tabular-nums; }
 @media(max-width:1100px) { .formula-condition-grid,.formula-weight-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:700px) { .formula-prediction-page { padding:14px; } .formula-target-panel { grid-template-columns:minmax(0,1fr); padding:16px; } .formula-target-panel > .ant-alert,.formula-target-panel > small { grid-column:1; } .formula-input-panel,.formula-results-panel { padding:16px; } .formula-condition-grid,.formula-weight-grid { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:700px) { .formula-draft-apply > .ant-btn { justify-self:start; } }

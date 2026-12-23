@@ -18,7 +18,7 @@ import org.springframework.stereotype.Service;
 public class OptimizationTaskAgentTools {
     private static final String PATH = "/assistant/experiment-optimization";
     private static final int GROUPS_PER_PAGE = 20;
-    private enum Section { RESULTS, GROUPS, HISTORY, FIELDS, READINESS, SUMMARY, ROUNDS, EVIDENCE }
+    private enum Section { RESULTS, GROUPS, HISTORY, FIELDS, READINESS, SUMMARY, ROUNDS, EVIDENCE, ROUND_TRACE }
 
     private final OptimizationTaskService tasks;
     private final BusinessComputeService compute;
@@ -74,6 +74,10 @@ public class OptimizationTaskAgentTools {
         boolean surrogate = method == OptimizationTaskService.Method.HISTORICAL_SURROGATE;
         boolean computedMethod = surrogate || method == OptimizationTaskService.Method.BAYESIAN;
         var section = option(args, "section", Section.class, Section.RESULTS);
+        if (section == Section.ROUND_TRACE) {
+            if (method != OptimizationTaskService.Method.BAYESIAN) throw invalid("轮次追溯适用于贝叶斯优化任务");
+            return bayesianTasks.roundTrace(id, offset(args));
+        }
         var response = json.createObjectNode().put("id", id.toString()).put("method", method.name())
                 .put("path", path(id, method) + (!computedMethod
                         && section == Section.SUMMARY ? "&view=analysis" : ""));

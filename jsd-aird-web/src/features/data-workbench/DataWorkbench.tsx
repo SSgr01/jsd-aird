@@ -65,7 +65,7 @@ export function DataWorkbenchShell({ maximizable = false, editorFullscreen = fal
             </div>
           </div>
         </div>
-        <Space wrap>{actions}<WorkspaceMaximizeButton /></Space>
+        <Space wrap>{actions}<WorkspaceMaximizeButton mode={editorFullscreen ? 'editor' : 'workspace'} targetLabel={editorFullscreen ? '表格' : '工作区'} /></Space>
       </header>
       {navigation}
       {notice ? <div className="data-workbench-notice">{notice}</div> : null}

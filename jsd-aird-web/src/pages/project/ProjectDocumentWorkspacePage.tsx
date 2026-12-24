@@ -212,7 +212,7 @@ export function ProjectDocumentWorkspacePage() {
   if (!document || !snapshot) return <Skeleton active paragraph={{ rows: 12 }} />;
   const word = document.format === 'DOCX';
   const editable = canUpdate && document.status !== 'ARCHIVED' && view === 'edit' && !selectedVersion;
-  return <WorkspaceFrame maximizable className="workspace-shell template-business-workspace project-document-workspace">
+  return <WorkspaceFrame maximizable editorFullscreen className="workspace-shell template-business-workspace project-document-workspace">
     <header className="workspace-header">
       <div className="workspace-identity">
         <div className="workspace-title-block project-document-title">
@@ -234,7 +234,7 @@ export function ProjectDocumentWorkspacePage() {
         {document.status !== 'ARCHIVED' && <WorkspaceReviewActions type="PROJECT_DOCUMENT" id={documentId} saved={saveState === 'SAVED'} enabled={!selectedVersion} published={document.status === 'PUBLISHED'} showStatus={false} primaryActions onStatusChange={setReviewStatus}
           afterActions={document.status === 'DRAFT' && reviewStatus === 'APPROVED' && <Can permission="project.document.publish"><Button type="primary" className="workspace-publish-button" icon={<CloudUploadOutlined />} loading={saveState === 'SAVING'} disabled={view !== 'edit' || Boolean(selectedVersion) || saveState !== 'SAVED'} onClick={() => void publish()}>发布</Button></Can>} />}
         <Can permission="project.document.export"><Button icon={<DownloadOutlined />} onClick={() => void exportDocument()}>导出</Button></Can>
-        <WorkspaceMaximizeButton />
+        <WorkspaceMaximizeButton mode="editor" targetLabel={word ? '文档' : '表格'} />
       </Space>
     </header>
     <Drawer title="版本记录" open={versionDrawerOpen} onClose={() => { setVersionDrawerOpen(false); setSelectedVersion(undefined); }} width="min(600px, 100vw)" className="template-version-history-drawer">

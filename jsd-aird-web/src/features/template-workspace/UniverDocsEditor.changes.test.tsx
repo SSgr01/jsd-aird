@@ -3,15 +3,16 @@ import { createRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditorHandle, TemplateBinding } from './types';
 import { UniverDocsEditor } from './UniverDocsEditor';
+import { WorkspaceFullscreenContext } from '@/components/workspace/workspace-fullscreen';
 
 const sdk = vi.hoisted(() => {
   const raw = { id: 'doc', body: { dataStream: 'before\r\n', customRanges: [{ rangeId: 'marker', startIndex: 0, endIndex: 5 }] } };
-  return { raw, save: vi.fn(() => raw), rawRead: vi.fn(() => raw), create: vi.fn(), setShowComponents: vi.fn(), emit: (_command: { id: string; type?: number; params?: object }, _options?: { fromChangeset?: boolean }) => { void _command; void _options; } };
+  return { raw, save: vi.fn(() => raw), rawRead: vi.fn(() => raw), create: vi.fn(), setShowComponents: vi.fn(), emit: (_command: { id: string; type?: number; params?: object }, _options?: { fromChangeset?: boolean }) => { void _command; void _options; }, before: (_command: { id: string }) => { void _command; }, disposeBefore: vi.fn() };
 });
 vi.mock('@univerjs/presets', () => ({
-  ICommandService: 'commands', IUniverInstanceService: 'instances', DocumentFlavor: { MODERN: 0 }, LocaleType: { ZH_CN: 'zhCN' }, mergeLocales: () => ({}),
+  ICommandService: 'commands', IUniverInstanceService: 'instances', CanceledError: class CanceledError extends Error {}, DocumentFlavor: { MODERN: 0 }, LocaleType: { ZH_CN: 'zhCN' }, mergeLocales: () => ({}),
   createUniver: () => ({
-    univer: { __getInjector: () => ({ get: (key: string) => key === 'commands' ? { onCommandExecuted: (callback: typeof sdk.emit) => { sdk.emit = callback; return { dispose: vi.fn() }; } } : { getUnit: () => ({ getSnapshot: sdk.rawRead }), setShowComponents: sdk.setShowComponents } }), dispose: vi.fn() },
+    univer: { __getInjector: () => ({ get: (key: string) => key === 'commands' ? { onCommandExecuted: (callback: typeof sdk.emit) => { sdk.emit = callback; return { dispose: vi.fn() }; }, beforeCommandExecuted: (callback: typeof sdk.before) => { sdk.before = callback; return { dispose: sdk.disposeBefore }; } } : { getUnit: () => ({ getSnapshot: sdk.rawRead }), setShowComponents: sdk.setShowComponents } }), dispose: vi.fn() },
     univerAPI: { getActiveDocument: () => ({ save: sdk.save }), createDocument: (snapshot: unknown) => { sdk.create(snapshot); return { getId: () => 'doc', save: sdk.save, setSelection: vi.fn(), getPermission: () => ({ setReadOnly: vi.fn() }) }; } },
   }),
 }));
@@ -28,6 +29,18 @@ const source = { id: 'doc', body: { dataStream: 'before\r\n' }, snapshotFormatVe
 const binding = { bindingId: 'binding', markerId: 'marker', syncDirection: 'TWO_WAY' } as TemplateBinding;
 
 describe('Word change delivery uses raw body rather than exporting images', () => {
+  it('routes the View fullscreen command through the workspace and disposes its hook', async () => {
+    const toggle = vi.fn();
+    const view = render(<WorkspaceFullscreenContext.Provider value={toggle}>
+      <UniverDocsEditor snapshot={source} editable onDirty={vi.fn()} />
+    </WorkspaceFullscreenContext.Provider>);
+    await waitFor(() => expect(sdk.create).toHaveBeenCalledTimes(1));
+    expect(() => sdk.before({ id: 'base-ui.operation.toggle-fullscreen' })).toThrow();
+    expect(toggle).toHaveBeenCalledTimes(1);
+    view.unmount();
+    expect(sdk.disposeBefore).toHaveBeenCalledTimes(1);
+  });
+
   it('registers imported drawings on the first open without dirtying the document', async () => {
     const drawings = { imported: { imageSourceType: 'BASE64', source: 'data:image/png;base64,AA==' } };
     const resources = [{ name: 'original.png', data: 'source image' }];

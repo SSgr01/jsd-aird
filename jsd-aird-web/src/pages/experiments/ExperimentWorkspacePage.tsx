@@ -2080,7 +2080,7 @@ export function ExperimentWorkspacePage({
       <DataWorkbenchShell
         className="experiment-data-workbench"
         maximizable
-        editorFullscreen
+        editorFullscreen={view !== 'versions'}
         rootRef={workspaceRootRef}
         title={detail.summary.title}
         meta={

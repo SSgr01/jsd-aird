@@ -15,6 +15,37 @@
   background: var(--app-background);
 }
 
+/* Keep the editor mounted while presenting its canvas alone. */
+.workspace-frame[data-editor-maximized='true']:not(.data-workbench) {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 900;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  overflow: hidden;
+  visibility: hidden;
+  background: var(--app-surface);
+}
+
+.workspace-frame[data-editor-maximized='true']:not(.data-workbench) .workspace-canvas {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 1;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  visibility: visible;
+  background: var(--app-surface);
+}
+
 body.workspace-is-maximized .app-topbar,
 body.workspace-is-maximized .ant-pro-sider,
 body.workspace-is-maximized .ant-pro-layout-header,
@@ -36,7 +67,13 @@ body.workspace-is-maximized .operation-assistant-root {
   min-width: 0;
   max-width: 100%;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
+}
+
+.workspace-frame :is(.workspace-header, .data-workbench-header) > .ant-space > .ant-space-item {
+  display: inline-flex;
+  align-items: center;
 }
 
 .workspace-frame :is(.workspace-title-block, .data-workbench-identity) { min-width: 0; }

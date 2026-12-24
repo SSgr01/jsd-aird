@@ -1775,7 +1775,7 @@ export function TemplateWorkspacePage() {
   const showRecognitionStatus = recognitionNeedsAttention(recognitionReview, configuredFieldCount, recognitionBusy, reviewSyncState);
 
   return (
-    <WorkspaceFrame maximizable
+    <WorkspaceFrame maximizable editorFullscreen
       ref={workspaceRootRef}
       className="workspace-shell template-business-workspace template-document-workspace"
       aria-label={`${workspace.name}模板工作台`}
@@ -1908,7 +1908,7 @@ export function TemplateWorkspacePage() {
            >
              <Button icon={<DownloadOutlined />}>导出 {workspace.format === 'XLSX' ? 'Excel' : 'Word'} <DownOutlined /></Button>
            </Dropdown>}
-          <WorkspaceMaximizeButton />
+          <WorkspaceMaximizeButton mode="editor" targetLabel={workspace.format === 'DOCX' ? '文档' : '表格'} />
          </Space>
         </header>
 

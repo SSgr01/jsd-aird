@@ -436,7 +436,7 @@ export function ProductionWorkspacePage() {
 
   return (
     <div className="production-workspace-host">
-    <WorkspaceFrame maximizable ref={workspaceRootRef} className="workspace-shell production-workspace">
+    <WorkspaceFrame maximizable editorFullscreen ref={workspaceRootRef} className="workspace-shell production-workspace">
       <header className="workspace-header">
         <Space className="production-workspace-identity" wrap>
           <span>
@@ -484,7 +484,7 @@ export function ProductionWorkspacePage() {
           >
             <Button icon={<DownOutlined />}>导出 {workspace.format === 'XLSX' ? 'Excel' : 'Word'}</Button>
           </Dropdown>}
-          <WorkspaceMaximizeButton />
+          <WorkspaceMaximizeButton mode="editor" targetLabel={workspace.format === 'XLSX' ? '表格' : '文档'} />
         </Space>
       </header>
 

@@ -5,7 +5,7 @@ import { WorkspaceFullscreenContext } from './workspace-fullscreen';
 import { editorEscapeEvents } from './workspace-escape';
 import './workspace-frame.css';
 
-const WorkspaceContext = createContext<{ maximized: boolean; toggle: () => void } | null>(null);
+const WorkspaceContext = createContext<{ maximized: boolean; editorMaximized: boolean; toggle: () => void; toggleEditor: () => void } | null>(null);
 
 // Popups are portalled by Ant Design and Univer. Read their presence before
 // their Escape handlers run, so closing a popup never also restores the page.
@@ -78,7 +78,7 @@ export const WorkspaceFrame = forwardRef<HTMLElement, WorkspaceFrameProps>(funct
     };
   }, [active]);
 
-  return <WorkspaceContext.Provider value={maximizable ? { maximized: active, toggle } : null}>
+  return <WorkspaceContext.Provider value={maximizable ? { maximized: active && maximized === 'workspace', editorMaximized: active && maximized === 'editor', toggle, toggleEditor } : null}>
     <WorkspaceFullscreenContext.Provider value={maximizable ? (editorFullscreen ? toggleEditor : toggle) : parentToggle}>
       <section {...props} ref={ref} className={`workspace-frame ${className}`}
         data-maximized={active && maximized === 'workspace' || undefined}
@@ -90,13 +90,14 @@ export const WorkspaceFrame = forwardRef<HTMLElement, WorkspaceFrameProps>(funct
 });
 
 /** Place last in the existing toolbar. Renders nothing without explicit opt-in. */
-export function WorkspaceMaximizeButton({ targetLabel = '工作区', iconOnly = false }: { targetLabel?: string; iconOnly?: boolean }) {
+export function WorkspaceMaximizeButton({ targetLabel = '工作区', iconOnly = false, mode = 'workspace' }: { targetLabel?: string; iconOnly?: boolean; mode?: 'workspace' | 'editor' }) {
   const workspace = useContext(WorkspaceContext);
   if (!workspace) return null;
-  const label = workspace.maximized ? '还原' : '全屏';
-  return <Tooltip title={workspace.maximized ? `还原${targetLabel}（Esc）` : `全屏${targetLabel}`}>
-    <Button className="workspace-maximize-button" type={iconOnly ? 'text' : undefined} aria-label={label} aria-pressed={workspace.maximized}
-      icon={workspace.maximized ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
-      onMouseDown={(event) => event.preventDefault()} onClick={workspace.toggle}>{iconOnly ? null : label}</Button>
+  const maximized = mode === 'editor' ? workspace.editorMaximized : workspace.maximized;
+  const label = maximized ? '还原' : '全屏';
+  return <Tooltip title={maximized ? `还原${targetLabel}（Esc）` : `全屏${targetLabel}`}>
+    <Button className="workspace-maximize-button" type={iconOnly ? 'text' : undefined} aria-label={label} aria-pressed={maximized}
+      icon={maximized ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
+      onMouseDown={(event) => event.preventDefault()} onClick={mode === 'editor' ? workspace.toggleEditor : workspace.toggle}>{iconOnly ? null : label}</Button>
   </Tooltip>;
 }

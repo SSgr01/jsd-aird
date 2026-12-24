@@ -2904,7 +2904,8 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
 .app-shell .template-business-workspace .workspace-header .workspace-header-actions .ant-btn-sm {
   height: 32px;
 }
-.app-shell .template-business-workspace .workspace-header .template-view-actions {
+.app-shell .template-business-workspace .workspace-header .template-view-actions,
+.app-shell .experiment-data-workbench .data-workbench-header .template-view-actions {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -2912,7 +2913,8 @@ body .cm-customer-filter-popover .cm-customer-filter-field .ant-select {
   gap: 6px;
   white-space: nowrap;
 }
-.app-shell .template-business-workspace .workspace-header .template-view-actions .ant-btn {
+.app-shell .template-business-workspace .workspace-header .template-view-actions .ant-btn,
+.app-shell .experiment-data-workbench .data-workbench-header .template-view-actions .ant-btn {
   flex: 0 0 auto;
   height: 32px;
   min-height: 32px;

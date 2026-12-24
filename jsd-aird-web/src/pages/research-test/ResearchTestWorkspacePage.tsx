@@ -395,7 +395,7 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
   if (!detail || !snapshot) return <ContentLoading label="下载文档…" />;
   const editable = canEditStatus(detail.summary.status) && view === 'edit';
   return (
-    <WorkspaceFrame maximizable className="workspace-shell template-business-workspace research-test-workspace">
+    <WorkspaceFrame maximizable editorFullscreen className="workspace-shell template-business-workspace research-test-workspace">
       <header className="workspace-header">
         <div className="workspace-identity">
           <span className="workspace-title-block research-test-title">
@@ -459,7 +459,7 @@ export function ResearchTestWorkspacePage({ type }: { type: ResearchTestType }) 
               原文
             </Button>
           )}
-          <WorkspaceMaximizeButton />
+          <WorkspaceMaximizeButton mode="editor" targetLabel={detail.summary.documentFormat === 'WORD' ? '文档' : '表格'} />
         </Space>
       </header>
       <Drawer title="版本记录" open={versionDrawerOpen} onClose={() => setVersionDrawerOpen(false)} width="min(600px, 100vw)" className="template-version-history-drawer">

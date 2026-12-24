@@ -397,7 +397,7 @@ export function QuotationWorkspacePage() {
       : originalWorkbook
     : workbook;
   return <>
-    <DataWorkbenchShell maximizable title={detail.summary.quotationNo}
+    <DataWorkbenchShell maximizable editorFullscreen={view !== 'versions' || Boolean(selectedVersion)} title={detail.summary.quotationNo}
       meta={<><span className="workspace-meta-item">V{selectedVersion?.versionNo ?? detail.versionNo}</span>
         <Tag>{historical?.summary.customerName ?? detail.summary.customerName}</Tag>
         {review && !historical && <Tag color={review.status === 'APPROVED' ? 'success'

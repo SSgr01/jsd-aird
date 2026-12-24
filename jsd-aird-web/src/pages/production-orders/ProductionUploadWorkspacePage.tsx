@@ -779,7 +779,7 @@ export function ProductionUploadWorkspacePage() {
     </>
   );
   return (
-    <WorkspaceFrame maximizable ref={workspaceRootRef} className="workspace-shell template-business-workspace quality-excel-workspace production-upload-workspace">
+    <WorkspaceFrame maximizable editorFullscreen ref={workspaceRootRef} className="workspace-shell template-business-workspace quality-excel-workspace production-upload-workspace">
       {holder}
       <header className="workspace-header">
         <div className="workspace-identity">
@@ -793,12 +793,12 @@ export function ProductionUploadWorkspacePage() {
         </div>
         <Space className="production-workspace-actions production-desktop-actions" wrap>
           {workspaceActions()}
-          <WorkspaceMaximizeButton />
+          <WorkspaceMaximizeButton mode="editor" targetLabel="内容" />
         </Space>
       </header>
       <Space className="production-mobile-actions" wrap>
         {workspaceActions()}
-        <WorkspaceMaximizeButton />
+        <WorkspaceMaximizeButton mode="editor" targetLabel="内容" />
       </Space>
       <Drawer title="版本记录" open={versionDrawerOpen} onClose={() => setVersionDrawerOpen(false)} width="min(600px, 100vw)" className="template-version-history-drawer">
         <VersionHistoryPanel versions={versions} onSelect={(item) => { setSelectedVersion(item); setView('preview'); setVersionDrawerOpen(false); }} getLabel={() => '发布版本'} />

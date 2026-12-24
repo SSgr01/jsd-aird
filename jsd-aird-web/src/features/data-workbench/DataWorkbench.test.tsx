@@ -102,7 +102,9 @@ describe('DataWorkbench', () => {
     expect(editor).toHaveValue('100g');
 
     fireEvent.click(screen.getByRole('button', { name: '全屏' }));
-    expect(workbench).toHaveAttribute('data-maximized', 'true');
+    expect(workbench).toHaveAttribute('data-editor-maximized', 'true');
+    expect(workbench).not.toHaveAttribute('data-maximized');
+    fireEvent.keyDown(window, { key: 'Escape' });
     expect(workbench).not.toHaveAttribute('data-editor-maximized');
   });
   it('browses old imported records by business names while callbacks retain their internal IDs', () => {

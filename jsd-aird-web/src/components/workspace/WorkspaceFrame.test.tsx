@@ -1,7 +1,8 @@
 import { WorkspaceFrame, WorkspaceMaximizeButton } from './WorkspaceFrame';
+import { WorkspaceFullscreenContext } from './workspace-fullscreen';
 import { editorEscapeEvents } from './workspace-escape';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 afterEach(() => {
@@ -10,6 +11,23 @@ afterEach(() => {
 });
 
 describe('workspace display mode', () => {
+  it('uses the same editor fullscreen state for the toolbar and embedded editor', () => {
+    function Editor() {
+      const toggle = useContext(WorkspaceFullscreenContext);
+      return <button onClick={() => toggle?.()}>视图全屏</button>;
+    }
+    render(<WorkspaceFrame maximizable editorFullscreen aria-label="编辑工作台">
+      <WorkspaceMaximizeButton mode="editor" targetLabel="表格" />
+      <main className="workspace-canvas"><Editor /></main>
+    </WorkspaceFrame>);
+    const frame = screen.getByRole('region', { name: '编辑工作台' });
+    fireEvent.click(screen.getByRole('button', { name: '全屏' }));
+    expect(frame).toHaveAttribute('data-editor-maximized', 'true');
+    expect(frame).not.toHaveAttribute('data-maximized');
+    fireEvent.click(screen.getByRole('button', { name: '视图全屏' }));
+    expect(frame).not.toHaveAttribute('data-editor-maximized');
+  });
+
   it('is opt-in and leaves ordinary containers without fullscreen controls', () => {
     render(<WorkspaceFrame><WorkspaceMaximizeButton /><p>普通列表</p></WorkspaceFrame>);
     expect(screen.queryByRole('button', { name: '全屏' })).not.toBeInTheDocument();

@@ -23,14 +23,45 @@
 }
 
 .data-workbench[data-editor-maximized='true'] {
-  visibility: hidden;
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 900;
+  width: 100vw !important;
+  height: 100dvh !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  overflow: hidden;
+  background: var(--app-surface);
+}
+
+.data-workbench[data-editor-maximized='true'] > :not(.data-workbench-grid) {
+  display: none !important;
+}
+
+.data-workbench[data-editor-maximized='true'] > .data-workbench-grid {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0 !important;
+  height: 100%;
+  padding: 0;
+}
+
+.data-workbench[data-editor-maximized='true'] > .data-workbench-grid > .data-workbench-panel {
+  display: none;
+}
+
+.data-workbench[data-editor-maximized='true'] > .data-workbench-grid > .data-workbook-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  border: 0;
 }
 
 .data-workbench[data-editor-maximized='true'] > .data-workbench-grid > .data-workbook-canvas > .sheet-editor-viewport {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 900;
-  visibility: visible;
 }
 /* Sheet workspaces use the editor's control, not the surrounding page control.
    Document/knowledge workspaces keep their existing fullscreen behavior. */

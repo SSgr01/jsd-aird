@@ -5,6 +5,7 @@ import { editorReady } from './workspace-loading';
 import { editorTheme } from './editor-theme';
 import {
   createUniver,
+  CanceledError,
   ICommandService,
   IUniverInstanceService,
   type DocumentDataModel,
@@ -23,7 +24,8 @@ import {
   unmount,
 } from '@univerjs/preset-docs-core';
 import UniverPresetDocsCoreZhCN from '@univerjs/preset-docs-core/locales/zh-CN';
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { WorkspaceFullscreenContext } from '@/components/workspace/workspace-fullscreen';
 
 import { generateUUID } from '@/utils/uuid';
 
@@ -66,6 +68,9 @@ export const UniverDocsEditor = forwardRef<EditorHandle, Props>(function UniverD
   ref,
 ) {
   const normalizedSnapshot = useMemo(() => normalizeDocumentSnapshot(snapshot), [snapshot]);
+  const toggleFullscreen = useContext(WorkspaceFullscreenContext);
+  const toggleFullscreenRef = useRef(toggleFullscreen);
+  toggleFullscreenRef.current = toggleFullscreen;
   const imageOcrRef = useRef(imageOcr);
   imageOcrRef.current = imageOcr;
   const [initializationError, setInitializationError] = useState<Error>();
@@ -108,6 +113,7 @@ export const UniverDocsEditor = forwardRef<EditorHandle, Props>(function UniverD
     let stopObservingSize: (() => void) | undefined;
     let stopImageOcr: (() => void) | undefined;
     let commandSubscription: { dispose(): void } | undefined;
+    let fullscreenSubscription: { dispose(): void } | undefined;
     let ownedUniver: ReturnType<typeof createUniver>['univer'] | undefined;
     let ownedApi: FUniver | undefined;
     const preventReadOnlyInput = (event: Event) => {
@@ -230,6 +236,11 @@ export const UniverDocsEditor = forwardRef<EditorHandle, Props>(function UniverD
         }
         initialized = true;
         window.requestAnimationFrame(() => { if (!cancelled) { host.removeAttribute('aria-busy'); editorReady(); } });
+        fullscreenSubscription = univer.__getInjector().get(ICommandService).beforeCommandExecuted((commandInfo) => {
+          if (commandInfo.id !== 'base-ui.operation.toggle-fullscreen' || !toggleFullscreenRef.current) return;
+          toggleFullscreenRef.current();
+          throw new CanceledError();
+        });
         commandSubscription = univer.__getInjector().get(ICommandService).onCommandExecuted((commandInfo, options) => {
           const commandParams = commandInfo.params as { unitId?: string } | undefined;
           if (commandParams?.unitId && commandParams.unitId !== document.getId()) return;
@@ -274,6 +285,7 @@ export const UniverDocsEditor = forwardRef<EditorHandle, Props>(function UniverD
       window.clearTimeout(initialSelectionTimer);
       resizeObserver?.disconnect();
       commandSubscription?.dispose();
+      fullscreenSubscription?.dispose();
       changesRef.current?.dispose();
       changesRef.current = undefined;
       rawSnapshotRef.current = () => undefined;

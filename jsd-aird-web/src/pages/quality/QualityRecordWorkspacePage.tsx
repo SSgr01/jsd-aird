@@ -453,7 +453,7 @@ export function QualityRecordWorkspacePage() {
   const saveState: SaveState = saving ? 'SAVING' : dirty ? 'DIRTY' : 'SAVED';
 
   return (
-    <WorkspaceFrame maximizable className="workspace-shell template-business-workspace quality-excel-workspace">
+    <WorkspaceFrame maximizable editorFullscreen className="workspace-shell template-business-workspace quality-excel-workspace">
       {holder}
       {modalHolder}
       <header className="workspace-header">
@@ -514,7 +514,7 @@ export function QualityRecordWorkspacePage() {
               原文
             </Button>
           )}
-          <WorkspaceMaximizeButton />
+          <WorkspaceMaximizeButton mode="editor" targetLabel="内容" />
         </Space>
       </header>
       <Drawer title="版本记录" open={versionDrawerOpen} onClose={() => setVersionDrawerOpen(false)} width="min(600px, 100vw)" className="template-version-history-drawer">

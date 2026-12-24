@@ -161,6 +161,15 @@ public final class UnifiedLabTemplateCatalog {
             int row=merge.path("startRow").asInt();
             if(Set.of("固化性","板面外观").contains(LabWorkbook.value(sheet,row,1)))merges.remove(i);
         }
+        for(var entry:sheet.path("cellData").properties()) {
+            int row=Integer.parseInt(entry.getKey());
+            String label=LabWorkbook.value(sheet,row,1);
+            if(Set.of("同一行按相同素材和条件填写结果","水煮条件示例 85℃ / 1h").contains(label))
+                LabWorkbook.cell(sheet,row,1).remove(List.of("v","p","t"));
+            if(label.startsWith("橡皮擦耐磨")
+                    && LabWorkbook.value(sheet,row,3).replaceAll("\\s+","").equals("CS-10500g"))
+                LabWorkbook.cell(sheet,row,3).remove(List.of("v","p","t"));
+        }
         var prepared=LabWorkbook.prepare(json,snapshot,snapshot,TEST);
         LabWorkbook.omitTemplateProjectNumber(json,prepared);
         LabWorkbook.addTestRecipeBatchColumns(json,prepared);

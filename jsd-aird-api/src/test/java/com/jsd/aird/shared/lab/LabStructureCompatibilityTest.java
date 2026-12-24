@@ -28,6 +28,10 @@ class LabStructureCompatibilityTest {
         assertThat(LabWorkbook.value(sheet,78,2)).isEqualTo("素材");
         assertThat(LabWorkbook.value(sheet,78,3)).isEqualTo("条件");
         assertThat(LabWorkbook.value(sheet,78,14)).isEqualTo("样品 6");
+        assertThat(LabWorkbook.value(sheet,121,1)).startsWith("橡皮擦耐磨");
+        assertThat(LabWorkbook.value(sheet,121,3)).isEmpty();
+        assertThat(LabWorkbook.value(sheet,179,1)).isEmpty();
+        assertThat(LabWorkbook.value(sheet,180,1)).isEmpty();
         assertThat(sheet.path("cellData").path("74").path("5").hasNonNull("f")).isFalse();
         assertThat(sheet.path("mergeData").valueStream()).noneMatch(m->m.path("startColumn").asInt()==1
                 && m.path("endColumn").asInt()==3 && java.util.Set.of(79,80).contains(m.path("startRow").asInt()));
@@ -120,6 +124,8 @@ class LabStructureCompatibilityTest {
         var xlsx = exporter.exportForImport(filled);
         try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new ByteArrayInputStream(xlsx.content()))) {
             var excel = workbook.getSheetAt(0);
+            assertThat(excel.getMergedRegions()).anyMatch(r -> r.getFirstRow() == start - 1
+                    && r.getLastRow() == start - 1 && r.getFirstColumn() == 1 && r.getLastColumn() == first - 1);
             assertThat(excel.getMergedRegions()).anyMatch(r -> r.getFirstRow() == identity
                     && r.getFirstColumn() == last && r.getLastColumn() == last + 1);
             assertThat(excel.getMergedRegions()).anyMatch(r -> r.getFirstRow() == identity

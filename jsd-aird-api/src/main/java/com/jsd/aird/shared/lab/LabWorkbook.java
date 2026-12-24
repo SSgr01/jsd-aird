@@ -1019,7 +1019,12 @@ public final class LabWorkbook {
             var style=cell(sheet,header+1,c).get("s");
             if(style!=null)cell(sheet,header,c).set("s",style.deepCopy());
         }
-        cell(sheet,header,def.path("formulaMaterialColumn").asInt(1)).put("v","物料编码").put("t",1);
+        int materialColumn=def.path("formulaMaterialColumn").asInt(1);
+        cell(sheet,header,materialColumn).put("v","物料编码").put("t",1);
+        if(first-materialColumn>1) {
+            merges.addObject().put("startRow",header).put("endRow",header)
+                    .put("startColumn",materialColumn).put("endColumn",first-1);
+        }
         var columns=json.createObjectNode();
         for(var entry:iterable(sheet.path("columnData").fields()))
             columns.set(""+cols.get(Integer.parseInt(entry.getKey())),entry.getValue());

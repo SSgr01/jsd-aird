@@ -53,6 +53,7 @@ import { ProjectLogsTab } from './ProjectLogsTab';
 import { useProjectOwnerOptions } from './useProjectOwnerOptions';
 import { ProjectTeamMemberSelect } from './ProjectTeamMemberSelect';
 import ProjectDocumentsTab from './ProjectDocumentsTab';
+import { ProjectExperimentsTab } from './ProjectExperimentsTab';
 
 interface InfoFormValues {
   projectCode?: string;
@@ -76,6 +77,7 @@ export function ProjectDetailPage() {
   const canViewCommunications = usePermission('project.communication.view');
   const canViewLogs = usePermission('project.log.view');
   const canViewMaterials = usePermission('project.materials.view');
+  const canViewExperiments = usePermission('experiment.view');
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -350,6 +352,7 @@ export function ProjectDetailPage() {
   const tabs = [
     canViewInfo && { key: 'info', label: <><InfoCircleOutlined /> 项目信息</>, children: infoForm },
     canViewDocuments && { key: 'documents', label: <><FolderOpenOutlined /> 项目文档</>, children: <ProjectDocumentsTab projectId={id ?? project.id} projectCode={project.projectCode} projectName={project.name} /> },
+    canViewExperiments && { key: 'experiments', label: <><BookOutlined /> 实验记事本</>, children: <ProjectExperimentsTab projectId={id ?? project.id} /> },
     canViewReferences && { key: 'references', label: <><BookOutlined /> 资料参考</>, children: <ReferenceMaterialsTab projectId={id ?? project.id} /> },
     canViewMeetings && { key: 'meetings', label: <><TeamOutlined /> 会议纪要</>, children: <MeetingMinutesTab projectId={id ?? project.id} /> },
     canViewCommunications && { key: 'communications', label: <><MessageOutlined /> 沟通记录</>, children: <ProjectCommunicationsTab projectId={id ?? project.id} /> },
